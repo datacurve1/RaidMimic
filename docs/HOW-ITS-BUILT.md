@@ -68,6 +68,17 @@ Component paths: bot = `/index.js` + `commands/` + `utils/`; agent =
   `/admin/links` +1h / +3h (`extendGuestSession`, math in `web/lib/guestLink.ts`); `/admin/guests` lists every guest link and their fights. Tests
   `test/guest-extend.test.js`, `test/guest-extend-web.test.js`, `test/command-guests.test.js`.
 
+### Pipe API `raid-pipe/1` — a third-party client sends fights and reads merged ones (bot 4.1.16, 2026-11-29; on a branch)
+- **Surface**: bot only. `POST` and `GET /api/agent/pipe/v1/fights` (`_handlePipeFightsPost` / `_handlePipeFightsGet`, the block marked `raid-pipe/1`
+  in `index.js`); pure core `utils/pipeV1.js` (validation, summary builder, give-to-get verdict, tuning); routes named in `utils/mimicLink.js`
+  (`PIPE_ROUTES`, refusing hub and player sessions with `pipe_scope`; guests fall to the guest allowlist).
+- **Records** through `recordParse` with `source = 'pipe_v1'`; boss mapping is the agent upload's (`findBossFromName` + `_resolveBossForPersist`, new
+  boss rows never created). Resend is idempotent through the `(encounter_id, source, contributor_character)` upsert. The merge keeps the max per
+  player across sources, so there is no agent-over-pipe precedence yet (design doc section 2).
+- **Reads** are gated by contribution: `ratio = contributed / present` over `pipe_window_days`, minimum `pipe_min_contribution`, grace `pipe_grace_days`.
+- **Switches**: tuning `flag_pipe_off` (server-enforced 503), budgets `pipe_fights_post` 30/min and `pipe_fights_get` 60/min (enforced).
+- Contract, limits, status codes and what is not in v1: `docs/DESIGN-raid-pipe-v1.md`. Tests: `test/pipe-v1.test.js`.
+
 ### Keys assumed from loot · the quest tracker's sharing (2026-09-25)
 - **Keyed zones** — `locked_zone_keys`: the five zones whose entry door needs a
   key in `eqemu_doors` (Veeshan's Peak, Sleeper's Tomb, Howling Stones, Sebilis,
