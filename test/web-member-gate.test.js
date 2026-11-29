@@ -76,6 +76,17 @@ describe('member pages re-check guild membership', () => {
     expect(ungated).toEqual([]);
   });
 
+  // The same rule for API routes that check sign-in but reach the server key through a lib (web/lib/*Load.ts) or sign
+  // something on the user's behalf: raidmimic.com signs in any Discord account, so a signed-in check alone is open to
+  // the world. Three such routes slipped past the server-key test above (2026-11-29).
+  it('every API route that checks sign-in also checks membership, or is on the open list', () => {
+    const signedInOnly = all.filter(rel => rel.startsWith('api/') && !isOpen(rel)).filter(rel => {
+      const src = stripJs(readSource(path.join(APP, rel)));
+      return /\.auth\.getUser\(\)/.test(src) && !GATE.some(rx => rx.test(src));
+    });
+    expect(signedInOnly).toEqual([]);
+  });
+
   it('the open list names only routes that exist (no stale entries)', () => {
     for (const k of Object.keys(OPEN)) {
       const hit = k.endsWith('/') ? all.some(r => r.startsWith(k)) : all.includes(k);

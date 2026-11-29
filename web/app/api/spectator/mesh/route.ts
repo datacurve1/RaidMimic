@@ -22,6 +22,7 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { fetchEqemuMesh } from '@/lib/zoneMap/load';
 import { isZoneShort } from '@/lib/zoneMap/source';
+import { isGuildMember } from '@/lib/member';
 import { packMesh, type PackStats } from '@/lib/zoneMesh';
 
 export const runtime = 'nodejs';
@@ -39,6 +40,7 @@ const memo = new Map<string, { at: number; buf: ArrayBuffer; stats: PackStats }>
 export async function GET(req: Request) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return fail('sign in first', 401);
+  if (!(await isGuildMember(user.id))) return fail('members only', 403);   // public geometry, but our compute and upstream fetches
 
   const q = new URL(req.url).searchParams;
   const zone = q.get('zone');

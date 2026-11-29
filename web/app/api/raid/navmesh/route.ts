@@ -16,6 +16,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { isZoneShort } from '@/lib/zoneMap/source';
+import { isGuildMember } from '@/lib/member';
 import { encodeSlim, fetchSlimNav, pickEncoding, type Encoding, type SlimNav } from '@/lib/routePlanner/navmeshServer';
 
 export const runtime = 'nodejs';
@@ -33,6 +34,7 @@ const memo = new Map<string, { at: number; nav: SlimNav; enc: Map<Encoding, Uint
 export async function GET(req: Request) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return fail('sign in first', 401);
+  if (!(await isGuildMember(user.id))) return fail('members only', 403);   // public geometry, but our compute and upstream fetches
 
   const zone = new URL(req.url).searchParams.get('zone');
   if (!isZoneShort(zone)) return fail('bad zone', 400);
