@@ -5,12 +5,20 @@
 // recorder Mimic keeps for the raids you were in (GET /api/local/track/*), the boss kills from the agent's own fight
 // records, the map lines from the Brewall files this PC already reads for the Mimic map. Nothing is uploaded.
 //
-// What the website has and this does not: the 3D view and the parchment's floor wash (both need a zone mesh the agent
-// does not hold; the board is mounted `flat`, so the switch is off and the parchment falls back to paper and ink),
-// and Live (bounded mode never offers it). The raid timeline strip rides on the board's `timeline` prop, fed from the
-// same boss list and the playhead, exactly as /spectator/replay does it.
+// What this has and the website does not: raiders as FIGURES in 3D (the guild lead, 2026-11-27: "see about including
+// it in raid-replays instead of dots", then "go, option A"). Each raider whose race this PC knows is drawn as that
+// EverQuest race and gender, from models Mimic's Models window built out of the player's own EQ folder; a raider whose
+// gender is unknown is drawn male and flagged in the hover tag; anyone else stays a dot. The agent serves the looks
+// (GET /api/local/track/looks) and the models (/api/local/track/model/...). The website keeps its spheres: client art is
+// never hosted (DECISIONS §220), and only this page passes the board a figure source.
+//
+// What the website has and this does not: the zone walls and floors in 3D and the parchment's floor wash (both need a
+// zone mesh the agent does not hold: the 3D view says so and shows the raiders on their own), and Live (bounded mode
+// never offers it). The raid timeline strip rides on the board's `timeline` prop, fed from the same boss list and the
+// playhead, exactly as /spectator/replay does it.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReplayBoard, { type BoundedReplay } from '@/app/spectator/replay/ReplayBoard';
+import type { FigureSource } from '@/app/spectator/replay/Figures3D';
 import {
   MINUTE_MS, defaultSessionIndex, sessionLabel, summarizeNights,
   type NightMinute, type NightSummary, type ReplaySession,
@@ -24,9 +32,33 @@ function localUrls(): BoundedReplay['urls'] {
     window: (night, fromIso, toIso) => `${API}?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}&night=${encodeURIComponent(night)}`,
     bosses: night => `${API}/bosses?night=${encodeURIComponent(night)}`,
     map: zone => `${API}/map?zone=${encodeURIComponent(zone)}`,
-    mesh: zone => `${API}/mesh?zone=${encodeURIComponent(zone)}`,   // never asked: the board is flat
+    mesh: zone => `${API}/mesh?zone=${encodeURIComponent(zone)}`,   // the agent has no zone meshes: 404, raiders shown without walls
   };
 }
+
+/** GET /api/local/track/looks: the look picked in the Models window, the models built for it, and who looks like what. */
+type Looks = { set: 'old' | 'new'; built: string[]; looks: Record<string, [number, 0 | 1 | null]> };
+
+/** The board's figure source, or null when this PC has built no models yet (the raiders stay dots). */
+export function figureSource(j: Looks | null): FigureSource | null {
+  if (!j || !Array.isArray(j.built) || !j.built.length) return null;
+  const built = new Set(j.built);
+  const set = j.set === 'new' ? 'new' : 'old';
+  const looks = j.looks || {};
+  return {
+    set,
+    look: n => {
+      const v = looks[n];
+      return v ? { race: v[0], female: v[1] === 1 ? true : v[1] === 0 ? false : null } : null;
+    },
+    url: (race, female) => {
+      const k = `${race}${female ? 'f' : 'm'}`;
+      return built.has(k) ? `${API}/model/${set}/${k}.glb` : null;
+    },
+  };
+}
+
+type MimicBridge = { openModels?: () => Promise<unknown> };
 
 /** One session played as if it were the whole night: its first and last minute, spans and zone visits. */
 function sessionNight(n: NightSummary, s: ReplaySession): NightSummary {
@@ -56,7 +88,19 @@ export default function LocalReplay() {
   const [seekReq, setSeekReq] = useState<{ t: number; n: number } | null>(null);
   const [coded, setCoded] = useState<{ at: number; code: string }[]>([]);
 
+  // Who looks like what. Read with the nights, so a /who or a "Build all" since the page opened shows on Reload or tab-back.
+  const [looks, setLooks] = useState<Looks | null>(null);
+  const [looksRead, setLooksRead] = useState(false);
+  const loadLooks = useCallback(() => {
+    fetch(`${API}/looks`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then((j: Looks | null) => setLooks(j && Array.isArray(j.built) ? j : null))
+      .catch(() => setLooks(null))
+      .finally(() => setLooksRead(true));
+  }, []);
+
   const load = useCallback(() => {
+    loadLooks();
     fetch(`${API}/nights`, { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : Promise.reject(new Error(`the agent answered ${r.status}`))))
       .then((j: { rows?: CodedMinute[] }) => {
@@ -66,7 +110,7 @@ export default function LocalReplay() {
         setErr(null);
       })
       .catch((e: Error) => setErr(e.message || 'could not reach the agent'));
-  }, []);
+  }, [loadLooks]);
   // Once on open, and again when the window regains focus: a raid you just finished is in the list on tab-back.
   useEffect(() => {
     load();
@@ -102,9 +146,11 @@ export default function LocalReplay() {
   const codesIn = useCallback((from: number, to: number) => [...new Set(coded.filter(c => c.at >= from && c.at < to).map(c => c.code))], [coded]);
   const nightCodes = night ? codesIn(Date.parse(night.first), Date.parse(night.last) + MINUTE_MS) : [];
   const sessionCodes = session ? codesIn(session.from, session.to) : [];
+  const figures = useMemo(() => figureSource(looks), [looks]);
   const bounded = useMemo<BoundedReplay | null>(
-    () => (night && session ? { night: sessionNight(night, session), urls: localUrls(), flat: true, seek: seekReq } : null),
-    [night, session, seekReq]);
+    () => (night && session ? { night: sessionNight(night, session), urls: localUrls(), figures, start3d: !!figures, seek: seekReq } : null),
+    [night, session, seekReq, figures]);
+  const mimic = typeof window !== 'undefined' ? (window as unknown as { mimic?: MimicBridge }).mimic : undefined;
 
   return (
     <div className="space-y-4">
@@ -166,7 +212,16 @@ export default function LocalReplay() {
         </p>
       )}
       {!err && !nights && <p className="text-sm text-dim">Reading the recording…</p>}
-      {bounded && (
+      {looksRead && !figures && nights && nights.length > 0 && (
+        <p className="rounded-md border border-border bg-panel p-4 text-sm text-dim">
+          In 3D your raid shows as dots for now. To show each raider as their race and gender, build the models from your
+          own EverQuest folder in Mimic&apos;s Models window (pick Old or New, then Build all).{' '}
+          {mimic?.openModels && (
+            <button type="button" className="underline text-text" onClick={() => { void mimic.openModels?.(); }}>Open Models</button>
+          )}
+        </p>
+      )}
+      {bounded && looksRead && (
         // The board reads its night once, so another session is another board.
         <ReplayBoard key={`${bounded.night.night_key}|${bounded.night.first}`} bounded={bounded} timeline />
       )}

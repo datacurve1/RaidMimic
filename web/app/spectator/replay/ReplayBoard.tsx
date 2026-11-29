@@ -62,6 +62,7 @@ import { bandColor, prepare, type Prepared } from '../SpectatorBoard';
 import { BGS, bgSearch, inkColor, parseBg, type Bg } from '@/lib/mapBackdrop';
 import { ParchmentStore, drawParchmentLayer, paintPaper } from '@/lib/parchmentStore';
 import type { Bridge3D } from './Replay3D';
+import type { FigureSource } from './Figures3D';
 import RaidTimeline from '@/components/RaidTimeline';
 import type { Kill } from '@/lib/raidTimeline';
 
@@ -677,8 +678,12 @@ export type BoundedReplay = {
     mesh: (zone: string, floors: '' | '1' | 'only') => string;
   };
   seek?: { t: number; n: number } | null;
-  /** The caller has no zone mesh to serve (the local site): the 2D/3D switch is left off and the map stays 2D. */
+  /** The caller wants no 3D at all: the 2D/3D switch is left off and the map stays 2D. */
   flat?: boolean;
+  /** Raiders as their race and gender model in 3D (Mimic's local replay only; never on the website, DECISIONS §220). */
+  figures?: FigureSource | null;
+  /** Open in 3D (the local replay does once it has figures to show). */
+  start3d?: boolean;
   /** Called with the playhead (epoch ms) as it moves, about five times a second while playing. Keep it a ref write. */
   onPlayhead?: (t: number) => void;
 };
@@ -724,7 +729,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
     { zones: [null, null], here: [0, 0], elsewhere: 0, followAbsent: false });
   const [state, setState] = useState<'ok' | 'buffering' | 'nodata' | 'failed'>('ok');
   const [maps, setMaps] = useState<Record<string, MapEntry>>({});
-  const [mode, setMode] = useState<'2d' | '3d'>('2d');
+  const [mode, setMode] = useState<'2d' | '3d'>(bounded?.start3d && !bounded.flat ? '3d' : '2d');
   const [no3d, setNo3d] = useState(false);
   const [floors, setFloors] = useState(true);
   const [bg, setBg] = useState<Bg>(parseBg(''));   // the 2D background; `?bg=` in the URL, one choice for both panes
@@ -1196,7 +1201,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
 
       if (modeRef.current === '3d') {
         pane.holdsFollow = !!folHere;
-        bridges[i].current?.feed(zone, here.map(q => ({ name: q.r.name, cls: q.r.cls, hp: q.r.hp, x: q.x, y: q.y, z: q.z })), {
+        bridges[i].current?.feed(zone, here.map(q => ({ name: q.r.name, cls: q.r.cls, hp: q.r.hp, x: q.x, y: q.y, z: q.z, h: q.r.h })), {
           hl, follow: folHere ? pk.follow : null,
           me, ma: maName, arcs: arcsAll.filter(x => x.zone === zone),
           targets: targets.map(x => ({ name: x.name, n: x.n, x: x.x, y: x.y, z: x.z, boss: bossNamesRef.current.has(normMobName(x.name)) })),
@@ -1840,7 +1845,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
                     onPointerCancel={handlers(p).onPointerUp}
                     onKeyDown={onKeyDown} />
                   {mode === '3d' && z && (
-                    <Replay3D zone={z} floors={floors} meshUrl={bounded?.urls.mesh} bridgeRef={bridges[i]} onReady={schedule} onKeyDown={onKeyDown}
+                    <Replay3D zone={z} floors={floors} meshUrl={bounded?.urls.mesh} figures={bounded?.figures} bridgeRef={bridges[i]} onReady={schedule} onKeyDown={onKeyDown}
                       onPick={pick} onPanAway={panAway}
                       onFail={() => { setNo3d(true); setMode('2d'); }}
                       label={aria} />

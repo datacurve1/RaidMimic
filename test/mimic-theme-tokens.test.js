@@ -51,7 +51,7 @@ const THEMED = PAGES.filter((f) => !EXEMPT[f]);
 const HEX_BASELINE = {
   'buffqueue.html': 68, 'canvas.html': 25, 'charm.html': 56, 'chat.html': 66, 'chchain.html': 164, 'command.html': 165,
   'dock.html': 28, 'extarget.html': 81, 'loading.html': 78, 'map.html': 243, 'me.html': 46, 'melody.html': 48,
-  'mobinfo.html': 140, 'overlay.html': 47, 'parts.js': 35, 'pets.html': 34, 'popraid.html': 88, 'resources.html': 18,
+  'mobinfo.html': 140, 'models.html': 0, 'overlay.html': 47, 'parts.js': 35, 'pets.html': 34, 'popraid.html': 88, 'resources.html': 18,
   'settings.html': 183, 'setup-share.html': 15, 'storage.html': 0, 'tank.html': 126, 'threatmeter.html': 27,
   'triggers.html': 71, 'ui-studio.html': 197, 'welcome.html': 23, 'who.html': 59, 'zealhealth.html': 33,
 };

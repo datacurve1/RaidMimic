@@ -1432,6 +1432,15 @@ contextBridge.exposeInMainWorld('mimic', {
   // Resource use in its own window — the dashboard's "what does Mimic cost?"
   // link calls this, same as the tray entry.
   openResources:       ()         => ipcRenderer.invoke('open-resources'),
+  // 🧍 Models window (dashboard button + tray item), and the calls models.html makes to build and load models.
+  openModels:          ()         => ipcRenderer.invoke('open-models'),
+  modelsStatus:        ()         => ipcRenderer.invoke('models-status'),
+  modelsLoad:          (req)      => ipcRenderer.invoke('models-load', req),
+  modelsClearCache:    ()         => ipcRenderer.invoke('models-clear-cache'),
+  onModelsProgress:    (cb)       => ipcRenderer.on('models-progress', (_e, text) => cb(text)),
+  modelsPrefsGet:      ()         => ipcRenderer.invoke('models-prefs-get'),
+  modelsPrefsSet:      (p)        => ipcRenderer.invoke('models-prefs-set', p),
+  modelsBuildAll:      (set)      => ipcRenderer.invoke('models-build-all', set),
   // 🐺 Raid Mimic party: Settings' way in to the dashboard's party card (the tray's "Raid Mimic party…" does the same).
   openPartyCard:       ()         => ipcRenderer.invoke('open-party-card'),
   // "Share with my in-game group and raid": the setting (default off) lives in the agent; Settings, the tray and the card all drive it.

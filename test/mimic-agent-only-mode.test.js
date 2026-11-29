@@ -87,6 +87,8 @@ describe('no overlay window can be created in agent only — the trigger window 
   // Ordinary windows the member opens on purpose from a menu; they have no overlay behaviour to withhold.
   // openFeedback and openLocalSite show the agent's own pages, so they need the agent (agentPort), not an overlay.
   NOT_OVERLAYS.push('_openSetupWindow', 'openFeedback', 'openLocalSite');
+  // The Models window (2026-11-27) is a plain window like Resource use: it reads the EQ folder, not the game screen.
+  NOT_OVERLAYS.push('openModels');
   it('every other window creator opens with the agent-only guard', () => {
     for (const f of creators) {
       if (NOT_OVERLAYS.includes(f.name)) continue;

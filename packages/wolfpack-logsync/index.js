@@ -21538,6 +21538,9 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
     <button id="wpResourcesBtn" type="button"
        style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit"
        title="How much CPU and memory Mimic is using on this computer right now (measured here only, never uploaded)">📊 Resources</button>
+    <button id="wpModelsBtn" type="button"
+       style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit"
+       title="Every race and gender in the old and new looks, built from your own EverQuest folder on this PC">🧍 Models</button>
     <button id="wpGear" class="wp-gear" title="Customize panels — show or hide sections (per page)">⚙ Panels</button>
   </span>
 </div>
@@ -31836,6 +31839,14 @@ if (_wpResourcesBtn && window.mimic && window.mimic.openResources) {
   _wpResourcesBtn.style.display = '';
   _wpResourcesBtn.addEventListener('click', function(){
     try { window.mimic.openResources(); } catch (e) { void e; }
+  });
+}
+// 🧍 Models: the tray's Models item (tray ↔ dashboard parity). Mimic-only, hidden in a plain browser tab like Resources.
+var _wpModelsBtn = document.getElementById('wpModelsBtn');
+if (_wpModelsBtn && window.mimic && window.mimic.openModels) {
+  _wpModelsBtn.style.display = '';
+  _wpModelsBtn.addEventListener('click', function(){
+    try { window.mimic.openModels(); } catch (e) { void e; }
   });
 }
 
@@ -69214,7 +69225,7 @@ function _localTrackTick(nowMs = Date.now()) {
   try {
     const ctx = _localTrackContext(nowMs);
     const frame = _localTrackFrame(nowMs, ctx);
-    if (frame) { _localTrackPush(frame); _deathNoteFrame(frame, ctx.active); }
+    if (frame) { _localTrackPush(frame); _deathNoteFrame(frame, ctx.active); _looksNoteFrame(frame, ctx.state); }
     return frame;
   } catch { return null; }
 }
@@ -69230,7 +69241,7 @@ function _localRecorderStart() {
   if (first.unref) first.unref();
   if (!_localTrack.exitHooked) {
     _localTrack.exitHooked = true;
-    process.on('exit', () => { try { _localTrackClose(); _localStore.flush(); } catch { void 0; } });
+    process.on('exit', () => { try { _localTrackClose(); _localStore.flush(); } catch { void 0; } try { _looksFlush(); } catch { void 0; } });
   }
   return true;
 }
@@ -69355,6 +69366,26 @@ function _localTrackRoute(req, res) {
     _localTrackMap(u.searchParams.get('zone')).then(send, () => send({ status: 500, body: { error: 'local map unavailable' } }));
     return true;
   }
+  if (u.pathname === '/api/local/track/looks') {
+    let out;
+    try { out = _localTrackLooks(); } catch { out = { status: 500, body: { error: 'looks unavailable' } }; }
+    send(out);
+    return true;
+  }
+  // A model the Models window built: /api/local/track/model/<old|new>/<race id><m|f>.glb. The path is built from the
+  // matched race id and gender only, so nothing in the URL reaches the file system.
+  const mm = /^\/api\/local\/track\/model\/(old|new)\/(\d{1,3})(m|f)\.glb$/.exec(u.pathname);
+  if (mm) {
+    const file = _looksModelFile(mm[1], Number(mm[2]), mm[3] === 'f');
+    let st = null;
+    try { st = file ? fs.statSync(file) : null; } catch { st = null; }
+    if (!st || !st.isFile()) { send({ status: 404, body: { error: 'model not built on this PC' } }); return true; }
+    res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': st.size, 'Cache-Control': 'no-store' });
+    const stream = fs.createReadStream(file);
+    stream.on('error', () => { try { res.destroy(); } catch { void 0; } });
+    stream.pipe(res);
+    return true;
+  }
   if (u.pathname !== '/api/local/track' && u.pathname !== '/api/local/track/nights' && u.pathname !== '/api/local/track/bosses') return false;
   let out;
   try {
@@ -69369,6 +69400,154 @@ function _localTrackRoute(req, res) {
   return true;
 }
 function _localTrackSetStoreForTest(st) { _localTrack.store = st; }
+
+// ── Raider looks for the local replay's figures (the guild lead, 2026-11-27: "see about including it in raid-replays
+// instead of dots"). My replay draws each raider as their race and gender model, built on this PC by Mimic's Models
+// window from the player's own EQ folder (apps/mimic/modelLibrary.js). This keeps, per character, the race and gender
+// this PC has learned, in <local>/looks.json, so a raider seen in a /who last week still has a body tonight:
+//   race:   a /who row (whoData), or the character's own Quarmy export;
+//   gender: the Quarmy export (column 6: 0 male, 1 female), or Zeal's target look when this PC targets that raider.
+// Gender is the scarce one: most raiders have a race and no gender, and the page draws those male, flagged
+// "gender unknown" (the guild lead picked that over keeping them as dots). Local only: never queued or uploaded.
+const LOOK_RACE_IDS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 128, 130]);   // the playable ones: the models that exist
+const LOOKS_MAX = 5000;
+const _looks = { map: null, file: null, dirty: false, timer: null, quarmyAt: 0, quarmyFp: new Map() };
+function _looksPath() { return path.join(process.env.WP_LOCAL_DIR || path.join(__dirname, 'local'), 'looks.json'); }
+function _looksMap() {
+  const file = _looksPath();
+  if (_looks.map && _looks.file === file) return _looks.map;
+  _looks.file = file;
+  _looks.map = new Map();
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const [k, v] of Object.entries((j && j.looks) || {})) {
+      if (!Array.isArray(v)) continue;
+      const race = LOOK_RACE_IDS.has(v[0]) ? v[0] : null, gender = v[1] === 0 || v[1] === 1 ? v[1] : null;
+      if (race || gender != null) _looks.map.set(String(k).toLowerCase(), { race, gender, at: Number(v[2]) || 0 });
+    }
+  } catch { /* none yet, or unreadable: start empty */ }
+  return _looks.map;
+}
+function _looksFlush() {
+  if (_looks.timer) { clearTimeout(_looks.timer); _looks.timer = null; }
+  if (!_looks.dirty || !_looks.map) return;
+  _looks.dirty = false;
+  try {
+    const out = {};
+    for (const [k, v] of _looks.map) out[k] = [v.race, v.gender, v.at];
+    fs.mkdirSync(path.dirname(_looks.file), { recursive: true });
+    fs.writeFileSync(_looks.file + '.tmp', JSON.stringify({ v: 1, looks: out }));
+    fs.renameSync(_looks.file + '.tmp', _looks.file);
+  } catch { _looks.dirty = true; /* the next note retries */ }
+}
+function _looksSave() {
+  _looks.dirty = true;
+  if (_looks.timer) return;
+  _looks.timer = setTimeout(_looksFlush, 5000);
+  if (_looks.timer.unref) _looks.timer.unref();
+}
+// Learn a race id and/or a gender (0/1) for a character. Returns true when it changed what was known.
+function _looksNote(name, race, gender, nowMs = Date.now()) {
+  const k = String(name || '').trim().toLowerCase();
+  if (!/^[a-z]{2,20}$/.test(k)) return false;
+  const r = LOOK_RACE_IDS.has(race) ? race : null, g = gender === 0 || gender === 1 ? gender : null;
+  if (r == null && g == null) return false;
+  const m = _looksMap();
+  const cur = m.get(k) || { race: null, gender: null, at: 0 };
+  const next = { race: r != null ? r : cur.race, gender: g != null ? g : cur.gender, at: nowMs };
+  if (next.race === cur.race && next.gender === cur.gender) return false;
+  m.delete(k);
+  m.set(k, next);   // newest last, so the cap drops the longest-unchanged first
+  while (m.size > LOOKS_MAX) m.delete(m.keys().next().value);
+  _looksSave();
+  return true;
+}
+// One recorder tick: the races /who has told us for the raiders in this frame, and the gender of whoever this PC
+// targets (Zeal's target look), when that target is a raider in the frame or someone a /who listed.
+function _looksNoteFrame(frame, state) {
+  try {
+    const rows = (frame && frame.rows) || [];
+    for (const r of rows) {
+      const w = whoData.get(String(r.name).toLowerCase());
+      if (w && w.race) _looksNote(r.name, _mapIdOf(MAP_RACE_IDS, w.race), null);
+    }
+    const tn = state && state.target_name ? String(state.target_name).trim() : '';
+    const g = state ? state.target_gender : null;
+    if (tn && (g === 0 || g === 1) && /^[A-Za-z]{2,20}$/.test(tn)) {
+      const tl = tn.toLowerCase();
+      if (rows.some(r => String(r.name).toLowerCase() === tl) || whoData.has(tl)) _looksNote(tn, null, g);
+    }
+  } catch { /* a look is a nicety: never break the recorder */ }
+}
+// The Character row of every Quarmy export in the watched logs' folders: race (column 5) and gender (column 6).
+// Looked at once a minute at most; a file is read again only when it changes.
+function _looksScanQuarmy(nowMs = Date.now()) {
+  if (nowMs - _looks.quarmyAt < 60_000) return;
+  _looks.quarmyAt = nowMs;
+  const dirs = new Set();
+  for (const w of (stats.watchedLogs || [])) { if (w && w.logPath) dirs.add(path.dirname(w.logPath)); }
+  for (const dir of dirs) {
+    let names;
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) {
+      if (!QUARMY_FILENAME_RX.test(n)) continue;
+      const full = path.join(dir, n);
+      try {
+        const fp = _fileFingerprint(fs.statSync(full));
+        if (_looks.quarmyFp.get(full) === fp) continue;
+        _looks.quarmyFp.set(full, fp);
+        const row = fs.readFileSync(full, 'utf8').split(/\r?\n/, 4).map(l => l.split('\t')).find(c => c[0] === 'Character' && c[1] !== 'Name');
+        if (!row) continue;
+        const gender = row[6] != null && row[6].trim() !== '' ? parseInt(row[6], 10) : null;
+        _looksNote(row[1], parseInt(row[5], 10), gender);
+      } catch { /* unreadable this time */ }
+    }
+  }
+}
+// Where Mimic's Models window keeps the converted models, and which look the player picked for replays. Mimic hands
+// both to the agent at spawn (WOLFPACK_MODELS_DIR, WOLFPACK_MODELS_PREFS); a plain agent run has neither, and the
+// replay keeps its dots.
+const LOOK_MODEL_CODES = { 1: 'hu', 2: 'ba', 3: 'er', 4: 'el', 5: 'hi', 6: 'da', 7: 'ha', 8: 'dw', 9: 'tr', 10: 'og', 11: 'ho', 12: 'gn', 128: 'ik', 130: 'ke' };
+function _looksModelFile(set, race, female) {
+  const dir = process.env.WOLFPACK_MODELS_DIR;
+  const code = LOOK_MODEL_CODES[race];
+  if (!dir || !code || (set !== 'old' && set !== 'new')) return null;
+  const model = code + (female ? 'f' : 'm');
+  // apps/mimic/modelLibrary.js source(): the same archive rule (test/local-replay-figures.test.js holds the two equal).
+  const archive = set === 'new' ? 'global' + model : code === 'ik' ? 'global4' : code === 'ke' ? 'global7' : 'global';
+  return path.join(dir, archive, 'Characters', model + '.glb');
+}
+function _looksPrefSet() {
+  try {
+    const j = JSON.parse(fs.readFileSync(process.env.WOLFPACK_MODELS_PREFS || '', 'utf8'));
+    return j && j.replay === 'new' ? 'new' : 'old';
+  } catch { return 'old'; }
+}
+//   GET /api/local/track/looks -> { set:'old'|'new', built:['6f','1m',…], looks:{ name:[race, gender|null] } }
+function _localTrackLooks(nowMs = Date.now()) {
+  _looksScanQuarmy(nowMs);
+  const set = _looksPrefSet();
+  const built = [];
+  for (const id of LOOK_RACE_IDS) {
+    for (const g of [0, 1]) {
+      const f = _looksModelFile(set, id, g === 1);
+      try { if (f && fs.statSync(f).isFile()) built.push(id + (g ? 'f' : 'm')); } catch { /* not built */ }
+    }
+  }
+  const looks = {};
+  for (const [k, v] of _looksMap()) if (v.race) looks[k] = [v.race, v.gender];
+  // Races a /who told us this run that the recorder has not met yet.
+  for (const [k, w] of whoData) {
+    if (looks[k] || !w || !w.race) continue;
+    const r = _mapIdOf(MAP_RACE_IDS, w.race);
+    if (LOOK_RACE_IDS.has(r)) looks[k] = [r, null];
+  }
+  return { status: 200, body: { set, built, looks } };
+}
+function _looksResetForTest() {
+  if (_looks.timer) clearTimeout(_looks.timer);
+  Object.assign(_looks, { map: null, file: null, dirty: false, timer: null, quarmyAt: 0, quarmyFp: new Map() });
+}
 
 // ── How I died (the guild lead, 2026-11-06: "I just got destroyed by a few mobs and it looked like I wasn't anywhere
 // near them"). A rolling 60 s buffer of the hits THIS PC's character takes, fed from the same live-tail spot as the Me
@@ -72450,7 +72629,7 @@ module.exports = {
   AGENT_VERSION,
   // Local store + own position recorder (2026-10-21): see the block above module.exports.
   _trackBackfillRun, _trackBackfillSeen, _applyTuningResponse, _localStore, _localStoreOpen, _localTrackFrame, _localTrackMinuteRow, _localTrackNightKey, _localTrackTick, _localTrackClose, _localTrackPush,
-  _localTrackNights, _localTrackWindow, _localTrackBosses, _localTrackMap, _mapPaths, _localTrackRoute, _localTrackSetStoreForTest, _deathNoteEvent, _deathNoteFrame, _deathBuildStory, _relvLogZone, _localDeathsRoute, _deathHits, _deathLast, _deathPrefsForTest: (p) => { stats.characterPrefs = p; }, _localRecorderStart, _localRecorderStop,
+  _localTrackNights, _localTrackWindow, _localTrackBosses, _localTrackMap, _mapPaths, _localTrackRoute, _localTrackSetStoreForTest, _localTrackLooks, _looksNote, _looksNoteFrame, _looksFlush, _looksModelFile, _looksResetForTest, _deathNoteEvent, _deathNoteFrame, _deathBuildStory, _relvLogZone, _localDeathsRoute, _deathHits, _deathLast, _deathPrefsForTest: (p) => { stats.characterPrefs = p; }, _localRecorderStart, _localRecorderStop,
   // My parses on the local site + the guild's record kept beside it (2026-10-21): see the block above module.exports.
   _localParsesAnswer, _localParsesRoute, _localFights, _localFoldPlayers, _localParseDiff, _localHubMatch, _localHubClean, _localHubApply, _localHubEncounters, _localHubSync,
   _localHubStatus, _localHubResetForTest, LOCAL_HUB_KIND, LOCAL_HUB_STATE_KIND, LOCAL_HUB_MATCH_MS,
