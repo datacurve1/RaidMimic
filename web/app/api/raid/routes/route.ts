@@ -3,7 +3,8 @@
 //   ?zones=1                     -> { zones: [{ zone, name, visits: [{ key, night_key, from, to, minutes, peak, raid }] }] }
 //   ?zone=<short>[&nights=a,b]   -> { zone, name, nights: [...], selected, route }   (nights = visit keys; omitted = all)
 //
-// Members-only, the same gate as /api/spectator/*: a signed-in Supabase session, 401 otherwise. raid_track_minutes is
+// Members-only, the same gate as /api/spectator/*: a signed-in session (401) and guild membership (403; signing in is not
+// membership, raidmimic.com signs in any Discord account). raid_track_minutes is
 // service-role only, so the reads use the admin client after that check (web/lib/raidRoutesLoad.ts). Raw frames never
 // leave the server: the answer is the averaged route, one simplified path per night (at most 300 points), the stops,
 // the per-leg timings and clearing, and the spawn points cleared.
@@ -11,6 +12,7 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { isZoneShort } from '@/lib/zoneMap/source';
 import { listZones, zoneRoutes } from '@/lib/raidRoutesLoad';
+import { isGuildMember } from '@/lib/member';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -22,6 +24,7 @@ const KEY = /^\d{1,9}$/;
 export async function GET(req: Request) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return fail(401, 'unauthorized');
+  if (!(await isGuildMember(user.id))) return fail(403, 'members only');
 
   const q = new URL(req.url).searchParams;
   try {
