@@ -28,12 +28,16 @@
 // The raid's path arrives in the feed as `route` and is drawn by RouteLayer3D.ts, which this file
 // only asks to update before each render and to place its kill badges after; absent, nothing of it exists on screen.
 //
+// Figures: given a `figures` source (Mimic's local replay only; the website never passes one, DECISIONS §220), each
+// raider whose race is known and whose model this PC has built is drawn as that EverQuest model by Figures3D.ts, turned
+// by their heading, and their dot is squashed into a class-coloured disc at the feet. Everyone else stays a sphere.
+//
 // Following a raider moves the orbit TARGET and the camera by the same step, so the angle and the zoom the viewer
 // chose are kept. Only the offset between the camera's target and the raider decays (the glide to a newly picked
 // raider); the raider's own movement carries the camera with it, so playback has no lag. See lib/replayFollow.ts.
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
-  AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  AmbientLight, BufferAttribute, BufferGeometry, CircleGeometry, Color, DirectionalLight, DoubleSide, InstancedMesh, Matrix4, Mesh,
   Line, LineBasicMaterial, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PerspectiveCamera, Quaternion,
   RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
@@ -50,8 +54,9 @@ import {
 } from '@/lib/replayCamera';
 import type { RouteFeed } from '@/lib/replayPath';
 import { RouteLayer3D } from './RouteLayer3D';
+import type { FigureLayer, FigureSource } from './Figures3D';
 
-export type Placed3D = { name: string; cls: string | null; hp: number | null; x: number; y: number; z: number };   // server frame
+export type Placed3D = { name: string; cls: string | null; hp: number | null; x: number; y: number; z: number; h?: number | null };   // server frame; h: heading 0-512
 export type PlacedTarget3D = { name: string; n: number; x: number; y: number; z: number; boss?: boolean };
 export type PlacedSpawn3D = { name: string; x: number; y: number; z: number };
 export type Feed3D = {
@@ -85,6 +90,8 @@ type Props = {
   onPanAway: () => void;                    // the viewer panned: they have taken the camera back from a follow
   onKeyDown: (e: React.KeyboardEvent) => void;
   label: string;
+  /** Raiders as their race and gender model (Mimic's local replay only, see Figures3D.ts). Absent: spheres, as on the website. */
+  figures?: FigureSource | null;
 };
 
 const BG = 0x0d1117;
@@ -107,6 +114,8 @@ const ARC_PTS = 18;               // points along one arch
 const ARC_LIFT = 0.3;             // how high an arch peaks, as a share of its length
 const BOSS_SCALE = 3.2;           // a killed boss (or its spawn point) is a big red sphere, × a raider dot
 const EDGE_NDC = 0.94;            // a raider past this (of the -1..1 screen) counts as outside the picture
+const FIG_MIN_H = 0.075;          // a figure is never shorter than this share of the camera distance (~35 px on 500)
+const DISC_R = 0.75;              // a figure's class disc: radius as a share of half its drawn height
 const MIN_ORBIT = 25;
 const MAX_ORBIT = 8000;           // until a mesh says how big the zone is
 
@@ -127,6 +136,7 @@ type Ctx = {
   snap: boolean;                                                       // frame the raid at once on the next draw
   goal: { target: V3; pos: V3 } | null;                                // the glide under way, if any
   w: number; h: number; raf: number; dead: boolean;
+  figs: FigureLayer | null;                                            // loaded only when a figure source is given
   request: () => void; fitTo: (cx: number, cz: number, y: number, span: number) => void;
 };
 
@@ -136,6 +146,7 @@ const tmpQ = new Quaternion();
 const tmpS = new Vector3();
 const tmpC = new Color();
 const bgColor = new Color(BG);
+const WHITE = new Color(1, 1, 1);
 const colorCache = new Map<string, Color>();
 const colorOf = (cls: string | null) => {
   const k = classColor(cls);
@@ -224,7 +235,7 @@ function disposeMesh(c: Ctx, m: Mesh | null) {
   (m.material as MeshLambertMaterial | MeshBasicMaterial).dispose();
 }
 
-export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, onFail, onPick, onPanAway, onKeyDown, label }: Props) {
+export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, onFail, onPick, onPanAway, onKeyDown, label, figures }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<Ctx | null>(null);
   const [status, setStatus] = useState<Status>('idle');
@@ -235,6 +246,8 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
   const pickRef = useRef(onPick);
   const panRef = useRef(onPanAway);
   const floorsRef = useRef(floors);
+  const figuresRef = useRef(figures ?? null);
+  figuresRef.current = figures ?? null;
   readyRef.current = onReady;
   failRef.current = onFail;
   pickRef.current = onPick;
@@ -293,6 +306,17 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
     halo.frustumCulled = false;
     halo.renderOrder = 2;
     scene.add(halo);
+
+    // Under each figure (Mimic's local replay only): a flat class-coloured disc on the ground. Depth-tested, so the body
+    // in front of it hides it; nothing on the website draws one.
+    const discGeo = new CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+    const discMat = new MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false });
+    const discs = new InstancedMesh(discGeo, discMat, MAX_RAIDERS);
+    discs.count = 0;
+    discs.frustumCulled = false;
+    discs.renderOrder = 2;
+    discs.setColorAt(0, WHITE);
+    scene.add(discs);
 
     // Targets: solid red diamonds; a killed boss is a big solid red sphere. Spawn points: big red WIREFRAME spheres,
     // dimmer, so they read as "here is where it spawns", not where the raid fought it.
@@ -358,7 +382,7 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       raiders: [], targets: [], spawns: [], hl: new Set(), route: null, routes: new RouteLayer3D(scene, camera, host), followName: null, kick: false, off: new Vector3(), lastDraw: 0,
       feedZone: null, fitted: 'none', moved: false, hover: null, box: null,
       bounds: null, wallGrid: null, floorGrid: null, snap: false, goal: null,
-      w: 0, h: 0, raf: 0, dead: false,
+      w: 0, h: 0, raf: 0, dead: false, figs: null,
       request: () => {
         if (c.raf || c.dead) return;
         c.raf = requestAnimationFrame(() => { c.raf = 0; draw(); });
@@ -378,6 +402,8 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
     const radiusAt = (p: Vector3) => Math.max(MIN_DOT, camera.position.distanceTo(p) * DOT_PX);
     const lower = (s: string) => s.toLowerCase();
     const picked = (name: string) => c.hl.has(lower(name));
+    // How far above the feet a raider's middle is: the dot's lift, or half a figure's drawn height.
+    const midLift = (name: string) => c.figs?.halfHeight(lower(name)) ?? LIFT;
     const followed = () => {
       const f = c.followName ? lower(c.followName) : null;
       return f ? c.raiders.find(r => lower(r.name) === f) ?? null : null;
@@ -415,7 +441,10 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       for (const p of c.raiders) {
         const pick = picked(p.name);
         if (!pick && p.name !== c.hover) continue;
-        put(`${p.name} · ${classAbbr(p.cls)}${p.hp != null ? ` · ${p.hp}%` : ''}`, pick ? 'pick' : 'hover', p.x, p.y, p.z + LIFT);
+        const note = c.figs?.note(lower(p.name));
+        const half = c.figs?.halfHeight(lower(p.name));   // a figure's tag sits at its head, a dot's just above it
+        put(`${p.name} · ${classAbbr(p.cls)}${p.hp != null ? ` · ${p.hp}%` : ''}${note ? ` · ${note}` : ''}`, pick ? 'pick' : 'hover',
+          p.x, p.y, p.z + (half != null ? half * 2 : LIFT));
       }
       if (c.ma) {
         const m = c.raiders.find(r => lower(r.name) === c.ma);
@@ -509,19 +538,44 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
 
       const any = c.hl.size > 0;
       const n = Math.min(c.raiders.length, MAX_RAIDERS);
-      let halos = 0;
+      // Figures (Mimic's local replay): every raider with a known race and a built model is drawn as that model; its
+      // dot becomes a flat class-coloured disc at the feet, so class colour, picking and dimming still read.
+      const src = figuresRef.current;
+      const figured = c.figs && src
+        ? c.figs.update(src, n < c.raiders.length ? c.raiders.slice(0, n) : c.raiders, {
+          dt, now, dim: nm => any && !c.hl.has(nm), minHeight: v => camera.position.distanceTo(v) * FIG_MIN_H,
+        })
+        : null;
+      if (figured?.animating) c.request();
+      let halos = 0, nd = 0;
       for (let i = 0; i < n; i++) {
         const p = c.raiders[i];
+        const pick = any && picked(p.name);
+        const color = any && !pick ? tmpC.copy(colorOf(p.cls)).lerp(bgColor, 0.7) : colorOf(p.cls);
+        const half = figured?.drawn.has(lower(p.name)) ? c.figs?.halfHeight(lower(p.name)) : null;
+        if (half != null) {
+          // A figure: no sphere; a class-coloured disc on the ground under it, sized to it, hidden where the body is in front.
+          const [X, Y, Z] = serverToThree(p.x, p.y, p.z + 0.2);
+          tmpV.set(X, Y, Z);
+          const r = half * DISC_R * (pick ? 1.45 : p.name === c.hover ? 1.2 : 1);
+          discs.setMatrixAt(nd, tmpM.compose(tmpV, tmpQ, tmpS.set(r, r, r)));
+          discs.setColorAt(nd++, pick ? tmpC.copy(colorOf(p.cls)).lerp(WHITE, 0.35) : color);
+          inst.setMatrixAt(i, tmpM.compose(tmpV, tmpQ, tmpS.set(0, 0, 0)));
+          inst.setColorAt(i, color);
+          continue;
+        }
         const [X, Y, Z] = serverToThree(p.x, p.y, p.z + LIFT);
         tmpV.set(X, Y, Z);
-        const pick = any && picked(p.name);
         const base = radiusAt(tmpV);
         const s = base * (pick ? 1.5 : p.name === c.hover ? 1.3 : 1);
         inst.setMatrixAt(i, tmpM.compose(tmpV, tmpQ, tmpS.set(s, s, s)));
         // Everyone else dims toward the background while anyone is picked.
-        inst.setColorAt(i, any && !pick ? tmpC.copy(colorOf(p.cls)).lerp(bgColor, 0.7) : colorOf(p.cls));
+        inst.setColorAt(i, color);
         if (pick) halo.setMatrixAt(halos++, tmpM.compose(tmpV, tmpQ, tmpS.set(s * 1.9, s * 1.9, s * 1.9)));
       }
+      discs.count = nd;
+      discs.instanceMatrix.needsUpdate = true;
+      if (discs.instanceColor) discs.instanceColor.needsUpdate = true;
       inst.count = n;
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -642,7 +696,7 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       let best: string | null = null;
       let bd = reach * reach;
       for (const p of c.raiders) {
-        const s = project(p.x, p.y, p.z + LIFT);
+        const s = project(p.x, p.y, p.z + midLift(p.name));
         if (!s) continue;
         const q = (s.px - x) ** 2 + (s.py - y) ** 2;
         if (q <= bd) { bd = q; best = p.name; }
@@ -745,6 +799,11 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       disposeMesh(c, c.wall);
       disposeMesh(c, c.floor);
       c.routes.dispose();
+      c.figs?.dispose();
+      c.figs = null;
+      discs.dispose();
+      discGeo.dispose();
+      discMat.dispose();
       inst.dispose();
       halo.dispose();
       tgt.dispose();
@@ -770,6 +829,20 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       for (const t of c.tags) t.remove();
     };
   }, [bridgeRef]);
+
+  // ── the figures, only when a source is given (Mimic's local replay): the glTF loader is fetched then, never on the website
+  const wantFigures = !!figures;
+  useEffect(() => {
+    const c = ctxRef.current;
+    if (!c || !wantFigures || c.figs) return;
+    let off = false;
+    import('./Figures3D')
+      .then(m => { if (off || c.dead || c.figs) return; c.figs = new m.FigureLayer(c.scene, c.request); c.request(); })
+      .catch(() => { /* no figures: the spheres stay */ });
+    return () => { off = true; };
+  }, [wantFigures]);
+  // New looks (a /who or a Build all since the page opened): draw again with them.
+  useEffect(() => { ctxRef.current?.request(); }, [figures]);
 
   // ── the walls, per zone ────────────────────────────────────────────────────
   useEffect(() => {

@@ -29,12 +29,9 @@ module.exports = {
       /[\\/]components[\\/]WpDbLink$/,
       path.join(__dirname, 'stubs', 'WpDbLink.tsx'),
     ));
-    // The replay's 3D view needs a zone mesh the agent does not serve, and would ship three.js. The board is
-    // mounted `bounded.flat` (no 2D/3D switch), so the dynamic import is swapped for a component that renders nothing.
-    config.plugins.push(new webpack.NormalModuleReplacementPlugin(
-      /[\\/]Replay3D$/,
-      path.join(__dirname, 'stubs', 'Replay3D.tsx'),
-    ));
+    // The replay's 3D view is the real one (2026-11-27): My replay draws raiders as their race and gender models in it
+    // (Figures3D.ts). There is no zone mesh here, so it shows the raiders without walls; three.js is fetched only when
+    // the 3D view is first shown, as on the website.
     return config;
   },
 };

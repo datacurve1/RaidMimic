@@ -3571,6 +3571,19 @@ bugs were a missing item from that list.
   `models-clear-cache` are STRICT in `ipcGuard.js` (they download/run the converter and delete files). Windows only.
   Next steps it is built toward: dressing a model from `raid_night_appearance` (race_id, gender, mat[7], tint[7],
   prim_it/sec_it) and drawing raiders in the 3D replay instead of spheres.
+- **My replay: raiders as figures (Mimic beta draft, 2026-11-27, the guild lead: "see about including it in raid-replays
+  instead of dots", then "go, option A"; DECISIONS §663):** the local replay (`web/local/app/replay/LocalReplay.tsx`) opens
+  the shared board in 3D with a figure source; `web/app/spectator/replay/Figures3D.ts` (loaded lazily by `Replay3D.tsx`,
+  only when a source is given) clones one prepared template per race/gender/look with `SkeletonUtils.clone`, sets each at
+  the raider's feet, turns it by the 2D board's heading rule (`headingVec`), and sizes it `max(true size, 7.5% of camera
+  distance)` so a whole raid stays readable. Old models play `p01` standing and `l01` walking while the raider moved in the
+  last 450 ms; new models are posed and cleaned once per template as in the Models window. The raider's sphere becomes a
+  depth-tested class-coloured disc under the figure. Data: the agent's `GET /api/local/track/looks` → `{ set, built,
+  looks:{ name:[race, gender|null] } }` and `/api/local/track/model/<old|new>/<race><m|f>.glb` (path built from the
+  matched id only); looks come from /who (`whoData`), Quarmy exports (Race and Gender columns) and Zeal's `target_gender`
+  for a raider this PC targets, kept in `local/looks.json` (5,000 max, never uploaded). Mimic passes the models folder
+  and the Models window's "My replay shows" pick to the agent as `WOLFPACK_MODELS_DIR` / `WOLFPACK_MODELS_PREFS`.
+  `models-prefs-set` and `models-build-all` are STRICT. The website passes no source and keeps its spheres (§220).
 
 - **Weave timer: when to press a monk's bandolier weave (Mimic beta draft, 2026-11-07, the guild lead: "A on HUD but slim ... on the
   right side of the HUD circle where Mana or Stamina would be ... then also add it to the box HUD ... a canvas element can also

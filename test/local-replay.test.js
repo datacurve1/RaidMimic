@@ -156,10 +156,12 @@ describe('GET /api/local/track/map — the Brewall files this PC already reads, 
 describe('the page — ReplayBoard in bounded mode, pointed at the agent', () => {
   const page = stripJs(read('web/local/app/replay/LocalReplay.tsx'));
 
-  it('mounts the website\'s own board, bounded and flat, with the raid timeline on top', () => {
+  it('mounts the website\'s own board, bounded, with figures and the raid timeline on top', () => {
     expect(page).toMatch(/import ReplayBoard, \{ type BoundedReplay \} from '@\/app\/spectator\/replay\/ReplayBoard'/);
     expect(page).toMatch(/<ReplayBoard key=\{.+?\} bounded=\{bounded\} timeline \/>/);
-    expect(page).toMatch(/flat: true/);
+    // 2026-11-27: 3D with raiders as figures (test/local-replay-figures.test.js); no longer flat.
+    expect(page).not.toMatch(/flat: true/);
+    expect(page).toMatch(/figures, start3d: !!figures/);
   });
   it('every route the board reads is the agent\'s (same origin, /api/local/track/*), never the website\'s', () => {
     expect(page).toMatch(/const API = '\/api\/local\/track'/);
@@ -173,13 +175,15 @@ describe('the page — ReplayBoard in bounded mode, pointed at the agent', () =>
     expect(page).toMatch(/sessions: \[\]/);
     expect(page).toMatch(/last: new Date\(s\.to - MINUTE_MS\)\.toISOString\(\)/);
   });
-  it('the board has a flat switch that hides 2D/3D, and the local build swaps the 3D view for a stub (no three.js shipped)', () => {
+  it('the board keeps its flat switch, and the local build ships the real 3D view (three.js, the website\'s version)', () => {
     const board = stripJs(read('web/app/spectator/replay/ReplayBoard.tsx'));
     expect(board).toMatch(/flat\?: boolean/);
     expect(board).toMatch(/\{!bounded\?\.flat && \(\s*<div className="ml-auto flex gap-1\.5" role="group" aria-label="Dimensions">/);
     const cfg = stripJs(read('web/local/next.config.js'));
-    expect(cfg).toMatch(/NormalModuleReplacementPlugin\(\s*\/\[\\\\\/\]Replay3D\$\/,\s*path\.join\(__dirname, 'stubs', 'Replay3D\.tsx'\)/);
-    expect(stripJs(read('web/local/package.json'))).not.toMatch(/"three"/);
+    expect(cfg).not.toMatch(/stubs', 'Replay3D\.tsx'/);
+    expect(fs.existsSync(path.join(ROOT, 'web/local/stubs/Replay3D.tsx'))).toBe(false);
+    const three = (rel) => JSON.parse(read(rel)).dependencies.three;
+    expect(three('web/local/package.json')).toBe(three('web/package.json'));
   });
   it('the page has a title and a description', () => {
     const p = read('web/local/app/replay/page.tsx');

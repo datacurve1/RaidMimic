@@ -4646,6 +4646,12 @@ async function launchAgent() {
   env.WOLFPACK_SOUNDS_DIR = SOUNDS_SHIPPED_DIR();
   env.WOLFPACK_SOUNDS_USER_DIR = SOUNDS_USER_DIR();
   env.WOLFPACK_LOCAL_SITE_DIR = LOCAL_SITE_DIR();
+  // The Models window's converted models and its "My replay shows" pick, so My replay can draw raiders as figures.
+  try {
+    const mp = require('./modelLibrary').modelPaths(app.getPath('userData'));
+    env.WOLFPACK_MODELS_DIR = mp.exportsDir;
+    env.WOLFPACK_MODELS_PREFS = mp.prefsFile;
+  } catch (e) { void e; }
   // Plural, path-delimited. The agent prefers this over its own watched-log
   // inference, which cannot see a folder that has never produced a log.
   if (knownDirs && knownDirs.length) env.WOLFPACK_EQ_DIRS = knownDirs.join(path.delimiter);
@@ -15674,6 +15680,12 @@ ipcMain.handle('models-load', (e, req) => _models().load(req || {}, (text) => {
   try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
 }));
 ipcMain.handle('models-clear-cache', () => _models().clearCache());
+// My replay's look (old / new) and "Build all" for it. Set and build are STRICT in ipcGuard.js.
+ipcMain.handle('models-prefs-get', () => _models().getPrefs());
+ipcMain.handle('models-prefs-set', (_e, p) => _models().setPrefs(p || {}));
+ipcMain.handle('models-build-all', (e, set) => _models().buildAll(set, (text) => {
+  try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
+}));
 ipcMain.handle('open-party-card', () => { showDashboardTab('party'); return true; });   // 🐺 Raid Mimic party (Settings' button)
 // 🐺 "Share with my in-game group and raid" in Settings: read and set through the agent, the same setting as the tray and the card.
 ipcMain.handle('party-share-get', async () => { const r = await _agentCall('GET', '/api/party'); return { ok: !!(r && r.ok), on: !!(r && r.share) }; });

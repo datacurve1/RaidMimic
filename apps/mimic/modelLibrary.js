@@ -208,7 +208,42 @@ function createModelLibrary({ dataDir, eqDirCandidates, log }) {
     try { fs.rmSync(exportsDir, { recursive: true, force: true }); return true; } catch { return false; }
   }
 
-  return { status, load, clearCache };
+  // Which look My replay draws raiders in ('old' or 'new'). Kept in <models>/prefs.json, which the agent reads
+  // (WOLFPACK_MODELS_PREFS) when the replay asks for looks.
+  const prefsFile = path.join(root, 'prefs.json');
+  function getPrefs() {
+    try { const j = JSON.parse(fs.readFileSync(prefsFile, 'utf8')); return { replay: j && j.replay === 'new' ? 'new' : 'old' }; } catch { return { replay: 'old' }; }
+  }
+  function setPrefs(p) {
+    const next = { replay: p && p.replay === 'new' ? 'new' : 'old' };
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(prefsFile, JSON.stringify(next));
+    return next;
+  }
+
+  // Build every race and gender in one look, so the replay has a body for everyone. -> { ok, built, failed: [] }
+  async function buildAll(set, onProgress) {
+    const progress = typeof onProgress === 'function' ? onProgress : () => {};
+    const s = set === 'new' ? 'new' : 'old';
+    let built = 0;
+    const failed = [];
+    for (const r of RACES) {
+      for (const g of ['male', 'female']) {
+        progress('Building ' + r.name + ' ' + g + ' (' + (built + failed.length + 1) + ' of ' + RACES.length * 2 + ')…');
+        const out = await load({ race: r.id, gender: g, set: s }, progress);
+        if (out.ok) built++; else failed.push(r.name + ' ' + g + ': ' + out.error);
+      }
+    }
+    return { ok: failed.length === 0, built, failed };
+  }
+
+  return { status, load, clearCache, getPrefs, setPrefs, buildAll, exportsDir, prefsFile };
 }
 
-module.exports = { createModelLibrary, RACES, LANTERN, _source: source };
+// The folders a library made for this data folder uses, without making one (main.js hands them to the agent at spawn).
+function modelPaths(dataDir) {
+  const root = path.join(dataDir, 'models');
+  return { exportsDir: path.join(root, 'lantern-' + LANTERN.version, 'Exports'), prefsFile: path.join(root, 'prefs.json') };
+}
+
+module.exports = { createModelLibrary, modelPaths, RACES, LANTERN, _source: source };

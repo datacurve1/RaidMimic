@@ -8324,10 +8324,21 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
 - Test: `test/raidmimic-relay.test.js` (53 tests incl. a real-socket end to end). `test.yml` now runs `npm ci --prefix apps/raidmimic-relay`.
 - Not done: the Mimic client (overlay + the Settings card to create/join a party), the Railway project, applying the migration,
   the `beta`-branch copy of `test.yml` (the workflow must exist on the branch it runs on).
-### 🧾 2026-11-27 — Models window: every race and gender, old and new looks (Mimic beta draft, branch `claude/model-viewer`, not pushed)
+### 🧾 2026-11-27 — Models window: every race and gender, old and new looks (Mimic beta)
 - `apps/mimic/models.html` + `apps/mimic/modelLibrary.js`: pick race, gender and Old/New; the model is built on this PC from the
   player's own EQ folder by LanternExtractor (downloaded once, checksum-pinned) and drawn with vendored three.js 0.169.0. Tray
   Open › "🧍 Models" and the dashboard's 🧍 Models button. Entry in `HOW-ITS-BUILT.md` (Mimic features › Shell).
 - Old models play their own animations; the new ones have none in their archives, so the arms are posed down.
 - Not done: dressing a model in a raider's gear (`raid_night_appearance`), raiders as models in the 3D replay, zone and mob models,
   a Linux/Deck converter. Agent 4.0.118 carries the dashboard button.
+### 🧾 2026-11-27 — My replay: raiders as their race and gender in 3D (Mimic beta)
+- The local replay ("My replay", On this PC) now opens in 3D and draws each raider whose race this PC knows as that EverQuest
+  model, turned by their heading, on a small class-coloured disc; old models walk while the raider moves. Unknown gender:
+  drawn male, "gender unknown" in the hover tag (option A, DECISIONS §663). Unknown race or unbuilt model: the usual dot.
+- Agent 4.0.119: `GET /api/local/track/looks` and `/api/local/track/model/<old|new>/<race><m|f>.glb`; race and gender learned
+  from /who, Quarmy exports and Zeal's target look, kept in `local/looks.json`.
+- Models window: "My replay shows raiders as Old / New" and "Build all 28". `web/local` drops its Replay3D stub and ships
+  three.js 0.169.0 (the website's version). The website is unchanged: it never passes figures (§220).
+- Checked in Electron on a copy of a recorded Plane of Earth A raid (49 raiders), old and new looks, paused and playing.
+- Not done: zone walls in the local 3D view (no mesh on the agent), gear and dyes, per-race old/new picks, mob models.
+  Test: `test/local-replay-figures.test.js`.

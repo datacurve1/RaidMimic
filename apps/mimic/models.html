@@ -25,6 +25,8 @@
   #races button{background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 4px;border-radius:5px;font:inherit;cursor:pointer;text-align:left}
   #races button[aria-pressed="true"]{border-color:var(--wp-accent);color:var(--wp-accent)}
   #races button:disabled{opacity:.4;cursor:default}
+  .wide{width:100%;margin-top:6px;background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 4px;border-radius:5px;font:inherit;cursor:pointer}
+  .wide:disabled{opacity:.5;cursor:default}
   select{width:100%;background:var(--wp-panel);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:5px;padding:4px;font:inherit}
   #status{color:var(--wp-dim);font-size:11px;line-height:1.5;min-height:2.6em}
   #status.err{color:var(--wp-red)}
@@ -60,6 +62,14 @@
     <div id="animRow">
       <div class="lbl">Animation</div>
       <select id="anim"></select>
+    </div>
+    <div>
+      <div class="lbl">My replay shows raiders as</div>
+      <div class="seg" id="replaySeg">
+        <button type="button" data-replay="old" aria-pressed="true">Old</button>
+        <button type="button" data-replay="new" aria-pressed="false">New</button>
+      </div>
+      <button type="button" id="buildAll" class="wide">Build all 28 for My replay</button>
     </div>
     <div id="status">loading…</div>
     <div class="foot">
@@ -259,7 +269,34 @@ $('anim').addEventListener('change', (e) => play(e.target.value));
 $('rebuild').addEventListener('click', async () => { if (api.modelsClearCache) await api.modelsClearCache(); show(); });
 if (api.onModelsProgress) api.onModelsProgress((text) => setStatus(text));
 
+// My replay (On this PC) draws each raider as their race and gender in the look picked here. The agent reads the pick
+// from the models folder; "Build all" converts every race and gender in that look, so nobody is left a dot.
+let replaySet = 'old';
+$('replaySeg').addEventListener('click', async (e) => {
+  const v = e.target.dataset && e.target.dataset.replay;
+  if (!v || !api.modelsPrefsSet) return;
+  const p = await api.modelsPrefsSet({ replay: v });
+  replaySet = (p && p.replay) || v;
+  pressed('replaySeg', 'replay', replaySet);
+  setStatus('My replay now shows the ' + replaySet + ' look. Reload the replay to see it.');
+});
+$('buildAll').addEventListener('click', async () => {
+  if (!api.modelsBuildAll) return;
+  const btn = $('buildAll');
+  btn.disabled = true;
+  try {
+    const r = await api.modelsBuildAll(replaySet);
+    setStatus(r && r.ok ? 'All ' + r.built + ' ' + replaySet + ' models are built. My replay can draw everyone.'
+      : 'Built ' + ((r && r.built) || 0) + '. Not built: ' + ((r && r.failed) || []).join('; '), !(r && r.ok));
+  } finally { btn.disabled = false; }
+});
+
 (async () => {
+  try {
+    const p = api.modelsPrefsGet ? await api.modelsPrefsGet() : null;
+    replaySet = (p && p.replay) || 'old';
+    pressed('replaySeg', 'replay', replaySet);
+  } catch { /* the pick stays Old; the window still works */ }
   const st = api.modelsStatus ? await api.modelsStatus() : null;
   if (!st) { setStatus('Open this window from Mimic.', true); return; }
   if (!st.supported) { setStatus('Models work on Windows only for now.', true); return; }
