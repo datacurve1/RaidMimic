@@ -13,12 +13,14 @@
 // position in memory (flat compute, metered egress), so the page asks the bot directly and this route is
 // called once per viewer per ~two hours.
 //
-// Members only, the same gate as /api/spectator/positions: a signed-in Supabase session (sign-in itself is
-// the guild and role gate: app/auth/callback). The ticket's `sub` is the user id; the bot never needs more.
+// Members only, the same gate as /api/spectator/positions: a signed-in session AND guild membership
+// (isGuildMember). Signing in is not membership: raidmimic.com signs in any Discord account. The bot checks only
+// the ticket's signature, so this is the one place membership is checked. The ticket's `sub` is the user id.
 // Nothing is stored. Never cached: the token is a bearer.
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { signScreenTicket } from '@/lib/screenTicket';
+import { isGuildMember } from '@/lib/member';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +42,7 @@ function liveUrlFromEnv(): string | null {
 export async function GET() {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return fail(401, 'unauthorized');
+  if (!(await isGuildMember(user.id))) return fail(403, 'members only');
 
   const liveUrl = liveUrlFromEnv();
   const ticket = liveUrl ? signScreenTicket(user.id) : null;

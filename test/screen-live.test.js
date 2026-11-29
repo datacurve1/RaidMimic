@@ -38,10 +38,11 @@ const screenLive = require('../utils/screenLive.js');
 const rt = require('../utils/raidTrack.js');
 
 // ── What the route modules import through the web alias ─────────────────────
-const st = { user: null };
+const st = { user: null, member: true };
 vi.mock('@/lib/supabase-server', () => ({
   supabaseServer: () => ({ auth: { getUser: async () => ({ data: { user: st.user } }) } }),
 }));
+vi.mock('@/lib/member', () => ({ isGuildMember: async (id) => !!id && st.member }));
 vi.mock('@/lib/screenTicket', async () => await import('../web/lib/screenTicket.ts'));
 vi.mock('@/lib/raidScreen', async () => await import('../web/lib/raidScreen.ts'));
 vi.mock('@/lib/spectator', async () => await import('../web/lib/spectator.ts'));
@@ -178,7 +179,16 @@ describe('minting', () => {
 
 describe('GET /api/screen/ticket', () => {
   const route = async () => (await import('../web/app/api/screen/ticket/route.ts')).GET;
-  beforeEach(() => { st.user = null; });
+  beforeEach(() => { st.user = null; st.member = true; });
+
+  it('signed in but not a guild member (an open raidmimic.com sign-in) is a 403, with nothing minted', async () => {
+    process.env.SCREEN_TOKEN_SECRET = SECRET;
+    process.env.SCREEN_LIVE_URL = 'https://bot.example.test/api/screen/live';
+    st.user = { id: 'user-2' }; st.member = false;
+    const res = await (await route())();
+    expect(res.status).toBe(403);
+    expect(JSON.stringify(await res.json())).not.toMatch(/v1\./);
+  });
 
   it('is for signed-in members: no session is a 401, with nothing minted', async () => {
     process.env.SCREEN_TOKEN_SECRET = SECRET;

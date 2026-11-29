@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { isCharacterName, isSection } from '@/lib/guildMedia';
 import { loadMedia, mediaInfo } from '@/lib/guildMediaLoad';
+import { isGuildMember } from '@/lib/member';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,8 @@ const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { s
 export async function GET(req: Request) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return bad('sign in first', 401);
+  // Signing in is not membership (raidmimic.com signs in any Discord account), and the reads below use the service key.
+  if (!(await isGuildMember(user.id))) return bad('members only', 403);
 
   const u = new URL(req.url);
   const cache = { headers: { 'Cache-Control': 'private, max-age=1800' } };
