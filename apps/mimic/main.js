@@ -6805,6 +6805,36 @@ function openResources() {
   });
 }
 
+// Models — every playable race and gender in the old and new looks (modelLibrary.js builds them on this PC from
+// the player's own EQ folder; models.html draws them). A plain window like Resource use, not an overlay.
+let modelsWindow = null;
+let _modelLib = null;
+function _models() {
+  if (!_modelLib) {
+    _modelLib = require('./modelLibrary').createModelLibrary({
+      dataDir: app.getPath('userData'),
+      eqDirCandidates: () => {
+        const cfg = loadConfig();
+        const paths = Array.isArray(cfg && cfg.eqPaths) ? cfg.eqPaths : (cfg && cfg.eqPath ? [cfg.eqPath] : []);
+        return paths.concat([detectEqDir()]);
+      },
+      log: (m) => console.log(m),
+    });
+  }
+  return _modelLib;
+}
+function openModels() {
+  if (_live(modelsWindow)) { modelsWindow.focus(); return; }
+  modelsWindow = new BrowserWindow({
+    width: 980, height: 720, title: 'Mimic — Models', backgroundColor: '#0e1116',
+    skipTaskbar: true,
+    webPreferences: _wpPrefs('Models'),
+  });
+  modelsWindow.setMenu(null);
+  modelsWindow.loadFile('models.html');
+  modelsWindow.on('closed', () => { modelsWindow = null; });
+}
+
 // Feedback — its own window as of 2026-10-15 (the guild lead picked it over the in-page card).
 // The dashboard form was wiped whenever Mimic reloaded the dashboard window (agent restart or
 // hot-swap -> navigateToDashboard, port drift, the self-heal reload), so a half-typed report was
@@ -11749,6 +11779,7 @@ function buildTrayMenu() {
     { label: 'Show agent log…', click: () => shell.openPath(AGENT_LOG()) },
     { label: 'UI Studio — rescale EQ UI for a new resolution', click: () => openUiStudio() },
     { label: 'Resource use — what Mimic costs this machine', click: () => openResources() },
+    { label: '🧍 Models — every race, old and new looks', click: () => openModels() },
   ];
 
   // Help › — the walkthrough, feedback, and the agent restart.
@@ -15636,6 +15667,13 @@ ipcMain.handle('open-settings', (_e, section) => { openSettings(section); return
 // Dashboard ⏻ Quit — the tray's Quit, same internals (tray ↔ dashboard parity).
 ipcMain.handle('quit-app', () => { setImmediate(_quitMimic); return true; });
 ipcMain.handle('open-resources', () => { openResources(); return true; });
+// Models window (dashboard's 🧍 Models button and the tray item). load/clear are STRICT in ipcGuard.js.
+ipcMain.handle('open-models', () => { openModels(); return true; });
+ipcMain.handle('models-status', () => _models().status());
+ipcMain.handle('models-load', (e, req) => _models().load(req || {}, (text) => {
+  try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
+}));
+ipcMain.handle('models-clear-cache', () => _models().clearCache());
 ipcMain.handle('open-party-card', () => { showDashboardTab('party'); return true; });   // 🐺 Raid Mimic party (Settings' button)
 // 🐺 "Share with my in-game group and raid" in Settings: read and set through the agent, the same setting as the tray and the card.
 ipcMain.handle('party-share-get', async () => { const r = await _agentCall('GET', '/api/party'); return { ok: !!(r && r.ok), on: !!(r && r.share) }; });

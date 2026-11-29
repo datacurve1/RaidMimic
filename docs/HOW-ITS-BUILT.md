@@ -3559,6 +3559,19 @@ parity checklist in `CLAUDE.md` (✕ hide, ✥ move + context menu,
 hover-interact handshake, dashboard toggle row, visibility fn) — most beta
 bugs were a missing item from that list.
 
+- **Models window: every race and gender, old and new looks (Mimic beta draft, 2026-11-27, the guild lead: "theres a concept
+  of 'old models' versus 'new models' and people have preference between them. can we make a viewer in mimic"):**
+  `apps/mimic/models.html` (three.js 0.169.0 vendored in `apps/mimic/vendor/three/`, the website's version) draws a race +
+  gender + Old/New pick; `apps/mimic/modelLibrary.js` builds the models ON THIS PC from the player's own EQ folder with
+  LanternExtractor (MIT, downloaded on first use and refused unless its SHA-256 matches; not bundled) into
+  `<userData>/models/`, so no client art is in the repo or the installer (§220). Old models come from `global_chr`
+  (`global4_chr` Iksar, `global7_chr` Vah Shir) and play their own animations (`p01` standing by default); the new
+  per-race `global<rr><m|f>_chr` archives carry no animations, so the page swings the upper arms down from the T-pose.
+  Doors: tray Open › "🧍 Models" and the dashboard's 🧍 Models button (`window.mimic.openModels`). `models-load` and
+  `models-clear-cache` are STRICT in `ipcGuard.js` (they download/run the converter and delete files). Windows only.
+  Next steps it is built toward: dressing a model from `raid_night_appearance` (race_id, gender, mat[7], tint[7],
+  prim_it/sec_it) and drawing raiders in the 3D replay instead of spheres.
+
 - **Weave timer: when to press a monk's bandolier weave (Mimic beta draft, 2026-11-07, the guild lead: "A on HUD but slim ... on the
   right side of the HUD circle where Mana or Stamina would be ... then also add it to the box HUD ... a canvas element can also
   exist as Weaving timer ... it needs to be local so that it's as close to real time as possible"):** Mimic only DISPLAYS timing;

@@ -20,6 +20,8 @@ const STRICT_CHANNELS = new Set([
   'ui-studio-write-pages', 'ui-studio-defer-save', 'ui-studio-layout-save', 'ui-studio-layout-delete',
   'ui-studio-layout-import', 'ui-studio-restore', 'ui-restore-plan', 'ui-restore-parts', 'ui-pack-install',
   'canvas-save', 'canvas-groups-save', 'dock-layout-save', 'dock-layout-delete', 'overlay-setup-import',
+  // Models window: loading a model can download and run the model converter; clearing deletes converted files.
+  'models-load', 'models-clear-cache',
 ]);
 
 // Pure: is a frame at `url` allowed to call `channel`?

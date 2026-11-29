@@ -21538,6 +21538,9 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
     <button id="wpResourcesBtn" type="button"
        style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit"
        title="How much CPU and memory Mimic is using on this computer right now (measured here only, never uploaded)">📊 Resources</button>
+    <button id="wpModelsBtn" type="button"
+       style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit"
+       title="Every race and gender in the old and new looks, built from your own EverQuest folder on this PC">🧍 Models</button>
     <button id="wpGear" class="wp-gear" title="Customize panels — show or hide sections (per page)">⚙ Panels</button>
   </span>
 </div>
@@ -31836,6 +31839,14 @@ if (_wpResourcesBtn && window.mimic && window.mimic.openResources) {
   _wpResourcesBtn.style.display = '';
   _wpResourcesBtn.addEventListener('click', function(){
     try { window.mimic.openResources(); } catch (e) { void e; }
+  });
+}
+// 🧍 Models: the tray's Models item (tray ↔ dashboard parity). Mimic-only, hidden in a plain browser tab like Resources.
+var _wpModelsBtn = document.getElementById('wpModelsBtn');
+if (_wpModelsBtn && window.mimic && window.mimic.openModels) {
+  _wpModelsBtn.style.display = '';
+  _wpModelsBtn.addEventListener('click', function(){
+    try { window.mimic.openModels(); } catch (e) { void e; }
   });
 }
 

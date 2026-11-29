@@ -1,0 +1,214 @@
+'use strict';
+// Character models for the Models window: the 14 playable races x 2 genders, in the game's "old" (classic) and
+// "new" (Luclin) looks, built on THIS PC from the player's own EverQuest folder.
+//
+// Nothing here ships game art. The project keeps client art out of the repo and the website (DECISIONS §220);
+// the models are converted from the .s3d archives already in the player's EQ folder, by LanternExtractor (MIT,
+// github.com/LanternEQ/LanternExtractor), into glTF files cached under Mimic's own data folder. Nothing is uploaded.
+//
+// LanternExtractor is not bundled (35 MB). It is downloaded the first time someone opens a model, from its GitHub
+// release, and refused unless the zip matches the pinned SHA-256 below. Windows only for now: the release has a
+// Linux build too, but the Deck channel has not been tried.
+//
+// Known gaps (first version):
+//   - the new models come out of the archives with no animations (their idle/walk data is not in the per-race
+//     archives), so the window poses their arms instead; the old models carry their own animations;
+//   - Vah Shir did not exist before Luclin, so their "old" model is the first Vah Shir model (global7_chr).
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const https = require('https');
+const { execFile } = require('child_process');
+
+const LANTERN = {
+  version: '0.1.7',
+  url: 'https://github.com/LanternEQ/LanternExtractor/releases/download/0.1.7/LanternExtractor-0.1.7.win-x64.zip',
+  sha256: '9d9d558a9bb7f58b2ad7ddee6c27ff01ccd80bcf73687c30a5f1b8149a508f0c',
+};
+
+// Race ids are the game's own (the Quarmy export's Race column uses them too).
+const RACES = [
+  { id: 1, name: 'Human', code: 'hu' },
+  { id: 2, name: 'Barbarian', code: 'ba' },
+  { id: 3, name: 'Erudite', code: 'er' },
+  { id: 4, name: 'Wood Elf', code: 'el' },
+  { id: 5, name: 'High Elf', code: 'hi' },
+  { id: 6, name: 'Dark Elf', code: 'da' },
+  { id: 7, name: 'Half Elf', code: 'ha' },
+  { id: 8, name: 'Dwarf', code: 'dw' },
+  { id: 9, name: 'Troll', code: 'tr' },
+  { id: 10, name: 'Ogre', code: 'og' },
+  { id: 11, name: 'Halfling', code: 'ho' },
+  { id: 12, name: 'Gnome', code: 'gn' },
+  { id: 128, name: 'Iksar', code: 'ik' },
+  { id: 130, name: 'Vah Shir', code: 'ke' },
+];
+
+// Which archive holds a model, and where LanternExtractor writes it (Exports/<archive minus _chr>/Characters/<model>.glb).
+function source(code, gender, set) {
+  const model = code + (gender === 'female' ? 'f' : 'm');
+  let archive;
+  if (set === 'new') archive = 'global' + model + '_chr';
+  else archive = code === 'ik' ? 'global4_chr' : code === 'ke' ? 'global7_chr' : 'global_chr';
+  return { model, archive, folder: archive.replace(/_chr$/, '') };
+}
+
+function createModelLibrary({ dataDir, eqDirCandidates, log }) {
+  const say = typeof log === 'function' ? log : () => {};
+  const root = path.join(dataDir, 'models');
+  const lanternDir = path.join(root, 'lantern-' + LANTERN.version);
+  const lanternExe = path.join(lanternDir, 'LanternExtractor.exe');
+  const exportsDir = path.join(lanternDir, 'Exports');
+  let lanternReady = null;      // one download at a time
+  const running = new Map();    // archive -> Promise, so a second ask for the same archive waits on the first
+  let queue = Promise.resolve(); // LanternExtractor runs one at a time: every run writes log.txt in its folder
+
+  function eqDir() {
+    const list = (typeof eqDirCandidates === 'function' ? eqDirCandidates() : []) || [];
+    for (const d of list) {
+      try { if (d && fs.existsSync(path.join(d, 'global_chr.s3d'))) return d; } catch { /* next */ }
+    }
+    return null;
+  }
+
+  function status() {
+    const dir = eqDir();
+    return {
+      supported: process.platform === 'win32',
+      eqDir: dir,
+      lanternInstalled: fs.existsSync(lanternExe),
+      races: RACES.map((r) => ({
+        id: r.id, name: r.name,
+        old: ['male', 'female'].map((g) => available(dir, r.code, g, 'old')),
+        new: ['male', 'female'].map((g) => available(dir, r.code, g, 'new')),
+      })),
+    };
+  }
+
+  function available(dir, code, gender, set) {
+    if (!dir) return false;
+    try { return fs.existsSync(path.join(dir, source(code, gender, set).archive + '.s3d')); } catch { return false; }
+  }
+
+  function download(url, dest, redirects = 0) {
+    return new Promise((resolve, reject) => {
+      if (redirects > 5) return reject(new Error('too many redirects'));
+      https.get(url, { headers: { 'User-Agent': 'RaidMimic' } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          return resolve(download(res.headers.location, dest, redirects + 1));
+        }
+        if (res.statusCode !== 200) { res.resume(); return reject(new Error('download failed: HTTP ' + res.statusCode)); }
+        const out = fs.createWriteStream(dest);
+        res.pipe(out);
+        out.on('finish', () => out.close(resolve));
+        out.on('error', reject);
+      }).on('error', reject);
+    });
+  }
+
+  function run(file, args, opts) {
+    return new Promise((resolve, reject) => {
+      execFile(file, args, Object.assign({ windowsHide: true, timeout: 180000 }, opts), (err, stdout, stderr) => {
+        if (err) { err.output = String(stdout || '') + String(stderr || ''); return reject(err); }
+        resolve(String(stdout || ''));
+      });
+    });
+  }
+
+  function writeSettings(dir) {
+    // Only the lines that differ from LanternExtractor's defaults matter: glTF, one .glb per model, animations on.
+    const lines = [
+      'EverQuestDirectory = ' + dir.replace(/\\/g, '/'),
+      'RawS3DExtract = false',
+      'ModelExportFormat = 2',
+      'ExportZoneMeshGroups = false',
+      'ExportHiddenGeometry = false',
+      'ExportCharacterToSingleFolder = true',
+      'ExportEquipmentToSingleFolder = true',
+      'ExportSoundsToSingleFolder = true',
+      'ExportAllAnimationFrames = true',
+      'ExportZoneWithObjects = false',
+      'ExportGltfVertexColors = false',
+      'ExportGltfInGlbFormat = true',
+      'ClientDataToCopy = ',
+      'CopyMusic = false',
+      'LoggerVerbosity = 2',
+    ];
+    fs.writeFileSync(path.join(lanternDir, 'settings.txt'), lines.join('\r\n') + '\r\n');
+  }
+
+  async function ensureLantern(progress) {
+    if (fs.existsSync(lanternExe)) return;
+    if (!lanternReady) {
+      lanternReady = (async () => {
+        fs.mkdirSync(lanternDir, { recursive: true });
+        const zip = path.join(root, 'lantern-' + LANTERN.version + '.zip');
+        progress('Downloading the model converter (30 MB, once)…');
+        await download(LANTERN.url, zip);
+        const got = crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex');
+        if (got !== LANTERN.sha256) {
+          try { fs.unlinkSync(zip); } catch { /* gone */ }
+          throw new Error('the model converter download did not match its checksum, so it was not used');
+        }
+        progress('Unpacking the model converter…');
+        await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          'Expand-Archive -LiteralPath $env:WP_ZIP -DestinationPath $env:WP_OUT -Force'],
+        { env: Object.assign({}, process.env, { WP_ZIP: zip, WP_OUT: lanternDir }) });
+        try { fs.unlinkSync(zip); } catch { /* fine */ }
+        if (!fs.existsSync(lanternExe)) throw new Error('the model converter did not unpack');
+        say('[models] LanternExtractor ' + LANTERN.version + ' installed');
+      })().finally(() => { lanternReady = null; });
+    }
+    await lanternReady;
+  }
+
+  async function ensureArchive(dir, archive, progress) {
+    if (running.has(archive)) return running.get(archive);
+    const p = queue.then(async () => {
+      progress('Building models from your EverQuest folder (' + archive + ')…');
+      writeSettings(dir);
+      await run(lanternExe, [archive], { cwd: lanternDir });
+      say('[models] converted ' + archive);
+    }).finally(() => running.delete(archive));
+    queue = p.catch(() => {});
+    running.set(archive, p);
+    return p;
+  }
+
+  // -> { ok, glb: Buffer, set, model } or { ok: false, error }
+  async function load({ race, gender, set }, onProgress) {
+    const progress = typeof onProgress === 'function' ? onProgress : () => {};
+    if (process.platform !== 'win32') return { ok: false, error: 'Models work on Windows only for now.' };
+    const r = RACES.find((x) => x.id === Number(race));
+    if (!r) return { ok: false, error: 'unknown race' };
+    const g = gender === 'female' ? 'female' : 'male';
+    const s = set === 'new' ? 'new' : 'old';
+    const dir = eqDir();
+    if (!dir) return { ok: false, error: 'No EverQuest folder with model files was found. Set it in Settings.' };
+    const src = source(r.code, g, s);
+    if (!fs.existsSync(path.join(dir, src.archive + '.s3d'))) return { ok: false, error: src.archive + '.s3d is not in your EverQuest folder.' };
+    const file = path.join(exportsDir, src.folder, 'Characters', src.model + '.glb');
+    try {
+      if (!fs.existsSync(file)) {
+        await ensureLantern(progress);
+        await ensureArchive(dir, src.archive, progress);
+      }
+      if (!fs.existsSync(file)) return { ok: false, error: 'The converter ran but made no ' + src.model + ' model.' };
+      return { ok: true, glb: fs.readFileSync(file), set: s, model: src.model };
+    } catch (e) {
+      say('[models] ' + (e && e.message) + (e && e.output ? ' :: ' + String(e.output).slice(0, 400) : ''));
+      return { ok: false, error: (e && e.message) || 'conversion failed' };
+    }
+  }
+
+  // Delete the converted models (not the converter), so the next open rebuilds them from the EQ folder.
+  function clearCache() {
+    try { fs.rmSync(exportsDir, { recursive: true, force: true }); return true; } catch { return false; }
+  }
+
+  return { status, load, clearCache };
+}
+
+module.exports = { createModelLibrary, RACES, LANTERN, _source: source };
