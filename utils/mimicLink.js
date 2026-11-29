@@ -116,6 +116,15 @@ const _routeIn = (list, method, url) => {
   const path = String(url || '').split(/[?#]/)[0];
   return list.some(([m, p]) => m === method && p === path);
 };
+// The raid-pipe/1 routes (docs/DESIGN-raid-pipe-v1.md) are for MEMBER sessions of the home guild only. They are in no
+// guest or hub list, so a guest is refused by the guest gate; a hub or player session is refused by name below
+// (`pipe_scope`) instead of the generic hub answer, so a third-party client can tell which rule it hit.
+// TODO(GUILD_RLS): open these to hub sessions once encounters/contributions/encounter_players are guild-scoped for hub data.
+const PIPE_ROUTES = [
+  ['POST', '/api/agent/pipe/v1/fights'],
+  ['GET',  '/api/agent/pipe/v1/fights'],
+];
+function pipeRouteMatch(method, url) { return _routeIn(PIPE_ROUTES, method, url); }
 function hubRouteAllowed(method, url)     { return _routeIn(PAID_HUB_ROUTES, method, url); }   // any hub route at all
 function hubFreeRouteAllowed(method, url) { return _routeIn(FREE_ROUTES, method, url); }
 // Paid = the session's guild is on the managed plan. Everything else (commons, self_hosted, a player with no guild) is free.
@@ -869,6 +878,12 @@ async function requireAgentAuth(req, res) {
       _guestRefusedLogged.add(key);
       console.log(line);
     };
+    if (pipeRouteMatch(req.method, req.url)) {
+      logOnce(`${who}|${path}`, `[hub] ${label} refused ${req.method} ${path} (the pipe routes serve home-guild members only)`);
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'pipe_scope' }));
+      return null;
+    }
     if (!hubRouteAllowed(req.method, req.url)) {
       logOnce(`${who}|${path}`, `[hub] ${label} refused ${req.method} ${path} (hub links sync flags only for now)`);
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -1013,6 +1028,7 @@ module.exports = {
   // the hub-session allowlists: everything a hub session may call, the free part of it, and the paid test
   // (test/mimic-link-hub.test.js, test/hub-sync.test.js)
   hubRouteAllowed, hubFreeRouteAllowed, hubPlanPaid, FREE_ROUTES, PAID_HUB_ROUTES, PLAYER_HUB,
+  pipeRouteMatch, PIPE_ROUTES,   // the raid-pipe/1 routes (test/pipe-v1.test.js)
   setFailAuthPerMin,   // index.js feeds the `ip_failauth_per_min` tuning knob in here
   // Exposed for test/bot-auth-flood.test.js — the bounded caches and the failed-auth throttle.
   _sessionCache, _sessionMissCache, _failAuth,

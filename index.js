@@ -302,6 +302,7 @@ const {
 const { hasAllowedRole, allowedRolesList, hasOfficerRole, officerRolesList, isGuildMember, MEMBERS_ONLY } = require('./utils/roles');
 const mimicLink = require('./utils/mimicLink');
 const guildScoped = require('./utils/guildScoped');
+const pipeV1 = require('./utils/pipeV1');
 const wornSets = require('./utils/wornSets');
 const { clientIp } = require('./utils/clientIp');
 const { createIpLimiter } = require('./utils/ipLimiter');
@@ -13099,6 +13100,11 @@ const _BUDGET_DEFAULTS = {
   // polls ~40/min active, far slower idle/dormant; the generous cap only trips a
   // runaway client, which backs off harmlessly on the 429 (redundant re-poll).
   poll:            { perMin: 240, durable: false, get: true },
+  // raid-pipe/1 (docs/DESIGN-raid-pipe-v1.md): a third-party client's fights. `enforce` = a real 429 + Retry-After from the
+  // first request, with no budget_enforce_<kind> flag to flip (the client is new, so there is no fielded fleet to protect),
+  // and the over-budget line goes to stdout: an expected refusal is not an error line.
+  pipe_fights_post: { perMin: 30, durable: true, enforce: true },
+  pipe_fights_get:  { perMin: 60, durable: false, get: true, enforce: true },
 };
 // kind → Map(uploaderKey → { windowStart, count, logged })
 const _budgetBuckets = new Map();
@@ -13150,7 +13156,7 @@ async function _overBudget(kind, req, res) {
   // Over budget. Log ONCE per uploader per window (not per request).
   if (!b.logged) {
     b.logged = true;
-    console.warn(`[budget] ${kind}: uploader ${key} over budget (${b.count}>${perMin}/min) — ${cfg.durable ? (Number(tune[`budget_enforce_${kind}`]) >= 1 ? '429' : 'log-only, allowing') : (cfg.get ? '429' : '200-ack-drop')}`);
+    (cfg.enforce ? console.log : console.warn)(`[budget] ${kind}: uploader ${key} over budget (${b.count}>${perMin}/min) — ${cfg.durable ? ((cfg.enforce || Number(tune[`budget_enforce_${kind}`]) >= 1) ? '429' : 'log-only, allowing') : (cfg.get ? '429' : '200-ack-drop')}`);
   }
 
   const retryAfterSec = Math.max(1, Math.ceil((b.windowStart + _BUDGET_WINDOW_MS - now) / 1000));
@@ -13158,7 +13164,7 @@ async function _overBudget(kind, req, res) {
   if (cfg.durable) {
     // Durable data: only 429 when explicitly enabled per-kind; otherwise the
     // upload proceeds (log-only) so no fielded agent ever loses/parks data.
-    if (Number(tune[`budget_enforce_${kind}`]) >= 1) {
+    if (cfg.enforce || Number(tune[`budget_enforce_${kind}`]) >= 1) {
       res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(retryAfterSec) });
       res.end(JSON.stringify({ error: 'rate_limited', kind, retry_after: retryAfterSec }));
       return true;
@@ -23820,6 +23826,227 @@ function _uploadGuildId(guildDb, identity) {
 function _uploadIsForeignGuild(guildDb, identity) {
   return _uploadGuildId(guildDb, identity) !== require('./utils/supabase').guildId();
 }
+// ── raid-pipe/1 ── POST/GET /api/agent/pipe/v1/fights (docs/DESIGN-raid-pipe-v1.md) ───────────────────────────────────
+// A third-party client sends summarised fights and reads merged ones back, on a member session of the home guild.
+// utils/pipeV1.js decides what a body may hold and whether an account may read; this block only wires it.
+// TODO(GUILD_RLS): hub and player sessions get 403 pipe_scope (utils/mimicLink.js) until encounters, contributions and
+// encounter_players are guild-scoped for hub data; the reads below are the plain service-key path for that reason.
+const _pipeLogAt = new Map();
+function _pipeLog(key, line) {   // an expected refusal is one stdout line per key per 10 minutes, never an error line
+  const now = Date.now();
+  if ((_pipeLogAt.get(key) || 0) + 10 * 60000 > now) return;
+  if (_pipeLogAt.size >= 500) _pipeLogAt.clear();
+  _pipeLogAt.set(key, now);
+  console.log(line);
+}
+function _pipeReply(res, status, obj, headers) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(headers || {}) });
+  res.end(JSON.stringify(obj));
+}
+// The shared front of both routes: the server-side kill switch, the budget, auth (which refuses a guest and a hub or
+// player session by its allowlists), then a last check on the scope. Null = a response is already written.
+async function _pipeFront(req, res, budgetKind) {
+  let tune = {};
+  try { tune = await _overlayTuningMap(); } catch { /* fail-open on a tuning read error, as every other gate does */ }
+  const cfg = pipeV1.pipeConfig(tune);
+  if (cfg.off) { _pipeReply(res, 503, { error: 'pipe_off' }, { 'Retry-After': '300' }); return null; }
+  if (await _overBudget(budgetKind, req, res)) return null;
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return null;
+  // A home-guild member identity carries no `scope` at all (only guest, player and hub identities do).
+  if (identity.scope === 'guest' || identity.scope === 'player' || identity.hub_guild) { _pipeReply(res, 403, { error: 'pipe_scope' }); return null; }
+  return { identity, cfg, tune };
+}
+async function _pipeReadBody(req, max) {
+  const declared = Number(req.headers && req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > max) return { tooLarge: true };
+  const chunks = []; let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > max) return { tooLarge: true };
+    chunks.push(chunk);
+  }
+  return { text: Buffer.concat(chunks).toString('utf8') };
+}
+const _pipeChunks = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
+
+async function _handlePipeFightsPost(req, res) {
+  const front = await _pipeFront(req, res, 'pipe_fights_post');
+  if (!front) return;
+  const { identity, tune } = front;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _pipeReply(res, 503, { error: 'service unavailable' });
+
+  const read = await _pipeReadBody(req, pipeV1.LIMITS.maxBodyBytes);
+  if (read.tooLarge) return _pipeReply(res, 413, { error: 'payload_too_large', max_bytes: pipeV1.LIMITS.maxBodyBytes });
+  let body;
+  try { body = JSON.parse(read.text); } catch { return _pipeReply(res, 400, { error: 'bad_json' }); }
+  const v = pipeV1.validateFightsBody(body, Date.now());
+  if (!v.ok) {
+    _pipeLog(`bad|${identity.discord_id}|${v.error.code}`, `[pipe] refused a body from session ${String(identity.discord_id).slice(-4)}: ${v.error.code}`);
+    return _pipeReply(res, v.error.status, { error: v.error.code, ...(v.error.detail ? { detail: v.error.detail } : {}) });
+  }
+
+  // The uploader name becomes the contribution's key, so it must be one of the caller's own characters. An unreadable
+  // lookup is a retryable 503 (a 4xx would read as permanent), never a "not yours".
+  if ((await _characterOwnerDiscordId(v.uploader_character)) === undefined) return _pipeReply(res, 503, { error: 'lookup_failed', retry: true });
+  if (!(await _callerMayActAs(identity, v.uploader_character))) {
+    _pipeLog(`own|${identity.discord_id}`, `[pipe] session ${String(identity.discord_id).slice(-4)} named an uploader character it does not own`);
+    return _pipeReply(res, 403, { error: 'character_not_yours' });
+  }
+
+  let guildDb = null;
+  try { guildDb = guildScoped.forIdentity(identity, tune); }
+  catch (err) { _pipeLog('scope', `[pipe] guild scoping skipped: ${err?.message}`); }
+  const { findBossFromName } = require('./commands/parse');
+  const trackUncurated = await _trackUncuratedMobs();
+  const accepted = [];
+  for (const f of v.fights) {
+    const id = f.client_fight_id || null;
+    if (!f.ok) { accepted.push({ client_fight_id: id, status: 'rejected', encounter_id: null, reason: f.reason }); continue; }
+    const fight = f.fight;
+    try {
+      // The agent upload's own mapping: curated bosses.json id, then _resolveBossForPersist's keys and exact-name match.
+      // registerNew is OFF: a third-party client's name never creates a bosses_local row (the agent's path may).
+      const matched  = findBossFromName(fight.target, getBosses());
+      const bossRow = await _resolveBossForPersist(fight.target, matched?.id || null, supabase, { trackUncurated, registerNew: false });
+      if (!bossRow?.internalId) {
+        accepted.push({ client_fight_id: id, status: 'unknown_boss', encounter_id: null, reason: bossRow?.gated ? 'uncurated' : 'no_match' });
+        continue;
+      }
+      const rec = await supabase.recordParse({
+        bossInternalId: bossRow.internalId,
+        parsed: pipeV1.buildParsed(fight, v.client),
+        timestampMs: fight.startMs,
+        contributorDiscordId: null,
+        contributorCharacter: v.uploader_character,
+        source: 'pipe_v1',
+        zoneShort: fight.zone_short,
+        agentVersion: null,
+        uploadedByDiscordId: identity.discord_id,
+        scoped: guildDb,
+      });
+      if (rec?.encounterId && rec?.contributionId) accepted.push({ client_fight_id: id, status: 'merged', encounter_id: rec.encounterId });
+      else accepted.push({ client_fight_id: id, status: 'rejected', encounter_id: rec?.encounterId || null, reason: 'not_recorded' });
+    } catch (err) {
+      console.warn('[pipe] fight record failed:', err?.message);   // a real failure stays loud
+      accepted.push({ client_fight_id: id, status: 'rejected', encounter_id: null, reason: 'error' });
+    }
+  }
+  return _pipeReply(res, 200, { accepted });
+}
+
+async function _handlePipeFightsGet(req, res) {
+  const front = await _pipeFront(req, res, 'pipe_fights_get');
+  if (!front) return;
+  const { identity, cfg } = front;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _pipeReply(res, 503, { error: 'service unavailable' });
+
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let sinceMs = null;
+  if (url.searchParams.has('since')) {
+    sinceMs = Date.parse(url.searchParams.get('since'));
+    if (!Number.isFinite(sinceMs)) return _pipeReply(res, 400, { error: 'bad_since' });
+  }
+  const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
+  const lookupFailed = () => _pipeReply(res, 503, { error: 'lookup_failed', retry: true });
+
+  const now = Date.now();
+  const household = [...await _householdDiscordIds(identity.discord_id)].map(encodeURIComponent).join(',');
+  const guild = encodeURIComponent(supabase.guildId());
+  const chars = await supabase.select('characters', `guild_id=eq.${guild}&discord_id=in.(${household})&select=name&limit=200`);
+  if (!Array.isArray(chars)) return lookupFailed();
+  const names = chars.map(c => c && c.name).filter(n => typeof n === 'string' && _CHAR_NAME_RX.test(n));
+
+  // present: encounters in the window with one of the caller's characters in the merged player list.
+  const cutoffIso = new Date(now - cfg.windowDays * 86400000).toISOString();
+  const present = new Map();
+  if (names.length) {
+    const rows = await supabase.select('encounter_players',
+      'select=encounter_id,encounters!inner(id,started_at,ended_at,duration_sec,zone_short,eqemu_npc_types(name))' +
+      `&character_name=in.(${names.join(',')})&encounters.started_at=gte.${encodeURIComponent(cutoffIso)}&limit=1000`);
+    if (!Array.isArray(rows)) return lookupFailed();
+    for (const r of rows) if (r && r.encounters && r.encounters.id && !present.has(r.encounters.id)) present.set(r.encounters.id, r.encounters);
+  }
+  // contributed: of those, the ones this household has uploaded to from any source. firstAt: its first contribution ever.
+  const ids = [...present.keys()];
+  const [contribChunks, first] = await Promise.all([
+    Promise.all(_pipeChunks(ids, 50).map(ch => supabase.select('contributions',
+      `encounter_id=in.(${ch.join(',')})&uploaded_by_discord_id=in.(${household})&select=encounter_id&limit=1000`))),
+    supabase.select('contributions', `uploaded_by_discord_id=in.(${household})&select=created_at&order=created_at.asc&limit=1`),
+  ]);
+  if (!Array.isArray(first) || contribChunks.some(c => !Array.isArray(c))) return lookupFailed();
+  const done = new Set(contribChunks.flat().map(r => r.encounter_id));
+  const verdict = pipeV1.contributionVerdict({
+    present: present.size, contributed: done.size, firstAt: first[0]?.created_at || null,
+    now, min: cfg.min, graceDays: cfg.graceDays,
+  });
+  const contribution = {
+    ratio: Math.round(verdict.ratio * 1000) / 1000, present: present.size, contributed: done.size,
+    required: cfg.min, window_days: cfg.windowDays,
+  };
+  if (!verdict.allowed) {
+    _pipeLog(`gate|${identity.discord_id}`, `[pipe] read refused for session ${String(identity.discord_id).slice(-4)} (contribution ${contribution.contributed}/${contribution.present})`);
+    return _pipeReply(res, 403, { error: 'contribute_more', contribution });
+  }
+
+  const picked = [...present.values()]
+    .filter(e => sinceMs === null || Date.parse(e.started_at) > sinceMs)
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+    .slice(0, limit);
+  const pickedIds = picked.map(e => e.id);
+  const playersBy = new Map(), uploadersBy = new Map();
+  if (pickedIds.length) {
+    const [upRows, plChunks] = await Promise.all([
+      supabase.select('contributions', `encounter_id=in.(${pickedIds.join(',')})&select=id,encounter_id,uploaded_by_discord_id,contributor_character&limit=1000`),
+      Promise.all(_pipeChunks(pickedIds, 10).map(ch => supabase.select('encounter_players',
+        `encounter_id=in.(${ch.join(',')})&select=encounter_id,character_name,total_damage&order=total_damage.desc&limit=1000`))),
+    ]);
+    if (!Array.isArray(upRows) || plChunks.some(c => !Array.isArray(c))) return lookupFailed();
+    // Counts only: the uploader's id is hashed into a distinct-key set and never leaves this function.
+    for (const r of upRows) {
+      const set = uploadersBy.get(r.encounter_id) || new Set();
+      set.add(r.uploaded_by_discord_id ? 'd:' + r.uploaded_by_discord_id : r.contributor_character ? 'c:' + r.contributor_character : 'r:' + r.id);
+      uploadersBy.set(r.encounter_id, set);
+    }
+    for (const r of plChunks.flat()) {
+      const list = playersBy.get(r.encounter_id) || [];
+      list.push(r); playersBy.set(r.encounter_id, list);
+    }
+  }
+  // exclude_from_stats characters are left out of the players list; class comes from the characters table.
+  const allNames = [...new Set([...playersBy.values()].flat().map(r => r.character_name))];
+  const excluded = new Set(), classOf = new Map();
+  if (allNames.length) {
+    const exRows = await supabase.select('characters', `guild_id=eq.${guild}&exclude_from_stats=eq.true&select=name&limit=1000`);
+    if (!Array.isArray(exRows)) return lookupFailed();
+    for (const r of exRows) excluded.add(String(r.name || '').toLowerCase());
+    const valid = allNames.filter(n => _CHAR_NAME_RX.test(n));
+    for (const ch of _pipeChunks(valid, 100).slice(0, 8)) {
+      const rows = await supabase.select('characters', `guild_id=eq.${guild}&name=in.(${ch.join(',')})&select=name,class`);
+      if (Array.isArray(rows)) for (const r of rows) if (r.class) classOf.set(String(r.name).toLowerCase(), r.class);
+    }
+  }
+  const fights = picked.map(e => ({
+    encounter_id: e.id,
+    target: String(e.eqemu_npc_types?.name || 'unknown').replace(/^#/, '').replace(/_/g, ' '),
+    zone_short: e.zone_short || null,
+    started_at: e.started_at,
+    duration: e.duration_sec ?? null,
+    killed: e.ended_at ? true : null,
+    uploaders: uploadersBy.get(e.id)?.size || 0,
+    players: (playersBy.get(e.id) || [])
+      .filter(p => !excluded.has(String(p.character_name).toLowerCase()))
+      .map(p => ({
+        name: p.character_name, damage: Number(p.total_damage) || 0,
+        ...(classOf.get(String(p.character_name).toLowerCase()) ? { class: classOf.get(String(p.character_name).toLowerCase()) } : {}),
+      })),
+  }));
+  return _pipeReply(res, 200, { contribution, fights });
+}
+// ── end raid-pipe/1 ──
+
 async function _handleAgentUpload(req, res) {
   // Auth: per-user session token (wpms_...), checked by requireAgentAuth.
   const identity = await mimicLink.requireAgentAuth(req, res);
@@ -26339,6 +26566,16 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentUpload(req, res); }
     catch (err) {
       console.error('[agent] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  // raid-pipe/1: a third-party client's fights in (POST) and the merged fights back (GET). docs/DESIGN-raid-pipe-v1.md
+  if ((req.method === 'POST' || req.method === 'GET') && req.url.split('?')[0] === '/api/agent/pipe/v1/fights') {
+    try { return await (req.method === 'POST' ? _handlePipeFightsPost : _handlePipeFightsGet)(req, res); }
+    catch (err) {
+      console.error('[pipe] handler error:', err);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
