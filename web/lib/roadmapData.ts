@@ -37,6 +37,27 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    key: 'mimic-3-2-0-2026-11-30',
+    title: 'Mimic 3.2',
+    version: 'Mimic 3.2.0 · Agent 4.0.119',
+    date: '2026-11-30',
+    headline: 'Blind mode: when you are blinded, Mimic tells you where to turn and draws the room around you.',
+    features: [
+      { name: 'Blind mode', blurb: 'When you are blinded the Map opens, follows you and zooms to the nearest walls, and a big line at the top says what to do: turn left or right (and how far), too far, can\'t see your target, hitting or missing. Moving arrows point from you to your target.' },
+      { name: 'Blind radar', blurb: 'Optional (Map settings ⚙ → Blind view): the room drawn from the zone\'s real 3D shape behind you, with a sonar pulse, sweep or ember style; it turns into a heartbeat and goes red as your health drops. Mesh look fills the walls and rocks in as shaded shapes.' },
+      { name: 'Test blind', blurb: 'Try it any time from Map settings: pick 10 s to 2 min, black out the screen like a real blind, and line the radar up with your own camera.' },
+      { name: 'HUD and blind', blurb: 'The HUD ring counts the blind down and stays on top of the Map.' },
+      { name: 'Models', blurb: 'A Models window shows every playable race and gender, old and new look, built on your PC from your own EverQuest folder. My replay (On this PC) can show raiders as their own race and gender in 3D.' },
+      { name: 'Target lines on the Map', blurb: 'A dashed line from each raider running Mimic to the mob they have targeted, coloured by whether it is hurt, up or friendly.' },
+      { name: 'CH chain metronome', blurb: 'Set the number you follow and your wait; it clicks the seconds and says GO with a tone on your turn. Calls written "Cheal" and "on --- Name" now count.' },
+      { name: 'UI Studio', blurb: 'Grab any edge or corner of a window to resize it.' },
+    ],
+    fixes: [
+      'Your slow remembers how well it took (mostly, partially, slightly or the opposite).',
+      'The blind radar stays solid even with your overlay opacity turned down.',
+    ],
+  },
+  {
     key: 'quarm-patch-2026-11-23',
     title: 'Quarm\'s Monday patch',
     version: 'Web 2.2.34 · Agent 4.0.109 · Bot 4.1.12',
