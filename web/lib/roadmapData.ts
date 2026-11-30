@@ -47,7 +47,7 @@ export const releases: Release[] = [
       { name: 'Blind radar', blurb: 'Optional (Map settings ⚙ → Blind view): the room drawn from the zone\'s real 3D shape behind you, with a sonar pulse, sweep or ember style; it turns into a heartbeat and goes red as your health drops. Mesh look fills the walls and rocks in as shaded shapes.' },
       { name: 'Test blind', blurb: 'Try it any time from Map settings: pick 10 s to 2 min, black out the screen like a real blind, and line the radar up with your own camera.' },
       { name: 'HUD and blind', blurb: 'The HUD ring counts the blind down and stays on top of the Map.' },
-      { name: 'Models', blurb: 'A Models window shows every playable race and gender, old and new look, built on your PC from your own EverQuest folder. My replay (On this PC) can show raiders as their own race and gender in 3D.' },
+      { name: 'Models', blurb: 'A Models window shows every playable race and gender, old and new look, built on your PC from your own EverQuest folder. Raiders drawn as their own race and gender in My replay is still on beta.' },
       { name: 'Target lines on the Map', blurb: 'A dashed line from each raider running Mimic to the mob they have targeted, coloured by whether it is hurt, up or friendly.' },
       { name: 'CH chain metronome', blurb: 'Set the number you follow and your wait; it clicks the seconds and says GO with a tone on your turn. Calls written "Cheal" and "on --- Name" now count.' },
       { name: 'UI Studio', blurb: 'Grab any edge or corner of a window to resize it.' },
