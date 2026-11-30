@@ -221,6 +221,19 @@ next touch one rather than assuming a missing row means a missing doc.
   pixel sizes and its resolution list is built in, so the answers are 1920×1080 (exactly half: the screen doubles it) or Zeal's
   big-fonts mode with a 2× skin (none found for Quarm). Not built: a true-size preview with real chat from the log.
 
+- **🧪 2026-11-30 — Blind radar: lighter, no under-the-world, full-screen Map, mouse look kept (beta: agent 4.0.120; rendered in the
+  harness on Plane of Tranquility, not yet seen in game).** From the guild lead's blind test: "super laggy … capturing all sorts of
+  stuff under the world or far away", "right click mouse movement is laggy because it's clicking through", "when blinded it should
+  become the full screen map". The radar's surfaces are now cut to the area around you and at the camera instead of dropped (the
+  ground under you was missing, so what lay below it showed through), nothing more than 60 under your feet is drawn, the agent now
+  sends the big ground triangle you stand on, and the surfaces are painted once per camera move instead of every frame (a still
+  frame ≈10 ms → ≈1 ms in the harness). Blind now makes the Map cover EverQuest in every Blind view, plain Map included. While it
+  covers the game, a Map button takes the mouse only after the pointer rests on it a quarter second, and the corner map's dots
+  never do, so a right-drag across the window stays in the game. Separately ("the full screen map lag … is substantial, and not
+  just in blind mode. The cursor chasing the real mouse cursor on the screen tells the story"): the stand-in arrow and the Map's
+  cursor readout now update once per screen frame from the newest move, instead of once per mouse event, each of which repainted
+  the screen-sized window. Not measured: lag on a real raid PC. If it is still there, the next step is to stop passing mouse moves
+  to screen-covering windows at all (Desk card).
 - **🧪 2026-11-28 — Radar surfaces, first 3D-elements step (beta: agent 4.0.117; rendered on Plane of Tranquility's mesh in a test harness, not yet seen in game).** The radar can
   now fill the zone mesh in as shaded floors and walls instead of only drawing its edges: ⚙ → Mesh look, Lines (still the
   default), Surfaces or Both. Flat shading from a light at the camera, floors and walls tinted a little differently in the radar

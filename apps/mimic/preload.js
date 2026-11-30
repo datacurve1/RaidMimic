@@ -190,10 +190,30 @@ document.addEventListener('mousemove', function (ev) {
 }, { capture: true, passive: true });
 
 let _wpLastAssert = 0;
+// Arm dwell (2026-11-30, the guild lead: "right click mouse movement is laggy because it's clicking through"): a page that covers
+// EverQuest (the Map while the blind radar shows) sets body[data-wp-arm-dwell="<ms>"], and then a control arms the window only
+// once the pointer has rested on controls that long. Mouse look in EverQuest sweeps the pointer across the page; arming on the
+// first touch made the window take the mouse mid-drag. A page without the attribute arms at once, as before.
+let _wpDwellTimer = null;
+function _wpDwellMs() {
+  const b = document.body, v = b && typeof b.getAttribute === 'function' ? Number(b.getAttribute('data-wp-arm-dwell')) : 0;
+  return v > 0 ? v : 0;
+}
 document.addEventListener('mousemove', function (ev) {
   if (!_wpOverlayDoc()) return;
   const want = _wpIsInteractive(ev.target);
   const now = Date.now();
+  const dwell = want && !_wpHoverArmed ? _wpDwellMs() : 0;
+  if (dwell) {
+    // Not armed yet: wait for the pointer to settle. Each move restarts the wait; leaving the controls cancels it.
+    if (_wpDwellTimer) clearTimeout(_wpDwellTimer);
+    _wpDwellTimer = setTimeout(function () {
+      _wpDwellTimer = null;
+      _hoverOn(); _wpLastAssert = Date.now(); _wpHoverArmed = true;
+    }, dwell);
+    return;
+  }
+  if (!want && _wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; }
   if (want) {
     // Re-assert every 150ms while over a control — a legacy per-element
     // mouseleave (button → button hop) may have disarmed behind our back,
@@ -209,6 +229,7 @@ document.addEventListener('mousemove', function (ev) {
 // make sure the click-through state is restored for the game.
 document.addEventListener('mouseout', function (ev) {
   if (!_wpOverlayDoc()) return;
+  if (!ev.relatedTarget && _wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; }
   if (!ev.relatedTarget && _wpHoverArmed) { _wpHoverArmed = false; _hoverOff(); }
   if (!ev.relatedTarget) _wpGhostHide();
 }, { capture: true, passive: true });
@@ -279,9 +300,23 @@ function _wpGhostWatch() {
     ipcRenderer.invoke('overlay-cursor-inside').then(function (inside) { if (!inside) _wpGhostHide(); }, _wpGhostHide);
   }, 250);
 }
+// At most one arrow update per screen frame (2026-11-30, the guild lead: "the full screen map lag … is substantial, and not just
+// in blind mode. The cursor chasing the real mouse cursor on the screen tells the story"). A mouse sends hundreds of moves a
+// second; drawing the arrow for each (a style walk up the tree and a repaint of a screen-sized window) queued work faster than
+// it drained, so the arrow trailed the real pointer. Only the newest move of each frame is drawn.
+let _wpGhostEv = null, _wpGhostRaf = 0;
 document.addEventListener('mousemove', function (ev) {
   if (!_wpOverlayDoc()) return;
   _wpGhostAt = Date.now();
+  _wpGhostEv = { target: ev.target, clientX: ev.clientX, clientY: ev.clientY };
+  if (_wpGhostRaf) return;
+  if (typeof requestAnimationFrame !== 'function') { _wpGhostDraw(); return; }
+  _wpGhostRaf = requestAnimationFrame(_wpGhostDraw);
+}, { capture: true, passive: true });
+function _wpGhostDraw() {
+  _wpGhostRaf = 0;
+  const ev = _wpGhostEv;
+  if (!ev) return;
   if (!_wpPointerOn || _wpPointerNever || !_wpLocked || _wpHoverArmed || !_wpOverSolid(ev.target)) { _wpGhostHide(); return; }
   if (!_wpGhost) {
     _wpGhost = document.createElement('div');
@@ -293,7 +328,7 @@ document.addEventListener('mousemove', function (ev) {
   _wpGhost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px)';
   _wpGhost.style.display = 'block';
   _wpGhostWatch();
-}, { capture: true, passive: true });
+}
 
 // ── Solid backdrop (a member, 2026-07-10) ────────────────────────────────────
 // One injected rule + a body class = every overlay gets a toggleable opaque

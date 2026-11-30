@@ -69,6 +69,10 @@
   .hit{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;padding:0;border:0;border-radius:50%;
     background:transparent;cursor:pointer;pointer-events:auto}
   .hit:hover,.hit:focus-visible{outline:1px solid rgba(255,255,255,0.7)}
+  /* While the radar covers EverQuest the corner map's dots never take the mouse: a right-drag (mouse look) sweeping across one
+     made the window catch the mouse and EverQuest lost the drag (the guild lead, 2026-11-30: "right click mouse movement is
+     laggy"). */
+  #mapPane.blind-split .hit,#mapPane.blind-inset .hit{pointer-events:none}
   #tools{position:absolute;top:6px;left:74px;right:96px;display:flex;gap:4px;z-index:5;flex-wrap:wrap}
   /* The buttons move (the guild lead, 2026-10-13: "The buttons for the map should be draggable separate from the whole
      window and lock onto a part of the window, also have a vertical mode"): ⠿ drags them, an edge holds them (toolDock),
@@ -2171,25 +2175,79 @@
     for (var i = 0; i + 2 < tris.length; i += 3) { out[i] = -tris[i]; out[i + 1] = -tris[i + 1]; out[i + 2] = tris[i + 2]; }
     return out;
   }
-  // Which triangles to draw, and in what order. tris = screen-frame triangles; c = radarCam; project(sx, sy, z) -> [px, py, depth] or
-  // null behind the near plane (radarPt in the page); o = { sx, sy (your spot), sz, range (flat), dz (height band around sz),
-  // max (most to draw), minArea (px²) }. Drops what is out of range or height, partly behind the camera, edge-on to it, or tiny on
-  // screen; keeps the nearest `max`; returns them far to near (painter's order) as { p: [x0,y0,x1,y1,x2,y2], depth, cls, shade }.
-  function surfSelect(tris, c, project, o) {
+  // One Sutherland-Hodgman pass: the part of polygon pts (arrays of numbers) where f(point) >= 0, the cut points interpolated.
+  function clipPoly(pts, f) {
     var out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[(i + 1) % pts.length], fa = f(a), fb = f(b);
+      if (fa >= 0) out.push(a);
+      if ((fa >= 0) !== (fb >= 0)) {
+        var t = fa / (fa - fb), q = [];
+        for (var k = 0; k < a.length; k++) q.push(a[k] + (b[k] - a[k]) * t);
+        out.push(q);
+      }
+    }
+    return out;
+  }
+  // The part of [x, y, z] polygon pts inside the square of half-side r around (cx, cy), or [] when none of it is.
+  function clipPolyBox(pts, cx, cy, r) {
+    pts = clipPoly(pts, function (p) { return p[0] - (cx - r); });
+    if (pts.length >= 3) pts = clipPoly(pts, function (p) { return cx + r - p[0]; });
+    if (pts.length >= 3) pts = clipPoly(pts, function (p) { return p[1] - (cy - r); });
+    if (pts.length >= 3) pts = clipPoly(pts, function (p) { return cy + r - p[1]; });
+    return pts.length >= 3 ? pts : [];
+  }
+  // The part of segment a-b ([x, y, z] each) inside that square (Liang-Barsky), or null.
+  function clipSegBox(a, b, cx, cy, r) {
+    var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1];
+    var ps = [-dx, dx, -dy, dy], qs = [a[0] - (cx - r), cx + r - a[0], a[1] - (cy - r), cy + r - a[1]];
+    for (var i = 0; i < 4; i++) {
+      if (ps[i] === 0) { if (qs[i] < 0) return null; continue; }
+      var t = qs[i] / ps[i];
+      if (ps[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+    }
+    var at = function (t) { return [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t]; };
+    return [at(t0), at(t1)];
+  }
+  // Which triangles to draw, and in what order. tris = screen-frame triangles; c = radarCam; view = { space(sx, sy, z) ->
+  // [right, depth, up] (camera space), proj([right, depth, up]) -> [px, py, depth], near, w, h }; o = { sx, sy (your spot), sz,
+  // range (half-side of the square drawn around you), below / above (the height band around sz), max (most to draw), minArea (px²) }.
+  // Each triangle is CUT to the square and to the near plane rather than dropped (2026-11-30, the guild lead: "capturing all sorts of
+  // stuff under the world or far away"): dropping every triangle with a corner behind the camera dropped the ground you stand on,
+  // which let what lies under it show through, and a big triangle with its middle in range ran on to the horizon. Drops what is
+  // outside the height band, edge-on to the camera, off the screen or tiny on it; keeps the nearest `max`; returns them far to near
+  // (painter's order) as { p: [x0, y0, x1, y1, ...], depth, far, cls, shade }.
+  function surfSelect(tris, c, view, o) {
+    var out = [], lo = o.sz - o.below, hi = o.sz + o.above, R = o.range;
     for (var i = 0; i + 8 < tris.length; i += 9) {
-      var mx = (tris[i] + tris[i + 3] + tris[i + 6]) / 3, my = (tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3, mz = (tris[i + 2] + tris[i + 5] + tris[i + 8]) / 3;
-      if (Math.abs(mz - o.sz) > o.dz || Math.hypot(mx - o.sx, my - o.sy) > o.range) continue;
-      var a = project(tris[i], tris[i + 1], tris[i + 2]), b = a && project(tris[i + 3], tris[i + 4], tris[i + 5]), d = b && project(tris[i + 6], tris[i + 7], tris[i + 8]);
-      if (!d) continue;
-      var area = Math.abs((b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])) / 2;
-      if (area < o.minArea) continue;
+      var x0 = Math.min(tris[i], tris[i + 3], tris[i + 6]), x1 = Math.max(tris[i], tris[i + 3], tris[i + 6]);
+      var y0 = Math.min(tris[i + 1], tris[i + 4], tris[i + 7]), y1 = Math.max(tris[i + 1], tris[i + 4], tris[i + 7]);
+      var z0 = Math.min(tris[i + 2], tris[i + 5], tris[i + 8]), z1 = Math.max(tris[i + 2], tris[i + 5], tris[i + 8]);
+      if (x1 < o.sx - R || x0 > o.sx + R || y1 < o.sy - R || y0 > o.sy + R || z1 < lo || z0 > hi) continue;
+      var w = clipPolyBox([[tris[i], tris[i + 1], tris[i + 2]], [tris[i + 3], tris[i + 4], tris[i + 5]], [tris[i + 6], tris[i + 7], tris[i + 8]]], o.sx, o.sy, R);
+      if (!w.length) continue;
+      var mx = 0, my = 0, mz = 0, wz0 = Infinity, wz1 = -Infinity;
+      for (var k = 0; k < w.length; k++) { mx += w[k][0]; my += w[k][1]; mz += w[k][2]; wz0 = Math.min(wz0, w[k][2]); wz1 = Math.max(wz1, w[k][2]); }
+      mx /= w.length; my /= w.length; mz /= w.length;
+      if (wz1 < lo || wz0 > hi) continue;
       var n = surfNormal(tris, i);
       if (!n) continue;
       var vx = c.x - mx, vy = c.y - my, vz = c.z - mz, vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
       if (Math.abs((n[0] * vx + n[1] * vy + n[2] * vz) / vl) < SURF_EDGE_ON) continue;   // seen edge-on: nothing to fill
-      out.push({ p: [a[0], a[1], b[0], b[1], d[0], d[1]], depth: (a[2] + b[2] + d[2]) / 3, far: Math.max(a[2], b[2], d[2]),
-        cls: surfClass(n[2], mz - c.z), shade: surfShade(n, vx, vy, vz) });
+      var cs = [];
+      for (k = 0; k < w.length; k++) cs.push(view.space(w[k][0], w[k][1], w[k][2]));
+      cs = clipPoly(cs, function (q) { return q[1] - view.near; });
+      if (cs.length < 3) continue;
+      var p = [], dsum = 0, far = 0, area = 0, offL = true, offR = true, offT = true, offB = true;
+      for (k = 0; k < cs.length; k++) {
+        var s = view.proj(cs[k]);
+        p.push(s[0], s[1]); dsum += s[2]; if (s[2] > far) far = s[2];
+        if (s[0] >= 0) offL = false; if (s[0] <= view.w) offR = false; if (s[1] >= 0) offT = false; if (s[1] <= view.h) offB = false;
+      }
+      if (offL || offR || offT || offB) continue;   // wholly off one side of the screen
+      for (k = 0; k < cs.length; k++) { var j = (k + 1) % cs.length; area += p[2 * k] * p[2 * j + 1] - p[2 * j] * p[2 * k + 1]; }
+      if (Math.abs(area) / 2 < o.minArea) continue;
+      out.push({ p: p, depth: dsum / cs.length, far: far, cls: surfClass(n[2], mz - c.z), shade: surfShade(n, vx, vy, vz) });
     }
     out.sort(function (u, v) { return u.depth - v.depth; });   // near first, to keep the nearest `max`
     if (out.length > o.max) out.length = o.max;
@@ -2564,15 +2622,33 @@
   }
   // The filled surfaces (see surfSelect): far to near, one flat fill each, in the style's colour (rgb = [r, g, b]). Fills are opaque
   // and fogged toward the pane's black, so no blending; a hairline of the same colour hides the seams between neighbours.
-  function drawSurfaces(g, c, tris, ms, sz, w, h, rgb) {
-    var list = surfSelect(tris, c, function (sx, sy, z) { return radarPt(c, sx, sy, z, w, h); },
-      { sx: ms.sx, sy: ms.sy, sz: sz, range: RADAR_R, dz: RADAR_FLOOR_Z * 2, max: SURF_MAX, minArea: SURF_MIN_AREA });
-    g.globalAlpha = 1; g.lineWidth = 0.6; g.lineJoin = 'round';
-    for (var i = 0; i < list.length; i++) {
-      var s = list[i], col = surfColor(rgb, s.cls, s.shade, surfFog(s.depth, RADAR_R * 1.15), SURF_GAIN), p = s.p;
-      g.fillStyle = col; g.strokeStyle = col;
-      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[2], p[3]); g.lineTo(p[4], p[5]); g.closePath(); g.fill(); g.stroke();
+  // Surfaces do not pulse, so they are painted once into surfCache and copied each frame until the camera, the triangles, the
+  // colour or the pane's size change (2026-11-30, "super laggy": every frame re-cut and re-filled thousands of triangles).
+  var surfCache = null, surfCacheKey = '', surfCacheTris = null;
+  function drawSurfaces(g, c, tris, ms, sz, w, h, rgb, dpr) {
+    var r2 = function (v) { return Math.round(v * 4) / 4; }, r3 = function (v) { return Math.round(v * 1000) / 1000; };
+    var key = [r2(c.x), r2(c.y), r2(c.z), r3(c.fx), r3(c.fy), r3(c.cp), r2(sz), w, h, dpr, rgb.join('.'), RADAR_FOV].join(',');
+    if (!surfCache) surfCache = document.createElement('canvas');
+    if (key !== surfCacheKey || tris !== surfCacheTris) {
+      surfCacheKey = key; surfCacheTris = tris;
+      if (surfCache.width !== Math.floor(w * dpr) || surfCache.height !== Math.floor(h * dpr)) { surfCache.width = Math.floor(w * dpr); surfCache.height = Math.floor(h * dpr); }
+      var sg = surfCache.getContext('2d');
+      sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, surfCache.width, surfCache.height); sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var view = { near: RADAR_NEAR, w: w, h: h,
+        space: function (sx, sy, z) { var q = radarCamSpace(c, sx, sy, z); return [q.right, q.depth, q.up]; },
+        proj: function (q) { return radarProj({ right: q[0], depth: q[1], up: q[2] }, w, h); } };
+      var list = surfSelect(tris, c, view, { sx: ms.sx, sy: ms.sy, sz: sz, range: RADAR_R, below: RADAR_FLOOR_Z, above: RADAR_FLOOR_Z * 2,
+        max: SURF_MAX, minArea: SURF_MIN_AREA });
+      sg.globalAlpha = 1; sg.lineWidth = 0.6; sg.lineJoin = 'round';
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i], col = surfColor(rgb, s.cls, s.shade, surfFog(s.depth, RADAR_R * 1.15), SURF_GAIN), p = s.p;
+        sg.fillStyle = col; sg.strokeStyle = col;
+        sg.beginPath(); sg.moveTo(p[0], p[1]);
+        for (var k = 2; k + 1 < p.length; k += 2) sg.lineTo(p[k], p[k + 1]);
+        sg.closePath(); sg.fill(); sg.stroke();
+      }
     }
+    g.globalAlpha = 1; g.drawImage(surfCache, 0, 0, w, h);
   }
   // Draw the mesh edges, lit by radarGlow: the floor you stand on (±BLIND_LEVEL) full strength, the rest within
   // RADAR_FLOOR_Z * 2 at 40%; one stroke per brightness step, so ten thousand edges stay cheap.
@@ -2581,10 +2657,11 @@
     for (var s = 0; s < MESH_ALPHA_STEPS; s++) paths.push([]);
     for (var i = 0; i + 5 < segs.length; i += 6) {
       var mz = (segs[i + 2] + segs[i + 5]) / 2, dz = Math.abs(mz - sz);
-      if (dz > RADAR_FLOOR_Z * 2) continue;
+      if (mz - sz > RADAR_FLOOR_Z * 2 || sz - mz > RADAR_FLOOR_Z) continue;   // well under your floor is under the world, not your room
       var d = segDist(ms.sx, ms.sy, segs[i], segs[i + 1], segs[i + 3], segs[i + 4]);
       if (d > RADAR_R) continue;
-      var p = radarSeg(c, [segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], w, h);
+      var cut = clipSegBox([segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], ms.sx, ms.sy, RADAR_R);
+      var p = cut && radarSeg(c, cut[0], cut[1], w, h);
       if (!p) continue;
       var ang = Math.atan2((segs[i + 1] + segs[i + 4]) / 2 - ms.sy, (segs[i] + segs[i + 3]) / 2 - ms.sx);
       var a = (dz <= BLIND_LEVEL ? 0.95 : 0.4) * radarGlow(style, d, ang, t, beat);
@@ -2645,6 +2722,7 @@
   var radarEl = document.getElementById('radar'), rctx = radarEl ? radarEl.getContext('2d') : null;
   var paneEl = document.getElementById('mapPane');
   var BLIND_VIEWS = ['inset', 'split', 'radar', 'map'];
+  var ARM_DWELL_MS = 250;   // covering EverQuest, how long the pointer rests on a Map control before it takes the mouse
   // The radar is opt-in (Desk radar-sense, 2026-11-26: "Only when I switch it on"): an unset or unknown choice is Map only.
   function blindViewOf(v) { return BLIND_VIEWS.indexOf(v) >= 0 ? v : 'map'; }
   S.blindView = blindViewOf(lsGet('wp-map-blind-view'));
@@ -2658,15 +2736,22 @@
     // showed the game through it even with Black out ticked (2026-11-27 screenshots). A real blind, or a test with Black out,
     // draws the radar solid; a test without Black out keeps your opacity, which is how you line the radar up.
     document.body.classList.toggle('wp-radar-solid', !!(S.blind && v !== 'map' && (S.blindTest == null || S.blindBlack)));
-    if (S.radarView === v) return;
+    // Blind, the Map covers EverQuest's window in every Blind view, plain Map included (Desk radar-sense, 2026-11-26: "Should show
+    // full window (or at least full EQ Window position size"; the guild lead, 2026-11-30: "when blinded it should become the full
+    // screen map"): Mimic grows the Map window over EverQuest, click-through, and puts it back when blind ends. Covering, a control
+    // must be rested on before it takes the mouse (the preload's arm dwell), so mouse look passing over the buttons stays in the game.
+    var cover = !!S.blind, coverChanged = S.blindCovered !== cover, viewChanged = S.radarView !== v;
+    if (!coverChanged && !viewChanged) return;
+    if (coverChanged) {
+      S.blindCovered = cover;
+      if (cover) document.body.setAttribute('data-wp-arm-dwell', String(ARM_DWELL_MS)); else document.body.removeAttribute('data-wp-arm-dwell');
+      try { if (window.mimic && window.mimic.mapBlindCover) window.mimic.mapBlindCover(cover); } catch (e) {}
+    }
     S.radarView = v;
     paneEl.classList.toggle('blind-split', v === 'split');
     paneEl.classList.toggle('blind-radar', v === 'radar');
     paneEl.classList.toggle('blind-inset', v === 'inset');
     radarEl.hidden = v === 'map';
-    // The radar fills EverQuest's window (Desk radar-sense, 2026-11-26: "Should show full window (or at least full EQ Window
-    // position size"): Mimic grows the Map window over EverQuest, click-through, while the radar shows, and puts it back after.
-    try { if (window.mimic && window.mimic.mapBlindCover) window.mimic.mapBlindCover(v !== 'map'); } catch (e) {}
     resize();
     kickRadar();   // a radar style that moves keeps drawing on its own loop while this view shows it
   }
@@ -2695,7 +2780,7 @@
     var beat = radarBeat(P.pulse);
     if (beat.name === 'danger') rcol = 'rgb(255,110,110)';   // hurt: the walls and the rings go red with the heartbeat
     var surfs = meshSegs && S.radarLook !== 'lines' && S.mesh.tris ? S.mesh.tris : null;   // Surfaces/Both, once the agent has sent them
-    if (surfs) drawSurfaces(g, c, surfs, ms, sz, w, h, beat.name === 'danger' ? [255, 110, 110] : rst.rgb ? rst.rgb.split(',').map(Number) : hexRgb(CO.wall));
+    if (surfs) drawSurfaces(g, c, surfs, ms, sz, w, h, beat.name === 'danger' ? [255, 110, 110] : rst.rgb ? rst.rgb.split(',').map(Number) : hexRgb(CO.wall), dpr);
     if (meshSegs && !(surfs && S.radarLook === 'surfaces')) drawMesh(g, c, meshSegs, ms, sz, w, h, rcol, S.radarStyle, rt, beat);
     if (meshSegs && rst.anim) drawRadarWave(seg, ms, sz, S.radarStyle, rt, rcol, beat);
     // Pings (Desk radar-style: "Yes, mobs and raiders ping"): a small ring on the floor under someone when the pulse reaches them.
@@ -3040,7 +3125,19 @@
     if (cursorLoc) locBarEl.appendChild(el('div', 'cur', '(' + locText(cursorLoc.x, cursorLoc.y) + ')'));
   }
   // Locked, the window is click-through but still hears the mouse ({forward:true}), so this works without Pan.
+  // One readout update per screen frame, from the newest move (2026-11-30: a move per mouse event repainted the whole Map window
+  // hundreds of times a second and the pointer lagged; see the preload's stand-in arrow).
+  var cursorMove = null, cursorRaf = 0;
   document.addEventListener('mousemove', function (e) {
+    cursorMove = { clientX: e.clientX, clientY: e.clientY };
+    if (cursorRaf) return;
+    if (typeof requestAnimationFrame !== 'function') { cursorFrame(); return; }
+    cursorRaf = requestAnimationFrame(cursorFrame);
+  }, { passive: true });
+  function cursorFrame() {
+    cursorRaf = 0;
+    var e = cursorMove;
+    if (!e) return;
     var r = cv.getBoundingClientRect();
     var inside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
     cursorLoc = inside && S.view ? screenToServer(e.clientX - r.left, e.clientY - r.top, S.view, S.w, S.h) : null;
@@ -3052,8 +3149,8 @@
       if (!tip && g && cursorLoc && S.view && Math.abs(Math.hypot(cursorLoc.x - g.x, cursorLoc.y - g.y) - g.r) <= 9 / S.view.scale) tip = g.tip;
     });
     if (cv.title !== tip) cv.title = tip;
-  }, { passive: true });
-  document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { cursorLoc = null; updateLocBar(Date.now()); if (S.hoverLoop) kiteHover(null); } });
+  }
+  document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { cursorMove = null; cursorLoc = null; updateLocBar(Date.now()); if (S.hoverLoop) kiteHover(null); } });
   function frame() {
     raf = 0;
     var now = Date.now();
