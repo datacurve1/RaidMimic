@@ -85,7 +85,7 @@ function preloadWorld() {
   new Function('document', 'ipcRenderer', 'getComputedStyle', body)(document, ipcRenderer, getComputedStyle);
   const move = (target) => (L.mousemove || []).forEach(f => f({ target }));
   const out = (relatedTarget) => (L.mouseout || []).forEach(f => f({ relatedTarget }));
-  return { calls, move, out, hover: () => calls.map(c => c[1]) };
+  return { calls, move, out, doc: document, hover: () => calls.map(c => c[1]) };
 }
 
 describe('the preload arms the window over what a page marks clickable (a hosted page runs this same preload in its frame)', () => {
@@ -113,6 +113,22 @@ describe('the preload arms the window over what a page marks clickable (a hosted
     const w = preloadWorld();
     w.move(el('span', {}, body(), 'pointer'));
     expect(w.hover()).toEqual([true]);
+  });
+  it('arm dwell (the Map over EverQuest while blind): a sweep across a control never arms; resting on one does', () => {
+    // 2026-11-30, the guild lead: "right click mouse movement is laggy because it's clicking through". Mouse look sweeps the
+    // pointer across the page; the window must not take the mouse until the pointer settles on a control for the dwell.
+    const w = preloadWorld();
+    const b = body(); b.getAttribute = (k) => (k === 'data-wp-arm-dwell' ? '250' : null);
+    w.doc.body = b;
+    const btn = el('button', {}, b), empty = el('div', {}, b);
+    w.move(btn); vi.advanceTimersByTime(100); w.move(empty); vi.advanceTimersByTime(500);
+    expect(w.calls).toEqual([]);   // passed over, never armed
+    w.move(btn); vi.advanceTimersByTime(200); w.move(btn); vi.advanceTimersByTime(200);
+    expect(w.calls).toEqual([]);   // still moving on it: the wait restarts
+    vi.advanceTimersByTime(60);
+    expect(w.hover()).toEqual([true]);   // rested 250 ms: armed
+    w.move(empty);
+    expect(w.hover()).toEqual([true, false]);
   });
   it('empty area and plain text never arm: the clicks stay with EverQuest', () => {
     const w = preloadWorld();

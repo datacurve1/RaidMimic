@@ -6406,6 +6406,17 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   answer is unchanged. `map.html` pure helpers `surfNormal` / `surfClass` (floor, wall, ceil) / `surfShade` (light from the camera)
   / `surfFog` / `surfColor` / `surfSelect` (cull, sort far to near, cap) and `drawSurfaces` (≤ 3,000 fills, under the lines);
   ⚙ → Mesh look (`wp-map-radar-look`: lines default, surfaces, both). Tests: `test/radar-surfaces.test.js`.
+  Agent 4.0.120 (2026-11-30, "super laggy … capturing all sorts of stuff under the world or far away"): `_meshTriGrid` files a
+  triangle under every cell its footprint touches (wider than `MESH_BIG_CELLS` → `grid.big`, read by every query) and
+  `_mapMeshTrisNear` picks by footprint distance (`_meshTriFlatDist`: 0 under you) and height RANGE, so a big ground triangle you
+  stand on is sent. `surfSelect(tris, c, view, o)` CUTS each triangle to the square of half-side `RADAR_R` around you
+  (`clipPolyBox`) and to the near plane (`clipPoly`) instead of dropping it, drops ones wholly off-screen, and keeps the band
+  `RADAR_FLOOR_Z` below to twice that above; `drawMesh` keeps the same band and cuts each edge to the square (`clipSegBox`).
+  `drawSurfaces` paints into `surfCache` once per camera pose / triangles / colour / size and copies it each frame (≈10 ms → ≈1 ms a
+  still frame in the harness). Blind is the full-screen Map in every Blind view (`syncBlindView` `cover`, main's blind entry calls
+  `_setMapBlindCover(true)`); while covering, the page sets `body[data-wp-arm-dwell=250]` and the preload arms a control only after
+  the pointer rests on it that long (`_wpDwellMs`), and the corner map's spawn dots take no pointer, so mouse look sweeping over the
+  Map's buttons stays in EverQuest. Tests: `test/radar-surfaces.test.js`, `test/radar-mesh.test.js`, `test/canvas-clicks.test.js`.
   Radar styles (Desk `radar-style`): `RADAR_STYLES` (pulse / sweep / ember / plain, `wp-map-radar-style`), `radarGlow(style, d,
   ang, t)` (pure: how lit a wall is), `drawMesh` buckets by it, `drawRadarWave` (the sonar ring / the beam on the floor),
   `drawRadarVignette` (tinted edges, the blind cue), `radarTick` / `kickRadar` (own requestAnimationFrame loop at FRAME_MS,

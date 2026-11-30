@@ -176,10 +176,27 @@ describe('agent: /api/map-mesh tris=1 (radar surfaces)', () => {
       const a = api._mapMeshAnswer(q({ zone: 'testzone', x: '0', y: '0', z: '0', r: '300', tris: '1' }), 0);
       expect(a.tris.length).toBe(6000 * 9);
       expect(a.trisTotal).toBe(n);
-      const d = (i) => Math.hypot((a.tris[i] + a.tris[i + 3] + a.tris[i + 6]) / 3, (a.tris[i + 1] + a.tris[i + 4] + a.tris[i + 7]) / 3);
+      // Nearest by footprint (2026-11-30): these triangles' nearest point to the origin is their right-angle corner (x, y).
+      const d = (i) => Math.hypot(a.tris[i], a.tris[i + 1]);
       for (let i = 9; i < a.tris.length; i += 9) expect(d(i)).toBeGreaterThanOrEqual(d(i - 9) - 1e-9);
-      const all = list.map((t) => Math.hypot((t[0] + t[3] + t[6]) / 3, (t[1] + t[4] + t[7]) / 3)).sort((p, r) => p - r);
+      const all = list.map((t) => Math.hypot(t[0], t[1])).sort((p, r) => p - r);
       expect(d(5999 * 9)).toBeCloseTo(all[5999], 0);   // the last one kept is the 6,000th nearest: what was dropped is farther
+    });
+  });
+  it('a big ground triangle whose middle is far away is still sent when you stand on it, at distance 0, first', () => {
+    // 4,000 units long: its middle is ~1,300 away, its footprint under the origin. A small one 40 away comes after it.
+    const big = [-20, -20, 0, 4000, -20, 0, -20, 20, 0], small = [40, 0, 0, 41, 0, 0, 40, 1, 0];
+    withZone(trisFile([small, big]), (api) => {
+      const t = api._mapMeshAnswer(q({ zone: 'testzone', x: '0', y: '0', z: '0', r: '100', tris: '1' }), 0).tris;
+      expect(t.length / 9).toBe(2);
+      expect(t.slice(0, 9)).toEqual(big);
+    });
+  });
+  it('a triangle is in the height band when any of it is, not only its middle', () => {
+    const ramp = [-5, -5, -150, 5, -5, -150, 0, 5, 150];   // middle at -50, top corner far above: it reaches z 0 within 200
+    withZone(trisFile([ramp]), (api) => {
+      expect(api._mapMeshAnswer(q({ zone: 'testzone', x: '0', y: '0', z: '300', r: '100', tris: '1' }), 0).tris.length / 9).toBe(1);
+      expect(api._mapMeshAnswer(q({ zone: 'testzone', x: '0', y: '0', z: '400', r: '100', tris: '1' }), 0).tris).toEqual([]);
     });
   });
   it('coordinates are rounded to 0.1', () => {
@@ -284,7 +301,7 @@ describe('map.html: radar styles', () => {
     expect(MAP).toMatch(/<select id="cfgRadarStyle"><option value="pulse">Pulse<\/option><option value="sweep">Sweep<\/option><option value="ember">Ember<\/option><option value="plain">Plain<\/option><\/select>/);
     expect(MAP).toMatch(/S\.radarStyle = \(function \(\) \{ var v = lsGet\('wp-map-radar-style'\); return RADAR_STYLES\[v\] \? v : 'pulse'; \}\)\(\);/);
     expect(MAP).toMatch(/return !document\.hidden && !!S\.radarView && S\.radarView !== 'map' && !!\(RADAR_STYLES\[S\.radarStyle\] \|\| \{\}\)\.anim;/);
-    expect(MAP).toMatch(/radarEl\.hidden = v === 'map';\s*try \{ if \(window\.mimic && window\.mimic\.mapBlindCover\) window\.mimic\.mapBlindCover\(v !== 'map'\); \} catch \(e\) \{\}\s*resize\(\);\s*kickRadar\(\);/);
+    expect(MAP).toMatch(/radarEl\.hidden = v === 'map';\s*resize\(\);\s*kickRadar\(\);/);
     expect(MAP).toMatch(/if \(rst\.anim\) drawRadarVignette\(g, w, h, beat\.name === 'danger' \? '255,60,60' : rst\.rgb\);/);
     expect(MAP).toMatch(/var beat = radarBeat\(P\.pulse\);/);
     expect(MAP).toMatch(/if \(meshSegs && !\(surfs && S\.radarLook === 'surfaces'\)\) drawMesh\(g, c, meshSegs, ms, sz, w, h, rcol, S\.radarStyle, rt, beat\);/);
@@ -314,6 +331,15 @@ describe('the radar covers EverQuest while it shows', () => {
     expect(MAIN).toMatch(/mapWindow\.on\('moved',  \(\) => \{ if \(!_mapFull && !_mapBlindCover\) _persistBounds/);
     expect(MAIN).toMatch(/ipcMain\.handle\('map-blind-cover', \(_e, on\) => _setMapBlindCover\(!!on && _blindActive\)\);/);
     expect(MAIN).toMatch(/_blindSource = null;\s*try \{ _setMapBlindCover\(false\); \}/);
+  });
+  it('blind is the full-screen Map in every Blind view, plain Map included (the guild lead, 2026-11-30)', () => {
+    // main covers on entering blind, whatever the page has said; the page asks once per change of blind, not per view.
+    expect(MAIN).toMatch(/applyMapVisibility\(\);\s*try \{ _setMapBlindCover\(true\); \}/);
+    const f = sliceBlock(MAP, '  function syncBlindView() {', '\n  }\n');
+    expect(f).toMatch(/var cover = !!S\.blind, coverChanged = S\.blindCovered !== cover, viewChanged = S\.radarView !== v;/);
+    expect(f).toMatch(/window\.mimic\.mapBlindCover\(cover\)/);
+    expect(f).not.toMatch(/mapBlindCover\(v !== 'map'\)/);
+    expect(f).toMatch(/if \(!coverChanged && !viewChanged\) return;/);   // a change of blind alone (Map view both times) still covers
     expect(PRE).toMatch(/mapBlindCover: +\(on\) +=> ipcRenderer\.invoke\('map-blind-cover', !!on\),/);
   });
 });

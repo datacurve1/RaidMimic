@@ -3272,6 +3272,9 @@ function _pollBlindState() {
         applyPetsVisibility();
         applyTriggerVisibility();
         applyMapVisibility();
+        // Blind is the Map over all of EverQuest, in every Blind view, plain Map included (the guild lead, 2026-11-30: "when
+        // blinded it should become the full screen map"). The page asks too; this is in case it asked before main knew.
+        try { _setMapBlindCover(true); } catch { /* mid-close */ }
         applyMeVisibility();
         // One that lives on the Timers canvas shows there, not twice.
         _reapDisabledOverlays();

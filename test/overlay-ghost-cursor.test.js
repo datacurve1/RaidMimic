@@ -91,7 +91,8 @@ describe('stand-in pointer: where EQ\'s own pointer is hidden', () => {
   it('once the mousemoves stop, it asks main whether the mouse is still over the window and hides when not', () => {
     const js = stripJs(PRELOAD);
     expect(js).toMatch(/ipcRenderer\.invoke\('overlay-cursor-inside'\)\.then\(function \(inside\) \{ if \(!inside\) _wpGhostHide\(\); \}, _wpGhostHide\);/);
-    expect(js).toMatch(/_wpGhostWatch\(\);\n\}, \{ capture: true, passive: true \}\);/);
+    // Drawn once per screen frame (2026-11-30), so the watch starts from the frame's draw, not the raw move.
+    expect(sliceBlock(js, 'function _wpGhostDraw() {', '\n}\n')).toMatch(/_wpGhostWatch\(\);/);
     const main = stripJs(readSource(path.join(ROOT, 'apps', 'mimic', 'main.js')));
     // The cursor test is one shared helper (mouse-over opacity polls with it too); the handler only asks it.
     expect(main).toContain("ipcMain.handle('overlay-cursor-inside', (e) => _cursorInsideWindow(BrowserWindow.fromWebContents(e.sender)));");

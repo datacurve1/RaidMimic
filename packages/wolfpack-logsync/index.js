@@ -56235,13 +56235,34 @@ function _mapMeshFor(short) {
 // The triangles' own grid, for the radar's filled surfaces: built the first time a zone is asked for them (a radar that only draws
 // lines never pays for it), kept on the zone's entry beside the edge grid. The triangles are decoded again from the file because
 // the edge pass does not keep them; that is one extra decode per zone, only for a radar set to Surfaces or Both.
+// A triangle is filed under every cell its footprint's box touches, not only its middle's (2026-11-30, the guild lead: the radar
+// showed "stuff under the world": a big ground triangle with its middle far away was never sent, so the ground you stood on was
+// missing). One spanning more than MESH_BIG_CELLS cells either way goes on grid.big instead, which every query reads.
+const MESH_BIG_CELLS = 4;
 function _meshTriGrid(tris) {
   const grid = new Map();
+  grid.big = [];
   for (let i = 0; i + 8 < tris.length; i += 9) {
-    const k = Math.floor((tris[i] + tris[i + 3] + tris[i + 6]) / 3 / MESH_CELL) + ':' + Math.floor((tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3 / MESH_CELL);
-    let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+    const c0x = Math.floor(Math.min(tris[i], tris[i + 3], tris[i + 6]) / MESH_CELL), c1x = Math.floor(Math.max(tris[i], tris[i + 3], tris[i + 6]) / MESH_CELL);
+    const c0y = Math.floor(Math.min(tris[i + 1], tris[i + 4], tris[i + 7]) / MESH_CELL), c1y = Math.floor(Math.max(tris[i + 1], tris[i + 4], tris[i + 7]) / MESH_CELL);
+    if (c1x - c0x > MESH_BIG_CELLS || c1y - c0y > MESH_BIG_CELLS) { grid.big.push(i); continue; }
+    for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
+      const k = cx + ':' + cy;
+      let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+    }
   }
   return grid;
+}
+// Flat distance from (x, y) to the triangle at T[i..i+8]: 0 when the point is over it, else to its nearest edge.
+function _meshTriFlatDist(T, i, x, y) {
+  const ax = T[i], ay = T[i + 1], bx = T[i + 3], by = T[i + 4], cx = T[i + 6], cy = T[i + 7];
+  const s1 = (bx - ax) * (y - ay) - (by - ay) * (x - ax), s2 = (cx - bx) * (y - by) - (cy - by) * (x - bx), s3 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
+  if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return 0;
+  const seg = (px, py, qx, qy) => {
+    const dx = qx - px, dy = qy - py, l2 = dx * dx + dy * dy, t = l2 > 0 ? Math.max(0, Math.min(1, ((x - px) * dx + (y - py) * dy) / l2)) : 0;
+    return Math.hypot(x - (px + t * dx), y - (py + t * dy));
+  };
+  return Math.min(seg(ax, ay, bx, by), seg(bx, by, cx, cy), seg(cx, cy, ax, ay));
 }
 function _mapMeshTrisFor(short, m) {
   if (m.triGrid) return m;
@@ -56249,21 +56270,24 @@ function _mapMeshTrisFor(short, m) {
   m.triData = tris; m.triGrid = _meshTriGrid(tris);
   return m;
 }
-// The triangles whose middle is within r (flat) of (x, y) and within dz of z, nearest first, at most `cap`, coordinates to 0.1:
+// The triangles whose footprint comes within r (flat) of (x, y) and whose height range reaches within dz of z, nearest first (by
+// that footprint distance, so the ground you stand on is distance 0 however big it is), at most `cap`, coordinates to 0.1:
 // { tris: [x1,y1,z1,x2,y2,z2,x3,y3,z3, ...], total } (total = how many qualified before the cap).
 function _mapMeshTrisNear(m, x, y, z, r, dz, cap) {
   const T = m.triData, c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
-  const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), hit = [];
+  const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), hit = [], seen = new Set();
+  const consider = (i) => {
+    if (seen.has(i)) return;
+    seen.add(i);
+    if (z != null && (Math.min(T[i + 2], T[i + 5], T[i + 8]) > z + dz || Math.max(T[i + 2], T[i + 5], T[i + 8]) < z - dz)) return;
+    const d = _meshTriFlatDist(T, i, x, y);
+    if (d <= r) hit.push([d, i]);
+  };
   for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
     const a = m.triGrid.get(cx + ':' + cy);
-    if (!a) continue;
-    for (const i of a) {
-      const mx = (T[i] + T[i + 3] + T[i + 6]) / 3, my = (T[i + 1] + T[i + 4] + T[i + 7]) / 3, mz = (T[i + 2] + T[i + 5] + T[i + 8]) / 3;
-      const d = Math.hypot(mx - x, my - y);
-      if (d > r || (z != null && Math.abs(mz - z) > dz)) continue;
-      hit.push([d, i]);
-    }
+    if (a) for (const i of a) consider(i);
   }
+  for (const i of (m.triGrid.big || [])) consider(i);
   hit.sort((p, q) => p[0] - q[0]);
   const out = [];
   for (let n = 0; n < hit.length && n < cap; n++) {
