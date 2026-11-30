@@ -142,7 +142,7 @@ describe('no function reaches into an overlay window without checking it is aliv
   // Every `let xWindow` that is an overlay binding.
   const overlayVars = [...code.matchAll(/^let (\w+Window)\s*=\s*null;/gm)]
     .map(m => m[1])
-    .filter(v => !['mainWindow', 'settingsWindow', 'uiStudioWindow', 'resourcesWindow'].includes(v));
+    .filter(v => !['mainWindow', 'settingsWindow', 'uiStudioWindow', 'resourcesWindow', 'modelsWindow'].includes(v));
 
   // Split the file into units at each top-level function / handler.
   const units = [];

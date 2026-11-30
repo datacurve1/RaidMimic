@@ -1432,6 +1432,15 @@ contextBridge.exposeInMainWorld('mimic', {
   // Resource use in its own window — the dashboard's "what does Mimic cost?"
   // link calls this, same as the tray entry.
   openResources:       ()         => ipcRenderer.invoke('open-resources'),
+  // 🧍 Models window (dashboard button + tray item), and the calls models.html makes to build and load models.
+  openModels:          ()         => ipcRenderer.invoke('open-models'),
+  modelsStatus:        ()         => ipcRenderer.invoke('models-status'),
+  modelsLoad:          (req)      => ipcRenderer.invoke('models-load', req),
+  modelsClearCache:    ()         => ipcRenderer.invoke('models-clear-cache'),
+  onModelsProgress:    (cb)       => ipcRenderer.on('models-progress', (_e, text) => cb(text)),
+  modelsPrefsGet:      ()         => ipcRenderer.invoke('models-prefs-get'),
+  modelsPrefsSet:      (p)        => ipcRenderer.invoke('models-prefs-set', p),
+  modelsBuildAll:      (set)      => ipcRenderer.invoke('models-build-all', set),
   // 🐺 Raid Mimic party: Settings' way in to the dashboard's party card (the tray's "Raid Mimic party…" does the same).
   openPartyCard:       ()         => ipcRenderer.invoke('open-party-card'),
   // "Share with my in-game group and raid": the setting (default off) lives in the agent; Settings, the tray and the card all drive it.
@@ -1617,6 +1626,8 @@ contextBridge.exposeInMainWorld('mimic', {
   setMapMode:         (mode)       => ipcRenderer.invoke('map-mode-set', mode),
   onMapMode:          (cb)         => ipcRenderer.on('map-mode', (_e, m) => cb(m)),
   onMapGeom:          (cb)         => ipcRenderer.on('map-geom', (_e, b) => cb(b)),
+  // Blind radar (2026-11-26): mapBlindCover(on) grows the Map window over EverQuest's window, click-through, while the radar shows.
+  mapBlindCover:      (on)         => ipcRenderer.invoke('map-blind-cover', !!on),
   // Mini map (2026-11-09): mapMiniSize(on) shrinks the Map window to a small square (the old size is kept) or gives the size back;
   // onMapMiniToggle hears the ✥ right-click menu's "Mini map" row.
   mapMiniSize:        (on)         => ipcRenderer.invoke('map-mini-size', !!on),

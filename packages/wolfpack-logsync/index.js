@@ -6073,7 +6073,7 @@ function noteBlindLine(line, character) {
       const hit = bt.start.get(msg), secs = hit.secs;
       _blindState[cl] = {
         active: true, source: 'npc_blind', since: atMs,
-        expiresAt: atMs + (secs ? secs * 1000 : _BLIND_DUR_GENERIC_MS),
+        expiresAt: atMs + (secs ? secs * 1000 : _BLIND_DUR_GENERIC_MS), est: !secs,
         target: _zealTargetForChar(cl) || null, selfHits: 0,
         spell: hit.name,   // so the Zeal buff window can say when it really ends (_expireStaleBlinds)
       };
@@ -6109,6 +6109,7 @@ function noteBlindLine(line, character) {
         source: b.source,
         since: atMs,
         expiresAt: atMs + b.dur,
+        est: !b.dur_sec,   // the 30 s fallback: the end is a guess, so the countdown shows "~"
         target: _zealTargetForChar(cl) || null,
         selfHits: 0,
       };
@@ -6164,6 +6165,35 @@ function _zealHasBuff(cl, spell, now) {
     return st.buffs.some(b => b && b.name && norm(b.name) === want);
   }
   return null;
+}
+// While blind, what your own swings are doing, for the Map's cue (the guild lead, 2026-11-26: "for blind mode we need to know
+// if we're hitting, too far, turned away from the target and to turn left or right"). The server's own strings
+// (EQMacEmu zone/string_ids.h): CANT_SEE_TARGET 108, CANT_HIT_THEM 123, TARGET_TOO_FAR 124. Your melee lines are the
+// client's "You <verb> <target> for N points of damage." and "You try to <verb> <target>, but <miss|it parries|...>!".
+// Facing has no message: the Map works it out from your heading. Only while that character is blind; nothing otherwise.
+const _blindSwing = {};   // charLower -> { kind: 'hit'|'miss'|'far'|'cant_hit'|'no_los', at }
+const _BLIND_SWING_RX = [
+  [/\] Your target is too far away, get closer!$/, 'far'],
+  [/\] You can't hit them from here\.$/, 'cant_hit'],
+  [/\] You cannot see your target\.$/, 'no_los'],
+  [/\] You try to [a-z]+ .+, but .+!$/, 'miss'],
+  [/\] You [a-z]+ .+ for \d+ points? of damage\.$/, 'hit'],
+];
+function noteBlindSwing(line, character) {
+  const cl = String(character || '').toLowerCase(), s = _blindState[cl];
+  if (!s || !s.active || !line || line.indexOf('] You') === -1 && line.indexOf('] Your target') === -1) return;
+  for (const [rx, kind] of _BLIND_SWING_RX) {
+    if (!rx.test(line)) continue;
+    const ts = parseEqTimestamp(line);
+    _blindSwing[cl] = { kind, at: ts ? ts.getTime() : Date.now() };
+    return;
+  }
+}
+// The blind's countdown for the HUD and the Map (the guild lead, 2026-11-25: "Also a timer on the blind"): whole seconds
+// left by its expiry, and est = that end is the 30 s fallback, not the spell's own duration. null when not blind.
+function _blindLeft(b, now) {
+  if (!b || !b.active || !b.expiresAt) return null;
+  return { left: Math.max(0, Math.round((b.expiresAt - now) / 1000)), est: !!b.est };
 }
 function _expireStaleBlinds() {
   const now = Date.now();
@@ -7431,10 +7461,11 @@ function _chManaFromRest(rest) {
   return (v != null && v <= 100) ? v : null;
 }
 // "CH" is case-sensitive, as in the original; "Complete Heal" is not (spelled with classes: no inline flags).
-const _CHW = '(?:CH|C\\.H\\.|CHeal|[Cc][Oo][Mm][Pp][Ll][Ee][Tt][Ee]\\s+[Hh][Ee][Aa][Ll](?:[Ii][Nn][Gg])?)(?![A-Za-z])';
+// "Cheal" too (the guild lead's screenshot, 2026-11-25: "555 Cheal on --- <target> 35% mana remaining"); still a capital C.
+const _CHW = '(?:CH|C\\.H\\.|C[Hh][Ee][Aa][Ll]|[Cc][Oo][Mm][Pp][Ll][Ee][Tt][Ee]\\s+[Hh][Ee][Aa][Ll](?:[Ii][Nn][Gg])?)(?![A-Za-z])';
 const _CH_TAG = '(?:[^\\s\\d#]\\S{0,5}\\s+)?';                  // "D&D ", "WP ", "[CH] "
 const _CH_SEP = '[\\s:\\-—–>→|<\\[\\](){}=,.]*';
-const _CH_TGT = '(?:on\\s+)?([A-Z][a-z`]{2,14})(?![A-Za-z`])(.*)$';
+const _CH_TGT = '(?:on[\\s:\\-—–>→]+)?([A-Z][a-z`]{2,14})(?![A-Za-z`])(.*)$';   // "on Name", and "on --- Name" (2026-11-25)
 // slot, then CH:   "D&D 333 CH - Name - 61%", "#3 CH Name", "3. CH: Name (61%)"
 const _CH_CALL_SLOT_FIRST = new RegExp('^' + _CH_TAG + '#?(\\d{1,3})(?!\\d)[.):]?' + _CH_SEP + _CHW + _CH_SEP + _CH_TGT);
 // CH, then slot:   "CH3 Name 61%", "CH 3 - Name", "WP CH#3 Name"
@@ -18737,6 +18768,9 @@ function _serializeMeState() {
       pr: _meNum(_meLabel(st, 12)), dr: _meNum(_meLabel(st, 13)),
     },
     blind: !!(blind && blind.active),
+    // Seconds left for the ring's countdown, as _blindLeft counts them (inline: test harnesses run this builder on its own).
+    blind_left: blind && blind.active && blind.expiresAt ? Math.max(0, Math.round((blind.expiresAt - now) / 1000)) : null,
+    blind_est: !!(blind && blind.active && blind.est),
     track: _meTrackFor(cl, st, now),
     ..._meSideArcs(active, st, now, [tx && tx.tot ? tx.tot.name : null]),
     ..._meClickyFields(active),
@@ -21504,6 +21538,9 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
     <button id="wpResourcesBtn" type="button"
        style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit"
        title="How much CPU and memory Mimic is using on this computer right now (measured here only, never uploaded)">📊 Resources</button>
+    <button id="wpModelsBtn" type="button"
+       style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit"
+       title="Every race and gender in the old and new looks, built from your own EverQuest folder on this PC">🧍 Models</button>
     <button id="wpGear" class="wp-gear" title="Customize panels — show or hide sections (per page)">⚙ Panels</button>
   </span>
 </div>
@@ -31804,6 +31841,14 @@ if (_wpResourcesBtn && window.mimic && window.mimic.openResources) {
     try { window.mimic.openResources(); } catch (e) { void e; }
   });
 }
+// 🧍 Models: the tray's Models item (tray ↔ dashboard parity). Mimic-only, hidden in a plain browser tab like Resources.
+var _wpModelsBtn = document.getElementById('wpModelsBtn');
+if (_wpModelsBtn && window.mimic && window.mimic.openModels) {
+  _wpModelsBtn.style.display = '';
+  _wpModelsBtn.addEventListener('click', function(){
+    try { window.mimic.openModels(); } catch (e) { void e; }
+  });
+}
 
 // Buffs & Zone per-character hide (✕) + "show all". Stored in localStorage so a
 // machine's "don't care" choices persist; renderZealClients reads the set each
@@ -38726,6 +38771,15 @@ function startWebDashboard(port) {
       }
       if (req.url === '/api/map-mark' && req.method === 'POST') return _handleMapMark(req, res);
       if (req.url === '/api/map-kill' && req.method === 'POST') return _handleMapKill(req, res);
+      if (req.url === '/api/blind-test' && req.method === 'POST') return _handleBlindTest(req, res);
+      // The radar's wireframe: the server's zone mesh around you (see "Zone meshes").
+      if (req.url && req.url.split('?')[0] === '/api/map-mesh' && req.method === 'GET') {
+        let ans;
+        try { ans = _mapMeshAnswer(new URL(req.url, 'http://x').searchParams, Date.now()); }
+        catch (e) { ans = { ok: false, status: 'error', error: String(e && e.message) }; }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify(ans));
+      }
       if (req.url === '/api/map-watch' && req.method === 'POST') return _handleMapWatch(req, res);
       if (req.url === '/api/map-leg' && req.method === 'POST') return _handleMapLeg(req, res);
       // Kite coach (map.html): one loop summary out, the guild's loops for the zone in.
@@ -55452,6 +55506,10 @@ const _mapPaths = {
   _b: undefined,
   get brewall() { return this._b === undefined ? path.join(__dirname, 'brewall-maps') : this._b; },
   set brewall(v) { this._b = v; },
+  // The server's zone meshes (see "Zone meshes"); null switches the download off.
+  _m: undefined,
+  get mesh() { return this._m === undefined ? path.join(__dirname, 'zone-meshes') : this._m; },
+  set mesh(v) { this._m = v; },
 };
 const MAP_ASSIGN_MAX_UNITS   = 60;                  // a death is credited to a point only within this of where the mob was first seen
 const MAP_ASSIGN_GAP_UNITS   = 120;                 // ...and the next point is at least twice as far, or beyond this
@@ -55948,6 +56006,311 @@ function _mapBrewallEnsure(short, now) {
   })();
 }
 // ── end Brewall maps ──
+
+// ── Zone meshes: the server's own geometry, for the radar's wireframe ───────────────────────────────────────
+// The guild lead, 2026-11-25: "get going on the wireframe" (Decision Desk radar-sense B, after raised map lines showed a hill
+// edge as a wall). The EQEmu server loads a collision mesh per zone (zone/map.cpp Map::LoadV2) and the public EQEmu/maps repo
+// keeps them under base/<zone>.map. The first time the radar asks for a zone, its file is fetched into zone-meshes/ next to
+// the agent and kept. Plain GETs to GitHub with nothing about the player in them, like the Brewall maps.
+// What the radar gets is not the triangles but their FEATURE EDGES: an edge where two faces meet at more than MESH_CREASE_DEG,
+// or that only one face uses. Flat ground and flat walls are many triangles each; their inner edges are dropped, so the
+// wireframe shows the room's shape (wall corners, floor edges, ledges, stairs) rather than how it was triangulated.
+// ⚠ EQEmu's maps are built from the zone's newest client files. A zone that was rebuilt in a later expansion (some old-world
+// cities) may not match Quarm's older version of it. The radar says which source it draws.
+const MAP_MESH_BASE      = 'https://raw.githubusercontent.com/EQEmu/maps/master/base/';
+const MAP_MESH_MAX_BYTES = 40 * 1024 * 1024;
+const MAP_MESH_RETRY_MS  = 10 * 60 * 1000;
+const MAP_MESH_NONE_MS   = 7 * 24 * 3600 * 1000;
+const MAP_MESH_KEEP      = 2;          // zones held decoded in memory
+const MESH_CREASE_DEG    = 25;
+const MESH_CELL          = 128;        // spatial grid for the radius query
+const MESH_MAX_SEGS      = 24000;      // per answer
+const MESH_MAX_TRIS      = 6000;       // per answer, when the radar asks for surfaces (tris=1); nearest first
+const _mapMesh = new Map();           // short -> { inflight, retryAt }
+const _mapMeshMem = new Map();         // short -> { segs: Float32Array (6 per edge), grid: Map, tris, edges }
+const _mapMeshNet = {                  // one GET -> { status, buf }; status 0 = network failure. Swapped out by tests.
+  get(url) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      const rq = https.get(url, { timeout: 30000, headers: { 'User-Agent': 'wolfpack-logsync' } }, (r) => {
+        if (r.statusCode !== 200) { r.resume(); return finish({ status: r.statusCode || 0 }); }
+        const chunks = []; let n = 0;
+        r.on('data', (c) => { n += c.length; if (n > MAP_MESH_MAX_BYTES) { rq.destroy(); finish({ status: 0 }); } else chunks.push(c); });
+        r.on('end', () => finish({ status: 200, buf: Buffer.concat(chunks) }));
+        r.on('error', () => finish({ status: 0 }));
+      });
+      rq.on('timeout', () => { rq.destroy(); finish({ status: 0 }); });
+      rq.on('error', () => finish({ status: 0 }));
+    });
+  },
+};
+// 'ready' | 'loading' | 'none' (EQEmu has no mesh for the zone) | 'off'. Starts the download when it is not on disk.
+function _mapMeshEnsure(short, now) {
+  const dir = _mapPaths.mesh;
+  if (!dir || !short || !/^[a-z0-9_]{1,32}$/i.test(short)) return 'off';
+  const st = _mapMesh.get(short);
+  try { if (fs.statSync(path.join(dir, short + '.map')).isFile()) return 'ready'; } catch { /* not yet */ }
+  if (st && st.inflight) return 'loading';
+  if (st && now < st.retryAt) return st.none ? 'none' : 'loading';
+  try {
+    const none = fs.statSync(path.join(dir, short + '.none'));
+    if (now - none.mtimeMs < MAP_MESH_NONE_MS) { _mapMesh.set(short, { inflight: false, none: true, retryAt: none.mtimeMs + MAP_MESH_NONE_MS }); return 'none'; }
+  } catch { /* no marker */ }
+  const rec = { inflight: true, retryAt: 0 };
+  _mapMesh.set(short, rec);
+  (async () => {
+    try {
+      const got = await _mapMeshNet.get(MAP_MESH_BASE + short + '.map');
+      fs.mkdirSync(dir, { recursive: true });
+      if (got.status === 404) { fs.writeFileSync(path.join(dir, short + '.none'), ''); rec.none = true; rec.retryAt = Date.now() + MAP_MESH_NONE_MS; return; }
+      if (got.status !== 200 || !got.buf) { rec.retryAt = Date.now() + MAP_MESH_RETRY_MS; return; }
+      _meshDecode(got.buf);   // a file that does not decode is not kept
+      const f = path.join(dir, short + '.map');
+      fs.writeFileSync(f + '.tmp', got.buf); fs.renameSync(f + '.tmp', f);
+      rec.retryAt = Infinity;
+    } catch (e) {
+      rec.retryAt = Date.now() + MAP_MESH_RETRY_MS;
+      console.log('[map] zone mesh for ' + short + ': ' + (e && e.message));
+    } finally { rec.inflight = false; }
+  })();
+  return 'loading';
+}
+// zone/map.cpp RotateVertex: about x, then y, then z (radians), in place.
+function _meshRot(v, rx, ry, rz) {
+  let y = Math.cos(rx) * v[1] - Math.sin(rx) * v[2], z = Math.sin(rx) * v[1] + Math.cos(rx) * v[2]; v[1] = y; v[2] = z;
+  let x = Math.cos(ry) * v[0] + Math.sin(ry) * v[2]; z = -Math.sin(ry) * v[0] + Math.cos(ry) * v[2]; v[0] = x; v[2] = z;
+  x = Math.cos(rz) * v[0] - Math.sin(rz) * v[1]; y = Math.sin(rz) * v[0] + Math.cos(rz) * v[1]; v[0] = x; v[1] = y;
+}
+// A v2 .map file -> Float32Array of triangles (9 floats each) in the server frame, exactly as Map::LoadV2 builds its collision
+// mesh: the zone's own triangles, every placed model (rotated, scaled, moved; x/y swapped as the server does), placeable
+// groups, and the terrain tiles. Non-collidable triangles (things you walk through) are skipped, as the server skips them.
+function _meshDecode(file) {
+  if (!file || file.length < 12) throw new Error('short file');
+  const ver = file.readUInt32LE(0);
+  if (ver !== 0x02000000) throw new Error('map version ' + ver.toString(16) + ' not read');
+  const size = file.readUInt32LE(4);
+  const d = zlib.inflateSync(file.subarray(12, 12 + size));
+  let o = 0;
+  const u32 = () => { const v = d.readUInt32LE(o); o += 4; return v; };
+  const f32 = () => { const v = d.readFloatLE(o); o += 4; return v; };
+  const str = () => { const e = d.indexOf(0, o); const s = d.toString('latin1', o, e); o = e + 1; return s; };
+  const vc = u32(), ic = u32(), ncv = u32(), nci = u32(), mc = u32(), pc = u32(), gc = u32(), tc = u32(), qpt = u32(), upv = f32();
+  const out = [];
+  const push = (a, b, c) => out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  const V = new Float32Array(vc * 3);
+  for (let i = 0; i < vc * 3; i++) V[i] = f32();
+  for (let i = 0; i + 2 < ic; i += 3) {
+    const a = u32() * 3, b = u32() * 3, c = u32() * 3;
+    push([V[a], V[a + 1], V[a + 2]], [V[b], V[b + 1], V[b + 2]], [V[c], V[c + 1], V[c + 2]]);
+  }
+  o += (ic % 3) * 4 + ncv * 12 + nci * 4;
+  const models = new Map();
+  for (let i = 0; i < mc; i++) {
+    const name = str(), nv = u32(), np = u32(), mv = [];
+    for (let j = 0; j < nv; j++) mv.push([f32(), f32(), f32()]);
+    const polys = [];
+    for (let j = 0; j < np; j++) { const p = [u32(), u32(), u32()]; const vis = d[o]; o += 1; if (vis) polys.push(p); }
+    models.set(name, { mv, polys });
+  }
+  for (let i = 0; i < pc; i++) {
+    const name = str(), x = f32(), y = f32(), z = f32(), rx = f32(), ry = f32(), rz = f32(), sx = f32(), sy = f32(), sz = f32();
+    const m = models.get(name);
+    if (!m) continue;
+    for (const p of m.polys) {
+      const t = p.map((k) => {
+        const v = (m.mv[k] || [0, 0, 0]).slice();
+        _meshRot(v, rx, ry, rz); v[0] *= sx; v[1] *= sy; v[2] *= sz; v[0] += x; v[1] += y; v[2] += z;
+        return [v[1], v[0], v[2]];   // x/y swapped, as the server does
+      });
+      push(t[0], t[1], t[2]);
+    }
+  }
+  const DEG = 3.14159 / 180;
+  for (let i = 0; i < gc; i++) {
+    const x = f32(), y = f32(), z = f32(), rx = f32(), ry = f32(), rz = f32(), sx = f32(), sy = f32(), sz = f32();
+    const tx = f32(), ty = f32(), tz = f32(), n = u32();
+    for (let j = 0; j < n; j++) {
+      const name = str(), px = f32(), py = f32(), pz = f32(), prx = f32() * DEG, pry = f32() * DEG, prz = f32() * DEG;
+      const psx = f32(), psy = f32(), psz = f32();
+      const m = models.get(name);
+      if (!m) continue;
+      const corr = [px, py, pz]; _meshRot(corr, rx * DEG, 0, 0);
+      for (const p of m.polys) {
+        const t = p.map((k) => {
+          const v = (m.mv[k] || [0, 0, 0]).slice();
+          v[0] *= psx; v[1] *= psy; v[2] *= psz; v[0] += px; v[1] += py; v[2] += pz;
+          _meshRot(v, rx * DEG, 0, 0); _meshRot(v, 0, ry * DEG, 0);
+          v[0] -= corr[0]; v[1] -= corr[1]; v[2] -= corr[2];
+          _meshRot(v, prx, 0, 0); _meshRot(v, 0, -pry, 0); _meshRot(v, 0, 0, prz);
+          v[0] += corr[0]; v[1] += corr[1]; v[2] += corr[2];
+          _meshRot(v, 0, 0, rz * DEG);
+          v[0] *= sx; v[1] *= sy; v[2] *= sz; v[0] += tx + x; v[1] += ty + y; v[2] += tz + z;
+          return [v[1], v[0], v[2]];
+        });
+        push(t[0], t[1], t[2]);
+      }
+    }
+  }
+  const nq = qpt * qpt, nvq = (qpt + 1) * (qpt + 1);
+  for (let i = 0; i < tc; i++) {
+    const flat = d[o]; o += 1;
+    const x = f32(), y = f32();
+    if (flat) {
+      const z = f32(), w = qpt * upv;
+      const a = [x, y, z], b = [x + w, y, z], c = [x + w, y + w, z], e = [x, y + w, z];
+      push(e, b, c); push(e, a, b);
+      continue;
+    }
+    const flags = d.subarray(o, o + nq); o += nq;
+    const F = new Float32Array(nvq); for (let j = 0; j < nvq; j++) F[j] = f32();
+    let row = -1;
+    for (let q = 0; q < nq; q++) {
+      if (q % qpt === 0) row++;
+      if (flags[q] & 1) continue;
+      const x1 = x + row * upv, y1 = y + (q % qpt) * upv;
+      const a = [x1, y1, F[q + row]], b = [x1 + upv, y1, F[q + row + qpt + 1]];
+      const c = [x1 + upv, y1 + upv, F[q + row + qpt + 2]], e = [x1, y1 + upv, F[q + row + 1]];
+      push(e, b, c); push(e, a, b);
+    }
+  }
+  return Float32Array.from(out);
+}
+// Feature edges of a triangle list (see the block header) -> Float32Array, 6 floats per edge.
+function _meshEdges(tris) {
+  const ids = new Map(), P = [];
+  const vid = (x, y, z) => {
+    const k = Math.round(x * 10) + ',' + Math.round(y * 10) + ',' + Math.round(z * 10);
+    let id = ids.get(k);
+    if (id === undefined) { id = P.length / 3; ids.set(k, id); P.push(x, y, z); }
+    return id;
+  };
+  const edges = new Map();   // a*2^22+b -> { n: [nx,ny,nz] of the first face, keep }
+  const cosMax = Math.cos(MESH_CREASE_DEG * Math.PI / 180);
+  for (let t = 0; t < tris.length; t += 9) {
+    const a = vid(tris[t], tris[t + 1], tris[t + 2]), b = vid(tris[t + 3], tris[t + 4], tris[t + 5]), c = vid(tris[t + 6], tris[t + 7], tris[t + 8]);
+    if (a === b || b === c || a === c) continue;
+    const ux = tris[t + 3] - tris[t], uy = tris[t + 4] - tris[t + 1], uz = tris[t + 5] - tris[t + 2];
+    const vx = tris[t + 6] - tris[t], vy = tris[t + 7] - tris[t + 1], vz = tris[t + 8] - tris[t + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.hypot(nx, ny, nz);
+    if (!(nl > 1e-6)) continue;
+    nx /= nl; ny /= nl; nz /= nl;
+    for (const [p, q] of [[a, b], [b, c], [c, a]]) {
+      const key = p < q ? p * 4194304 + q : q * 4194304 + p;
+      const e = edges.get(key);
+      if (!e) { edges.set(key, { nx, ny, nz, faces: 1, crease: false }); continue; }
+      e.faces++;
+      if (Math.abs(e.nx * nx + e.ny * ny + e.nz * nz) < cosMax) e.crease = true;   // abs: a face wound the other way is still flat
+    }
+  }
+  const out = [];
+  for (const [key, e] of edges) {
+    if (e.faces === 2 && !e.crease) continue;
+    const p = Math.floor(key / 4194304) * 3, q = (key % 4194304) * 3;
+    out.push(P[p], P[p + 1], P[p + 2], P[q], P[q + 1], P[q + 2]);
+  }
+  return Float32Array.from(out);
+}
+function _meshGrid(segs) {
+  const grid = new Map();
+  for (let i = 0; i < segs.length; i += 6) {
+    const k = Math.floor((segs[i] + segs[i + 3]) / 2 / MESH_CELL) + ':' + Math.floor((segs[i + 1] + segs[i + 4]) / 2 / MESH_CELL);
+    let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+  }
+  return grid;
+}
+// The zone's edges, decoded once and held for the last MAP_MESH_KEEP zones. null while it is not on disk.
+function _mapMeshFor(short) {
+  const hit = _mapMeshMem.get(short);
+  if (hit) return hit;
+  let file;
+  try { file = fs.readFileSync(path.join(_mapPaths.mesh, short + '.map')); } catch { return null; }
+  const tris = _meshDecode(file), segs = _meshEdges(tris);
+  const m = { segs, grid: _meshGrid(segs), tris: tris.length / 9, edges: segs.length / 6 };
+  _mapMeshMem.set(short, m);
+  while (_mapMeshMem.size > MAP_MESH_KEEP) _mapMeshMem.delete(_mapMeshMem.keys().next().value);
+  return m;
+}
+// The triangles' own grid, for the radar's filled surfaces: built the first time a zone is asked for them (a radar that only draws
+// lines never pays for it), kept on the zone's entry beside the edge grid. The triangles are decoded again from the file because
+// the edge pass does not keep them; that is one extra decode per zone, only for a radar set to Surfaces or Both.
+function _meshTriGrid(tris) {
+  const grid = new Map();
+  for (let i = 0; i + 8 < tris.length; i += 9) {
+    const k = Math.floor((tris[i] + tris[i + 3] + tris[i + 6]) / 3 / MESH_CELL) + ':' + Math.floor((tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3 / MESH_CELL);
+    let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+  }
+  return grid;
+}
+function _mapMeshTrisFor(short, m) {
+  if (m.triGrid) return m;
+  const tris = _meshDecode(fs.readFileSync(path.join(_mapPaths.mesh, short + '.map')));
+  m.triData = tris; m.triGrid = _meshTriGrid(tris);
+  return m;
+}
+// The triangles whose middle is within r (flat) of (x, y) and within dz of z, nearest first, at most `cap`, coordinates to 0.1:
+// { tris: [x1,y1,z1,x2,y2,z2,x3,y3,z3, ...], total } (total = how many qualified before the cap).
+function _mapMeshTrisNear(m, x, y, z, r, dz, cap) {
+  const T = m.triData, c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
+  const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), hit = [];
+  for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
+    const a = m.triGrid.get(cx + ':' + cy);
+    if (!a) continue;
+    for (const i of a) {
+      const mx = (T[i] + T[i + 3] + T[i + 6]) / 3, my = (T[i + 1] + T[i + 4] + T[i + 7]) / 3, mz = (T[i + 2] + T[i + 5] + T[i + 8]) / 3;
+      const d = Math.hypot(mx - x, my - y);
+      if (d > r || (z != null && Math.abs(mz - z) > dz)) continue;
+      hit.push([d, i]);
+    }
+  }
+  hit.sort((p, q) => p[0] - q[0]);
+  const out = [];
+  for (let n = 0; n < hit.length && n < cap; n++) {
+    const i = hit[n][1];
+    for (let k = 0; k < 9; k++) out.push(Math.round(T[i + k] * 10) / 10);
+  }
+  return { tris: out, total: hit.length };
+}
+// The edges within r (flat) of (x, y) whose middle is within dz of z, rounded to whole units: [x1,y1,z1,x2,y2,z2, ...].
+function _mapMeshNear(m, x, y, z, r, dz) {
+  const out = [], c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
+  const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), S = m.segs;
+  for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
+    const a = m.grid.get(cx + ':' + cy);
+    if (!a) continue;
+    for (const i of a) {
+      const mx = (S[i] + S[i + 3]) / 2, my = (S[i + 1] + S[i + 4]) / 2, mz = (S[i + 2] + S[i + 5]) / 2;
+      if (Math.hypot(mx - x, my - y) > r || (z != null && Math.abs(mz - z) > dz)) continue;
+      for (let k = 0; k < 6; k++) out.push(Math.round(S[i + k]));
+      if (out.length >= MESH_MAX_SEGS * 6) return out;
+    }
+  }
+  return out;
+}
+// GET /api/map-mesh?zone=<short>&x=&y=&z=&r= (server frame) -> { ok, zone, status, segs?, edges? }. status: ready | loading |
+// none (no mesh for this zone) | off | error. The radar asks around you and asks again when you have moved.
+function _mapMeshAnswer(q, now) {
+  const zone = String(q.get('zone') || '').toLowerCase();
+  const st = _mapMeshEnsure(zone, now);
+  if (st !== 'ready') return { ok: true, zone, status: st };
+  const x = Number(q.get('x')), y = Number(q.get('y')), zq = q.get('z'), z = zq == null || zq === '' ? null : Number(zq);
+  if (!isFinite(x) || !isFinite(y)) return { ok: false, zone, status: 'error', error: 'x and y' };
+  const r = Math.max(50, Math.min(600, Number(q.get('r')) || 300));
+  let m;
+  try { m = _mapMeshFor(zone); } catch (e) { return { ok: false, zone, status: 'error', error: String(e && e.message) }; }
+  if (!m) return { ok: true, zone, status: 'loading' };
+  const ans = { ok: true, zone, status: 'ready', source: 'EQEmu server map', x, y, z, r, segs: _mapMeshNear(m, x, y, isFinite(z) ? z : null, r, 200), edges: m.edges };
+  // tris=1 (the radar's Surfaces / Both look): also the nearest MESH_MAX_TRIS triangles. Without it the answer is as it was.
+  if (q.get('tris') === '1') {
+    try {
+      const near = _mapMeshTrisNear(_mapMeshTrisFor(zone, m), x, y, isFinite(z) ? z : null, r, 200, MESH_MAX_TRIS);
+      ans.tris = near.tris; ans.trisTotal = near.total;
+    } catch (e) { ans.tris = []; ans.trisTotal = 0; }   // the lines still draw
+  }
+  return ans;
+}
+// ── end Zone meshes ──
 
 // ── Zone data: disk first, the bot second ───────────────────────────────────────────────────────
 const _mapZones = new Map();   // short -> { short, body, byId, etag, fetchedAt, retryAt, none, inflight }
@@ -57260,8 +57623,10 @@ function _mapApplyShared(zone, j, now) {
     for (const t of j.targets.slice(0, 40)) {
       const x = Number(t && t.x), y = Number(t && t.y), at = Number(t && t.at), id = Number(t && t.id);
       if (!t || typeof t.name !== 'string' || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(at) || !(id > 0)) continue;
+      // `by`: who is on it (bot 4.1.13+, lowercase names, scoped like the count), for the Map's targeter lines. Older bot: none.
+      const by = Array.isArray(t.by) ? t.by.filter(b => typeof b === 'string' && /^[a-z]{2,30}$/.test(b)).slice(0, 12) : [];
       rows.push({ name: t.name.slice(0, 80), id, x, y, z: Number.isFinite(Number(t.z)) ? Number(t.z) : 0,
-        n: Math.max(1, Math.trunc(Number(t.n)) || 1), age: Math.max(0, botNow - at) });   // age on the bot's clock, when the pull came back
+        n: Math.max(1, Math.trunc(Number(t.n)) || 1), age: Math.max(0, botNow - at), by });   // age on the bot's clock, when the pull came back
     }
     _mapSync.targets[zone] = { rows, pulledAt: now };
     // Another raider's target is a sighting here too (the guild lead, 2026-11-17: "if another raider has targetted a mob
@@ -57788,6 +58153,32 @@ function _mapPosNote(zone, id, loc, now) {
   for (const [k, v] of _mapPosMem.m) if (now - v.at > MAP_POS_KEEP_MS) _mapPosMem.m.delete(k); else break;
   while (_mapPosMem.m.size > MAP_PIN_MAX) _mapPosMem.m.delete(_mapPosMem.m.keys().next().value);
 }
+// The Map's targeter lines (the guild lead, 2026-11-25: "dashed lines from other targetters running mimic to their target.
+// faint green for friendly/NPC, red for engaged mobs, yellow for mobs not engaged/moving"). One row per (raider, mob) from
+// the bot's shared targets (`by`, bot 4.1.13+), you left out: { by, id, name, x, y, z, kind }. kind:
+//   'engaged'  — the mob is hurt (1-99%: the Map's own "engaged" rule), from the Engaged / seen rows' health;
+//   'friendly' — not hurt, and your last /con of it was better than threatening (dubious or kinder: it will not aggro you);
+//   'idle'     — anything else: up and not engaged, standing or walking.
+// Rows older than MAP_POS_KEEP_MS give none. The Map finds each raider's own spot in its raid / group positions.
+function _mapAims(shared, character, engaged, seen, cons, now) {
+  if (!shared || !Array.isArray(shared.rows)) return [];
+  const me = String(character || '').toLowerCase(), out = [], hpOf = new Map();
+  for (const r of [...(seen || []), ...(engaged || [])]) {   // engaged last: its health is the fresher
+    const id = Number(r && r.spawn_id);
+    if (id > 0 && r.hp_pct != null && Number.isFinite(Number(r.hp_pct))) hpOf.set(id, Number(r.hp_pct));
+  }
+  for (const r of shared.rows) {
+    if (!Array.isArray(r.by) || !r.by.length || now - (shared.pulledAt - r.age) > MAP_POS_KEEP_MS) continue;
+    const hp = hpOf.has(r.id) ? hpOf.get(r.id) : null;
+    const c = cons ? (cons[String(r.name).toLowerCase()] != null ? cons[String(r.name).toLowerCase()] : cons[_mapNormName(r.name)]) : undefined;
+    const kind = hp != null && hp > 0 && hp < 100 ? 'engaged' : (typeof c === 'number' && c > 1 ? 'friendly' : 'idle');
+    for (const b of r.by) {
+      if (b === me || out.length >= 60) continue;
+      out.push({ by: b, id: r.id, name: r.name, x: r.x, y: r.y, z: r.z, kind });
+    }
+  }
+  return out;
+}
 function _mapSeenPos(seen, own, shared, zone, now) {
   const mem = _mapPosMem.zone === zone ? _mapPosMem.m : new Map();
   for (const s of seen) {
@@ -57984,10 +58375,12 @@ function _mapAeRampage(name, zoneId, character, now) {
   let hit = _mobInfoByName.get(key);
   if (!hit || (now - hit.at) >= MOB_INFO_TTL_MS) { fetchMobInfo(name, character, zoneId); hit = _mobInfoByName.get(key) || hit; }
   const mob = hit && hit.mob ? hit.mob : null;
-  const ae = mob ? mob.ae_rampage : null, rp = mob ? mob.rampage : null;
+  const ae = mob ? mob.ae_rampage : null, rp = mob ? mob.rampage : null, rc = mob ? mob.reach : null;
   return {
     ae: ae && Number(ae.radius_still) > 0 ? ae : null,
     rampage: rp && Number(rp.range) > 0 ? rp : null,
+    // Its size and how far it hits (bot 4.1.14+: { radius, melee, melee_moving }, utils/aeRampage.js reachInfo), for the radar.
+    reach: rc && Number(rc.radius) > 0 && Number(rc.melee) > 0 ? rc : null,
   };
 }
 // Your pet on the Map (the guild lead, 2026-11-06: "Pet needs to show up on the mimic map and doesn't unless you target them").
@@ -58086,6 +58479,7 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
       const reach = _mapAeRampage(st.target_name, out.zone_id, character, now);
       if (reach.ae) out.target.ae_rampage = reach.ae;
       if (reach.rampage) out.target.rampage = reach.rampage;
+      if (reach.reach) out.target.reach = reach.reach;
     }
   }
   try { out.pet = _mapPetFor(character, st, zone, self, now); } catch { out.pet = null; }
@@ -58142,6 +58536,22 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
     out.traps = rec.body.traps || null;   // trap types by helper npc id + the server's trap table (bot; points carry `trap`). The Map's traps layer
   }
   try { out.me = _mapMe(character, st); } catch { out.me = null; }
+  // Blind (same flag the HUD reads): the Map zooms in on the nearest walls while it lasts (the guild lead, 2026-11-25).
+  try {
+    const b = _blindState[String(character || '').toLowerCase()];
+    out.blind = !!(b && b.active);
+    if (out.blind && b.source === 'test') out.blind_test = Math.max(0, Math.round((b.expiresAt - now) / 1000));   // seconds left
+    const bl = out.blind ? _blindLeft(b, now) : null;
+    if (bl) { out.blind_left = bl.left; out.blind_est = bl.est; }
+    // The radar's heartbeat (the guild lead, 2026-11-26, Desk radar-style: "if you're in active combat give more frequent pulses,
+    // like the characters actual heartbeat and pulse when in danger"): your health and whether a fight is on, while blind only.
+    if (out.blind) {
+      const et = stats.currentEncounterThreat;
+      out.pulse = { hp: st.self_hp_pct != null ? Number(st.self_hp_pct) : null, fight: !!(et && !et.flushedAt && et.startedAt) };
+      const sw = _blindSwing[String(character || '').toLowerCase()];   // your last swing or range message, and how long ago
+      if (sw && now - sw.at < 6000) out.swing = { kind: sw.kind, age_ms: Math.max(0, now - sw.at) };
+    }
+  } catch { out.blind = false; }
   const zd = _mapZoneDoc(zone);
   try {   // a corpse in the Extended Target rows (if the bot ever sends one) is proof of death too, same as your own target
     const ecc = typeof _extTargetCache === 'undefined' ? null : _extTargetCache.get(String(character).trim().toLowerCase());
@@ -58179,6 +58589,7 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
     const ec2 = typeof _extTargetCache === 'undefined' ? null : _extTargetCache.get(String(character).trim().toLowerCase());
     out.engaged = _mapPromoteHurt(out.seen, _mapEngaged(ec2 && ec2.payload && ec2.payload.targets), now, _mapHpMemFor(zone));
   } catch { out.engaged = []; }
+  try { out.aims = _mapAims(_mapSync.targets[zone], character, out.engaged, out.seen, out.cons, now); } catch { out.aims = []; }
   try {   // the kite's totals line over those rows; max HP from the cached Mob Info row (a lookup is started when missing)
     const maxHp = new Map();
     out.kite = _mapKite(out.engaged, (name) => {
@@ -58377,6 +58788,31 @@ async function _handleMapKill(req, res) {
   if (!b || !b.name) return send(400, { error: 'name is required' });
   const r = _mapKillNow(zone, b, now, ch);
   send(r.ok ? 200 : 400, r);
+}
+// POST /api/blind-test { on, secs? } — blind the active character for a test, without a blind spell (the guild lead,
+// 2026-11-25: "I will need a button to test blind mode on beta for this without being blinded"). It sets the same per-character
+// blind state a real blind does (source 'test'), so Mimic forces the same overlays open, the HUD draws its ring and the Map
+// goes to its blind view, and it ends by the same expiry. No callout is spoken. `on: false` ends a test blind early (a real
+// blind is never ended from here). secs 5..120, default 30.
+async function _handleBlindTest(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!_localOriginOk(req)) return send(403, { error: 'forbidden origin' });
+  let b = null;
+  try { b = JSON.parse((await _readBody(req, 512)) || '{}'); } catch (e) { return send(400, { error: 'bad body' }); }
+  send(200, _blindTestSet(b, Date.now()));
+}
+function _blindTestSet(b, now) {
+  const ch = _mapActiveCharacter(now);
+  if (!ch) return { ok: false, error: 'no character in game' };
+  const cl = String(ch).toLowerCase(), s = _blindState[cl];
+  if (b && b.on === false) {
+    if (s && s.active && s.source === 'test') { s.active = false; s.endedAt = now; }
+    return { ok: true, character: ch, active: !!(_blindState[cl] && _blindState[cl].active) };
+  }
+  if (s && s.active && s.source !== 'test') return { ok: false, error: 'already blind for real', character: ch };
+  const secs = Math.max(5, Math.min(120, Math.round(Number(b && b.secs) || 30)));
+  _blindState[cl] = { active: true, source: 'test', since: now, expiresAt: now + secs * 1000, target: _zealTargetForChar(cl) || null, selfHits: 0 };
+  return { ok: true, character: ch, active: true, until: now + secs * 1000 };
 }
 // POST /api/map-watch { zone?, point_id, named, on } - the click menu's "Watch for <named>" (see "Watched spots").
 async function _handleMapWatch(req, res) {
@@ -67924,6 +68360,7 @@ async function main() {
         // always runs (no _sourceExcluded gate — blindness is a UI thing,
         // not stat data we'd ever want suppressed).
         noteBlindLine(line, b.character);
+        noteBlindSwing(line, b.character);   // while blind only: are you hitting, too far, unable to see? (the Map's cue)
         // PBAOE song mob counter (melody overlay swarm badge) — same UI-only
         // reasoning as blindness; exits on a Map miss for non-melody chars.
         noteSongAoeLine(line, b.character);
@@ -68788,7 +69225,7 @@ function _localTrackTick(nowMs = Date.now()) {
   try {
     const ctx = _localTrackContext(nowMs);
     const frame = _localTrackFrame(nowMs, ctx);
-    if (frame) { _localTrackPush(frame); _deathNoteFrame(frame, ctx.active); }
+    if (frame) { _localTrackPush(frame); _deathNoteFrame(frame, ctx.active); _looksNoteFrame(frame, ctx.state); }
     return frame;
   } catch { return null; }
 }
@@ -68804,7 +69241,7 @@ function _localRecorderStart() {
   if (first.unref) first.unref();
   if (!_localTrack.exitHooked) {
     _localTrack.exitHooked = true;
-    process.on('exit', () => { try { _localTrackClose(); _localStore.flush(); } catch { void 0; } });
+    process.on('exit', () => { try { _localTrackClose(); _localStore.flush(); } catch { void 0; } try { _looksFlush(); } catch { void 0; } });
   }
   return true;
 }
@@ -68929,6 +69366,26 @@ function _localTrackRoute(req, res) {
     _localTrackMap(u.searchParams.get('zone')).then(send, () => send({ status: 500, body: { error: 'local map unavailable' } }));
     return true;
   }
+  if (u.pathname === '/api/local/track/looks') {
+    let out;
+    try { out = _localTrackLooks(); } catch { out = { status: 500, body: { error: 'looks unavailable' } }; }
+    send(out);
+    return true;
+  }
+  // A model the Models window built: /api/local/track/model/<old|new>/<race id><m|f>.glb. The path is built from the
+  // matched race id and gender only, so nothing in the URL reaches the file system.
+  const mm = /^\/api\/local\/track\/model\/(old|new)\/(\d{1,3})(m|f)\.glb$/.exec(u.pathname);
+  if (mm) {
+    const file = _looksModelFile(mm[1], Number(mm[2]), mm[3] === 'f');
+    let st = null;
+    try { st = file ? fs.statSync(file) : null; } catch { st = null; }
+    if (!st || !st.isFile()) { send({ status: 404, body: { error: 'model not built on this PC' } }); return true; }
+    res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': st.size, 'Cache-Control': 'no-store' });
+    const stream = fs.createReadStream(file);
+    stream.on('error', () => { try { res.destroy(); } catch { void 0; } });
+    stream.pipe(res);
+    return true;
+  }
   if (u.pathname !== '/api/local/track' && u.pathname !== '/api/local/track/nights' && u.pathname !== '/api/local/track/bosses') return false;
   let out;
   try {
@@ -68943,6 +69400,154 @@ function _localTrackRoute(req, res) {
   return true;
 }
 function _localTrackSetStoreForTest(st) { _localTrack.store = st; }
+
+// ── Raider looks for the local replay's figures (the guild lead, 2026-11-27: "see about including it in raid-replays
+// instead of dots"). My replay draws each raider as their race and gender model, built on this PC by Mimic's Models
+// window from the player's own EQ folder (apps/mimic/modelLibrary.js). This keeps, per character, the race and gender
+// this PC has learned, in <local>/looks.json, so a raider seen in a /who last week still has a body tonight:
+//   race:   a /who row (whoData), or the character's own Quarmy export;
+//   gender: the Quarmy export (column 6: 0 male, 1 female), or Zeal's target look when this PC targets that raider.
+// Gender is the scarce one: most raiders have a race and no gender, and the page draws those male, flagged
+// "gender unknown" (the guild lead picked that over keeping them as dots). Local only: never queued or uploaded.
+const LOOK_RACE_IDS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 128, 130]);   // the playable ones: the models that exist
+const LOOKS_MAX = 5000;
+const _looks = { map: null, file: null, dirty: false, timer: null, quarmyAt: 0, quarmyFp: new Map() };
+function _looksPath() { return path.join(process.env.WP_LOCAL_DIR || path.join(__dirname, 'local'), 'looks.json'); }
+function _looksMap() {
+  const file = _looksPath();
+  if (_looks.map && _looks.file === file) return _looks.map;
+  _looks.file = file;
+  _looks.map = new Map();
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const [k, v] of Object.entries((j && j.looks) || {})) {
+      if (!Array.isArray(v)) continue;
+      const race = LOOK_RACE_IDS.has(v[0]) ? v[0] : null, gender = v[1] === 0 || v[1] === 1 ? v[1] : null;
+      if (race || gender != null) _looks.map.set(String(k).toLowerCase(), { race, gender, at: Number(v[2]) || 0 });
+    }
+  } catch { /* none yet, or unreadable: start empty */ }
+  return _looks.map;
+}
+function _looksFlush() {
+  if (_looks.timer) { clearTimeout(_looks.timer); _looks.timer = null; }
+  if (!_looks.dirty || !_looks.map) return;
+  _looks.dirty = false;
+  try {
+    const out = {};
+    for (const [k, v] of _looks.map) out[k] = [v.race, v.gender, v.at];
+    fs.mkdirSync(path.dirname(_looks.file), { recursive: true });
+    fs.writeFileSync(_looks.file + '.tmp', JSON.stringify({ v: 1, looks: out }));
+    fs.renameSync(_looks.file + '.tmp', _looks.file);
+  } catch { _looks.dirty = true; /* the next note retries */ }
+}
+function _looksSave() {
+  _looks.dirty = true;
+  if (_looks.timer) return;
+  _looks.timer = setTimeout(_looksFlush, 5000);
+  if (_looks.timer.unref) _looks.timer.unref();
+}
+// Learn a race id and/or a gender (0/1) for a character. Returns true when it changed what was known.
+function _looksNote(name, race, gender, nowMs = Date.now()) {
+  const k = String(name || '').trim().toLowerCase();
+  if (!/^[a-z]{2,20}$/.test(k)) return false;
+  const r = LOOK_RACE_IDS.has(race) ? race : null, g = gender === 0 || gender === 1 ? gender : null;
+  if (r == null && g == null) return false;
+  const m = _looksMap();
+  const cur = m.get(k) || { race: null, gender: null, at: 0 };
+  const next = { race: r != null ? r : cur.race, gender: g != null ? g : cur.gender, at: nowMs };
+  if (next.race === cur.race && next.gender === cur.gender) return false;
+  m.delete(k);
+  m.set(k, next);   // newest last, so the cap drops the longest-unchanged first
+  while (m.size > LOOKS_MAX) m.delete(m.keys().next().value);
+  _looksSave();
+  return true;
+}
+// One recorder tick: the races /who has told us for the raiders in this frame, and the gender of whoever this PC
+// targets (Zeal's target look), when that target is a raider in the frame or someone a /who listed.
+function _looksNoteFrame(frame, state) {
+  try {
+    const rows = (frame && frame.rows) || [];
+    for (const r of rows) {
+      const w = whoData.get(String(r.name).toLowerCase());
+      if (w && w.race) _looksNote(r.name, _mapIdOf(MAP_RACE_IDS, w.race), null);
+    }
+    const tn = state && state.target_name ? String(state.target_name).trim() : '';
+    const g = state ? state.target_gender : null;
+    if (tn && (g === 0 || g === 1) && /^[A-Za-z]{2,20}$/.test(tn)) {
+      const tl = tn.toLowerCase();
+      if (rows.some(r => String(r.name).toLowerCase() === tl) || whoData.has(tl)) _looksNote(tn, null, g);
+    }
+  } catch { /* a look is a nicety: never break the recorder */ }
+}
+// The Character row of every Quarmy export in the watched logs' folders: race (column 5) and gender (column 6).
+// Looked at once a minute at most; a file is read again only when it changes.
+function _looksScanQuarmy(nowMs = Date.now()) {
+  if (nowMs - _looks.quarmyAt < 60_000) return;
+  _looks.quarmyAt = nowMs;
+  const dirs = new Set();
+  for (const w of (stats.watchedLogs || [])) { if (w && w.logPath) dirs.add(path.dirname(w.logPath)); }
+  for (const dir of dirs) {
+    let names;
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) {
+      if (!QUARMY_FILENAME_RX.test(n)) continue;
+      const full = path.join(dir, n);
+      try {
+        const fp = _fileFingerprint(fs.statSync(full));
+        if (_looks.quarmyFp.get(full) === fp) continue;
+        _looks.quarmyFp.set(full, fp);
+        const row = fs.readFileSync(full, 'utf8').split(/\r?\n/, 4).map(l => l.split('\t')).find(c => c[0] === 'Character' && c[1] !== 'Name');
+        if (!row) continue;
+        const gender = row[6] != null && row[6].trim() !== '' ? parseInt(row[6], 10) : null;
+        _looksNote(row[1], parseInt(row[5], 10), gender);
+      } catch { /* unreadable this time */ }
+    }
+  }
+}
+// Where Mimic's Models window keeps the converted models, and which look the player picked for replays. Mimic hands
+// both to the agent at spawn (WOLFPACK_MODELS_DIR, WOLFPACK_MODELS_PREFS); a plain agent run has neither, and the
+// replay keeps its dots.
+const LOOK_MODEL_CODES = { 1: 'hu', 2: 'ba', 3: 'er', 4: 'el', 5: 'hi', 6: 'da', 7: 'ha', 8: 'dw', 9: 'tr', 10: 'og', 11: 'ho', 12: 'gn', 128: 'ik', 130: 'ke' };
+function _looksModelFile(set, race, female) {
+  const dir = process.env.WOLFPACK_MODELS_DIR;
+  const code = LOOK_MODEL_CODES[race];
+  if (!dir || !code || (set !== 'old' && set !== 'new')) return null;
+  const model = code + (female ? 'f' : 'm');
+  // apps/mimic/modelLibrary.js source(): the same archive rule (test/local-replay-figures.test.js holds the two equal).
+  const archive = set === 'new' ? 'global' + model : code === 'ik' ? 'global4' : code === 'ke' ? 'global7' : 'global';
+  return path.join(dir, archive, 'Characters', model + '.glb');
+}
+function _looksPrefSet() {
+  try {
+    const j = JSON.parse(fs.readFileSync(process.env.WOLFPACK_MODELS_PREFS || '', 'utf8'));
+    return j && j.replay === 'new' ? 'new' : 'old';
+  } catch { return 'old'; }
+}
+//   GET /api/local/track/looks -> { set:'old'|'new', built:['6f','1m',…], looks:{ name:[race, gender|null] } }
+function _localTrackLooks(nowMs = Date.now()) {
+  _looksScanQuarmy(nowMs);
+  const set = _looksPrefSet();
+  const built = [];
+  for (const id of LOOK_RACE_IDS) {
+    for (const g of [0, 1]) {
+      const f = _looksModelFile(set, id, g === 1);
+      try { if (f && fs.statSync(f).isFile()) built.push(id + (g ? 'f' : 'm')); } catch { /* not built */ }
+    }
+  }
+  const looks = {};
+  for (const [k, v] of _looksMap()) if (v.race) looks[k] = [v.race, v.gender];
+  // Races a /who told us this run that the recorder has not met yet.
+  for (const [k, w] of whoData) {
+    if (looks[k] || !w || !w.race) continue;
+    const r = _mapIdOf(MAP_RACE_IDS, w.race);
+    if (LOOK_RACE_IDS.has(r)) looks[k] = [r, null];
+  }
+  return { status: 200, body: { set, built, looks } };
+}
+function _looksResetForTest() {
+  if (_looks.timer) clearTimeout(_looks.timer);
+  Object.assign(_looks, { map: null, file: null, dirty: false, timer: null, quarmyAt: 0, quarmyFp: new Map() });
+}
 
 // ── How I died (the guild lead, 2026-11-06: "I just got destroyed by a few mobs and it looked like I wasn't anywhere
 // near them"). A rolling 60 s buffer of the hits THIS PC's character takes, fed from the same live-tail spot as the Me
@@ -72024,7 +72629,7 @@ module.exports = {
   AGENT_VERSION,
   // Local store + own position recorder (2026-10-21): see the block above module.exports.
   _trackBackfillRun, _trackBackfillSeen, _applyTuningResponse, _localStore, _localStoreOpen, _localTrackFrame, _localTrackMinuteRow, _localTrackNightKey, _localTrackTick, _localTrackClose, _localTrackPush,
-  _localTrackNights, _localTrackWindow, _localTrackBosses, _localTrackMap, _mapPaths, _localTrackRoute, _localTrackSetStoreForTest, _deathNoteEvent, _deathNoteFrame, _deathBuildStory, _relvLogZone, _localDeathsRoute, _deathHits, _deathLast, _deathPrefsForTest: (p) => { stats.characterPrefs = p; }, _localRecorderStart, _localRecorderStop,
+  _localTrackNights, _localTrackWindow, _localTrackBosses, _localTrackMap, _mapPaths, _localTrackRoute, _localTrackSetStoreForTest, _localTrackLooks, _looksNote, _looksNoteFrame, _looksFlush, _looksModelFile, _looksResetForTest, _deathNoteEvent, _deathNoteFrame, _deathBuildStory, _relvLogZone, _localDeathsRoute, _deathHits, _deathLast, _deathPrefsForTest: (p) => { stats.characterPrefs = p; }, _localRecorderStart, _localRecorderStop,
   // My parses on the local site + the guild's record kept beside it (2026-10-21): see the block above module.exports.
   _localParsesAnswer, _localParsesRoute, _localFights, _localFoldPlayers, _localParseDiff, _localHubMatch, _localHubClean, _localHubApply, _localHubEncounters, _localHubSync,
   _localHubStatus, _localHubResetForTest, LOCAL_HUB_KIND, LOCAL_HUB_STATE_KIND, LOCAL_HUB_MATCH_MS,

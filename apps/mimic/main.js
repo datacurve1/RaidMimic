@@ -220,6 +220,7 @@ let popRaidWindow = null;
 let meWindow = null;
 let mapWindow = null;       // the spawn map (Mimic 2.9, beta) - map.html, key 'map', cfg.showMap
 let _mapFull = false;       // the Map in Full mode (cfg.mapMode === 'full'): screen-sized and click-through like the canvas
+let _mapBlindCover = null;  // while the blind radar covers EverQuest: the Window-mode rectangle to go back to (_setMapBlindCover)
 let mapTimersWindow = null; // the Map's respawn-timers list popped out - map.html?part=timers, key 'maptimers', cfg.showMapTimers
 let canvasWindow = null;    // the Timers canvas — one screen-sized window of placed panels
 let _canvasArrange = false; // arranging it from the tray / dashboard (not persisted)
@@ -3212,7 +3213,9 @@ let _blindSource   = null;
 let _blindStartMs  = 0;
 // 'me' (2026-09-24): blind removes the game UI — HP, mana, target, casting
 // all go dark — and the Me overlay is exactly that UI, so it comes up too.
-const _BLIND_FORCED_KEYS = ['mobinfo', 'charm', 'pets', 'triggers', 'me'];
+// 'map' (the guild lead, 2026-11-25: "build the map into blind mode zoomed in enough to see where the closest walls are"):
+// the game screen is black, so the Map is how you see the room; map.html zooms in on its own while the agent says blind.
+const _BLIND_FORCED_KEYS = ['mobinfo', 'charm', 'pets', 'triggers', 'me', 'map'];
 function _blindForceOpen(key) { return _blindActive && _BLIND_FORCED_KEYS.includes(key); }
 const _STATE_POLL_MAX_BYTES = 16 * 1024 * 1024;
 let _statePollTooBigLogged = false;
@@ -3263,23 +3266,30 @@ function _pollBlindState() {
         if (!petsWindow)    createPetsOverlay();
         if (!triggerWindow) createTriggerOverlay();
         if (!meWindow)      createMeOverlay();
+        if (!mapWindow)     createMapOverlay();
         applyMobInfoVisibility();
         applyCharmVisibility();
         applyPetsVisibility();
         applyTriggerVisibility();
+        applyMapVisibility();
         applyMeVisibility();
         // One that lives on the Timers canvas shows there, not twice.
         _reapDisabledOverlays();
+        // The HUD stays above the Map: a full-screen radar is opaque, and it hid the BLINDED ring (the guild lead,
+        // 2026-11-25: "Should still see the blinded hud view").
+        try { if (_live(meWindow) && meWindow.isVisible()) meWindow.moveTop(); } catch { /* mid-close */ }
       } else if (!nowOn && _blindActive) {
         _blindActive = false;
         appendAgentLog(`[blind] leaving blind mode (was ${_blindSource})\n`);
         _blindSource = null;
+        try { _setMapBlindCover(false); } catch { /* the page normally says so itself; this is the backstop */ }
         // Restore the user's normal visibility prefs for the forced overlays.
         applyMobInfoVisibility();
         applyCharmVisibility();
         applyPetsVisibility();
         applyTriggerVisibility();
         applyMeVisibility();
+        applyMapVisibility();
       }
     });
   });
@@ -4636,6 +4646,12 @@ async function launchAgent() {
   env.WOLFPACK_SOUNDS_DIR = SOUNDS_SHIPPED_DIR();
   env.WOLFPACK_SOUNDS_USER_DIR = SOUNDS_USER_DIR();
   env.WOLFPACK_LOCAL_SITE_DIR = LOCAL_SITE_DIR();
+  // The Models window's converted models and its "My replay shows" pick, so My replay can draw raiders as figures.
+  try {
+    const mp = require('./modelLibrary').modelPaths(app.getPath('userData'));
+    env.WOLFPACK_MODELS_DIR = mp.exportsDir;
+    env.WOLFPACK_MODELS_PREFS = mp.prefsFile;
+  } catch (e) { void e; }
   // Plural, path-delimited. The agent prefers this over its own watched-log
   // inference, which cannot see a folder that has never produced a log.
   if (knownDirs && knownDirs.length) env.WOLFPACK_EQ_DIRS = knownDirs.join(path.delimiter);
@@ -5317,7 +5333,7 @@ function _displayPlanText(plan, eqKnown) {
 }
 // An overlay that covers its whole screen and is click-through always: the Timers canvas, and the Map while it is in Full
 // mode. Rescue, auto-arrange, the screen-change question, the move-to-screen menu and the hover brighten all pass it by.
-function _coversScreen(key) { return key === 'canvas' || (key === 'map' && _mapFull); }
+function _coversScreen(key) { return key === 'canvas' || (key === 'map' && (_mapFull || !!_mapBlindCover)); }
 function _boundsKeyForEntry(key, win) {
   if (_coversScreen(key)) return null;               // it re-covers its own screen (the Canvas, and the Map in Full mode)
   return _boundsKeyForWindow(win) || (key === 'dock' ? 'dockBounds' : null);
@@ -6793,6 +6809,36 @@ function openResources() {
     _wsPrivate.at = 0;
     _wsPrivate.lastMs = 0;
   });
+}
+
+// Models — every playable race and gender in the old and new looks (modelLibrary.js builds them on this PC from
+// the player's own EQ folder; models.html draws them). A plain window like Resource use, not an overlay.
+let modelsWindow = null;
+let _modelLib = null;
+function _models() {
+  if (!_modelLib) {
+    _modelLib = require('./modelLibrary').createModelLibrary({
+      dataDir: app.getPath('userData'),
+      eqDirCandidates: () => {
+        const cfg = loadConfig();
+        const paths = Array.isArray(cfg && cfg.eqPaths) ? cfg.eqPaths : (cfg && cfg.eqPath ? [cfg.eqPath] : []);
+        return paths.concat([detectEqDir()]);
+      },
+      log: (m) => console.log(m),
+    });
+  }
+  return _modelLib;
+}
+function openModels() {
+  if (_live(modelsWindow)) { modelsWindow.focus(); return; }
+  modelsWindow = new BrowserWindow({
+    width: 980, height: 720, title: 'Mimic — Models', backgroundColor: '#0e1116',
+    skipTaskbar: true,
+    webPreferences: _wpPrefs('Models'),
+  });
+  modelsWindow.setMenu(null);
+  modelsWindow.loadFile('models.html');
+  modelsWindow.on('closed', () => { modelsWindow = null; });
 }
 
 // Feedback — its own window as of 2026-10-15 (the guild lead picked it over the in-page card).
@@ -8729,8 +8775,8 @@ function createMapOverlay() {
   mapWindow.setVisibleOnAllWorkspaces(true);
   mapWindow.loadFile('map.html');
   // In Full mode the window is the screen-sized cover, not the user's window: only Window mode saves its bounds.
-  mapWindow.on('moved',  () => { if (!_mapFull) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
-  mapWindow.on('resize', () => { if (!_mapFull) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  mapWindow.on('moved',  () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  mapWindow.on('resize', () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
   mapWindow.once('ready-to-show', () => {
     mapWindow.webContents.send('agent-port', agentPort);
     applyMapVisibility();
@@ -8744,9 +8790,9 @@ function applyMapVisibility() {
   const cfg = loadConfig();
   const unlocked  = setupMode || cfg.overlaysLocked === false;
   // Full mode covers the screen, so unlocking does not conjure it (see _overlayWanted): its own switch decides.
-  const shouldShow = _mapFull
+  const shouldShow = _blindForceOpen('map') || (_mapFull
     ? !!cfg.showMap && (unlocked || (!cfg.hideOverlays && _eqGateOk(cfg)))
-    : unlocked || (cfg.showMap && !cfg.hideOverlays && _eqGateOk(cfg));
+    : unlocked || (cfg.showMap && !cfg.hideOverlays && _eqGateOk(cfg)));
   if (shouldShow) mapWindow.showInactive(); else mapWindow.hide();
 }
 
@@ -8804,6 +8850,25 @@ async function _setMapMode(mode) {
   try { pushStatus(); buildTrayMenu(); } catch { /* tray not up yet */ }
   return _mapFull ? 'full' : 'window';
 }
+// The blind radar covers EverQuest (the guild lead, 2026-11-26, Desk radar-sense: "Should show full window (or at least full EQ
+// Window position size"). While the radar shows, a Map in Window mode grows to EverQuest's client area (_mapFullRect), turns
+// click-through (_coversScreen) and saves nothing; it goes back to the rectangle it had when the radar closes or blind ends.
+// Full mode already covers EverQuest, so it is left alone.
+function _setMapBlindCover(on) {
+  if (!_live(mapWindow)) { _mapBlindCover = null; return false; }
+  if (on && !_mapFull && !_mapBlindCover) {
+    _mapBlindCover = mapWindow.getBounds();
+    try { mapWindow.setBounds(_mapFullRect()); } catch { /* mid-close */ }
+  } else if (!on && _mapBlindCover) {
+    const back = _mapBlindCover;
+    _mapBlindCover = null;
+    try { mapWindow.setBounds(back); } catch { /* mid-close */ }
+  } else return !!_mapBlindCover;
+  applyOverlayInteractivity();
+  _mapGeomPush(true);
+  return !!_mapBlindCover;
+}
+ipcMain.handle('map-blind-cover', (_e, on) => _setMapBlindCover(!!on && _blindActive));
 ipcMain.handle('map-mode-get', () => { try { return loadConfig().mapMode === 'full' ? 'full' : 'window'; } catch { return 'window'; } });
 ipcMain.handle('map-mode-set', (_e, mode) => _setMapMode(mode === 'full' ? 'full' : 'window'));
 // The Map's mini mode (2026-11-09): a small square window so the round map fits. Going in keeps the size it had in
@@ -10209,7 +10274,7 @@ function _overlayWanted(cfg, e) {
   if (_canvasHostedKeys(cfg).includes(e.key)) return false;
   // The Map in Full mode covers the screen, so setup / unlock do not conjure it for placement: its own switch decides.
   if (e.key === 'map' && _mapFull) {
-    return !!cfg.showMap && (setupMode || cfg.overlaysLocked === false || (!cfg.hideOverlays && _eqGateOk(cfg)));
+    return _blindForceOpen('map') || !!cfg.showMap && (setupMode || cfg.overlaysLocked === false || (!cfg.hideOverlays && _eqGateOk(cfg)));
   }
   if (_overlayForcedOn(cfg, e)) return true;
   if (!cfg[e.flag]) return false;
@@ -11720,6 +11785,7 @@ function buildTrayMenu() {
     { label: 'Show agent log…', click: () => shell.openPath(AGENT_LOG()) },
     { label: 'UI Studio — rescale EQ UI for a new resolution', click: () => openUiStudio() },
     { label: 'Resource use — what Mimic costs this machine', click: () => openResources() },
+    { label: '🧍 Models — every race, old and new looks', click: () => openModels() },
   ];
 
   // Help › — the walkthrough, feedback, and the agent restart.
@@ -15607,6 +15673,19 @@ ipcMain.handle('open-settings', (_e, section) => { openSettings(section); return
 // Dashboard ⏻ Quit — the tray's Quit, same internals (tray ↔ dashboard parity).
 ipcMain.handle('quit-app', () => { setImmediate(_quitMimic); return true; });
 ipcMain.handle('open-resources', () => { openResources(); return true; });
+// Models window (dashboard's 🧍 Models button and the tray item). load/clear are STRICT in ipcGuard.js.
+ipcMain.handle('open-models', () => { openModels(); return true; });
+ipcMain.handle('models-status', () => _models().status());
+ipcMain.handle('models-load', (e, req) => _models().load(req || {}, (text) => {
+  try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
+}));
+ipcMain.handle('models-clear-cache', () => _models().clearCache());
+// My replay's look (old / new) and "Build all" for it. Set and build are STRICT in ipcGuard.js.
+ipcMain.handle('models-prefs-get', () => _models().getPrefs());
+ipcMain.handle('models-prefs-set', (_e, p) => _models().setPrefs(p || {}));
+ipcMain.handle('models-build-all', (e, set) => _models().buildAll(set, (text) => {
+  try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
+}));
 ipcMain.handle('open-party-card', () => { showDashboardTab('party'); return true; });   // 🐺 Raid Mimic party (Settings' button)
 // 🐺 "Share with my in-game group and raid" in Settings: read and set through the agent, the same setting as the tray and the card.
 ipcMain.handle('party-share-get', async () => { const r = await _agentCall('GET', '/api/party'); return { ok: !!(r && r.ok), on: !!(r && r.share) }; });

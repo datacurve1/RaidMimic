@@ -41,6 +41,28 @@
   #cfg .foot{margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--wp-dim);font-size:9.5px}
   #stage{position:absolute;inset:0}
   #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+  /* Blind view: the radar beside the Map (split) or over it (radar). See renderRadar. */
+  #radar{position:absolute;top:0;right:0;width:50%;height:100%;display:block;background:rgb(0 0 0);pointer-events:none;border-left:1px solid rgba(255,255,255,0.18)}
+  #radar[hidden]{display:none}
+  #mapPane.blind-split #stage{right:50%}
+  #mapPane.blind-radar #radar{width:100%;border-left:0}
+  /* Radar + mini map (the guild lead, 2026-11-25: "i like the idea of the fullsize radar mode and minimap in the corner"):
+     the radar fills the pane and the Map sits in the bottom-right corner, above it. */
+  #mapPane.blind-inset #radar{width:100%;border-left:0}
+  #mapPane.blind-inset #stage{inset:auto 12px 12px auto;width:32%;height:38%;min-width:160px;min-height:140px;z-index:2;
+    border:1px solid rgba(255,255,255,0.3);border-radius:6px;overflow:hidden;background:rgb(var(--map-bg, 19 26 38))}
+  /* ⚙ → Blind → Black out: a test blind darkens the pane the way a real blind darkens the game (the guild lead, 2026-11-25:
+     "seems like it's going translucent for me"). */
+  #mapPane.blind-black{background:rgb(0 0 0)}
+  /* Solid while blind (syncBlindView): beats the preload's opacity rule for the Map's top-level wrap. */
+  body.wp-radar-solid>#wrap{opacity:1 !important}
+  /* The blind cue (blindCue): one big line at the top of the Map while blind, in every Blind view. Read at a glance. */
+  .bcue{position:absolute;top:40px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;white-space:nowrap;
+    font:700 20px/1.2 system-ui,sans-serif;letter-spacing:.02em;padding:6px 14px;border-radius:6px;background:rgb(0 0 0 / .74);
+    border:1px solid currentColor;color:var(--wp-text)}
+  .bcue.ok{color:var(--wp-green)} .bcue.warn{color:var(--wp-gold)} .bcue.bad{color:var(--wp-red)} .bcue.turn{color:var(--wp-blue)}
+  .bcue.dim{color:var(--wp-dim);border-color:transparent}
+  .bcue[hidden]{display:none}
   #hits{position:absolute;inset:0;pointer-events:none}
   body.dragging #hits{display:none}
   /* A spawn dot's click target: a real button, so the preload's hover handshake arms the click-through window. */
@@ -306,6 +328,8 @@
         <div id="locBar"></div>
         <div id="kiteChip" hidden></div>
       </div>
+      <canvas id="radar" hidden></canvas>
+      <div id="blindCue" class="bcue" hidden></div>
       <div id="tools">
         <button class="tb grip" id="toolsGrip" type="button" title="Drag the buttons anywhere on the map; let go near an edge and they lock to it (on the left or right edge they stand upright).">⠿</button>
         <button class="tb on" id="followBtn" type="button" title="Keep the map centred on you. Dragging the map turns it off.">Follow me</button>
@@ -370,6 +394,19 @@
         <div class="grp">Heights</div>
         <label class="row" title="Walls this far above or below you stay bright; the rest fade. Height is in game units: you are about 6 tall, one floor is roughly 30 to 60, so ±100 is about your floor and the ones next to it."><span class="bl" id="levelsVal">Levels</span><input id="levels" type="range" min="0" max="7" step="1"></label>
         <label class="row" title="Spawn points this far above or below you are shown; the rest are hidden. Same height units as Levels: ±25 is about your own floor, ±100 a floor or two either way."><span class="bl" id="spawnVal">Spawn height</span><input id="spawnLevels" type="range" min="0" max="7" step="1"></label>
+        <div class="grp">Blind</div>
+        <label class="row" title="What the Map shows while you are blind (or testing it). The radar is off until you pick it: Map only is the zoomed Map. With the radar on, the Map window grows to cover EverQuest's window while you are blind (clicks pass through to the game) and goes back after."><span class="bl">Blind view</span><select id="cfgBlindView"><option value="map">Map only (radar off)</option><option value="inset">Radar + mini map</option><option value="split">Map + radar</option><option value="radar">Radar</option></select></label>
+        <label class="row" title="What the radar draws as walls. Zone mesh: the server's own 3D shape of the zone (walls, floors, ceilings, stairs, furniture), downloaded once per zone. Map lines: your map's lines stood up as walls; a line the mapmaker drew for a hill or a path shows as a wall too."><span class="bl">Radar walls</span><select id="cfgRadarWalls"><option value="mesh">Zone mesh</option><option value="lines">Map lines</option></select></label>
+        <label class="row" title="How the zone mesh is drawn. Lines: its edges only. Surfaces: floors and walls filled and shaded, fading into the dark with distance. Both: surfaces with the lines over them. Only applies with Radar walls set to Zone mesh."><span class="bl">Mesh look</span><select id="cfgRadarLook"><option value="lines">Lines</option><option value="surfaces">Surfaces</option><option value="both">Both</option></select></label>
+        <label class="row" title="How the radar looks. Pulse: a sonar ring leaves you every two seconds and lights the walls as it reaches them. Sweep: a beam turns around you lighting what it passes. Ember: everything glows red and breathes, brighter near you. Plain: steady walls. All but Plain tint the window's edges so it is plain you are blind."><span class="bl">Radar style</span><select id="cfgRadarStyle"><option value="pulse">Pulse</option><option value="sweep">Sweep</option><option value="ember">Ember</option><option value="plain">Plain</option></select></label>
+        <div class="row" title="Line the radar up with your own EverQuest camera: run Test blind without Black out, so the game shows through, and move these until the walls sit on the real ones. Mimic cannot read EverQuest's camera, so this is how it learns yours. Saved for next time."><span class="bl">Line up the radar</span><button type="button" id="radarCamReset" class="rs" title="Back to the defaults">↺</button></div>
+        <label class="row" title="How far behind you the radar's camera sits."><span class="bl">Distance</span><input id="radarCamBack" type="range" min="5" max="120" step="1"><span class="val" id="radarCamBackVal"></span></label>
+        <label class="row" title="How high above you the radar's camera sits."><span class="bl">Height</span><input id="radarCamUp" type="range" min="0" max="80" step="1"><span class="val" id="radarCamUpVal"></span></label>
+        <label class="row" title="How far the radar's camera looks down."><span class="bl">Tilt</span><input id="radarCamTilt" type="range" min="0" max="45" step="1"><span class="val" id="radarCamTiltVal"></span></label>
+        <label class="row" title="How wide the radar sees, top to bottom."><span class="bl">Field of view</span><input id="radarCamFov" type="range" min="30" max="110" step="1"><span class="val" id="radarCamFovVal"></span></label>
+        <label class="row" title="How long Test blind lasts."><span class="bl">Test length</span><select id="cfgBlindSecs"><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">2 min</option></select></label>
+        <label class="row" title="While a test blind runs, the Map's background goes solid black, the way a real blind blacks out the game, so you see only what Mimic shows. A real blind is not changed by this."><input type="checkbox" id="cfgBlindBlack"><span class="bl">Black out while testing</span></label>
+        <div class="row"><button type="button" id="blindTestBtn" title="Blind your character without a spell, for the test length above: everything a real blind opens opens, so you can see it. Click again to end it.">Test blind (30 s)</button></div>
         <div class="grp">Show</div>
         <label class="row" title="Which way each raider faces. Arrow: a small arrowhead in their class colour, the point is the way they look. Slice: a pizza slice of a circle opening the way they look. Off: plain dots. Yours is the same, a little bigger, with a white rim."><span class="bl">Facing</span><select id="cfgFacing"><option value="arrow">Arrow</option><option value="slice">Slice</option><option value="off">Off</option></select></label>
         <label class="row" title="North: north is at the top. Your heading: the map turns so the way you face is the top, with you in the middle. Text never turns. The same switch as the toolbar's North up / Heading up."><span class="bl">Map up</span><select id="cfgOrient"><option value="north">North</option><option value="heading">Your heading</option></select></label>
@@ -962,6 +999,59 @@
     var ch = Number(a.chance) > 0 ? Number(a.chance) : 20;
     return { r: r, label: 'Rampage · ' + (Math.round(r * 10) / 10),
       tip: 'Hits ONE person: the first on its rampage list who isn\'t the tank, inside this ring · ' + ch + '% per round' };
+  }
+  // Your target's size and melee reach (bot 4.1.14 mob info `reach`, carried on the Map's target by the agent): { radius, melee,
+  // label } in game units, or null for no reach, a player, a corpse or nonsense. `melee` is how far from its centre it hits a
+  // player while it stands (the server's combat range: 0.75 x both bodies' radii, at least 14, +2 standing, at most 75).
+  function targetReach(t) {
+    var a = t && t.reach, r = a ? Number(a.radius) : 0, m = a ? Number(a.melee) : 0;
+    if (!(r > 0) || !(m > 0) || m > AGGRO_MAX || r > AGGRO_MAX) return null;
+    if (t.type != null && t.type !== 1) return null;
+    if (t.hp_pct === 0 || /'s corpse\d*$/i.test(String(t.name))) return null;
+    return { radius: r, melee: m, label: 'size ' + (Math.round(r * 10) / 10) + ' · hits at ' + (Math.round(m * 10) / 10) };
+  }
+  // ── Blind cue (the guild lead, 2026-11-26: "for blind mode we need to know if we're hitting, too far, turned away from the
+  // target and to turn left or right, and show the motion arrows towards the mob"). One line, most urgent first:
+  //   can't see the target (the server said so) · turn left/right (your heading is more than BLIND_FACE_DEG off it, or the
+  //   server said "You can't hit them from here." and you are turned at all) · too far (past its reach, or the server said
+  //   so) · can't hit from here · hitting / missing (your last swing) · in range.
+  // Facing has no server message, so it is your Zeal heading against the bearing to the target, in the screen frame the
+  // radar uses: positive = turn right. BLIND_FACE_DEG is a judgement, not a server number. Pure.
+  var BLIND_FACE_DEG = 45, BLIND_MSG_MS = 2500, BLIND_SWING_MS = 2000, BLIND_REACH_DEFAULT = 14;
+  function blindCue(me, heading, t, reach, swing) {
+    if (!t || t.x == null || !me || me.x == null) return { kind: 'none', tone: 'dim', text: 'NO TARGET' };
+    var ms = toScreen(me.x, me.y), ts = toScreen(t.x, t.y), vx = ts.sx - ms.sx, vy = ts.sy - ms.sy;
+    var dist = Math.round(Math.hypot(vx, vy)), r = reach && reach.melee > 0 ? reach.melee : BLIND_REACH_DEFAULT, turn = null;
+    if (heading != null && isFinite(heading) && dist > 0) {
+      var f = headingVec(heading), dot = vx * f.dx + vy * f.dy, right = vx * -f.dy + vy * f.dx;
+      turn = Math.round(Math.atan2(right, dot) * 180 / Math.PI);
+    }
+    var sw = swing && swing.age_ms != null ? swing : null, recent = function (k, ms2) { return sw && sw.kind === k && sw.age_ms < ms2; };
+    var base = { dist: dist, reach: Math.round(r * 10) / 10, turn: turn, inReach: dist <= r };
+    var out = function (kind, tone, text) { base.kind = kind; base.tone = tone; base.text = text; return base; };
+    if (recent('no_los', BLIND_MSG_MS)) return out('no_los', 'bad', '✕ CAN’T SEE YOUR TARGET');
+    if (turn != null && (Math.abs(turn) > BLIND_FACE_DEG || (recent('cant_hit', BLIND_MSG_MS) && Math.abs(turn) > 10))) {
+      return out('turn', 'turn', turn > 0 ? 'TURN RIGHT ' + Math.abs(turn) + '° ▶' : '◀ TURN LEFT ' + Math.abs(turn) + '°');
+    }
+    if (dist > r || recent('far', BLIND_MSG_MS)) return out('far', 'warn', '▲ TOO FAR · ' + dist + ' away, reach ' + Math.round(r));
+    if (recent('cant_hit', BLIND_MSG_MS)) return out('cant_hit', 'warn', 'CAN’T HIT FROM HERE');
+    if (recent('hit', BLIND_SWING_MS)) return out('hit', 'ok', '● HITTING');
+    if (recent('miss', BLIND_SWING_MS)) return out('miss', 'warn', '○ MISSING');
+    return out('in', 'ok', '● IN RANGE');
+  }
+  // Moving chevrons from (x0, y0) toward (x1, y1), in whatever space `line` draws: SPACING apart, sliding at SPEED per second,
+  // stopping STOP short of the end. line(ax, ay, bx, by) draws one stroke. Pure but for the strokes.
+  function chevrons(x0, y0, x1, y1, t, spacing, speed, stop, size, line) {
+    var dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) - stop;
+    if (!(len > spacing)) return 0;
+    var ux = dx / (len + stop), uy = dy / (len + stop), px = -uy, py = ux, off = (t / 1000 * speed) % spacing, n = 0;
+    for (var s = off + spacing * 0.5; s < len; s += spacing) {
+      var cx = x0 + ux * s, cy = y0 + uy * s;
+      line(cx - ux * size + px * size, cy - uy * size + py * size, cx, cy);
+      line(cx - ux * size - px * size, cy - uy * size - py * size, cx, cy);
+      n++;
+    }
+    return n;
   }
   // Mezzes and lulls on the rings (the guild lead, 2026-10-13: "add zzz's if it's mezzed" · "if it's truly pacified make
   // the circle light pink and have it fill in the outside like a clock wipe more red until the pacify wears off. bard
@@ -2012,7 +2102,115 @@
     });
     return out;
   }
+  // ── Radar sense (the guild lead, 2026-11-25: "I'd like to see a 'radar sense' mode when blind"; Decision Desk radar-sense, A) ──
+  // A chase camera of our own: while you are blind the game screen is black, so it need not match EverQuest's camera. It sits
+  // RADAR_BACK behind you and RADAR_UP above, looking the way you face (Zeal's heading; north when there is none), tipped down
+  // by RADAR_PITCH. Points are in the SCREEN frame (toScreen: sx east, sy south) plus z up, the frame the walls are kept in.
+  // radarCam(me, heading) -> the camera; radarPt(cam, sx, sy, z, w, h) -> [px, py, depth] or null behind the near plane;
+  // radarSeg clips a segment to the near plane first, so a wall you stand beside is still drawn up to the edge.
+  var RADAR_BACK = 42, RADAR_UP = 20, RADAR_PITCH = 0.22, RADAR_FOV = 1.1, RADAR_NEAR = 2;
+  function radarCam(me, heading) {
+    var s = toScreen(me.x, me.y), f = heading != null && isFinite(heading) ? headingVec(heading) : { dx: 0, dy: -1 };
+    return { x: s.sx - f.dx * RADAR_BACK, y: s.sy - f.dy * RADAR_BACK, z: (me.z == null ? 0 : Number(me.z)) + RADAR_UP,
+      fx: f.dx, fy: f.dy, rx: -f.dy, ry: f.dx, cp: Math.cos(RADAR_PITCH), sp: Math.sin(RADAR_PITCH) };
+  }
+  function radarCamSpace(c, sx, sy, z) {
+    var dx = sx - c.x, dy = sy - c.y, dz = z - c.z;
+    var a = dx * c.fx + dy * c.fy, b = dx * c.rx + dy * c.ry;
+    return { right: b, depth: a * c.cp - dz * c.sp, up: a * c.sp + dz * c.cp };
+  }
+  function radarProj(q, w, h) {
+    var f = (h / 2) / Math.tan(RADAR_FOV / 2);
+    return [w / 2 + q.right / q.depth * f, h / 2 - q.up / q.depth * f, q.depth];
+  }
+  function radarPt(c, sx, sy, z, w, h) {
+    var q = radarCamSpace(c, sx, sy, z);
+    return q.depth < RADAR_NEAR ? null : radarProj(q, w, h);
+  }
+  function radarSeg(c, a, b, w, h) {   // a, b = [sx, sy, z]; -> [[px, py, depth], [px, py, depth]] or null
+    var p = radarCamSpace(c, a[0], a[1], a[2]), q = radarCamSpace(c, b[0], b[1], b[2]);
+    if (p.depth < RADAR_NEAR && q.depth < RADAR_NEAR) return null;
+    var cut = function (u, v) { var t = (RADAR_NEAR - u.depth) / (v.depth - u.depth); return { right: u.right + (v.right - u.right) * t, up: u.up + (v.up - u.up) * t, depth: RADAR_NEAR }; };
+    if (p.depth < RADAR_NEAR) p = cut(p, q); else if (q.depth < RADAR_NEAR) q = cut(q, p);
+    return [radarProj(p, w, h), radarProj(q, w, h)];
+  }
+  // Radar surfaces (the zone mesh's triangles, filled and flat-shaded under the edges; ⚙ → Mesh look: Lines / Surfaces / Both).
+  // Triangles are in the SCREEN frame like the edges. The mesh's winding is not trustworthy (placed models, terrain tiles and
+  // zone triangles are wound by different rules), so a triangle is lit from both sides and "floor" or "ceiling" comes from where
+  // it sits, not from which way it faces: a roughly horizontal triangle above the camera is a ceiling.
+  var SURF_AMBIENT = 0.35, SURF_FLOOR_NZ = 0.7, SURF_WALL_NZ = 0.35, SURF_EDGE_ON = 0.04, SURF_STEPS = 16;
+  // Within the style's own colour. Floors darker than walls, so rocks, pillars and walls stand off the ground they rest on.
+  var SURF_TINT = { floor: [0.6, 0.65, 0.75], wall: [0.8, 0.9, 1], ceil: [0.65, 0.7, 0.8] };
+  function surfNormal(t, i) {   // unit normal of the triangle at t[i..i+8], or null for a sliver with no area
+    var ux = t[i + 3] - t[i], uy = t[i + 4] - t[i + 1], uz = t[i + 5] - t[i + 2];
+    var vx = t[i + 6] - t[i], vy = t[i + 7] - t[i + 1], vz = t[i + 8] - t[i + 2];
+    var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    return l > 1e-6 ? [nx / l, ny / l, nz / l] : null;
+  }
+  // 'floor' | 'wall' | 'ceil' from the normal's up component (either sign) and the middle's height above the camera.
+  function surfClass(nz, dzCam) {
+    var up = Math.abs(nz);
+    if (up >= SURF_FLOOR_NZ) return dzCam > 0 ? 'ceil' : 'floor';
+    return up < SURF_WALL_NZ ? 'wall' : (dzCam > 0 ? 'ceil' : 'floor');   // a ramp or stair face reads as the ground it is
+  }
+  // Brightness 0..1: ambient plus the light from the camera, which is the cosine between the normal and the way to the camera.
+  function surfShade(n, vx, vy, vz) {
+    var l = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+    return SURF_AMBIENT + (1 - SURF_AMBIENT) * Math.abs((n[0] * vx + n[1] * vy + n[2] * vz) / l);
+  }
+  function surfFog(depth, range) { return Math.max(0, Math.min(1, 1 - depth / range)); }   // 1 near, 0 at range and beyond
+  // 'rgb(r,g,b)' for a surface: the style's colour, tinted by class, scaled by shade and by fog (the fog is the black behind it,
+  // so far surfaces sink into the background). Shade and fog are stepped so the same few strings repeat.
+  function surfColor(rgb, cls, shade, fog, gain) {
+    var k = (Math.round(shade * SURF_STEPS) / SURF_STEPS) * (Math.round(fog * SURF_STEPS) / SURF_STEPS) * (gain == null ? 1 : gain), t = SURF_TINT[cls] || SURF_TINT.floor;
+    return 'rgb(' + Math.round(rgb[0] * t[0] * k) + ',' + Math.round(rgb[1] * t[1] * k) + ',' + Math.round(rgb[2] * t[2] * k) + ')';
+  }
+  // The server-frame triangles of an answer to the screen frame (x and y negated, z kept), once per answer.
+  function surfToScreen(tris) {
+    var out = new Float32Array(tris.length);
+    for (var i = 0; i + 2 < tris.length; i += 3) { out[i] = -tris[i]; out[i + 1] = -tris[i + 1]; out[i + 2] = tris[i + 2]; }
+    return out;
+  }
+  // Which triangles to draw, and in what order. tris = screen-frame triangles; c = radarCam; project(sx, sy, z) -> [px, py, depth] or
+  // null behind the near plane (radarPt in the page); o = { sx, sy (your spot), sz, range (flat), dz (height band around sz),
+  // max (most to draw), minArea (px²) }. Drops what is out of range or height, partly behind the camera, edge-on to it, or tiny on
+  // screen; keeps the nearest `max`; returns them far to near (painter's order) as { p: [x0,y0,x1,y1,x2,y2], depth, cls, shade }.
+  function surfSelect(tris, c, project, o) {
+    var out = [];
+    for (var i = 0; i + 8 < tris.length; i += 9) {
+      var mx = (tris[i] + tris[i + 3] + tris[i + 6]) / 3, my = (tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3, mz = (tris[i + 2] + tris[i + 5] + tris[i + 8]) / 3;
+      if (Math.abs(mz - o.sz) > o.dz || Math.hypot(mx - o.sx, my - o.sy) > o.range) continue;
+      var a = project(tris[i], tris[i + 1], tris[i + 2]), b = a && project(tris[i + 3], tris[i + 4], tris[i + 5]), d = b && project(tris[i + 6], tris[i + 7], tris[i + 8]);
+      if (!d) continue;
+      var area = Math.abs((b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])) / 2;
+      if (area < o.minArea) continue;
+      var n = surfNormal(tris, i);
+      if (!n) continue;
+      var vx = c.x - mx, vy = c.y - my, vz = c.z - mz, vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
+      if (Math.abs((n[0] * vx + n[1] * vy + n[2] * vz) / vl) < SURF_EDGE_ON) continue;   // seen edge-on: nothing to fill
+      out.push({ p: [a[0], a[1], b[0], b[1], d[0], d[1]], depth: (a[2] + b[2] + d[2]) / 3, far: Math.max(a[2], b[2], d[2]),
+        cls: surfClass(n[2], mz - c.z), shade: surfShade(n, vx, vy, vz) });
+    }
+    out.sort(function (u, v) { return u.depth - v.depth; });   // near first, to keep the nearest `max`
+    if (out.length > o.max) out.length = o.max;
+    // Painted by each triangle's FARTHEST corner, not its middle: a big ground triangle running out to the horizon has a near
+    // middle and would otherwise be painted over the rocks standing on it (seen on Plane of Tranquility's terrain, 2026-11-28).
+    return out.sort(function (u, v) { return v.far - u.far || v.depth - u.depth; });
+  }
   // ── end pure helpers ──
+  // The blind cue on the page (blindCue above is the pure part). cueCol: its colour for canvas drawing, looked up at draw
+  // time because RING is defined further down.
+  function cueCol(tone) {
+    return { ok: RING.up, warn: RING.window, bad: RING.wait, turn: 'rgb(120,200,255)' }[tone] || 'rgba(201,209,217,0.5)';
+  }
+  var blindCueEl = document.getElementById('blindCue');
+  function syncBlindCue(p) {
+    if (!blindCueEl) return;
+    if (!p || !p.blind || PART_TIMERS) { blindCueEl.hidden = true; S.cue = null; return; }
+    var me = p.self, t = p.target && p.target.x != null ? p.target : null;
+    S.cue = blindCue(me, me && me.heading, t, t ? targetReach(t) : null, p.swing);
+    blindCueEl.textContent = S.cue.text; blindCueEl.className = 'bcue ' + S.cue.tone; blindCueEl.hidden = false;
+  }
 
   // ── state ──
   var S = {
@@ -2195,7 +2393,519 @@
   }
   function bandsOf() { return S.prep ? S.prep.bands : []; }
   function selfZ() { return S.p && S.p.self && S.p.self.z != null ? Number(S.p.self.z) : null; }
-  function levelRange() { return LEVEL_STEPS[S.levels] || 0; }
+  function levelRange() { return S.blind ? BLIND_LEVEL : (LEVEL_STEPS[S.levels] || 0); }
+  // Blind (the guild lead, 2026-11-25: "build the map into blind mode zoomed in enough to see where the closest walls are near
+  // or directly above/below the player"). The agent's map feed says blind (the HUD's flag); Mimic shows this window for it.
+  // While it lasts: Follow me, walls on your floor (±BLIND_LEVEL) bright and the floors above and below faint, and the zoom
+  // kept so the nearest wall on your floor is in view. The ⚔ Engaged list (the mobs on the raid) is slid out. Nothing here is
+  // saved: blind ending puts back your zoom, Follow and the list as they were. Your wheel during blind stops the auto zoom.
+  var BLIND_LEVEL = 25, BLIND_MIN_R = 60, BLIND_MAX_R = 250, BLIND_WALL_X = 3, BLIND_EVERY_MS = 500;
+  function noteBlind(on) {
+    if (PART_TIMERS) return;
+    var before;
+    if (on && !S.blind) {
+      S.blind = { follow: S.follow, who: S.followWho, side: S.sideOpen, auto: true, at: 0, set: false };
+      S.follow = true; S.followWho = 'me'; syncFollowBtn();
+      if (!S.sideOpen && !S.popped) { before = slotOpen(); S.sideOpen = true; syncSide(); slotChanged(before); }
+    } else if (!on && S.blind) {
+      var b = S.blind;
+      S.blind = null;
+      S.view.scale = S.userScale; S.follow = b.follow; S.followWho = b.who; syncFollowBtn();
+      if (!b.side && S.sideOpen && !S.popped) { before = slotOpen(); S.sideOpen = false; syncSide(); slotChanged(before); }
+    }
+  }
+  // Distance (map units, flat) from you to the nearest wall line on your floor, from your own map files. null = none known.
+  function blindNearestWall(me) {
+    if (!me || !localWalls()) return null;
+    var s = toScreen(me.x, me.y), sz = me.z != null ? Number(me.z) : selfZ(), best = Infinity;
+    for (var gi = 0; gi < S.local.groups.length; gi++) {
+      var G = S.local.groups[gi];
+      for (var i = 0, j = 0; i < G.xy.length; i += 4, j++) {
+        if (sz != null && Math.abs(G.z[j] - sz) > BLIND_LEVEL) continue;
+        var d = segDist(s.sx, s.sy, G.xy[i], G.xy[i + 1], G.xy[i + 2], G.xy[i + 3]);
+        if (d < best) best = d;
+      }
+    }
+    return isFinite(best) ? best : null;
+  }
+  function segDist(px, py, x1, y1, x2, y2) {
+    var dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    var t = l2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+    var ex = x1 + t * dx - px, ey = y1 + t * dy - py;
+    return Math.sqrt(ex * ex + ey * ey);
+  }
+  // The view radius: BLIND_WALL_X times the nearest wall, kept between BLIND_MIN_R and BLIND_MAX_R (100 with no walls known),
+  // so the room and the raiders in it fit, not just one wall (a 30 minimum hid everyone, 2026-11-25 screenshot). Changed only
+  // when it is 15% off, so standing still does not breathe.
+  function blindZoom(rt) {
+    var b = S.blind;
+    if (!b || !b.auto || !S.p || !S.p.self || rt - b.at < BLIND_EVERY_MS) return;
+    b.at = rt;
+    var d = blindNearestWall(drawn('self', S.p.self, rt));
+    var r = Math.max(BLIND_MIN_R, Math.min(BLIND_MAX_R, d == null ? 100 : d * BLIND_WALL_X));
+    var ns = Math.max(0.02, Math.min(20, Math.min(S.w, S.h) / (2 * r)));
+    if (!(ns > 0) || (b.set && Math.abs(ns / S.view.scale - 1) < 0.15)) return;
+    S.view.scale = ns; b.set = true;
+  }
+  // ── The radar (Decision Desk radar-sense, A: "map lines raised"). While blind, ⚙ → Blind view shows the zoomed Map, the radar,
+  // or both side by side (Map + radar, the default while it is being tried). The radar is the room from radarCam (behind you,
+  // the way you face): your own map lines stood up RADAR_WALL_H tall (map lines carry no height; 20 is a guess), your floor
+  // (±BLIND_LEVEL) bright and the floors within RADAR_FLOOR_Z faint, a grid at your feet, everything fading with distance.
+  // People, mobs, your target with its body and melee ring, and the targeter lines are drawn over the walls: a sense, not a view.
+  // Only what is within RADAR_R of you is drawn. Ceilings, stairs and ramps are not in the map lines, so they are not here.
+  var RADAR_WALL_H = 20, RADAR_R = 160, RADAR_FLOOR_Z = 60, RADAR_FONT = '600 12px system-ui, sans-serif';
+  // Radar walls B (the guild lead, 2026-11-25: "get going on the wireframe"): the server's zone mesh, as the agent's feature
+  // edges around you (GET /api/map-mesh, server frame). Asked for MESH_R around you, again once you are MESH_MOVE from where it
+  // was asked, or MESH_RETRY_MS after a "loading". ⚙ → Radar walls: Zone mesh (default; map lines until it arrives) or Map lines.
+  // ⚙ → Mesh look: the mesh as Lines (the default), filled Surfaces, or Both. Surfaces ask the agent for the nearest triangles too
+  // (tris=1, at most 6,000), and draw at most SURF_MAX of them, under the lines, on the pane's solid black.
+  var MESH_R = 300, MESH_MOVE = 120, MESH_RETRY_MS = 3000, MESH_ALPHA_STEPS = 10, SURF_MAX = 3000, SURF_MIN_AREA = 2, SURF_GAIN = 0.55;
+  S.radarWalls = lsGet('wp-map-radar-walls') === 'lines' ? 'lines' : 'mesh';
+  S.radarLook = (function () { var v = lsGet('wp-map-radar-look'); return v === 'surfaces' || v === 'both' ? v : 'lines'; })();
+  S.mesh = null;   // { zone, x, y, status, segs (screen frame: sx, sy, z per end), tris (screen frame, 9 per triangle; Surfaces/Both only), at }
+  function meshWanted(me, zone, now) {
+    var m = S.mesh;
+    if (!zone || me.x == null) return false;
+    if (!m || m.zone !== zone) return true;
+    if (m.busy) return false;
+    if (m.status !== 'ready') return now - m.at > MESH_RETRY_MS && m.status === 'loading';
+    return Math.hypot(me.x - m.x, me.y - m.y) > MESH_MOVE;
+  }
+  // The answer's segments to the screen frame (toScreen: sx = -x, sy = -y), once per answer.
+  function meshToScreen(segs) {
+    var out = new Float32Array(segs.length);
+    for (var i = 0; i + 5 < segs.length; i += 6) {
+      out[i] = -segs[i]; out[i + 1] = -segs[i + 1]; out[i + 2] = segs[i + 2];
+      out[i + 3] = -segs[i + 3]; out[i + 4] = -segs[i + 4]; out[i + 5] = segs[i + 5];
+    }
+    return out;
+  }
+  function meshFetch(me, zone) {
+    var now = Date.now();
+    if (S.radarWalls !== 'mesh' || !meshWanted(me, zone, now)) return;
+    var keep = S.mesh && S.mesh.zone === zone ? S.mesh : null;
+    S.mesh = { zone: zone, x: me.x, y: me.y, status: keep ? keep.status : 'loading', segs: keep ? keep.segs : null, tris: keep ? keep.tris : null, at: now, busy: true };
+    var ask = S.mesh;
+    fetch('http://127.0.0.1:' + PORT + '/api/map-mesh?zone=' + encodeURIComponent(zone) + '&x=' + Math.round(me.x) + '&y=' + Math.round(me.y)
+      + (me.z != null ? '&z=' + Math.round(Number(me.z)) : '') + '&r=' + MESH_R + (S.radarLook !== 'lines' ? '&tris=1' : ''))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (S.mesh !== ask) return;
+        ask.busy = false; ask.at = Date.now(); ask.status = j && j.status || 'error';
+        if (j && j.status === 'ready' && Array.isArray(j.segs)) ask.segs = meshToScreen(j.segs);
+        if (j && j.status === 'ready') ask.tris = Array.isArray(j.tris) ? surfToScreen(j.tris) : null;   // an older agent sends none: the lines stay
+      })
+      .catch(function () { if (S.mesh === ask) { ask.busy = false; ask.at = Date.now(); ask.status = 'loading'; } });
+  }
+  // The radar corner's second line: which walls it draws, and why not the mesh. '' when the "no map file" line says it already.
+  function radarWallsTxt(meshSegs) {
+    if (meshSegs) return 'Walls: zone mesh (EQEmu server map)' + (S.radarLook === 'surfaces' || S.radarLook === 'both' ? ', ' + S.radarLook : '');
+    if (S.radarWalls === 'lines') return localWalls() ? 'Walls: map lines' : '';
+    var st = S.mesh && S.mesh.zone === S.zone ? S.mesh.status : 'loading';
+    var why = st === 'none' ? 'no zone mesh for this zone' : st === 'off' ? 'zone mesh off' : st === 'error' ? 'zone mesh failed' : 'zone mesh loading…';
+    return localWalls() ? 'Walls: map lines (' + why + ')' : '';
+  }
+  // ── Radar styles (the guild lead, 2026-11-25: "the whole point is to differentiate that you're blind and give visual hints to
+  // what's around you. little pulses on wire mesh or other visual styles would be amazing"). ⚙ → Radar style; each is tried on
+  // beta with Test blind, the pick goes on the Desk (radar-style).
+  //   pulse — sonar: a ring leaves you every PULSE_MS; walls sit nearly dark until it reaches them, flash, then fade.
+  //   sweep — a beam turns around you every SWEEP_MS, lighting the walls it passes, like a radar scope.
+  //   ember — everything glows red and breathes slowly, brighter near you (the "world on fire" sense).
+  //   plain — the walls as drawn before: steady, fading with distance.
+  // Every style but plain tints the window's edges, so a glance says "blind", and animates on its own frame loop (radarTick).
+  var RADAR_STYLES = {
+    pulse: { rgb: '120,200,255', anim: true },
+    sweep: { rgb: '90,255,150', anim: true },
+    ember: { rgb: '255,90,50', anim: true, blur: 6 },
+    plain: { rgb: null, anim: false },
+  };
+  // The pick (Desk radar-style, 2026-11-26): Pulse, with the note "not a full fade out, it should be faded and highlight with the
+  // pulses. if you're in active combat give more frequent pulses, like the characters actual heartbeat and pulse when in danger".
+  // So walls rest at RADAR_DARK (faded, never gone) and the ring highlights them; the ring's rhythm is radarBeat's.
+  var PULSE_MS = 1800, PULSE_DECAY_MS = 700, SWEEP_MS = 2400, SWEEP_DECAY_MS = 900, RADAR_DARK = 0.3;
+  var PULSE_FIGHT_MS = 1100, DANGER_HP = 40, HEART_MIN_MS = 500, HEART_MAX_MS = 900, HEART_DUB = 0.28, PING_MS = 450;
+  var RING_SPEED = RADAR_R * 1.15 / PULSE_MS;   // units per ms; the ring travels at one speed, only how often it leaves changes
+  S.radarStyle = (function () { var v = lsGet('wp-map-radar-style'); return RADAR_STYLES[v] ? v : 'pulse'; })();
+  // The rhythm from the agent's map feed `pulse` ({ hp, fight }, sent while blind): calm, one ring every PULSE_MS; in a fight,
+  // one every PULSE_FIGHT_MS; hurt to DANGER_HP% or below, a heartbeat — two rings (lub, dub) per beat, the beat quickening
+  // from HEART_MAX_MS at DANGER_HP% to HEART_MIN_MS at 0%. Pure.
+  function radarBeat(pulse) {
+    var hp = pulse && pulse.hp != null && isFinite(pulse.hp) ? Number(pulse.hp) : null;
+    if (hp != null && hp <= DANGER_HP) {
+      var period = Math.round(HEART_MIN_MS + (HEART_MAX_MS - HEART_MIN_MS) * Math.max(0, hp) / DANGER_HP);
+      return { name: 'danger', period: period, rings: [0, Math.round(period * HEART_DUB)], hp: hp };
+    }
+    if (pulse && pulse.fight) return { name: 'fight', period: PULSE_FIGHT_MS, rings: [0], hp: hp };
+    return { name: 'calm', period: PULSE_MS, rings: [0], hp: hp };
+  }
+  // How long ago (ms) the latest ring reached flat distance d, at time t; Infinity when none has yet. Pure.
+  function ringAge(d, t, beat) {
+    var b = beat || radarBeat(null), best = Infinity, base = t - (t % b.period);
+    for (var k = 0; k < 3; k++) {
+      for (var i = 0; i < b.rings.length; i++) {
+        var emit = base - k * b.period + b.rings[i];
+        if (emit > t) continue;
+        var age = t - emit - d / RING_SPEED;
+        if (age >= 0 && age < best) best = age;
+      }
+    }
+    return best;
+  }
+  // How lit a wall is (0..1) at flat distance d from you and screen-frame bearing ang (radians), at time t (ms). Pure.
+  function radarGlow(style, d, ang, t, beat) {
+    if (style === 'pulse') return RADAR_DARK + (1 - RADAR_DARK) * Math.exp(-ringAge(d, t, beat) / PULSE_DECAY_MS);
+    if (style === 'sweep') {
+      var beam = (t % SWEEP_MS) / SWEEP_MS * 2 * Math.PI;
+      var behind = ((beam - ang) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);   // how far the beam has gone past this wall
+      return RADAR_DARK + (1 - RADAR_DARK) * Math.exp(-(behind / (2 * Math.PI) * SWEEP_MS) / SWEEP_DECAY_MS);
+    }
+    if (style === 'ember') return Math.max(0.15, Math.min(1, 0.75 - d / (RADAR_R * 2) + 0.2 * Math.sin(t / 420 - d / 18)));
+    return Math.max(0.12, Math.min(1, 1.1 - d / RADAR_R));
+  }
+  // The filled surfaces (see surfSelect): far to near, one flat fill each, in the style's colour (rgb = [r, g, b]). Fills are opaque
+  // and fogged toward the pane's black, so no blending; a hairline of the same colour hides the seams between neighbours.
+  function drawSurfaces(g, c, tris, ms, sz, w, h, rgb) {
+    var list = surfSelect(tris, c, function (sx, sy, z) { return radarPt(c, sx, sy, z, w, h); },
+      { sx: ms.sx, sy: ms.sy, sz: sz, range: RADAR_R, dz: RADAR_FLOOR_Z * 2, max: SURF_MAX, minArea: SURF_MIN_AREA });
+    g.globalAlpha = 1; g.lineWidth = 0.6; g.lineJoin = 'round';
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i], col = surfColor(rgb, s.cls, s.shade, surfFog(s.depth, RADAR_R * 1.15), SURF_GAIN), p = s.p;
+      g.fillStyle = col; g.strokeStyle = col;
+      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[2], p[3]); g.lineTo(p[4], p[5]); g.closePath(); g.fill(); g.stroke();
+    }
+  }
+  // Draw the mesh edges, lit by radarGlow: the floor you stand on (±BLIND_LEVEL) full strength, the rest within
+  // RADAR_FLOOR_Z * 2 at 40%; one stroke per brightness step, so ten thousand edges stay cheap.
+  function drawMesh(g, c, segs, ms, sz, w, h, col, style, t, beat) {
+    var paths = [];
+    for (var s = 0; s < MESH_ALPHA_STEPS; s++) paths.push([]);
+    for (var i = 0; i + 5 < segs.length; i += 6) {
+      var mz = (segs[i + 2] + segs[i + 5]) / 2, dz = Math.abs(mz - sz);
+      if (dz > RADAR_FLOOR_Z * 2) continue;
+      var d = segDist(ms.sx, ms.sy, segs[i], segs[i + 1], segs[i + 3], segs[i + 4]);
+      if (d > RADAR_R) continue;
+      var p = radarSeg(c, [segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], w, h);
+      if (!p) continue;
+      var ang = Math.atan2((segs[i + 1] + segs[i + 4]) / 2 - ms.sy, (segs[i] + segs[i + 3]) / 2 - ms.sx);
+      var a = (dz <= BLIND_LEVEL ? 0.95 : 0.4) * radarGlow(style, d, ang, t, beat);
+      paths[Math.min(MESH_ALPHA_STEPS - 1, Math.floor(a * MESH_ALPHA_STEPS))].push(p);
+    }
+    var st = RADAR_STYLES[style] || RADAR_STYLES.plain;
+    g.strokeStyle = col; g.lineWidth = style === 'plain' ? 1 : 1.3;
+    if (st.blur) { g.shadowBlur = st.blur; g.shadowColor = col; }
+    for (var k = 0; k < MESH_ALPHA_STEPS; k++) {
+      if (!paths[k].length) continue;
+      g.globalAlpha = (k + 0.5) / MESH_ALPHA_STEPS;
+      g.beginPath();
+      for (var j = 0; j < paths[k].length; j++) { var q = paths[k][j]; g.moveTo(q[0][0], q[0][1]); g.lineTo(q[1][0], q[1][1]); }
+      g.stroke();
+    }
+    g.shadowBlur = 0;
+  }
+  // On the floor, the sonar ring (pulse) or the beam (sweep), so the motion reads even in an empty room.
+  function drawRadarWave(seg, ms, sz, style, t, col, beat) {
+    if (style === 'pulse') {
+      var b = beat || radarBeat(null), base = t - (t % b.period), rmax = RADAR_R * 1.15;
+      for (var k = 0; k < 3; k++) for (var i = 0; i < b.rings.length; i++) {   // every ring still on its way out
+        var r = (t - (base - k * b.period + b.rings[i])) * RING_SPEED;
+        if (r < 0 || r > rmax) continue;
+        var al = Math.max(0, 0.8 * (1 - r / rmax));
+        for (var a = 0; a < 64; a++) {
+          var t0 = a / 64 * 6.2832, t1 = (a + 1) / 64 * 6.2832;
+          seg([ms.sx + Math.cos(t0) * r, ms.sy + Math.sin(t0) * r, sz], [ms.sx + Math.cos(t1) * r, ms.sy + Math.sin(t1) * r, sz], col, al, 1.5);
+        }
+      }
+    } else if (style === 'sweep') {
+      var b = (t % SWEEP_MS) / SWEEP_MS * 2 * Math.PI;
+      for (var n = 0; n < 6; n++) {   // the beam and a short fading tail behind it
+        var bb = b - n * 0.06;
+        seg([ms.sx, ms.sy, sz], [ms.sx + Math.cos(bb) * RADAR_R, ms.sy + Math.sin(bb) * RADAR_R, sz], col, 0.7 * (1 - n / 6), 1.5);
+      }
+    }
+  }
+  // The blind cue: the window's edges tinted the style's colour.
+  function drawRadarVignette(g, w, h, rgb) {
+    var gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+    gr.addColorStop(0, 'rgba(' + rgb + ',0)'); gr.addColorStop(1, 'rgba(' + rgb + ',0.28)');
+    g.globalAlpha = 1; g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  }
+  // The radar's own frame loop, only while a style that moves is on screen (the Map's loop runs only while something glides).
+  var radarRaf = 0, radarLast = 0;
+  function radarAnimating() {
+    return !document.hidden && !!S.radarView && S.radarView !== 'map' && !!(RADAR_STYLES[S.radarStyle] || {}).anim;
+  }
+  function radarTick() {
+    radarRaf = 0;
+    if (!radarAnimating()) return;
+    var now = Date.now();
+    if (now - radarLast >= FRAME_MS) { radarLast = now; renderRadar(now); }
+    radarRaf = requestAnimationFrame(radarTick);
+  }
+  function kickRadar() { if (!radarRaf && radarAnimating() && typeof requestAnimationFrame === 'function') radarRaf = requestAnimationFrame(radarTick); }
+  var radarEl = document.getElementById('radar'), rctx = radarEl ? radarEl.getContext('2d') : null;
+  var paneEl = document.getElementById('mapPane');
+  var BLIND_VIEWS = ['inset', 'split', 'radar', 'map'];
+  // The radar is opt-in (Desk radar-sense, 2026-11-26: "Only when I switch it on"): an unset or unknown choice is Map only.
+  function blindViewOf(v) { return BLIND_VIEWS.indexOf(v) >= 0 ? v : 'map'; }
+  S.blindView = blindViewOf(lsGet('wp-map-blind-view'));
+  S.blindSecs = (function () { var n = Number(lsGet('wp-map-blind-secs')); return [10, 30, 60, 120].indexOf(n) >= 0 ? n : 30; })();
+  S.blindBlack = lsGet('wp-map-blind-black') === '1';
+  function syncBlindView() {
+    if (PART_TIMERS || !radarEl) return;
+    paneEl.classList.toggle('blind-black', !!(S.blindBlack && S.blindTest != null));
+    var v = S.blind ? S.blindView : 'map';
+    // Solid while blind: Mimic's opacity setting fades everything a page draws (preload's --wp-content-alpha), so the radar
+    // showed the game through it even with Black out ticked (2026-11-27 screenshots). A real blind, or a test with Black out,
+    // draws the radar solid; a test without Black out keeps your opacity, which is how you line the radar up.
+    document.body.classList.toggle('wp-radar-solid', !!(S.blind && v !== 'map' && (S.blindTest == null || S.blindBlack)));
+    if (S.radarView === v) return;
+    S.radarView = v;
+    paneEl.classList.toggle('blind-split', v === 'split');
+    paneEl.classList.toggle('blind-radar', v === 'radar');
+    paneEl.classList.toggle('blind-inset', v === 'inset');
+    radarEl.hidden = v === 'map';
+    // The radar fills EverQuest's window (Desk radar-sense, 2026-11-26: "Should show full window (or at least full EQ Window
+    // position size"): Mimic grows the Map window over EverQuest, click-through, while the radar shows, and puts it back after.
+    try { if (window.mimic && window.mimic.mapBlindCover) window.mimic.mapBlindCover(v !== 'map'); } catch (e) {}
+    resize();
+    kickRadar();   // a radar style that moves keeps drawing on its own loop while this view shows it
+  }
+  function renderRadar(rt) {
+    if (!rctx || !S.radarView || S.radarView === 'map') return;   // only in a blind view that has the radar (syncBlindView)
+    var dpr = window.devicePixelRatio || 1, w = Math.max(1, radarEl.clientWidth), h = Math.max(1, radarEl.clientHeight);
+    if (radarEl.width !== Math.floor(w * dpr) || radarEl.height !== Math.floor(h * dpr)) { radarEl.width = Math.floor(w * dpr); radarEl.height = Math.floor(h * dpr); }
+    var g = rctx;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.globalAlpha = 1; g.setLineDash([]); g.fillStyle = 'rgb(0,0,0)'; g.fillRect(0, 0, w, h);
+    var P = S.p;
+    if (!P || !P.self) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = RADAR_FONT; g.fillText('Radar: waiting for your position', 12, 22); return; }
+    var CO = S.cfg.col, me = drawn('self', P.self, rt), c = radarCam(me, me.heading), sz = me.z == null ? 0 : Number(me.z);
+    var ms = toScreen(me.x, me.y), foc = (h / 2) / Math.tan(RADAR_FOV / 2);
+    var fade = function (d) { return Math.max(0.12, Math.min(1, 1.1 - d / RADAR_R)); };
+    var seg = function (a, b, style, alpha, width) {
+      var s = radarSeg(c, a, b, w, h);
+      if (!s) return;
+      g.globalAlpha = alpha * fade((s[0][2] + s[1][2]) / 2); g.strokeStyle = style; g.lineWidth = width;
+      g.beginPath(); g.moveTo(s[0][0], s[0][1]); g.lineTo(s[1][0], s[1][1]); g.stroke();
+    };
+    // Walls B: the zone mesh when it is here; until then (or with ⚙ → Radar walls: Map lines) the raised map lines below.
+    meshFetch(me, S.zone);
+    var meshSegs = S.radarWalls === 'mesh' && S.mesh && S.mesh.zone === S.zone ? S.mesh.segs : null;
+    var rst = RADAR_STYLES[S.radarStyle] || RADAR_STYLES.plain, rcol = rst.rgb ? 'rgb(' + rst.rgb + ')' : hexA(CO.wall, 1);
+    var beat = radarBeat(P.pulse);
+    if (beat.name === 'danger') rcol = 'rgb(255,110,110)';   // hurt: the walls and the rings go red with the heartbeat
+    var surfs = meshSegs && S.radarLook !== 'lines' && S.mesh.tris ? S.mesh.tris : null;   // Surfaces/Both, once the agent has sent them
+    if (surfs) drawSurfaces(g, c, surfs, ms, sz, w, h, beat.name === 'danger' ? [255, 110, 110] : rst.rgb ? rst.rgb.split(',').map(Number) : hexRgb(CO.wall));
+    if (meshSegs && !(surfs && S.radarLook === 'surfaces')) drawMesh(g, c, meshSegs, ms, sz, w, h, rcol, S.radarStyle, rt, beat);
+    if (meshSegs && rst.anim) drawRadarWave(seg, ms, sz, S.radarStyle, rt, rcol, beat);
+    // Pings (Desk radar-style: "Yes, mobs and raiders ping"): a small ring on the floor under someone when the pulse reaches them.
+    var ping = function (psx, psy, pz) {
+      if (S.radarStyle !== 'pulse') return;
+      var age = ringAge(Math.hypot(psx - ms.sx, psy - ms.sy), rt, beat);
+      if (!(age < PING_MS)) return;
+      var pr = 1.5 + age / PING_MS * 7, pa = 0.9 * (1 - age / PING_MS);
+      for (var pk = 0; pk < 16; pk++) {
+        var u0 = pk / 16 * 6.2832, u1 = (pk + 1) / 16 * 6.2832;
+        seg([psx + Math.cos(u0) * pr, psy + Math.sin(u0) * pr, pz], [psx + Math.cos(u1) * pr, psy + Math.sin(u1) * pr, pz], rcol, pa, 1.5);
+      }
+    };
+    // The floor grid at your feet, 10 units apart, 80 each way (the mesh draws the real floor instead).
+    var gx = Math.round(ms.sx / 10) * 10, gy = Math.round(ms.sy / 10) * 10, gc = hexA(CO.wall, 0.35);
+    for (var k = -80; k <= 80 && !meshSegs; k += 10) {
+      seg([gx + k, gy - 80, sz], [gx + k, gy + 80, sz], gc, 1, 1);
+      seg([gx - 80, gy + k, sz], [gx + 80, gy + k, sz], gc, 1, 1);
+    }
+    // Walls: your own map files (the Map's local walls). Ours alone carry no floor heights per line, so they are not raised.
+    if (!meshSegs && localWalls()) {
+      for (var gi = 0; gi < S.local.groups.length; gi++) {
+        var G = S.local.groups[gi];
+        for (var i = 0, j = 0; i < G.xy.length; i += 4, j++) {
+          var x1 = G.xy[i], y1 = G.xy[i + 1], x2 = G.xy[i + 2], y2 = G.xy[i + 3], z = G.z[j], dz = z - sz;
+          if (Math.abs(dz) > RADAR_FLOOR_Z || Math.hypot((x1 + x2) / 2 - ms.sx, (y1 + y2) / 2 - ms.sy) > RADAR_R) continue;
+          var mine = Math.abs(dz) <= BLIND_LEVEL, col = hexA(CO.wall, 1), al = mine ? 0.95 : 0.3, top = z + RADAR_WALL_H;
+          seg([x1, y1, z], [x2, y2, z], col, al, 1.2);
+          seg([x1, y1, top], [x2, y2, top], col, al, 1.2);
+          seg([x1, y1, z + RADAR_WALL_H / 2], [x2, y2, z + RADAR_WALL_H / 2], col, al * 0.6, 1);
+          seg([x1, y1, z], [x1, y1, top], col, al, 1);
+          seg([x2, y2, z], [x2, y2, top], col, al, 1);
+        }
+      }
+    } else if (!meshSegs) {
+      g.globalAlpha = 0.8; g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = RADAR_FONT;
+      g.fillText('No map file for this zone: no walls on the radar', 12, h - 14);
+    }
+    // A body: a rounded box RADIUS wide and TALL high, standing at (sx, sy, z).
+    var body = function (sx, sy, z, radius, tall, style, label) {
+      var p0 = radarPt(c, sx, sy, z, w, h), p1 = radarPt(c, sx, sy, z + tall, w, h);
+      if (!p0 || !p1) return null;
+      var half = Math.max(2, radius * foc / p0[2]);
+      g.globalAlpha = fade(p0[2]) < 0.4 ? 0.6 : 1; g.strokeStyle = style; g.lineWidth = 1.5;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(p0[0] - half, p1[1], half * 2, p0[1] - p1[1], half); else g.rect(p0[0] - half, p1[1], half * 2, p0[1] - p1[1]);
+      g.stroke();
+      if (label) { g.font = RADAR_FONT; g.fillStyle = style; g.textAlign = 'center'; g.fillText(label, p0[0], p1[1] - 4); g.textAlign = 'left'; }
+      return p1;
+    };
+    var at = {};   // lowercase name -> drawn spot, for the targeter lines
+    [['g:', P.group], ['r:', P.raid]].forEach(function (src) {
+      (src[1] || []).forEach(function (m) {
+        var key = String(m.name || '').toLowerCase();
+        if (!key || m.x == null || at[key] || m.name === P.self.name) return;
+        var d = drawn(src[0] + m.name, m, rt), s = toScreen(d.x, d.y);
+        at[key] = { sx: s.sx, sy: s.sy, z: d.z == null ? sz : Number(d.z) };
+        body(s.sx, s.sy, at[key].z, 2.5, 6, CO.raid, m.name);
+        ping(s.sx, s.sy, at[key].z);
+      });
+    });
+    body(ms.sx, ms.sy, sz, 2.5, 6, 'rgba(255,255,255,0.95)', null);
+    // Other raiders' targets: the same dashed lines and colours as the Map (P.aims).
+    g.setLineDash([5, 4]);
+    (Array.isArray(P.aims) ? P.aims : []).forEach(function (a) {
+      var from = at[String(a.by).toLowerCase()];
+      if (!from || a.x == null) return;
+      var ma = toScreen(a.x, a.y), mz = a.z == null ? sz : Number(a.z);
+      seg([from.sx, from.sy, from.z + 4], [ma.sx, ma.sy, mz + 4], AIM_COL[a.kind] || AIM_COL.idle, a.kind === 'friendly' ? 0.4 : 0.9, 1.2);
+      var mp = radarPt(c, ma.sx, ma.sy, mz + 4, w, h);
+      if (mp) { g.globalAlpha = 0.9; g.fillStyle = AIM_COL[a.kind] || AIM_COL.idle; g.beginPath(); g.arc(mp[0], mp[1], 3, 0, 6.2832); g.fill(); }
+      g.setLineDash([]); ping(ma.sx, ma.sy, mz); g.setLineDash([5, 4]);
+    });
+    g.setLineDash([]);
+    // Your target: where it is, its body (how big it is), its melee ring on the floor (how far it hits), and its name, health,
+    // distance and reach. Behind you or off the side, an arrow at the bottom edge says which way.
+    var T = P.target;
+    if (T && T.x != null) {
+      var td = drawn(targetKey(T), T, rt), ts = toScreen(td.x, td.y), tz = td.z == null || !zKnown(td.z) ? sz : Number(td.z);
+      var rch = targetReach(T), rad = rch ? rch.radius : 3, tcol = AGGRO_TARGET_COL || CO.target;
+      if (rch) {
+        g.setLineDash([4, 3]);
+        for (var a2 = 0; a2 < 48; a2++) {
+          var t0 = a2 / 48 * 6.2832, t1 = (a2 + 1) / 48 * 6.2832;
+          seg([ts.sx + Math.cos(t0) * rch.melee, ts.sy + Math.sin(t0) * rch.melee, tz], [ts.sx + Math.cos(t1) * rch.melee, ts.sy + Math.sin(t1) * rch.melee, tz], RING.wait, 1, 1.4);
+        }
+        g.setLineDash([]);
+      }
+      var tp = body(ts.sx, ts.sy, tz, rad, Math.max(6, rad * 2), tcol, null);
+      ping(ts.sx, ts.sy, tz);
+      // Moving arrows on the floor from you to the target, stopping at its reach, coloured like the cue (blindCue).
+      if (S.cue && S.cue.kind !== 'none') {
+        chevrons(ms.sx, ms.sy, ts.sx, ts.sy, rt, 6, 14, rch ? rch.melee : 4, 2.2,
+          function (ax, ay, bx, by) { seg([ax, ay, sz + 0.5], [bx, by, sz + 0.5], cueCol(S.cue.tone), 0.95, 2.2); });
+      }
+      var rg = targetRange(me, td);
+      // Two lines, kept inside the view: name and health, then distance, size and reach.
+      var l1 = T.name + (T.hp_pct != null ? ' · ' + T.hp_pct + '%' : '');
+      var l2 = (rg ? rangeText(rg) + ' away' : '') + (rch ? (rg ? ' · ' : '') + rch.label : '');
+      g.globalAlpha = 1; g.font = RADAR_FONT; g.textAlign = 'center';
+      var tw = Math.max(g.measureText(l1).width, g.measureText(l2).width) / 2 + 6;
+      var put = function (text, x, y) {
+        x = Math.max(tw, Math.min(w - tw, x));
+        g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(text, x, y); g.fillStyle = tcol; g.fillText(text, x, y);
+      };
+      var inView = tp && tp[0] > 0 && tp[0] < w && tp[1] > 0 && tp[1] < h;
+      if (inView) { put(l1, tp[0], Math.max(30, tp[1] - 22)); if (l2) put(l2, tp[0], Math.max(46, tp[1] - 6)); }
+      else {
+        var q = radarCamSpace(c, ts.sx, ts.sy, tz), side = q.depth < RADAR_NEAR ? '▼ behind you: ' : (q.right < 0 ? '◀ ' : '▶ ');
+        put(side + l1, w / 2, h - 56); if (l2) put(l2, w / 2, h - 40);
+      }
+      g.textAlign = 'left';
+    }
+    if (rst.anim) drawRadarVignette(g, w, h, beat.name === 'danger' ? '255,60,60' : rst.rgb);   // the blind cue; red when hurt
+    // The corner: what this is, and the test blind's seconds left.
+    g.globalAlpha = 0.85; g.font = RADAR_FONT; g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.fillText('Radar · ' + (S.blindTest != null ? 'test blind' : 'blind') + blindLeftTxt()
+      + (beat.name === 'danger' ? ' · ♥ ' + Math.round(beat.hp) + '% health' : beat.name === 'fight' ? ' · in combat' : ''), 12, h - 32);   // under the toolbar's reach
+    g.globalAlpha = 0.6;
+    g.fillText(radarWallsTxt(meshSegs), 12, h - 16);
+    g.globalAlpha = 1;
+  }
+  // ⚙ → Blind: the view, and the test blind (agent POST /api/blind-test, which blinds the active character for 30 s without a
+  // spell, so every overlay a real blind opens opens). The button reads "End test blind" while one runs.
+  var blindViewSel = document.getElementById('cfgBlindView'), blindTestBtn = document.getElementById('blindTestBtn');
+  if (blindViewSel) {
+    blindViewSel.value = S.blindView;
+    blindViewSel.addEventListener('change', function () {
+      S.blindView = blindViewOf(blindViewSel.value);
+      lsSet('wp-map-blind-view', S.blindView); syncBlindView(); renderMap();
+    });
+  }
+  var radarWallsSel = document.getElementById('cfgRadarWalls');
+  if (radarWallsSel) {
+    radarWallsSel.value = S.radarWalls;
+    radarWallsSel.addEventListener('change', function () { S.radarWalls = radarWallsSel.value === 'lines' ? 'lines' : 'mesh'; lsSet('wp-map-radar-walls', S.radarWalls); renderMap(); });
+  }
+  var radarLookSel = document.getElementById('cfgRadarLook');
+  if (radarLookSel) {
+    radarLookSel.value = S.radarLook;
+    radarLookSel.addEventListener('change', function () {
+      S.radarLook = radarLookSel.value === 'surfaces' || radarLookSel.value === 'both' ? radarLookSel.value : 'lines';
+      lsSet('wp-map-radar-look', S.radarLook);
+      if (S.mesh && !S.mesh.busy) S.mesh.x = -1e9;   // far from where it was asked: meshFetch asks again now, with or without the triangles
+      renderMap();
+    });
+  }
+  // ⚙ → Line up the radar (the guild lead, 2026-11-27, testing it over the game: "definitely some alignment issues"). Mimic
+  // cannot read EverQuest's camera (Zeal sends no zoom, angle or field of view), so the radar's own chase camera is set by
+  // hand: run Test blind without Black out and move the sliders until the walls sit on the real ones. radarCamOf keeps every
+  // value in range (a hand-edited or old saved value cannot break the drawing); RADAR_BACK and the rest are what radarCam reads.
+  var RADAR_CAM_DEFAULT = { back: 42, up: 20, tilt: 13, fov: 63 };   // tilt and fov in degrees (0.22 rad, 1.1 rad)
+  function radarCamOf(v) {
+    var o = v && typeof v === 'object' ? v : {}, d = RADAR_CAM_DEFAULT;
+    var n = function (x, lo, hi, def) { x = Number(x); return isFinite(x) ? Math.max(lo, Math.min(hi, x)) : def; };
+    return { back: n(o.back, 5, 120, d.back), up: n(o.up, 0, 80, d.up), tilt: n(o.tilt, 0, 45, d.tilt), fov: n(o.fov, 30, 110, d.fov) };
+  }
+  function applyRadarCam(cam) {
+    RADAR_BACK = cam.back; RADAR_UP = cam.up; RADAR_PITCH = cam.tilt * Math.PI / 180; RADAR_FOV = cam.fov * Math.PI / 180;
+  }
+  S.radarCam = radarCamOf((function () { try { return JSON.parse(lsGet('wp-map-radar-cam') || 'null'); } catch (e) { return null; } })());
+  applyRadarCam(S.radarCam);
+  [['back', 'radarCamBack', ''], ['up', 'radarCamUp', ''], ['tilt', 'radarCamTilt', '°'], ['fov', 'radarCamFov', '°']].forEach(function (r) {
+    var el = document.getElementById(r[1]), val = document.getElementById(r[1] + 'Val');
+    if (!el) return;
+    var show = function () { el.value = S.radarCam[r[0]]; if (val) val.textContent = S.radarCam[r[0]] + r[2]; };
+    show();
+    el.addEventListener('input', function () {
+      S.radarCam[r[0]] = Number(el.value); S.radarCam = radarCamOf(S.radarCam); applyRadarCam(S.radarCam); show();
+      lsSet('wp-map-radar-cam', JSON.stringify(S.radarCam)); renderRadar(Date.now());
+    });
+    var reset = document.getElementById('radarCamReset');
+    if (reset && !reset.dataset.wired) {
+      reset.dataset.wired = '1';
+      reset.addEventListener('click', function () {
+        S.radarCam = radarCamOf(null); applyRadarCam(S.radarCam); lsSet('wp-map-radar-cam', JSON.stringify(S.radarCam));
+        ['radarCamBack', 'radarCamUp', 'radarCamTilt', 'radarCamFov'].forEach(function (id) { var e = document.getElementById(id); if (e) e.dispatchEvent(new Event('input')); });
+      });
+    }
+  });
+  var radarStyleSel = document.getElementById('cfgRadarStyle');
+  if (radarStyleSel) {
+    radarStyleSel.value = S.radarStyle;
+    radarStyleSel.addEventListener('change', function () {
+      S.radarStyle = RADAR_STYLES[radarStyleSel.value] ? radarStyleSel.value : 'pulse';
+      lsSet('wp-map-radar-style', S.radarStyle); renderRadar(Date.now()); kickRadar();
+    });
+  }
+  var blindSecsSel = document.getElementById('cfgBlindSecs'), blindBlackCb = document.getElementById('cfgBlindBlack');
+  if (blindSecsSel) {
+    blindSecsSel.value = String(S.blindSecs);
+    blindSecsSel.addEventListener('change', function () { S.blindSecs = Number(blindSecsSel.value) || 30; lsSet('wp-map-blind-secs', S.blindSecs); syncBlindTestBtn(); });
+  }
+  if (blindBlackCb) {
+    blindBlackCb.checked = S.blindBlack;
+    blindBlackCb.addEventListener('change', function () { S.blindBlack = blindBlackCb.checked; lsSet('wp-map-blind-black', S.blindBlack ? '1' : '0'); syncBlindView(); });
+  }
+  // " · 21 s" left on the blind, "~" when the agent only guessed its end (an unknown blind spell: 30 s).
+  function blindLeftTxt() { return S.blindLeft == null ? '' : ' · ' + (S.blindEst ? '~' : '') + S.blindLeft + ' s'; }
+  function syncBlindTestBtn() {
+    if (!blindTestBtn) return;
+    blindTestBtn.textContent = S.blindTest != null ? 'End test blind (' + S.blindTest + ' s)' : 'Test blind (' + (S.blindSecs >= 120 ? '2 min' : S.blindSecs + ' s') + ')';
+  }
+  if (blindTestBtn) blindTestBtn.addEventListener('click', function () {
+    var on = S.blindTest == null;
+    fetch('http://127.0.0.1:' + PORT + '/api/blind-test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: on, secs: S.blindSecs }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && !j.ok && j.error) blindTestBtn.textContent = j.error; else poll(); })
+      .catch(function () { blindTestBtn.textContent = 'The agent did not answer'; });
+  });
   function spawnRange() { return LEVEL_STEPS[S.spawnLevels] || 0; }
   function pointBounds() {
     var b = null;
@@ -2249,7 +2959,12 @@
     syncRouteNote();
     noteClearKey();   // a new zone or character: read the keep-clear areas again
     noteCharPrefs();  // FB-129: a new character gets their own zoom / pan mode / settings back
-    noteHunt(p);      // Targeted named mobs: load this character's list, record a named target, refresh the highlighted ids
+    noteBlind(!!p.blind);   // blinded: follow you, zoom to the nearest walls, show the Engaged list (back as it was after)
+    S.blindTest = p.blind && p.blind_test != null ? p.blind_test : null;   // a test blind's seconds left (⚙ → Test blind)
+    S.blindLeft = p.blind && p.blind_left != null ? p.blind_left : null; S.blindEst = !!p.blind_est;   // the radar's countdown
+    syncBlindCue(p);   // hitting / too far / turn left or right, at the top of the Map while blind
+    syncBlindView(); syncBlindTestBtn();   // ⚙ → Blind view: the radar beside or over the Map while blind
+    noteHunt(p);     // Targeted named mobs: load this character's list, record a named target, refresh the highlighted ids
     S.timerBy = {}; S.candBy = {}; S.seenBy = {};
     S.watchBy = p.watched && typeof p.watched === 'object' ? p.watched : {};   // spots marked "watch for <named>": { <point_id>: { named, by } }
     (p.timers || []).forEach(function (t) { S.timerBy[String(t.point_id)] = t; });
@@ -2303,7 +3018,7 @@
   }
   // Where to draw a reported thing right now: its glide, or the reported spot when it has no track.
   function drawn(key, m, now) { var tr = S.trk[key]; return tr ? trackAt(tr, now) : m; }
-  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!pulseAt(S.pulse, now); }
+  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none'); }   // blind: the arrows move
   // Animation: a frame loop that runs only while something is gliding (no idle CPU), at most ~30 frames a second.
   var raf = 0, lastFrame = 0, lastHits = 0;
   var FRAME_MS = 33, HITS_MS = 200, lastAge = 0;
@@ -2355,7 +3070,7 @@
     if (PART_TIMERS || raf || document.hidden || typeof requestAnimationFrame !== 'function') return;
     if (anyMoving(Date.now())) raf = requestAnimationFrame(frame);
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); kickAnim(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); kickAnim(); kickRadar(); } });
   var POLL_MS = 250;   // positions: Mimic hands the agent a fresh snapshot every 300ms (self/group/raid/target)
   if (PART_TIMERS) POLL_MS = 500;   // the pop-out's list only needs the clock tick
   var inflight = false;
@@ -2733,6 +3448,7 @@
     return [(s.sx - v.cx) * v.scale + S.w / 2, (s.sy - v.cy) * v.scale + S.h / 2];
   }
   var RING = { wait: '#f85149', window: '#f0b429', up: '#56d364' };
+  var AIM_COL = { engaged: RING.wait, idle: RING.window, friendly: RING.up };   // the targeter lines (P.aims): red, yellow, green
   // Pather routes (zone payload `grids`): a thin dashed line per route a VISIBLE point walks, a tick on every
   // waypoint where it pauses. A circular route (type 0) closes. Routes of points outside the level range fade like
   // the dots do; hovering a pather's dot lights its whole route.
@@ -3143,6 +3859,7 @@
   function renderMap(animating) {
     renderMapInner(animating);
     paintHoles();
+    renderRadar(Date.now());   // nothing unless blind with ⚙ → Blind view on Radar or Map + radar
   }
   // Keep-clear areas: the pane's own background steps aside while any exist and the canvas paints it instead (behind
   // everything, at the strength the pane would have had), then the areas are cut out of the whole picture - background,
@@ -3209,6 +3926,7 @@
     ctx.clearRect(0, 0, S.w, S.h);
     var rt = Date.now();
     updateRot(rt);   // heading up: turn the picture to your heading first, so everything below projects through it
+    blindZoom(rt);   // blind: keep the nearest wall in view (before Follow, which places the view at this scale)
     // Follow me: the view rides the DRAWN position of you, so the map glides with you instead of stepping per poll.
     if (S.follow && S.p && !S.drag) followTo(followSubject(rt));
     var v = S.view, w = S.w, h = S.h, now = nowMs(), rot = v.rot || 0;
@@ -3535,6 +4253,31 @@
           ctx.restore();
         }
       }
+      // Other raiders' targets (the guild lead, 2026-11-25): a dashed line from each raider running Mimic to the mob they
+      // have targeted. Red = the mob is hurt (engaged), faint green = it will not aggro you (your /con), yellow = up and not
+      // engaged, standing or walking. The agent sends the pairs (P.aims, see _mapAims); the raider's end is their drawn spot
+      // in your group / raid positions, so a raider your Zeal cannot place draws no line. Under the ⚙ target line switch.
+      if (SH.targetLine && Array.isArray(P.aims) && P.aims.length) {
+        var aimAt = {};
+        [['g:', P.group], ['r:', P.raid]].forEach(function (src) {
+          (src[1] || []).forEach(function (m) { var k = String(m.name || '').toLowerCase(); if (k && m.x != null && !aimAt[k]) aimAt[k] = drawn(src[0] + m.name, m, rt); });
+        });
+        ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2;
+        var aimEnd = {};
+        P.aims.forEach(function (a) {
+          var from = aimAt[String(a.by).toLowerCase()];
+          if (!from || a.x == null) return;
+          var fq = wpt(from.x, from.y), mq = wpt(a.x, a.y);
+          ctx.globalAlpha = a.kind === 'friendly' ? 0.35 : 0.85;
+          ctx.strokeStyle = AIM_COL[a.kind] || AIM_COL.idle;
+          ctx.beginPath(); ctx.moveTo(fq[0], fq[1]); ctx.lineTo(mq[0], mq[1]); ctx.stroke();
+          if (!aimEnd[a.id]) {   // the mob's end: one dot per mob, so a line never ends in empty space
+            aimEnd[a.id] = 1;
+            ctx.beginPath(); ctx.arc(mq[0], mq[1], 3.5, 0, 6.2832); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+          }
+        });
+        ctx.restore();
+      }
       // Target: a ring and a dotted line from you.
       S.aeRing = null; S.rampRing = null;
       if (P.target && P.target.x != null) {
@@ -3605,6 +4348,25 @@
         // And its regular Rampage reach, the same way (S.rampRing is its hover tooltip).
         var rr = SH.rampage ? rampageRing(P.target) : null;
         if (rr) { rampageDraw(tq[0], tq[1], rr); S.rampRing = { x: td.x, y: td.y, r: rr.r, tip: rr.tip }; }
+        // How big it is and how far it hits (the guild lead, 2026-11-25: "show where the mob is with the target info, how large
+        // it is and its attack range"): its body, faint and filled, and a dashed ring at its melee reach (reach, bot 4.1.14+).
+        // Drawn only when the ring would be at least a few pixels: zoomed out they are noise.
+        var rch = targetReach(P.target);
+        if (rch && rch.melee * v.scale >= 6) {
+          ctx.save();
+          ctx.beginPath(); ctx.arc(tq[0], tq[1], rch.radius * v.scale, 0, 6.2832); ctx.fillStyle = hexA(CO.target, 0.18); ctx.fill();
+          ctx.beginPath(); ctx.setLineDash([4, 3]); ctx.arc(tq[0], tq[1], rch.melee * v.scale, 0, 6.2832);
+          ctx.lineWidth = 1.4; ctx.strokeStyle = RING.wait; ctx.stroke();
+          ctx.restore();
+        }
+        // Blind: moving arrows from you to the target, coloured like the cue, stopping at its reach (blindCue).
+        if (S.blind && S.cue && S.cue.kind !== 'none' && P.self && P.self.x != null) {
+          var bsd = drawn('self', P.self, rt), bsq = wpt(bsd.x, bsd.y);
+          ctx.save(); ctx.setLineDash([]); ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.strokeStyle = cueCol(S.cue.tone);
+          chevrons(bsq[0], bsq[1], tq[0], tq[1], rt, 18, 40, 10 + (rch ? rch.melee * v.scale : 8), 6,
+            function (ax, ay, bx, by) { ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); });
+          ctx.restore();
+        }
         // Pinned: a thin line from the target to the spawn point it is tied to. A point that shares its route with
         // others (route twins, e.g. Plane of Valor's five golem roamers) is a guess between them: faint dashed lines
         // to every one of them instead of one confident line (the guild lead, 2026-10-13: "Why is this non-pathing mob
@@ -4765,6 +5527,7 @@
       v.cx = wx - zu.dx / ns; v.cy = wy - zu.dy / ns;
     }
     v.scale = ns; S.userScale = ns; S.fitted = true;
+    if (S.blind) S.blind.auto = false;   // your wheel wins over the blind zoom until blind ends
     try { localStorage.setItem('wp-map-scale', String(ns)); } catch (err) {}
     renderMap();
   }
