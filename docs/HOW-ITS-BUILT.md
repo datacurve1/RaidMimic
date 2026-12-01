@@ -6594,3 +6594,5 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   Two bases kept apart: observed (`loot_observations` rows that carry `npc_id`, source `opendkp`) and probable (a raid-chat link within 45 s
   after the one kill that ended last, no other fight started between). `looted_items` has no mob and trash kills land every ~30 s, so it is not used.
   Fails soft until the migration is applied. Test: `test/seen-drops.test.js`.
+
+**Replay side list, "In zone (N)" with raid group numbers** (web 2.2.39, beta, 2026-12-01): right column beside the map (under it on a phone) in the shared replay board, so the website replay, `/raid/session` and Mimic's local My replay all get it. Rows are who is placed in a shown zone at the playhead; group = `ReplayRaider.group` (recorded `who[i][2]`), "—" when 0 or missing. `web/app/spectator/replay/SidePanel.tsx`, pure builder `web/lib/replaySide.ts`. Test: `test/replay-side-list.test.js`.

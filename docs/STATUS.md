@@ -8378,3 +8378,14 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
   looked at in Electron against a real zone file: needs a local session.
 - Not done: gear and dyes, per-race old/new picks, mob models.
   Test: `test/local-replay-figures.test.js`.
+
+### 🧾 2026-12-01 — replay side list: "In zone (N)" with raid group numbers (web 2.2.39, beta)
+- The guild lead: *"player list on the side is easier to see than our squished version. Group numbers as well."* The replay
+  board (`web/app/spectator/replay/ReplayBoard.tsx`, shared by the website replay, the members' session review and Mimic's
+  local "My replay") now has a right column beside the map: class-coloured dot, name, raid group (G1 to G12) right-aligned,
+  headed "In zone (N)", with a List | Groups switch (Groups = "Group 1", "Group 2"… headers, "No group" last). Under the
+  map on a phone (below 640 px). Clicking a name highlights it, same as the Raiders picker.
+- Group numbers were already in the recording (`raid_track_minutes` `who[i][2]`, from the roster's `group_num`; decoded as
+  `ReplayRaider.group`). Nothing carried through anew; 0 or missing shows "—", never a guess. Pure builder `web/lib/replaySide.ts`,
+  panel `SidePanel.tsx`. Test: `test/replay-side-list.test.js`.
+- Not changed: the Raiders picker chip stays (multi-pick, search, follow); whether the two should merge is open.
