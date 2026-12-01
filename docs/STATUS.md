@@ -8400,3 +8400,18 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
   another keep the plain dot, so a stacked raid stays readable. Plain Unicode symbols, not emoji. `web/lib/raiderBadge.ts`
   (`CLASS_GLYPH`, `badgeText`, `crowded`, `drawBadge`), drawn in `ReplayBoard.tsx`. Test: `test/replay-raider-badge.test.js`.
   Rendered in a harness with the real drawing code; not yet seen on a recorded night. The 3D view is unchanged (it draws models).
+
+### 🧪 2026-12-01 — replay map: targets linger after nobody targets them (web 2.2.43, beta)
+- The guild lead: *"replays capturing other mobs we should continue to persist them for a short time even after someone stopped
+  targeting them especially if they're not moving ... display their spawn ID next to them if we hover if they're not moving"*.
+  A mob seen as a recorded target stays on the 2D map after the last raider drops it: about 30 s if it was walking, about 3 min if
+  it stood still over its last samples (under 0.4 units/s across the last two minutes of frames). It fades with age and draws as a
+  hollow, dimmer diamond (hollow ring for a killed boss), so it never reads as a live target. It goes when a kill of that name is
+  recorded after its last sighting, or when it is targeted again. Hover a target, live or lingering: its name, plus `#<spawn id>`
+  when it is standing still and the recording has one. A lingering target is named only while hovered.
+- Spawn ids: recordings carry them since bot 3.1.274 (2026-10-15, `mobs:[[name, spawn_id|null]]`); a target with none is keyed by
+  zone + name + position on a 40-unit grid, and a lingering one with a live same-name target within 60 units is dropped as the same
+  mob having walked. Older recordings and Zeal builds without ids show no `#id`.
+- `web/lib/replayTargetLinger.ts` (`trackTargets`, `isStill`, `targetLabel`), `ReplayBoard.tsx` (`drawPane`, `hitTarget`). Test:
+  `test/replay-target-linger.test.js`. Not done: the 3D view (its targets are instanced meshes with no per-mark alpha or hollow
+  form; it would need a second ring mesh). Rendered in a harness only; not yet seen on a recorded night.

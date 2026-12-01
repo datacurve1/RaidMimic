@@ -40,6 +40,7 @@ import {
   type View, type ZoneMap,
 } from '@/lib/spectator';
 import { badgeText, crowded, drawBadge } from '@/lib/raiderBadge';
+import { lingerKey, targetLabel, trackTargets, type LingerTarget, type LiveTarget } from '@/lib/replayTargetLinger';
 import {
   FRAME_GAP_MS, MINUTE_MS, NIGHTS_POLL_MS, REPLAY_WINDOW_MS, SPLIT_INIT, decodeRows, defaultSessionIndex, frameIndexAt,
   glideTargets, growSession, liveAvailable, liveLagging, livePlayhead, mergeNights, newNightToFollow, newestSession,
@@ -80,6 +81,7 @@ const PANEL = '#161b22';
 const BORDER = '#30363d';
 const TEXT = '#c9d1d9';
 const TARGET_RED = '#ef4444';
+const TARGET_TEXT = '#fecaca';           // a target's name on its red frame
 const BOSS_R = 13;                     // a killed boss (where the raid fought it, or its spawn point): a big red dot
 const FONT = '12px "Cascadia Code", Consolas, ui-monospace, monospace';
 const DOT_R = 4.5;
@@ -108,6 +110,7 @@ type MapEntry =
 // `busy`: an 'ok' window being asked for again, which keeps drawing what it has meanwhile.
 type Win = { state: 'loading' | 'ok' | 'err'; at: number; to: number; busy?: boolean };
 type Drawn = { name: string; cls: string | null; hp: number | null; px: number; py: number };
+type DrawnT = { key: string; px: number; py: number; r: number };   // a target on screen, for hover (key = lingerKey)
 type Placed = { r: ReplayRaider; x: number; y: number; z: number };
 
 /** One map pane. Two exist; the second is shown only while the split is open. Plain mutable state: nothing here is rendered by React. */
@@ -123,6 +126,8 @@ type Pane = {
   zone: string | null;
   drawn: Drawn[];
   hover: string | null;
+  drawnT: DrawnT[];
+  hoverT: string | null;         // the hovered target's key; a raider and a target are never hovered together
   off: Offset;                   // follow glide: camera - followed raider, decaying (screen-frame units)
   kick: boolean;                 // a follow just began: start the glide from where the view is
   lastTs: number;
@@ -133,12 +138,12 @@ type Pane = {
   pathSeg: { series: readonly PathPt[]; seg: Segments } | null;   // the path's joined pairs, rebuilt only when the path changes
 };
 const newPane = (): Pane => ({
-  cv: null, wrap: null, size: { w: 0, h: 0, dpr: 1 }, view: null, fit: true, goal: null, snapPending: false, zoomGoal: null, zone: null, drawn: [], hover: null,
+  cv: null, wrap: null, size: { w: 0, h: 0, dpr: 1 }, view: null, fit: true, goal: null, snapPending: false, zoomGoal: null, zone: null, drawn: [], hover: null, drawnT: [], hoverT: null,
   off: { x: 0, y: 0 }, kick: false, lastTs: 0, holdsFollow: false, ptrs: new Map(), moved: 0, pinch: 0, pathSeg: null,
 });
 
 type PaneArgs = {
-  t: number; zone: string | null; here: Placed[]; targets: ReplayTarget[]; spawns: ActiveSpawn[];
+  t: number; zone: string | null; here: Placed[]; targets: LiveTarget[]; linger: LingerTarget[]; spawns: ActiveSpawn[];
   bosses: ReadonlySet<string>;   // normMobName of the night's killed bosses: a target in it draws as a big red dot
   frames: ReplayFrame[]; idx: number; hasFrame: boolean; tails: boolean; entry: MapEntry | undefined;
   hl: ReadonlySet<string>; picks: Picks; fol: Placed | null;
@@ -312,6 +317,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, w, h);
   p.drawn = [];
+  p.drawnT = [];
   const { here, hl } = o;
   const anyHl = hl.size > 0;
   let animating = false;
@@ -439,7 +445,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     ctx.setLineDash([4, 3]);
     ctx.stroke();
     ctx.setLineDash([]);
-    tag(ctx, w, h, `${s.name} · spawn point`, px + BOSS_R, py, TARGET_RED, '#fecaca');
+    tag(ctx, w, h, `${s.name} · spawn point`, px + BOSS_R, py, TARGET_RED, TARGET_TEXT);
     ctx.globalAlpha = 1;
   }
 
@@ -615,10 +621,27 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
 
   // Recorded targets: red diamonds, bigger the more raiders had it targeted. A killed boss is a big red dot with a
   // white ring, so it is the thing to point at on the raid screen.
+  // A target nobody has targeted for a moment lingers under them: hollow and dimmer, fading with age, so it never reads as
+  // a live one (lib/replayTargetLinger.ts).
+  for (const tg of o.linger) {
+    const px = sx(tg.x), py = sy(tg.y);
+    if (px < -30 || px > w + 30 || py < -30 || py > h + 30) continue;
+    const boss = o.bosses.has(normMobName(tg.name));
+    const r = boss ? BOSS_R : Math.min(8, 4 + Math.sqrt(tg.n));
+    const key = lingerKey(tg);
+    ctx.globalAlpha = 0.25 + 0.55 * tg.fade;
+    ctx.strokeStyle = TARGET_RED;
+    ctx.lineWidth = key === p.hoverT ? 2.5 : 1.5;
+    if (boss) { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); } else diamond(ctx, px, py, r);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    p.drawnT.push({ key, px, py, r });
+  }
   for (const tg of o.targets) {
     const px = sx(tg.x), py = sy(tg.y);
     if (px < -30 || px > w + 30 || py < -30 || py > h + 30) continue;
     ctx.fillStyle = TARGET_RED;
+    p.drawnT.push({ key: lingerKey(tg), px, py, r: o.bosses.has(normMobName(tg.name)) ? BOSS_R : Math.min(8, 4 + Math.sqrt(tg.n)) });
     if (o.bosses.has(normMobName(tg.name))) {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2.5;
@@ -650,7 +673,13 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     const px = sx(tg.x), py = sy(tg.y);
     if (px < -30 || px > w + 30 || py < -30 || py > h + 30) continue;
     const boss = o.bosses.has(normMobName(tg.name));
-    tag(ctx, w, h, `${tg.name}${tg.n > 1 ? ` ×${tg.n}` : ''}`, px + (boss ? BOSS_R : 6), py, TARGET_RED, boss ? '#ffffff' : '#fecaca');
+    tag(ctx, w, h, targetLabel(tg, lingerKey(tg) === p.hoverT), px + (boss ? BOSS_R : 6), py, TARGET_RED, boss ? '#ffffff' : TARGET_TEXT);
+  }
+  // A lingering target is named only while hovered (dashed frame), with its spawn id when it stood still.
+  for (const tg of o.linger) {
+    if (lingerKey(tg) !== p.hoverT) continue;
+    const px = sx(tg.x), py = sy(tg.y);
+    tag(ctx, w, h, targetLabel(tg, true), px + (o.bosses.has(normMobName(tg.name)) ? BOSS_R : 6), py, TARGET_RED, TARGET_TEXT, true);
   }
 
   // Scale bar and north.
@@ -1180,7 +1209,10 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
     }
     out.zones = [primary, second];
 
-    const targetsAll = glideTargets(a, b, f, TELEPORT);
+    const tracked = idx >= 0
+      ? trackTargets(frames, idx, t, glideTargets(a, b, f, TELEPORT), killsRef.current.map(k => ({ name: k.name, atMs: k.to })))
+      : { live: [], lingering: [] };
+    const targetsAll = tracked.live;
     let spawnsAll: ActiveSpawn[] = [];
     if (showBossesRef.current && bossesRef.current.length) {
       const recorded = new Set([...recentTargetNames(frames, idx, t, RECORDED_LOOKBACK_MS)].map(normMobName));
@@ -1199,6 +1231,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
         pane.zoomGoal = null;
         pane.fit = true;
         pane.hover = null;
+        pane.hoverT = null;
         pane.kick = false;
       }
       if (!zone) { pane.holdsFollow = false; continue; }
@@ -1208,6 +1241,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       for (const q of here) out.side.push({ name: q.r.name, cls: q.r.cls, group: q.r.group });
       const folHere = fol && fol.r.zone === zone ? fol : null;
       const targets = targetsAll.filter(x => x.zone === zone);
+      const linger = tracked.lingering.filter(x => x.zone === zone);
       const spawns = spawnsAll.filter(x => x.zone === zone);
 
       // The raid's path for this zone, or null with the Path toggle off. The series is the zone's centre path from every
@@ -1229,7 +1263,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
         continue;
       }
       if (drawPane(pane, {
-        t, zone, here, targets, spawns, bosses: bossNamesRef.current, frames, idx, hasFrame: !!a, tails: tailsRef.current,
+        t, zone, here, targets, linger, spawns, bosses: bossNamesRef.current, frames, idx, hasFrame: !!a, tails: tailsRef.current,
         entry: mapsRef.current[zone], hl, picks: pk, fol: folHere, me, ma: maName, arcs: arcsAll.filter(x => x.zone === zone), snap, bg: bgRef.current, store: parchment, route,
       })) out.animating = true;
     }
@@ -1566,6 +1600,16 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
     }
     return best;
   };
+  // The target under the pointer (live or lingering): its mark's size plus a little reach; the nearest wins.
+  const hitTarget = (p: Pane, px: number, py: number): string | null => {
+    let best: string | null = null;
+    let bd = Infinity;
+    for (const d of p.drawnT) {
+      const q = (d.px - px) ** 2 + (d.py - py) ** 2;
+      if (q <= (d.r + 6) ** 2 && q < bd) { bd = q; best = d.key; }
+    }
+    return best;
+  };
   const handlers = (p: Pane) => ({
     onPointerDown: (e: React.PointerEvent) => {
       p.cv?.setPointerCapture(e.pointerId);
@@ -1584,7 +1628,8 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       if (!prev) {
         if (e.pointerType === 'mouse') {
           const name = hit(p, pt.x, pt.y, 12);
-          if (name !== p.hover) { p.hover = name; schedule(); }
+          const tk = name ? null : hitTarget(p, pt.x, pt.y);
+          if (name !== p.hover || tk !== p.hoverT) { p.hover = name; p.hoverT = tk; schedule(); }
         }
         return;
       }
@@ -1617,7 +1662,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
         if (name) pick(name);
       }
     },
-    onPointerLeave: () => { if (p.hover) { p.hover = null; schedule(); } },
+    onPointerLeave: () => { if (p.hover || p.hoverT) { p.hover = null; p.hoverT = null; schedule(); } },
   });
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
