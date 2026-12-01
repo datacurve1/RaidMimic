@@ -92,7 +92,7 @@ describe('map.html wiring', () => {
     expect(MAP).toMatch(/<div id="blindCue" class="bcue" hidden><\/div>/);
     expect(MAP).toMatch(/if \(S\.blind && S\.cue && S\.cue\.kind !== 'none' && P\.self && P\.self\.x != null\) \{/);
     expect(MAP).toMatch(/chevrons\(ms\.sx, ms\.sy, ts\.sx, ts\.sy, rt, 6, 14,/);
-    expect(MAP).toMatch(/\|\| !!\(S\.blind && S\.cue && S\.cue\.kind !== 'none'\); \}/);   // the Map keeps animating while blind
+    expect(MAP).toMatch(/\|\| !!\(S\.blind && S\.cue && S\.cue\.kind !== 'none'\)( \|\| ghostsMoving\(now\))?; \}/);   // the Map keeps animating while blind
   });
 });
 
