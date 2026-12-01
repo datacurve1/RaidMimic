@@ -21081,6 +21081,13 @@ const WEB_HTML = `<!DOCTYPE html>
 :root { --bg:var(--wp-bg); --panel:var(--wp-panel); --border:var(--wp-border); --text:var(--wp-text); --dim:var(--wp-dim);
         --blue:var(--wp-blue); --gold:var(--wp-gold); --green:var(--wp-green); --red:var(--wp-red); --orange:var(--wp-orange); }
 * { box-sizing:border-box }
+/* Scrollbars in the theme, not Windows' grey ones (the guild lead, 2026-12-01: "These default scrollbars are ugly and don't match
+   theme"). The same rule Mimic's preload puts in every window (_WP_SCROLL_CSS): a thin thumb in --wp-dim at an alpha on no track.
+   An element that sets scrollbar-width or scrollbar-color uses those instead (Chromium), so it names its colour itself (.wp-index). */
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
+::-webkit-scrollbar-thumb { background-color:rgba(110,118,129,0.55); border:2px solid transparent; background-clip:padding-box; border-radius:6px; }
+::-webkit-scrollbar-thumb:hover { background-color:rgba(110,118,129,0.85); }
 body { background:var(--bg); color:var(--text); font-family:var(--wp-font-mono); margin:0; padding:16px; }
 h1 { color:var(--blue); margin:0 0 4px 0; font-size:22px; }
 h2 { color:var(--gold); border-bottom:1px solid var(--border); padding-bottom:6px; margin:0 0 12px 0; font-size:14px; text-transform:uppercase; letter-spacing:.05em; }
@@ -21191,7 +21198,7 @@ body.wp-overlay-mode #localpage, body.wp-feedback-mode #localpage { display:none
    pass UNDER it); a single line that scrolls sideways rather than a second and third row. */
 .wp-index { position:sticky; top:var(--wp-topbar-h, 118px); z-index:110; display:flex; gap:6px; align-items:center;
             overflow-x:auto; white-space:nowrap; padding:6px 0; margin:0 0 8px; background:var(--bg,#0d1117);
-            border-bottom:1px solid var(--border); scrollbar-width:thin; }
+            border-bottom:1px solid var(--border); scrollbar-width:thin; scrollbar-color:rgba(110,118,129,0.55) transparent; }
 .wp-index[hidden] { display:none; }
 .wp-index .wp-ixl { color:var(--gold); font-size:12px; flex:none; }
 .wp-index button { flex:none; max-width:26ch; overflow:hidden; text-overflow:ellipsis; background:transparent; color:var(--text);

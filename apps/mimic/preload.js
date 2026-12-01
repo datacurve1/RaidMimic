@@ -572,6 +572,15 @@ function _wpMakeNamePress(h) {
   };
   return api;
 }
+// Scrollbars in the theme, not Windows' grey ones (the guild lead, 2026-12-01: "These default scrollbars are ugly and don't match
+// theme"): a thin thumb in the theme's dim grey (--wp-dim, #6e7681, at an alpha) on no track, in every Mimic window. A page's own
+// rule for its scroller (#wrap::-webkit-scrollbar…) is more specific and still wins; an element that sets scrollbar-width or
+// scrollbar-color uses those instead (Chromium), so such an element names its colour itself. The agent dashboard carries the
+// same rule in dashboard.html, for when it is opened in a browser.
+const _WP_SCROLL_CSS = '::-webkit-scrollbar{width:10px;height:10px}'
+  + '::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}'
+  + '::-webkit-scrollbar-thumb{background-color:rgba(110,118,129,0.55);border:2px solid transparent;background-clip:padding-box;border-radius:6px}'
+  + '::-webkit-scrollbar-thumb:hover{background-color:rgba(110,118,129,0.85)}';
 const _WP_NAME_CSS =
   '[data-wp-name],.wp-name-chip{cursor:pointer;user-select:none;-webkit-user-select:none}' +
   '.wp-name-down{background:#d29922 !important;color:#14181d !important;box-shadow:0 0 0 2px #d29922;border-radius:3px}' +
@@ -937,6 +946,7 @@ document.addEventListener('DOMContentLoaded', function () {
       + _WP_THEME_CSS
       + _WP_MINI_CSS
       + _WP_NAME_CSS
+      + _WP_SCROLL_CSS
       + (WP_IS_DOCKED ? '' : _WP_OPACITY_CSS);
     document.head.appendChild(st);
     ipcRenderer.invoke('wp-overlay-menu-state').then(function (s) {
