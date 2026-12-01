@@ -6051,7 +6051,10 @@ voting + blocked-on-evidence submissions) shows a canonical `#` per item.
 Items that already had ledger numbers keep them (#56, #68–70, #75, #80, #81,
 #84, #86, #87, #114, #142, #144, #156, #169). These were UNNUMBERED and got
 minted here — the numbering is now owned by this ledger, next free is
-**#212** (#200–#207 minted 2026-08-04 for the death/timestamp follow-ups and
+**#220** (**#212–#219 minted 2026-12-01** in the roadmap refresh: #212 big overlays slowing the mouse, #213 smoother
+character models, #214 the Xegony hate-list warning, #215 the face / hair / eyes picker, #216 raid-pipe/1 for other
+tools, #217 mob models in Mob Info and the replay, #218 item models, #219 Luclin model animations; #209 and #210 came
+off the queue as shipped and #56 as overtaken by spawn ids, its remainder being #194) (#200–#207 minted 2026-08-04 for the death/timestamp follow-ups and
 the callout designs, and **#208** was taken the same day by the item-page
 under-reporting fix; all of them are written up in the Open TODO section, not
 here — corrected 2026-08-09, this line still read "#208"). **#209–#211 minted
