@@ -44,6 +44,13 @@ ol li.now button{color:#fff}
 .notes{color:var(--dim);line-height:1.5;border-top:1px solid var(--line);padding-top:10px;max-width:70ch;margin:0}
 .notes b{color:var(--text)}
 .notes a{color:var(--blue)}
+/* ?embed=1 (the about page's Mimic carousel, the guild lead 2026-12-01: "it should be just another animated screen there"):
+   only the overlay on its scene, no page chrome, no step list; the scripted fight runs as it does here. */
+html.embed body{background:transparent}
+html.embed .page{max-width:none;padding:0;gap:0}
+html.embed .crumbs,html.embed h1,html.embed .lede,html.embed .notes,html.embed .stage>div:last-child{display:none !important}
+html.embed .stage{display:block}
+html.embed .scene{border:0;border-radius:6px;min-height:0;padding:10px 8px}
 
   /* --bg-alpha: card-surface alpha, driven by slider via main → preload
      'bg-alpha' IPC. 1.0 = opaque (EQ hidden); text stays bright at every value. */
@@ -263,6 +270,7 @@ ol li.now button{color:#fff}
   #setupbar input[type=range]{flex:1;cursor:pointer}
 
 </style>
+<script>if (/[?&]embed=1(?:&|$)/.test(location.search)) document.documentElement.classList.add('embed');</script>
 </head>
 <body>
 <div class="page">
