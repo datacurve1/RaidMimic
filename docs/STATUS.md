@@ -8392,3 +8392,11 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
   `ReplayRaider.group`). Nothing carried through anew; 0 or missing shows "—", never a guess. Pure builder `web/lib/replaySide.ts`,
   panel `SidePanel.tsx`. Test: `test/replay-side-list.test.js`.
 - Not changed: the Raiders picker chip stays (multi-pick, search, follow); whether the two should merge is open.
+
+### 🧪 2026-12-01 — replay map: class symbol + initial on raiders with no name tag (web 2.2.42, beta)
+- The guild lead: *"for raid replay online we can do class symbols and initial on top if not displaying full name"*. On the 2D
+  replay map a raider who is not picked or hovered (those get the full name tag) and has room around them is a pill in their
+  class colour carrying a class symbol and their initial (`✚A` a cleric, `☠C` a shadow knight); raiders closer than 22 px to
+  another keep the plain dot, so a stacked raid stays readable. Plain Unicode symbols, not emoji. `web/lib/raiderBadge.ts`
+  (`CLASS_GLYPH`, `badgeText`, `crowded`, `drawBadge`), drawn in `ReplayBoard.tsx`. Test: `test/replay-raider-badge.test.js`.
+  Rendered in a harness with the real drawing code; not yet seen on a recorded night. The 3D view is unchanged (it draws models).

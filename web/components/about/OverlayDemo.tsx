@@ -378,7 +378,7 @@ export function ChChainDemo() {
    carousel is scrolled near it. The bard's name in that page is invented too (Brackwyn). */
 export function MelodyDemo() {
   return (
-    <div className="h-full rounded-lg border border-border/60 bg-[#0b0f14] p-3 sm:p-4 flex flex-col">
+    <div className="h-full rounded-lg border border-border/60 bg-bg p-3 sm:p-4 flex flex-col">
       <div className="text-[10px] text-dim mb-2 flex items-center gap-2">
         <span className="inline-block w-1.5 h-1.5 rounded-full bg-green animate-pulse" />
         the bard&apos;s view · the real overlay
