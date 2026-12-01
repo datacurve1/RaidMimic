@@ -39,6 +39,7 @@ import {
   median, nearestBand, parseZoneMap, scaleBarUnits, toScreen, zoomAt,
   type View, type ZoneMap,
 } from '@/lib/spectator';
+import { badgeText, crowded, drawBadge } from '@/lib/raiderBadge';
 import {
   FRAME_GAP_MS, MINUTE_MS, NIGHTS_POLL_MS, REPLAY_WINDOW_MS, SPLIT_INIT, decodeRows, defaultSessionIndex, frameIndexAt,
   glideTargets, growSession, liveAvailable, liveLagging, livePlayhead, mergeNights, newNightToFollow, newestSession,
@@ -82,6 +83,7 @@ const TARGET_RED = '#ef4444';
 const BOSS_R = 13;                     // a killed boss (where the raid fought it, or its spawn point): a big red dot
 const FONT = '12px "Cascadia Code", Consolas, ui-monospace, monospace';
 const DOT_R = 4.5;
+const BADGE_TICK_R = 13;   // a badged raider's heading tick starts past the badge's side (lib/raiderBadge.ts)
 const TAIL_MS = 30_000;
 const TELEPORT = 200;   // a raider who moved further than this between two frames did not walk it: no glide, no tail
 const SPEEDS = [1, 10, 30, 60];
@@ -476,11 +478,16 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
   // Dots, the picked ones last (on top), everyone else dimmed while anyone is picked.
   const placed = here.slice().sort((a, b) => Number(isPicked(hl, a.r.name)) - Number(isPicked(hl, b.r.name)));
   ctx.lineCap = 'butt';
-  for (const { r, x, y } of placed) {
+  // A raider with no name tag (not picked, not hovered) and room around them carries a badge: class symbol + initial
+  // (lib/raiderBadge.ts). Raiders standing too close together keep plain dots, so a stacked raid stays readable.
+  const tight = crowded(placed.map(({ x, y }) => ({ px: sx(x), py: sy(y) })));
+  for (let i = 0; i < placed.length; i++) {
+    const { r, x, y } = placed[i];
     const px = sx(x), py = sy(y);
     if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
     const pick = anyHl && isPicked(hl, r.name);
     const color = classColor(r.cls);
+    const badged = !pick && r.name !== p.hover && !tight.has(i);
     ctx.globalAlpha = anyHl && !pick ? 0.3 : 1;
     if (pick) {
       ctx.fillStyle = color;
@@ -492,20 +499,25 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     }
     if (r.h != null) {
       const { dx, dy } = headingVec(r.h);
+      const from = badged ? BADGE_TICK_R : DOT_R;
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(px + dx * DOT_R, py + dy * DOT_R);
-      ctx.lineTo(px + dx * (DOT_R + 6), py + dy * (DOT_R + 6));
+      ctx.moveTo(px + dx * from, py + dy * from);
+      ctx.lineTo(px + dx * (from + 6), py + dy * (from + 6));
       ctx.stroke();
     }
-    ctx.fillStyle = color;
-    ctx.strokeStyle = BG;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(px, py, DOT_R, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (badged) {
+      drawBadge(ctx, px, py, badgeText(r.name, r.cls), color, BG);
+    } else {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = BG;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, DOT_R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     if (pick) {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
