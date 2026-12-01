@@ -1764,7 +1764,7 @@
     ['dots', 'Spawn points'], ['events', 'Scripted-mob spawn points (event mobs)'], ['abilities', 'Ability icons'], ['pather', 'Walker mark ↻'], ['routes', 'Walker routes'],
     ['timers', 'Respawn timer rings'], ['candidates', '"?" maybe-died rings'], ['aggro', 'Aggro rings (◯)'],
     ['aeRampage', 'AE rampage ring (target)'], ['rampage', 'Rampage ring (target)'],
-    ['you', 'You'], ['target', 'Target ring'], ['targetLine', 'Line to target'], ['distance', 'Distance to target'],
+    ['ghosts', 'Remembered mobs (last seen, estimated)'], ['you', 'You'], ['target', 'Target ring'], ['targetLine', 'Line to target'], ['distance', 'Distance to target'],
     ['targetName', 'Target name'], ['tot', 'Target\'s target (assist bar)'],
     ['pinLine', 'Target → its spawn point'], ['trail', 'Target\'s walked path'], ['conNames', 'Mob names in con colour'], ['group', 'Group'], ['groupNames', 'Group names'], ['raid', 'Raid'], ['raidNames', 'Raid names'],
     ['focus', 'Raid focus target (MA / most targeted)'], ['corpses', 'Guild corpses (☠)'], ['raidRoute', 'Saved raid route (gold line, numbered stops)'],
@@ -2255,6 +2255,156 @@
     // middle and would otherwise be painted over the rocks standing on it (seen on Plane of Tranquility's terrain, 2026-11-28).
     return out.sort(function (u, v) { return v.far - u.far || v.depth - u.depth; });
   }
+  // ── Remembered mobs (the guild lead, 2026-12-01: "in blind mode if you are tab targeting to get mob position we should capture
+  // and keep that on the map and if the mob was moving towards the player or not, or stationary, and continue the path towards
+  // the player's position at that time, but if the player is moving have it move towards the player at constant speed") ──
+  // Every position the Map is told about (your target, and the mobs other raiders target: P.aims) is kept per mob as a short
+  // sample history: { t, x, y, z, mx, my } where (mx, my) is where YOU stood at that moment. When nobody has had the mob in a
+  // target for RM.LOST_MS, it becomes a ghost, an ESTIMATE of where it is now, from the last few seconds of samples:
+  //   still    — measured under RM.STILL_SPEED units/s: stays where it was.
+  //   approach — its velocity points at you (cos >= RM.APPROACH_COS to the line from it to where you stood): keeps walking at the
+  //              speed measured, toward you; if you have moved since it homes on where you are now, at the same constant speed,
+  //              and stops at its melee reach (RM.MELEE when the target's own reach is unknown). Nothing here is a path-find.
+  //   away     — moving off or across: holds its last spot, with the way it was going (no invented path).
+  // A fresh sample is the real position and replaces the ghost; a death, a zone change or age (RM.EXPIRE_MS, still ones
+  // RM.STILL_EXPIRE_MS) removes it. Positions are in the server frame, like everything on this page.
+  var RM = { SAMPLES: 16, WINDOW_MS: 4000, GAP_MS: 5000, LOST_MS: 2000, STILL_SPEED: 2, APPROACH_COS: 0.25, MELEE: 15,
+    EXPIRE_MS: 60000, STILL_EXPIRE_MS: 180000, MAX: 40, STEP_MS: 250, ME_KEEP_MS: 75000, ME_MAX: 400 };
+  function rmMem() { return { mobs: {}, dead: {} }; }
+  // One mob = one key: its spawn id when the feed has it (ids are unique in a zone), else its name.
+  function rmKey(id, name) {
+    if (Number(id) > 0) return 'i:' + Number(id);
+    var n = String(name || '').trim().toLowerCase();
+    return n ? 'n:' + n : null;
+  }
+  // A name as a kill timer and a target window both spell it: no article, no # or _, one space between words.
+  function rmNorm(name) { return String(name || '').toLowerCase().replace(/[_#]/g, ' ').replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ').trim(); }
+  // Record where a mob stood at `now`. s = { x, y, z, name, melee, mx, my }. `onlyMoved`: a row that may be stale (another raider's
+  // target, still sent for a minute after they let go) adds a sample only when its position changed, so it never looks fresh.
+  function rmNote(mem, key, s, now, onlyMoved) {
+    if (!key || !s || s.x == null || s.y == null || !isFinite(Number(s.x)) || !isFinite(Number(s.y))) return null;
+    if (mem.dead[key] != null && now - mem.dead[key] < RM.EXPIRE_MS) return null;   // killed: a stale row must not bring it back
+    var g = mem.mobs[key];
+    if (!g) {
+      var keys = Object.keys(mem.mobs);
+      if (keys.length >= RM.MAX) {   // full: drop the one seen longest ago
+        var old = keys[0];
+        keys.forEach(function (k) { if (mem.mobs[k].s[mem.mobs[k].s.length - 1].t < mem.mobs[old].s[mem.mobs[old].s.length - 1].t) old = k; });
+        delete mem.mobs[old];
+      }
+      g = mem.mobs[key] = { key: key, name: s.name || '', melee: 0, s: [] };
+    }
+    var last = g.s[g.s.length - 1];
+    if (onlyMoved && last && last.x === Number(s.x) && last.y === Number(s.y)) return g;
+    if (last && now - last.t > RM.GAP_MS) g.s = [];   // a long gap is a different stretch: speed is never read across it
+    g.s.push({ t: now, x: Number(s.x), y: Number(s.y), z: s.z == null ? null : Number(s.z), mx: s.mx == null ? null : Number(s.mx), my: s.my == null ? null : Number(s.my) });
+    while (g.s.length > RM.SAMPLES) g.s.shift();
+    if (s.name) g.name = s.name;
+    if (Number(s.melee) > 0) g.melee = Number(s.melee);
+    return g;
+  }
+  // The mob's motion from the samples within RM.WINDOW_MS of its newest: { kind: 'still' | 'approach' | 'away', speed, vx, vy }.
+  // Speed is the measured net displacement over the time between the first and last of those samples (units/s). Fewer than two
+  // samples half a second apart cannot show movement, so it reads as still.
+  function rmMotion(g) {
+    var s = g.s, n = s.length;
+    if (!n) return null;
+    var b = s[n - 1], a = b, i = n - 2;
+    while (i >= 0 && b.t - s[i].t <= RM.WINDOW_MS) a = s[i--];
+    var dt = (b.t - a.t) / 1000;
+    if (a === b || dt < 0.5) return { kind: 'still', speed: 0, vx: 0, vy: 0 };
+    var vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt, speed = Math.hypot(vx, vy);
+    if (speed < RM.STILL_SPEED) return { kind: 'still', speed: speed, vx: 0, vy: 0 };
+    var cos = -2;
+    if (b.mx != null && b.my != null) {
+      var ux = b.mx - b.x, uy = b.my - b.y, d = Math.hypot(ux, uy);
+      if (d > 1) cos = (vx * ux + vy * uy) / (speed * d);
+    }
+    return { kind: cos >= RM.APPROACH_COS ? 'approach' : 'away', speed: speed, vx: vx, vy: vy };
+  }
+  // Where YOU stood at `t`, from the track [{ t, x, y }] (oldest first): between two samples it is a straight blend; before the
+  // first or after the last it is that sample. null for no track.
+  function rmPlayerAt(track, t) {
+    var n = track ? track.length : 0;
+    if (!n) return null;
+    if (t <= track[0].t) return track[0];
+    if (t >= track[n - 1].t) return track[n - 1];
+    for (var i = 1; i < n; i++) {
+      if (track[i].t >= t) {
+        var p = track[i - 1], q = track[i], f = q.t > p.t ? (t - p.t) / (q.t - p.t) : 1;
+        return { t: t, x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f };
+      }
+    }
+    return track[n - 1];
+  }
+  // Keep your own track: a sample when you moved a unit or a second passed, none older than RM.ME_KEEP_MS (a ghost lives 60 s).
+  function rmMeNote(track, now, me) {
+    if (!me || me.x == null || me.y == null) return track;
+    var last = track[track.length - 1];
+    if (last && now - last.t < 1000 && Math.hypot(me.x - last.x, me.y - last.y) < 1) return track;
+    track.push({ t: now, x: Number(me.x), y: Number(me.y) });
+    while (track.length > RM.ME_MAX || (track.length > 1 && now - track[0].t > RM.ME_KEEP_MS)) track.shift();
+    return track;
+  }
+  // What a remembered mob is doing at `now`, or null while it is still fresh (someone has it targeted). { gone: true } when it
+  // has aged out. Otherwise { key, name, kind, speed, x, y, z, from: {x, y}, moved, arrived, dx, dy, ageMs }:
+  // (x, y) the estimate, `from` its last real spot (the dashed line runs from there when `moved`), (dx, dy) the unit way an
+  // away mob was going, `arrived` an approacher standing at melee reach of you.
+  function rmAt(g, now, track) {
+    var b = g && g.s[g.s.length - 1];
+    if (!b) return { gone: true };
+    var age = now - b.t;
+    if (age < RM.LOST_MS) return null;
+    var m = rmMotion(g);
+    if (age > (m.kind === 'still' ? RM.STILL_EXPIRE_MS : RM.EXPIRE_MS)) return { gone: true };
+    var out = { key: g.key, name: g.name, kind: m.kind, speed: m.speed, x: b.x, y: b.y, z: b.z, from: { x: b.x, y: b.y }, moved: false, arrived: false, ageMs: age };
+    if (m.kind === 'away') { out.dx = m.vx / m.speed; out.dy = m.vy / m.speed; }
+    if (m.kind === 'approach') {
+      var reach = g.melee > 0 ? g.melee : RM.MELEE, x = b.x, y = b.y, t = b.t, fall = b.mx != null && b.my != null ? { x: b.mx, y: b.my } : null;
+      while (t < now) {
+        var dt = Math.min(RM.STEP_MS, now - t); t += dt;
+        var p = rmPlayerAt(track, t) || fall;   // your track at that moment: toward where you were, or wherever you have gone since
+        if (!p) break;
+        var ex = p.x - x, ey = p.y - y, d = Math.hypot(ex, ey);
+        if (d <= reach) continue;   // at reach: it stands (and chases again only if you run)
+        var step = Math.min(m.speed * dt / 1000, d - reach);
+        x += ex / d * step; y += ey / d * step;
+      }
+      out.x = x; out.y = y; out.moved = Math.hypot(x - b.x, y - b.y) > 0.5;
+      var pn = rmPlayerAt(track, now) || fall;
+      out.arrived = !!pn && Math.hypot(pn.x - x, pn.y - y) <= reach + 0.5;
+    }
+    return out;
+  }
+  // Every ghost now (a list for the page to draw); the aged-out ones are dropped from the memory.
+  function rmSweep(mem, now, track) {
+    var out = [];
+    Object.keys(mem.mobs).forEach(function (k) {
+      var r = rmAt(mem.mobs[k], now, track);
+      if (r && r.gone) delete mem.mobs[k]; else if (r) out.push(r);
+    });
+    return out;
+  }
+  // It died (or a real sample replaced it elsewhere): forget it, and refuse stale rows for it until RM.EXPIRE_MS has passed.
+  function rmClear(mem, key, now) { if (!key) return; delete mem.mobs[key]; mem.dead[key] = now; }
+  // A death that names a mob but not its spawn (a kill timer): the nearest ghost of that name to the spot, if any.
+  function rmClearNear(mem, name, x, y, now) {
+    var want = rmNorm(name), best = null, bd = Infinity;
+    if (!want) return null;
+    Object.keys(mem.mobs).forEach(function (k) {
+      var g = mem.mobs[k];
+      if (rmNorm(g.name) !== want) return;
+      var b = g.s[g.s.length - 1], d = x == null || y == null ? 0 : Math.hypot(b.x - x, b.y - y);
+      if (d < bd) { bd = d; best = k; }
+    });
+    if (best) rmClear(mem, best, now);
+    return best;
+  }
+  // "12s", "1m05s": how long ago it was last seen.
+  function rmAgo(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm' + (s % 60 < 10 ? '0' : '') + (s % 60) + 's';
+  }
   // ── end pure helpers ──
   // The blind cue on the page (blindCue above is the pure part). cueCol: its colour for canvas drawing, looked up at draw
   // time because RING is defined further down.
@@ -2278,6 +2428,7 @@
     sideMode: 'grow',   // Timers button: 'grow' widens the window by the list (map keeps its size), 'share' shrinks the map
     timerBy: {}, candBy: {}, seenBy: {}, watchBy: {}, menuPid: null, drag: null, w: 0, h: 0, fitted: false,
     trk: {}, sideAt: 0,
+    ghosts: rmMem(), meTrack: [], ghostKills: {}, ghostPrimed: false, ghostCache: { at: 0, list: [] },   // remembered mobs (rmNote)
     plan: null,   // planFor()'s cache
     route: null, routeVer: null,   // the saved raid route (prepRoute) and the agent's version of it (route_ver)
     local: null, localVer: null, walls: 'auto', labels: 'all',   // the player's own map files (prepLocal), the version held, Walls: Auto|Ours only, Labels all|targets|off
@@ -2894,6 +3045,17 @@
       }
       g.textAlign = 'left';
     }
+    // Remembered mobs (rmAt): the mobs you tabbed to and lost, as hollow dashed bodies at their estimated spot, with a dashed floor
+    // line from where each was last seen, and "name · 12s". Always an estimate, so always faded.
+    currentGhosts(rt).forEach(function (gh) {
+      var gs = toScreen(gh.x, gh.y), gz = gh.z == null || !zKnown(gh.z) ? sz : Number(gh.z), gcol = hexA(CO.target, 0.6);
+      if (gh.moved) { var fs = toScreen(gh.from.x, gh.from.y); g.setLineDash([5, 4]); seg([fs.sx, fs.sy, gz], [gs.sx, gs.sy, gz], gcol, 0.7, 1.6); }
+      g.setLineDash([3, 3]);
+      var gp = body(gs.sx, gs.sy, gz, 3, 6, gcol, null);
+      g.setLineDash([]);
+      if (gp) { g.globalAlpha = 0.7; g.font = RADAR_FONT; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)';
+        var gl = (gh.name || '?') + ' · ' + rmAgo(gh.ageMs); g.strokeText(gl, gp[0], gp[1] - 6); g.fillStyle = gcol; g.fillText(gl, gp[0], gp[1] - 6); g.textAlign = 'left'; g.globalAlpha = 1; }
+    });
     if (rst.anim) drawRadarVignette(g, w, h, beat.name === 'danger' ? '255,60,60' : rst.rgb);   // the blind cue; red when hurt
     // The corner: what this is, and the test blind's seconds left.
     g.globalAlpha = 0.85; g.font = RADAR_FONT; g.fillStyle = 'rgba(255,255,255,0.85)';
@@ -3023,6 +3185,7 @@
     }
     if (p.zone !== S.zone) {
       S.zone = p.zone; S.fitted = false; S.follow = true; S.followOff = { x: 0, y: 0 }; S.trk = {}; S.trails = {}; S.pointTrails = {}; S.kills = 0; S.killSeen = {}; S.killPrimed = false; zoned = true;
+      S.ghosts = rmMem(); S.meTrack = []; S.ghostKills = {}; S.ghostPrimed = false; S.ghostCache = { at: 0, list: [] };   // a new zone: nothing remembered
       if (S.kite) { S.kite.reset(); S.kiteView = null; S.mates = {}; }   // a new zone: the kite coach starts over (and the group's), and so do the guild's loops
       S.guild = { zone: null, loops: [], asked: 0, retried: false };
       if (!p.points) { S.points = []; S.byId = {}; S.map = null; S.prep = null; S.grids = null; S.facs = null; S.sgs = null; S.traps = null; }
@@ -3054,6 +3217,7 @@
     S.watchBy = p.watched && typeof p.watched === 'object' ? p.watched : {};   // spots marked "watch for <named>": { <point_id>: { named, by } }
     (p.timers || []).forEach(function (t) { S.timerBy[String(t.point_id)] = t; });
     noteKills(p, S.trails, S);
+    noteGhostKills(p, Date.now());
     (p.seen || []).forEach(function (s) { if (!S.timerBy[String(s.point_id)]) S.seenBy[String(s.point_id)] = s; });   // a timer on the point is newer
     (p.unassigned || []).forEach(function (u) { (u.candidates || []).forEach(function (c) { (S.candBy[String(c)] = S.candBy[String(c)] || []).push(u); }); });
     if (S.follow && (p.self || p.target)) followTo(followSubject(Date.now()));
@@ -3068,6 +3232,46 @@
     renderMap();
     kickAnim();
   }
+  // Remembered mobs (see rmNote): feed every mob position the feed carries. Your target is live (the poll, or Mimic's push `dm`);
+  // other raiders' targets (P.aims) may be a minute stale, so they only count when their position changed. A corpse, 0 health or
+  // an Engaged row at 0 clears the mob at once. Players, corpses and your own pet are never remembered.
+  var CORPSE_RE = /[`'’]s\s+corpse\d*$/i;
+  function noteGhosts(p, now, dm) {
+    var me = (dm && dm.self) || p.self, mx = me && me.x != null ? me.x : null, my = me && me.y != null ? me.y : null;
+    rmMeNote(S.meTrack, now, me);
+    var T = p.target;
+    if (T && T.x != null && T.y != null && (T.type == null || T.type === 1)) {
+      var pos = (dm && dm[targetKey(T)]) || T, tk = rmKey(T.id, T.name), isPet = !!(p.pet && p.pet.name && p.pet.name === T.name);
+      if (CORPSE_RE.test(String(T.name)) || T.hp_pct === 0) { rmClear(S.ghosts, tk, now); rmClear(S.ghosts, rmKey(null, String(T.name).replace(CORPSE_RE, '')), now); }
+      else if (!isPet) { var rc = targetReach(T); rmNote(S.ghosts, tk, { x: pos.x, y: pos.y, z: pos.z, name: T.name, melee: rc ? rc.melee : 0, mx: mx, my: my }, now, false); }
+    }
+    (p.aims || []).forEach(function (a) { if (a && a.x != null) rmNote(S.ghosts, rmKey(a.id, a.name), { x: a.x, y: a.y, z: a.z, name: a.name, mx: mx, my: my }, now, true); });
+    (p.engaged || []).forEach(function (e) { if (e && e.hp_pct === 0 && e.spawn_id != null) rmClear(S.ghosts, rmKey(e.spawn_id, null), now); });
+  }
+  // A kill timer names the mob and the spawn point, not the spawn id: the nearest remembered mob of that name to the point goes.
+  function noteGhostKills(p, now) {
+    ((p && p.timers) || []).forEach(function (t) {
+      if (t == null || t.point_id == null || !(t.died_at > 0)) return;
+      var k = t.point_id + '@' + t.died_at;
+      if (S.ghostKills[k]) return;
+      S.ghostKills[k] = 1;
+      var pt = S.byId[String(t.point_id)];
+      if (S.ghostPrimed) rmClearNear(S.ghosts, t.name, pt ? pt.x : null, pt ? pt.y : null, now);
+    });
+    S.ghostPrimed = true;
+  }
+  // The ghosts to draw at `rt`: none when ⚙ → Remembered mobs is off. Re-worked at most every 33 ms (an approacher is a small
+  // simulation). A standing one a raider's targeter line still sits on is that line's dot, not a second mark.
+  function currentGhosts(rt) {
+    if (!S.cfg || !S.cfg.show.ghosts || PART_TIMERS) return [];
+    if (rt - S.ghostCache.at < 33 && rt >= S.ghostCache.at) return S.ghostCache.list;
+    var aimAt = {};
+    ((S.p && S.p.aims) || []).forEach(function (a) { if (a && a.x != null) aimAt[rmKey(a.id, a.name)] = a; });
+    var list = rmSweep(S.ghosts, rt, S.meTrack).filter(function (g) { var a = aimAt[g.key]; return !(a && g.kind === 'still' && Math.hypot(a.x - g.x, a.y - g.y) < 1); });
+    S.ghostCache = { at: rt, list: list };
+    return list;
+  }
+  function ghostsMoving(now) { return currentGhosts(now).some(function (g) { return g.kind === 'approach' && g.moved && !g.arrived; }); }
   // Feed the positions to the tracks; a name that is no longer reported loses its dot. Who is in the group / raid and
   // what you target come from the poll; where they stand comes from the freshest push when there is one.
   function noteTracks(p, now) {
@@ -3087,6 +3291,7 @@
     if (p.target) put(targetKey(p.target), p.target);
     if (p.pet) put('pet', p.pet);
     for (var k in S.trk) if (!keep[k]) delete S.trk[k];
+    if (!PART_TIMERS) noteGhosts(p, now, dm);
     // The age readout: when the newest position sample was taken (a push carries Mimic's clock, the poll the agent's).
     if (dm) { S.sampleAt = S.direct.p.at || now; S.sampleSrc = 'direct'; }
     else { S.sampleAt = Number(p.pos_at) > 0 ? Number(p.pos_at) : now; S.sampleSrc = 'agent'; }
@@ -3103,7 +3308,7 @@
   }
   // Where to draw a reported thing right now: its glide, or the reported spot when it has no track.
   function drawn(key, m, now) { var tr = S.trk[key]; return tr ? trackAt(tr, now) : m; }
-  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none'); }   // blind: the arrows move
+  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none') || ghostsMoving(now); }   // blind: the arrows move; a ghost walks to you
   // Animation: a frame loop that runs only while something is gliding (no idle CPU), at most ~30 frames a second.
   var raf = 0, lastFrame = 0, lastHits = 0;
   var FRAME_MS = 33, HITS_MS = 200, lastAge = 0;
@@ -4375,6 +4580,24 @@
         });
         ctx.restore();
       }
+      // Remembered mobs (rmAt): where a mob nobody has targeted for a couple of seconds probably is now. Hollow and faded, so it
+      // reads as an estimate; a dashed line from its last real spot to where it has got to; an arrow for one moving off; and
+      // how long ago it was seen. The real position replaces it the moment someone targets the mob again.
+      currentGhosts(rt).forEach(function (gh) {
+        var gq = wpt(gh.x, gh.y), fq = wpt(gh.from.x, gh.from.y), gr = 5 * I.dot;
+        ctx.save(); ctx.strokeStyle = CO.target; ctx.fillStyle = CO.target; ctx.lineWidth = 1.5;
+        if (gh.moved) { ctx.globalAlpha = 0.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(fq[0], fq[1]); ctx.lineTo(gq[0], gq[1]); ctx.stroke(); }
+        ctx.globalAlpha = 0.28; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(fq[0], fq[1], 2.5 * I.dot, 0, 6.2832); ctx.fill();   // where it was last seen
+        ctx.globalAlpha = 0.6; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(gq[0], gq[1], gr, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+        if (gh.kind === 'away') {   // which way it was going: a short arrow, never a path
+          var aq = wpt(gh.x + gh.dx, gh.y + gh.dy), ax = aq[0] - gq[0], ay = aq[1] - gq[1], al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
+          var tx = gq[0] + ax * (gr + 12), ty = gq[1] + ay * (gr + 12);
+          ctx.beginPath(); ctx.moveTo(gq[0] + ax * gr, gq[1] + ay * gr); ctx.lineTo(tx, ty);
+          ctx.moveTo(tx, ty); ctx.lineTo(tx - ax * 5 + ay * 3.5, ty - ay * 5 - ax * 3.5); ctx.moveTo(tx, ty); ctx.lineTo(tx - ax * 5 - ay * 3.5, ty - ay * 5 + ax * 3.5); ctx.stroke();
+        }
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha = 0.7; halo((gh.name || '?') + ' · ' + rmAgo(gh.ageMs), gq[0] + gr + 4, gq[1] - 2, fontSmall, CO.target); ctx.restore();
+      });
       // Target: a ring and a dotted line from you.
       S.aeRing = null; S.rampRing = null;
       if (P.target && P.target.x != null) {

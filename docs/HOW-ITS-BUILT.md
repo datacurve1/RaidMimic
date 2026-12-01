@@ -6392,6 +6392,15 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   NPC, scoped as the count), the agent pairs them (`_mapAims` → `/api/map-state` `aims`, kind engaged / friendly / idle), and
   `map.html` draws a dashed line from each raider's drawn spot to the mob (red hurt, faint green cons better than threatening,
   yellow otherwise) with a dot at the mob, under the ⚙ target line switch. NPC targets only. Tests: `test/map-target-lines.test.js`.
+- **Map — remembered mobs** (2026-12-01, Mimic beta, no agent change; the guild lead: "in blind mode if you are tab targeting to get mob
+  position we should capture and keep that on the map…"): `map.html` pure helpers `rmNote` / `rmMotion` / `rmAt` / `rmSweep` / `rmClear` /
+  `rmClearNear` / `rmPlayerAt` / `rmMeNote`. Fed from the map feed it already gets: `target` (x, y, z, id, hp_pct, `reach`) every poll and
+  other raiders' `aims` (id, x, y, z; recorded only when the position changed, because the bot keeps a row for a minute), plus your own
+  `self` track. After 2 s with no fresh sample a mob is a ghost: still = stays; approaching = keeps walking at its measured speed toward
+  where you are now (your track, so a moving you is homed on at constant speed), stopping at its melee reach (`reach.melee`, else 15);
+  moving away or across = holds its last spot with a heading arrow. Drawn faded and hollow with a dashed line and "name · 12s" on the Map
+  and on the radar (`currentGhosts`). Cleared by a corpse / 0 % target, an Engaged row at 0 %, a kill timer of that name, or a zone
+  change; gone after 60 s (standing ones 3 min). ⚙ → Show → Remembered mobs (default on). Test: `test/map-remembered-mobs.test.js`.
 - **Radar sense while blind** (2026-11-25, Mimic beta, agent 4.0.111, bot 4.1.14; Decision Desk `radar-sense` A): `map.html`
   `radarCam` / `radarPt` / `radarSeg` (pure helpers: a chase camera from your position and Zeal heading, no EverQuest camera) and
   `renderRadar` on a second canvas `#radar`; your map lines stood up 20 tall, a floor grid, people / mobs / targeter lines over
