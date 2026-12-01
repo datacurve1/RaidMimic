@@ -104,16 +104,46 @@ describe('where Zeal comes from', () => {
     expect((await zu.checkLatest('test')).tag).toBe('testall-2026-10-01T12:30:00Z');
   });
 
-  // The guild lead, 2026-11-08: "should be stable, then 1.5.0, then ours that are updated off of 1.5".
-  it('zeal15 takes CoastalRedwood\'s newest 1.5 release from the list, alpha included', async () => {
-    const z = (tag, extra = {}) => ({ tag_name: tag, name: tag, prerelease: /alpha/.test(tag),
-      assets: [{ name: 'zeal_' + tag + '.zip', browser_download_url: 'https://example/' + tag + '.zip' }], ...extra });
-    zeal15List = [z('v1.5.0-alpha1', { draft: true }), z('v1.5.0-alpha0'), z('v1.4.8')];
-    const r = await zu.checkLatest('zeal15');
+  // The guild lead, 2026-12-01: "include the latest release, if there's a later beta or alpha tagged release, then the latest
+  // Test Zeal we're doing". 'pre' takes the newest beta / alpha published after the latest final release, else the final one.
+  const z = (tag, at, extra = {}) => ({ tag_name: tag, name: tag, prerelease: /alpha|beta/.test(tag), published_at: at,
+    assets: [{ name: 'zeal_' + tag + '.zip', browser_download_url: 'https://example/' + tag + '.zip' }], ...extra });
+  it('pre takes the newest beta or alpha newer than the latest release, drafts never; with none newer it is the release', async () => {
+    zeal15List = [z('v1.5.0-alpha2', '2026-11-30T00:00:00Z', { draft: true }), z('v1.5.0-alpha1', '2026-11-20T00:00:00Z'),
+      z('v1.4.8', '2026-10-01T00:00:00Z'), z('v1.4.8-beta1', '2026-09-01T00:00:00Z')];
+    const r = await zu.checkLatest('pre');
     expect(calls).toEqual([LIST_URL]);
-    expect(r).toMatchObject({ source: 'zeal15', tag: 'v1.5.0-alpha0', assetUrl: 'https://example/v1.5.0-alpha0.zip' });
-    zeal15List = [z('v1.4.8')];
-    await expect(zu.checkLatest('zeal15')).rejects.toThrow(/no Zeal 1\.5 release yet/);
+    expect(r).toMatchObject({ source: 'pre', tag: 'v1.5.0-alpha1', assetUrl: 'https://example/v1.5.0-alpha1.zip' });
+    zeal15List = [z('v1.5.0', '2026-12-01T00:00:00Z'), z('v1.5.0-alpha1', '2026-11-20T00:00:00Z')];   // the final caught up
+    expect((await zu.checkLatest('pre')).tag).toBe('v1.5.0');
+    zeal15List = [];
+    await expect(zu.checkLatest('pre')).rejects.toThrow(/no Zeal release found/);
+  });
+  it('a Mimic still saved on the old "Zeal 1.5.0" choice reads as pre', () => {
+    expect(zu._zealSource('zeal15')).toBe('pre');
+  });
+  it('pickPre: a tag saying beta, alpha or rc counts even when GitHub does not flag it; an older one does not', () => {
+    const p = zu.pickPre([{ tag_name: 'v2.0.0-rc1', published_at: '2026-12-02T00:00:00Z' }, { tag_name: 'v1.9.0', published_at: '2026-12-01T00:00:00Z' }]);
+    expect(p.stable.tag_name).toBe('v1.9.0');
+    expect(p.pre.tag_name).toBe('v2.0.0-rc1');
+    expect(zu.pickPre([{ tag_name: 'v1.9.0', published_at: '2026-12-01T00:00:00Z' }, { tag_name: 'v1.9.0-beta', published_at: '2026-11-01T00:00:00Z' }]).pre).toBeNull();
+  });
+  it('releaseSummary: what is in the build, from the notes\' first paragraph, commit hashes and the "what it is:" lead dropped', () => {
+    const body = "Test build of the fork's test-all branch (commit b05143f2415888eda3213ade7498f3edc3bc8e47): the current Zeal release plus the\n"
+      + 'tag shapes, tag persistence, tag corpses and tag pictures branches. Not an official Zeal release.\nInstall: copy Zeal.asi.\n\nMore.';
+    expect(zu.releaseSummary(body)).toBe('The current Zeal release plus the tag shapes, tag persistence, tag corpses and tag pictures branches. Not an official Zeal release. Install: copy Zeal.asi.');
+    expect(zu.releaseSummary('')).toBe('');
+    expect(zu.releaseSummary(null)).toBe('');
+    expect(zu.releaseSummary('x'.repeat(400)).length).toBeLessThanOrEqual(220);
+  });
+  it('sourcesInfo: each part fails on its own, and a failed read is null, never an error', async () => {
+    testRelease = release({ body: 'Test build (commit 0a2e25d): tag corpses.' });
+    zeal15List = [z('v1.5.0-alpha1', '2026-11-20T00:00:00Z'), z('v1.4.8', '2026-10-01T00:00:00Z')];
+    expect(await zu.sourcesInfo()).toEqual({ stable: { tag: 'v1.4.8' }, pre: { tag: 'v1.5.0-alpha1' }, upstreamRead: true,
+      test: { tag: 'testall-0a2e25d', summary: 'Tag corpses.' } });
+    zeal15List = undefined;  // the list cannot be read
+    testRelease = undefined;
+    expect(await zu.sourcesInfo()).toEqual({ stable: null, pre: null, upstreamRead: false, test: null });
   });
 
   it('a test release with no zip yet says so', async () => {
@@ -206,12 +236,13 @@ describe('the wiring', () => {
     expect(bg).toMatch(/New Wolf Pack Zeal build/);
   });
 
-  it('Settings: Stable, Zeal 1.5.0, Ours on 1.5 in that order, saved at once and re-checked', () => {
+  it('Settings: Stable, Beta, Our test build in that order, saved at once and re-checked', () => {
     const ids = [...settings.matchAll(/<input type="radio" name="zealSource" value="([a-z0-9]+)"/g)].map(m => m[1]);
-    expect(ids).toEqual(['official', 'zeal15', 'test']);
+    expect(ids).toEqual(['official', 'pre', 'test']);
     // The Wolf Pack build is no longer offered; a Mimic still set to it is told so.
     const render = stripJs(sliceBlock(settings, 'async function _renderZealStatus(){', '\n  }\n'));
-    expect(render).toMatch(/zeal15: 'zealSrcZeal15'/);
+    expect(render).toMatch(/pre: 'zealSrcPre'/);
+    expect(render).toMatch(/_renderZealSources\(s && s\.source\);/);
     expect(render).toMatch(/s\.source === 'wolfpack' \? '' : 'none'/);
     const js = stripJs(sliceBlock(settings, "// Delegated, so the watch-list radios", 'checkBtn.addEventListener('));
     expect(js).toMatch(/window\.mimic\.zealSetSource\(r\.value\)/);

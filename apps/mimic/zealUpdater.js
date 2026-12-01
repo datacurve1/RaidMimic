@@ -32,12 +32,38 @@ const { httpsGet, unzip, backupAndWriteBinary } = require('./ghDownload');
 // (newest first) and takes the first v1.5 tag. Once 1.5.0 is final, Stable and this one land on the same build.
 // The test-all build is rebased on 1.5 (fork, 2026-11-06), so Settings offers it as "Ours on 1.5"; the Wolf Pack build
 // is still on the 1.4.x stable and is no longer offered, but a Mimic already set to it keeps getting it.
+// 'pre' (the guild lead, 2026-12-01: "include the latest release, if there's a later beta or alpha tagged release, then the
+// latest Test Zeal we're doing"): CoastalRedwood's newest beta / alpha, offered only while it is NEWER than the latest
+// final release (pickPre). With none newer it installs the latest final, so a Mimic left on it never strands. It replaces
+// the fixed "Zeal 1.5.0" choice; a saved 'zeal15' reads as 'pre' (_zealSource).
+const UPSTREAM_LIST = 'https://api.github.com/repos/CoastalRedwood/Zeal/releases?per_page=30';
 const ZEAL_SOURCES = {
   official: { api: 'https://api.github.com/repos/CoastalRedwood/Zeal/releases/latest' },
-  zeal15:   { list: 'https://api.github.com/repos/CoastalRedwood/Zeal/releases?per_page=30', tag: /^v?1\.5\./i },
+  pre:      { list: UPSTREAM_LIST, pre: true },
   test:     { api: 'https://api.github.com/repos/davehess/Zeal/releases/tags/test-all-build' },
   wolfpack: { api: 'https://api.github.com/repos/davehess/Zeal/releases/tags/wolfpack-beta' },
 };
+const _isPre = (r) => !!(r && (r.prerelease || /(?:alpha|beta|rc)/i.test(String(r.tag_name || ''))));
+// From a GitHub releases list: { stable, pre } — the newest final release, and the newest beta / alpha published after it
+// (null when there is none newer). Drafts never count. Pure.
+function pickPre(releases) {
+  const t = r => Date.parse(r.published_at || r.created_at || '') || 0;
+  const live = (Array.isArray(releases) ? releases : []).filter(r => r && !r.draft).sort((a, b) => t(b) - t(a));
+  const stable = live.find(r => !_isPre(r)) || null;
+  const pre = live.find(r => _isPre(r) && (!stable || t(r) > t(stable))) || null;
+  return { stable, pre };
+}
+// One line about a release for Settings, from its notes: the first paragraph, markdown and commit hashes dropped, and
+// when it opens "<what it is>: <what is in it>", only what is in it. '' when there are no notes. Pure.
+function releaseSummary(body) {
+  const para = String(body || '').replace(/\r/g, '').trim().split(/\n\s*\n/)[0] || '';
+  let s = para.replace(/[#*_`>]/g, '').replace(/\s*\((?:commit\s+)?[0-9a-f]{7,40}\)/gi, '').replace(/\s+/g, ' ').trim();
+  const colon = s.indexOf(': ');
+  if (colon > 0 && colon < 80) s = s.slice(colon + 2);
+  if (!s) return '';
+  s = s.charAt(0).toUpperCase() + s.slice(1);
+  return s.length > 220 ? s.slice(0, 217).replace(/\s+\S*$/, '') + '…' : s;
+}
 // The watch list (the guild lead, 2026-11-15, "Watch list" pick): saved sources beyond the built-in ones. Each is
 // { id, label, repo: 'owner/name', mode: 'newest' | 'pinned' | 'pre', pin }. A source named 'w:<id>' picks from
 // the saved list; an unknown id (a removed entry) reads as 'official', same as any unknown name.
@@ -59,6 +85,7 @@ function cleanWatch(list) {
   return out.slice(0, 12);
 }
 function _zealSource(name, watch) {
+  if (name === 'zeal15') return 'pre';   // the old fixed "Zeal 1.5.0" choice (2026-11-08) is now the beta / alpha choice
   if (Object.prototype.hasOwnProperty.call(ZEAL_SOURCES, name)) return name;
   const m = /^w:(.+)$/.exec(String(name || ''));
   if (m && cleanWatch(watch).some(w => w.id === m[1])) return name;
@@ -138,10 +165,10 @@ async function checkLatest(source, watch) {
     const list = await httpsGet('https://api.github.com/repos/' + w.repo + '/releases?per_page=30', { json: true });
     rel = pickRelease(list, w);
     if (!rel) throw new Error(w.mode === 'pinned' ? 'no release tagged ' + w.pin + ' in ' + w.repo : 'no matching release in ' + w.repo);
-  } else if (def.list) {
-    const list = await httpsGet(def.list, { json: true });
-    rel = (Array.isArray(list) ? list : []).find(r => r && !r.draft && def.tag.test(String(r.tag_name || '')));
-    if (!rel) throw new Error('there is no Zeal 1.5 release yet');
+  } else if (def.pre) {
+    const p = pickPre(await httpsGet(def.list, { json: true }));
+    rel = p.pre || p.stable;
+    if (!rel) throw new Error('no Zeal release found');
   } else {
     rel = await httpsGet(def.api, { json: true });
   }
@@ -151,7 +178,7 @@ async function checkLatest(source, watch) {
   if (!zip || !zip.browser_download_url) {
     throw new Error(w ? w.repo + ' has no .zip on that release' : src === 'test' ? 'the Zeal test build has no .zip yet'
       : src === 'wolfpack' ? 'the Wolf Pack Zeal build has no .zip yet'
-      : src === 'zeal15' ? 'the Zeal 1.5 release has no .zip yet'
+      : src === 'pre' ? 'the newest Zeal beta has no .zip yet'
       : 'latest Zeal release has no .zip asset');
   }
   return {
@@ -165,6 +192,27 @@ async function checkLatest(source, watch) {
     assetName:   zip.name,
     assetUrl:    zip.browser_download_url,
     assetSize:   zip.size || 0,
+  };
+}
+
+// What Settings shows beside the three fixed choices, fetched together and failing apart (a part that cannot be read is
+// null and the row still works):
+//   stable — { tag } of the newest final release
+//   pre    — { tag } of a newer beta / alpha, or null when there is none (Settings then hides that row)
+//   test   — { tag, summary } of our test build; summary is '' when its notes say nothing usable
+// Network only, nothing written.
+async function sourcesInfo() {
+  const [up, test] = await Promise.all([
+    httpsGet(UPSTREAM_LIST, { json: true }).catch(() => null),
+    httpsGet(ZEAL_SOURCES.test.api, { json: true }).catch(() => null),
+  ]);
+  const p = Array.isArray(up) ? pickPre(up) : null;
+  const zip = test && Array.isArray(test.assets) ? test.assets.find(a => /\.zip$/i.test(a.name)) : null;
+  return {
+    stable: p && p.stable ? { tag: p.stable.tag_name || null } : null,
+    pre: p && p.pre ? { tag: p.pre.tag_name || null } : null,
+    upstreamRead: !!p,
+    test: test && test.tag_name ? { tag: _testBuildTag(test, zip), summary: releaseSummary(test.body) } : null,
   };
 }
 
@@ -206,4 +254,4 @@ async function install(eqDir, { release, source, watch } = {}) {
   return { ok: true, tag: rel.tag, name: rel.name, written, backedUp };
 }
 
-module.exports = { pickRelease, cleanWatch, WATCH_MODES, checkLatest, localStatus, install, _destFor, ZEAL_SOURCES, _zealSource, _testBuildTag, _wolfpackBuildTag };
+module.exports = { pickPre, releaseSummary, sourcesInfo, pickRelease, cleanWatch, WATCH_MODES, checkLatest, localStatus, install, _destFor, ZEAL_SOURCES, _zealSource, _testBuildTag, _wolfpackBuildTag };

@@ -1604,6 +1604,7 @@ contextBridge.exposeInMainWorld('mimic', {
   clockResync:           () => ipcRenderer.invoke('clock-resync'),
   zealStatus:        ()   => ipcRenderer.invoke('zeal-status'),
   zealCheckUpdate:   ()   => ipcRenderer.invoke('zeal-check-update'),
+  zealSourcesInfo:   ()   => ipcRenderer.invoke('zeal-sources-info'),
   zealInstallUpdate: ()   => ipcRenderer.invoke('zeal-install-update'),
   zealSetSource:     (s)  => ipcRenderer.invoke('zeal-set-source', s),   // 'official' | 'test' | 'w:<watch id>'
   zealWatchSave:     (l)  => ipcRenderer.invoke('zeal-watch-save', l),   // the whole saved watch list

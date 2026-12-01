@@ -32,7 +32,7 @@ function localUrls(): BoundedReplay['urls'] {
     window: (night, fromIso, toIso) => `${API}?from=${encodeURIComponent(fromIso)}&to=${encodeURIComponent(toIso)}&night=${encodeURIComponent(night)}`,
     bosses: night => `${API}/bosses?night=${encodeURIComponent(night)}`,
     map: zone => `${API}/map?zone=${encodeURIComponent(zone)}`,
-    mesh: zone => `${API}/mesh?zone=${encodeURIComponent(zone)}`,   // the agent has no zone meshes: 404, raiders shown without walls
+    mesh: (zone, floors) => `${API}/mesh?zone=${encodeURIComponent(zone)}${floors ? `&floors=${floors}` : ''}`,   // the agent packs the EQEmu mesh it caches for the radar; 404 = none for the zone
   };
 }
 

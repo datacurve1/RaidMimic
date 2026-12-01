@@ -23,6 +23,10 @@
   input[type=text]{width:100%;box-sizing:border-box;background:var(--wp-panel);border:1px solid #2a3140;border-radius:4px;
     color:var(--wp-text);padding:7px 9px;font-family:inherit;font-size:12px}
   .hint{color:#6b7280;font-size:10px;margin-top:3px;line-height:1.4}
+  /* A Zeal choice's sub-line (its build, and for our test build what is in it): under the label, a bullet in front. */
+  .hint.zsub{font-size:11px;margin:0 0 4px 24px;color:var(--wp-dim)}
+  .hint.zsub::before{content:'• '}
+  .hint.zsub[hidden]{display:none}
   .row{display:flex;align-items:center;gap:8px;margin:8px 0}
   .row input[type=checkbox]{accent-color:var(--wp-accent)}
   .row label{margin:0;color:var(--wp-text);font-size:12px}
@@ -200,10 +204,18 @@
   <h2 id="zeal">Zeal</h2>
   <div class="sub">Keep the CoastalRedwood <b>Zeal</b> mod current without dragging files around. Mimic downloads the latest release and drops <code>Zeal.asi</code> + <code>uifiles/</code> into your EverQuest folder — backing up whatever's there first. Close EverQuest before installing (the game holds the file while it's running).</div>
 
-  <div class="row" style="margin-top:8px"><input type="radio" name="zealSource" value="official" id="zealSrcOfficial"><label for="zealSrcOfficial">Stable — CoastalRedwood's latest release</label></div>
-  <div class="row"><input type="radio" name="zealSource" value="zeal15" id="zealSrcZeal15"><label for="zealSrcZeal15">Zeal 1.5.0 — CoastalRedwood's 1.5 test release (alpha while it lasts)</label></div>
-  <div class="row"><input type="radio" name="zealSource" value="test" id="zealSrcTest"><label for="zealSrcTest">Ours on 1.5 — Zeal 1.5 plus the changes we're testing (tags that survive zoning, corpses, tag shapes, /spellid, the pet's position). May be unstable</label></div>
-  <div class="hint" id="zealSrcLegacy" style="display:none">You are on the older Wolf Pack build (Zeal 1.4 plus our fixes). Pick one of the three above to move to it.</div>
+  <!-- The guild lead, 2026-12-01: "include the latest release, if there's a later beta or alpha tagged release, then the latest
+       Test Zeal we're doing, don't list the specifics in the title but as a sub-bullet that can be pulled in from the repo if
+       available (and fail cleanly if its not there)". Titles stay plain; the .zsub lines are filled by _renderZealSources from
+       the releases themselves and stay empty when GitHub cannot be read. The Beta row shows only while a beta or alpha is
+       newer than Stable (or it is the saved choice). -->
+  <div class="row" style="margin-top:8px"><input type="radio" name="zealSource" value="official" id="zealSrcOfficial"><label for="zealSrcOfficial">Stable — the latest Zeal release</label></div>
+  <div class="hint zsub" id="zealSubStable" hidden></div>
+  <div class="row" id="zealRowPre" hidden><input type="radio" name="zealSource" value="pre" id="zealSrcPre"><label for="zealSrcPre">Beta — a newer beta or alpha of Zeal</label></div>
+  <div class="hint zsub" id="zealSubPre" hidden></div>
+  <div class="row"><input type="radio" name="zealSource" value="test" id="zealSrcTest"><label for="zealSrcTest">Our test build — Zeal plus the changes we are testing. May be unstable</label></div>
+  <div class="hint zsub" id="zealSubTest" hidden></div>
+  <div class="hint" id="zealSrcLegacy" style="display:none">You are on the older Wolf Pack build (Zeal 1.4 plus our fixes). Pick one of the choices above to move to it.</div>
   <div class="hint">Switching installs nothing by itself: Check then offers that build. To go back, pick Stable and install.</div>
 
   <div id="zealWatch" style="margin-top:10px">
@@ -1723,16 +1735,34 @@
     _renderZealWatch(r.source);
     return true;
   }
+  // The sub-lines under Stable / Beta / Our test build, from the releases (zealUpdater.sourcesInfo). Anything unreadable
+  // leaves its line hidden and the choice usable. The Beta row shows while a beta or alpha is newer than Stable, or while it
+  // is the saved choice (then it says it installs Stable when nothing newer exists).
+  async function _renderZealSources(active){
+    var set = function(id, text){ var el = document.getElementById(id); if (!el) return; el.textContent = text || ''; el.hidden = !text; };
+    var info = null;
+    try { info = window.mimic.zealSourcesInfo ? await window.mimic.zealSourcesInfo() : null; } catch (e) { info = null; }
+    info = info || {};
+    set('zealSubStable', info.stable && info.stable.tag ? info.stable.tag : '');
+    var rowPre = document.getElementById('zealRowPre');
+    var showPre = !!(info.pre && info.pre.tag) || active === 'pre';
+    if (rowPre) rowPre.hidden = !showPre;
+    set('zealSubPre', !showPre ? '' : info.pre && info.pre.tag ? info.pre.tag
+      : info.upstreamRead ? 'Nothing newer than Stable right now: this installs Stable' : '');
+    var t = info.test;
+    set('zealSubTest', t ? (t.summary ? t.summary + (t.tag ? ' (' + t.tag + ')' : '') : (t.tag || '')) : '');
+  }
   async function _renderZealStatus(){
     var line = document.getElementById('zealStatusLine');
     if (!line) return;
     try {
       var s = await window.mimic.zealStatus();
-      // Stable, Zeal 1.5.0, Ours on 1.5. The Wolf Pack build is no longer offered: a Mimic still set to it keeps it,
+      // Stable, Beta (when newer), Our test build. The Wolf Pack build is no longer offered: a Mimic still set to it keeps it,
       // shows no choice ticked, and says so (the guild lead, 2026-11-08).
-      var srcId = { test: 'zealSrcTest', zeal15: 'zealSrcZeal15', official: 'zealSrcOfficial' }[s && s.source];
+      var srcId = { test: 'zealSrcTest', pre: 'zealSrcPre', official: 'zealSrcOfficial' }[s && s.source];
       var srcRadio = srcId ? document.getElementById(srcId) : null;
       if (srcRadio) srcRadio.checked = true;
+      _renderZealSources(s && s.source);
       _zealWatch = (s && s.watch) || [];
       _renderZealWatch(s && s.source);
       var legacy = document.getElementById('zealSrcLegacy');
@@ -1796,8 +1826,8 @@
         var r = await window.mimic.zealCheckUpdate();
         if (!r || !r.ok) { msg.style.color = '#ff9b9b'; msg.textContent = '✕ ' + ((r && r.error) || 'check failed'); return; }
         _zealLatestTag = r.latestTag;
-        var what = String(r.source).indexOf('w:') === 0 ? 'watched build' : r.source === 'test' ? 'build of ours on 1.5' : r.source === 'wolfpack' ? 'Wolf Pack build'
-          : r.source === 'zeal15' ? 'Zeal 1.5' : 'Zeal';
+        var what = String(r.source).indexOf('w:') === 0 ? 'watched build' : r.source === 'test' ? 'test build of ours' : r.source === 'wolfpack' ? 'Wolf Pack build'
+          : r.source === 'pre' ? 'Zeal beta' : 'Zeal';
         if (r.updateAvailable) {
           msg.style.color = '#7ee787';
           msg.textContent = 'Latest ' + what + ' is ' + (r.latestTag || '?') + (r.installedTag ? ' (you have ' + r.installedTag + ')' : '') + '.';

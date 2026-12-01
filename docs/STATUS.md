@@ -325,7 +325,15 @@ next touch one rather than assuming a missing row means a missing doc.
   `#video` hash because a raidmimic host drops queries. `test/raidmimic-skip-video.test.js`. Picked one: graduate it and
   delete the other.
 
-- **🧾 2026-11-08 — Settings → Zeal: Stable, Zeal 1.5.0, Ours on 1.5 (Mimic beta).** The guild lead: "should be stable, then
+- **🧪 2026-12-01 — Settings → Zeal: Stable, Beta (only when newer), Our test build (Mimic beta).** The guild lead: "include the
+  latest release, if there's a later beta or alpha tagged release, then the latest Test Zeal we're doing, don't list the specifics
+  in the title but as a sub-bullet that can be pulled in from the repo if available (and fail cleanly if its not there)". The fixed
+  "Zeal 1.5.0" choice is now `pre` (`zealUpdater.pickPre`: the newest beta / alpha / rc published after the latest final release;
+  with none newer it installs the final one; a saved `zeal15` reads as `pre`). Settings shows the Beta row only while such a build
+  exists (or it is the saved choice). Each choice has a sub-line from `zeal-sources-info` (`sourcesInfo`): the release tags, and for
+  our test build what is in it, from its release notes (`releaseSummary`); anything unreadable leaves its line hidden. Test:
+  `test/zeal-source.test.js`.
+- **🧾 2026-11-08 — Settings → Zeal: Stable, Zeal 1.5.0, Ours on 1.5 (Mimic beta; replaced 2026-12-01, above).** The guild lead: "should be stable, then
   1.5.0, then ours that are updated off of 1.5". `zealUpdater.js` gains source `zeal15` (CoastalRedwood's newest v1.5.x from
   the release list, alpha included, since /releases/latest skips prereleases); the `test` source (the fork's test-all, rebased
   on v1.5.0-alpha0) is labelled "Ours on 1.5". The Wolf Pack 1.4.x build is no longer offered; a Mimic already set to it keeps
@@ -8363,5 +8371,21 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
 - Models window: "My replay shows raiders as Old / New" and "Build all 28". `web/local` drops its Replay3D stub and ships
   three.js 0.169.0 (the website's version). The website is unchanged: it never passes figures (§220).
 - Checked in Electron on a copy of a recorded Plane of Earth A raid (49 raiders), old and new looks, paused and playing.
-- Not done: zone walls in the local 3D view (no mesh on the agent), gear and dyes, per-race old/new picks, mob models.
+- Agent 4.0.122 (beta draft): zone walls in the local 3D view. `GET /api/local/track/mesh?zone=<short>[&floors=1|only]` packs
+  the EQEmu mesh the agent already caches for the radar in the website's wire format (`_meshPack`, byte-identical to
+  `web/lib/zoneMesh.ts` packMesh; `test/local-replay-mesh.test.js` proves it against the website's own packer). 404 = EQEmu has
+  no mesh for the zone, 202 = still downloading after a 20 s wait. `LocalReplay.tsx` now passes the floors param too. Not yet
+  looked at in Electron against a real zone file: needs a local session.
+- Not done: gear and dyes, per-race old/new picks, mob models.
   Test: `test/local-replay-figures.test.js`.
+
+### 🧾 2026-12-01 — replay side list: "In zone (N)" with raid group numbers (web 2.2.39, beta)
+- The guild lead: *"player list on the side is easier to see than our squished version. Group numbers as well."* The replay
+  board (`web/app/spectator/replay/ReplayBoard.tsx`, shared by the website replay, the members' session review and Mimic's
+  local "My replay") now has a right column beside the map: class-coloured dot, name, raid group (G1 to G12) right-aligned,
+  headed "In zone (N)", with a List | Groups switch (Groups = "Group 1", "Group 2"… headers, "No group" last). Under the
+  map on a phone (below 640 px). Clicking a name highlights it, same as the Raiders picker.
+- Group numbers were already in the recording (`raid_track_minutes` `who[i][2]`, from the roster's `group_num`; decoded as
+  `ReplayRaider.group`). Nothing carried through anew; 0 or missing shows "—", never a guess. Pure builder `web/lib/replaySide.ts`,
+  panel `SidePanel.tsx`. Test: `test/replay-side-list.test.js`.
+- Not changed: the Raiders picker chip stays (multi-pick, search, follow); whether the two should merge is open.

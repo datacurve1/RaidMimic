@@ -3581,7 +3581,10 @@ bugs were a missing item from that list.
   depth-tested class-coloured disc under the figure. Data: the agent's `GET /api/local/track/looks` → `{ set, built,
   looks:{ name:[race, gender|null] } }` and `/api/local/track/model/<old|new>/<race><m|f>.glb` (path built from the
   matched id only); looks come from /who (`whoData`), Quarmy exports (Race and Gender columns) and Zeal's `target_gender`
-  for a raider this PC targets, kept in `local/looks.json` (5,000 max, never uploaded). Mimic passes the models folder
+  for a raider this PC targets, kept in `local/looks.json` (5,000 max, never uploaded). **Walls (agent 4.0.122):**
+  `GET /api/local/track/mesh?zone=<short>[&floors=1|only]` packs the EQEmu mesh the agent already caches for the radar
+  (`_mapMeshEnsure` + `_meshDecode`) with `_meshPack`, a port of `web/lib/zoneMesh.ts` packMesh, so `Replay3D` reads it with
+  the same `unpackMesh` (404 = no mesh for the zone, 202 = still downloading); `test/local-replay-mesh.test.js`. Mimic passes the models folder
   and the Models window's "My replay shows" pick to the agent as `WOLFPACK_MODELS_DIR` / `WOLFPACK_MODELS_PREFS`.
   `models-prefs-set` and `models-build-all` are STRICT. The website passes no source and keeps its spheres (§220).
 
@@ -4579,6 +4582,11 @@ build" sets `cfg.zealSource = 'test'` (IPC `zeal-set-source`, saved at once);
 is named `testall-<hash>` from the release name, so each push reads as a new
 version for Check, Install and the 12-hour reminder. Default stays `official`.
 `test/zeal-source.test.js`. DECISIONS §117.
+Since 2026-12-01 the fixed choices are Stable (`official`), Beta (`pre`: `pickPre`, the newest beta / alpha / rc newer than
+the latest final release, else that release; a saved `zeal15` reads as `pre`) and Our test build (`test`). Settings fills a
+sub-line under each from IPC `zeal-sources-info` (`zealUpdater.sourcesInfo`: one upstream list read and the test release,
+each null on failure; the test build's line is `releaseSummary` of its release notes) and shows the Beta row only while
+there is a newer beta or it is the saved choice.
 
 ### Wolf Pack Zeal: the suggested build — 2026-10-27
 The latest official Zeal release plus the commits in the fork's `wolfpack/approved.txt`, built by
@@ -6586,3 +6594,5 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   Two bases kept apart: observed (`loot_observations` rows that carry `npc_id`, source `opendkp`) and probable (a raid-chat link within 45 s
   after the one kill that ended last, no other fight started between). `looted_items` has no mob and trash kills land every ~30 s, so it is not used.
   Fails soft until the migration is applied. Test: `test/seen-drops.test.js`.
+
+**Replay side list, "In zone (N)" with raid group numbers** (web 2.2.39, beta, 2026-12-01): right column beside the map (under it on a phone) in the shared replay board, so the website replay, `/raid/session` and Mimic's local My replay all get it. Rows are who is placed in a shown zone at the playhead; group = `ReplayRaider.group` (recorded `who[i][2]`), "—" when 0 or missing. `web/app/spectator/replay/SidePanel.tsx`, pure builder `web/lib/replaySide.ts`. Test: `test/replay-side-list.test.js`.

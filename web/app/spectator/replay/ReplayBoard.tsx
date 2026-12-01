@@ -47,6 +47,8 @@ import {
   type NightSummary, type ReplayFrame, type ReplayRaider, type ReplaySession, type ReplayTarget, type SplitState,
 } from '@/lib/raidReplay';
 import { FRAME_SNAP_MS, easeScale, frameStep } from '@/lib/replayFraming';
+import { sideKey, type SideMode, type SideRaider } from '@/lib/replaySide';
+import SidePanel from './SidePanel';
 import {
   NO_PICKS, collectRoster, decayOffset, groupRoster, isFollowed, isPicked, offsetSettled, parsePicks, pickedSet,
   picksSearch, toggleFollow, togglePick, type Offset, type Picks, type RosterEntry,
@@ -153,6 +155,7 @@ type PaintInfo = {
   hasFrame: boolean;
   followAbsent: boolean;
   animating: boolean;
+  side: SideRaider[];   // everyone placed in a shown zone right now: the side list
 };
 
 const etClock = new Intl.DateTimeFormat('en-US', {
@@ -738,6 +741,9 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
   const [picks, setPicks] = useState<Picks>(NO_PICKS);
   const [urlReady, setUrlReady] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [side, setSide] = useState<SideRaider[]>([]);
+  const sideKeyRef = useRef('');
+  const [sideMode, setSideMode] = useState<SideMode>('list');
   const [query, setQuery] = useState('');
   const [groupBy, setGroupBy] = useState<'class' | 'alpha'>('class');
   const [rosterVer, setRosterVer] = useState(0);
@@ -1110,7 +1116,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
     const a = idx >= 0 && t - frames[idx].t <= FRAME_GAP_MS ? frames[idx] : null;
     const pk = picksRef.current;
     const hl = hlRef.current;
-    const out: PaintInfo = { zones: [null, null], here: [0, 0], elsewhere: 0, hasFrame: !!a, followAbsent: false, animating: false };
+    const out: PaintInfo = { zones: [null, null], here: [0, 0], elsewhere: 0, hasFrame: !!a, followAbsent: false, animating: false, side: [] };
     // A playhead jump of a minute or more (a scrub, a break skipped, a new session) re-frames at once; playback glides.
     const prevT = lastPaintT.current;
     lastPaintT.current = t;
@@ -1187,6 +1193,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       const here = placedAll.filter(q => q.r.zone === zone);
       out.here[i] = here.length;
       heldTotal += here.length;
+      for (const q of here) out.side.push({ name: q.r.name, cls: q.r.cls, group: q.r.group });
       const folHere = fol && fol.r.zone === zone ? fol : null;
       const targets = targetsAll.filter(x => x.zone === zone);
       const spawns = spawnsAll.filter(x => x.zone === zone);
@@ -1267,6 +1274,8 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       c.zones[0] === p.zones[0] && c.zones[1] === p.zones[1] && c.here[0] === p.here[0] && c.here[1] === p.here[1]
       && c.elsewhere === p.elsewhere && c.followAbsent === p.followAbsent
         ? c : { zones: p.zones, here: p.here, elsewhere: p.elsewhere, followAbsent: p.followAbsent }));
+    const sk = sideKey(p.side);
+    if (sk !== sideKeyRef.current) { sideKeyRef.current = sk; setSide(p.side); }
     if (!playingRef.current || ts - lastUi.current > 200) { lastUi.current = ts; setUiT(t); }
 
     if (playingRef.current || p.animating) schedule();
@@ -1820,7 +1829,8 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
         </div>
       )}
 
-      <div className="relative h-[52vh] max-h-[720px] min-h-[320px] w-full overflow-hidden rounded-md border border-border bg-bg sm:h-[62vh]">
+      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="relative h-[52vh] max-h-[720px] min-h-[320px] w-full min-w-0 overflow-hidden rounded-md border border-border bg-bg sm:h-[62vh] sm:flex-1">
         <div className="flex h-full flex-col md:flex-row">
           {panes.map((p, i) => {
             const z = info.zones[i];
@@ -1876,6 +1886,8 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
             );
           })}
         </div>
+      </div>
+      <SidePanel raiders={side} mode={sideMode} onMode={setSideMode} picked={hlNow} onPick={pick} />
       </div>
 
       <div className="mt-3 rounded-md border border-border bg-panel p-3">
