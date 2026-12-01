@@ -56341,6 +56341,65 @@ function _mapMeshAnswer(q, now) {
   }
   return ans;
 }
+// The 3D replay's wall mesh, packed exactly as web/lib/zoneMesh.ts packMesh does (the website's /api/spectator/mesh), so My
+// replay's Replay3D reads it with the same unpackMesh. Little endian: u32 magic 'WPM1', u32 triangle count, u32 flags (1 floors,
+// 2 floors only), f32 centre x3, f32 scale x3, then 9 x i16 a triangle (v - centre) / scale. T is _meshDecode's output (9 floats
+// a triangle, server frame). Triangles that are degenerate, slivers, or (unless floors) near-horizontal are dropped; over the cap
+// the LARGEST by area stay, in their original order. Keep the constants in step with web/lib/zoneMesh.ts.
+const MESH_PACK_MAGIC = 0x314d5057, MESH_PACK_HEADER = 36, MESH_PACK_TRI_BYTES = 18;
+const MESH_PACK_TRI_CAP = 100000, MESH_PACK_FLOOR_CAP = 60000, MESH_PACK_STEEP_NZ = 0.7, MESH_PACK_MIN_AREA = 4;
+function _meshPack(T, opts) {
+  const floorsOnly = !!(opts && opts.floorsOnly), floors = !!(opts && opts.floors) || floorsOnly;
+  const cap = Math.max(1, Math.floor((opts && opts.cap) || (floorsOnly ? MESH_PACK_FLOOR_CAP : MESH_PACK_TRI_CAP)));
+  const nTri = Math.floor(T.length / 9), keep = [], area = [];
+  for (let t = 0; t < nTri; t++) {
+    const o = t * 9;
+    const ax = T[o], ay = T[o + 1], az = T[o + 2], bx = T[o + 3], by = T[o + 4], bz = T[o + 5], cx = T[o + 6], cy = T[o + 7], cz = T[o + 8];
+    if (!Number.isFinite(ax + ay + az + bx + by + bz + cx + cy + cz)) continue;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz), a = nl / 2;
+    if (!(a >= MESH_PACK_MIN_AREA)) continue;
+    const flat = Math.abs(nz / nl) >= MESH_PACK_STEEP_NZ;
+    if (floorsOnly ? !flat : (!floors && flat)) continue;
+    keep.push(t); area.push(a);
+  }
+  let chosen = keep;
+  if (keep.length > cap) {
+    const sorted = Float32Array.from(area).sort();
+    const cut = sorted[sorted.length - cap];
+    let above = 0;
+    for (const a of area) if (Math.fround(a) > cut) above++;
+    let ties = cap - above;
+    chosen = [];
+    for (let k = 0; k < keep.length; k++) {
+      const a = Math.fround(area[k]);
+      if (a > cut) chosen.push(keep[k]);
+      else if (a === cut && ties > 0) { chosen.push(keep[k]); ties--; }
+    }
+  }
+  const n = chosen.length, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const t of chosen) for (let c = 0; c < 9; c++) {
+    const k = c % 3, v = T[t * 9 + c];
+    if (v < lo[k]) lo[k] = v;
+    if (v > hi[k]) hi[k] = v;
+  }
+  if (!n) { lo.fill(0); hi.fill(0); }
+  const centre = lo.map((l, k) => Math.fround((l + hi[k]) / 2));
+  const scale = lo.map((l, k) => Math.fround(hi[k] - l > 0 ? (hi[k] - l) / 65534 : 1));
+  const buf = Buffer.alloc(MESH_PACK_HEADER + MESH_PACK_TRI_BYTES * n);
+  buf.writeUInt32LE(MESH_PACK_MAGIC, 0);
+  buf.writeUInt32LE(n, 4);
+  buf.writeUInt32LE((floors ? 1 : 0) | (floorsOnly ? 2 : 0), 8);
+  for (let k = 0; k < 3; k++) { buf.writeFloatLE(centre[k], 12 + 4 * k); buf.writeFloatLE(scale[k], 24 + 4 * k); }
+  let w = MESH_PACK_HEADER;
+  for (const t of chosen) for (let c = 0; c < 9; c++) {
+    const k = c % 3;
+    buf.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round((T[t * 9 + c] - centre[k]) / scale[k]))), w);
+    w += 2;
+  }
+  return { buf, stats: { raw: nTri, kept: keep.length, packed: n } };
+}
 // ── end Zone meshes ──
 
 // ── Zone data: disk first, the bot second ───────────────────────────────────────────────────────
@@ -69318,6 +69377,7 @@ function _localTrackWindow(store, o = {}) {
 //        the boss kills this PC's own fight records hold for that night (logsync.myfights.json + the History ring),
 //        the shape /api/spectator/replay/bosses returns. `points` is where a raider was seen targeting the boss
 //        (the recorder's own samples, server frame); empty when none was. times are epoch ms.
+//   GET /api/local/track/mesh?zone=<short>[&floors=1|only] -> the zone's walls, packed as web/lib/zoneMesh.ts packMesh (404 none, 202 loading)
 //   GET /api/local/track/map?zone=<short> -> { zone, frame:'server', eqemu:null, brewall:{lines,labels}, ... }
 //        the zone's Brewall map files this PC already reads for the Mimic map (_mapLocalFor), in the shape
 //        /api/spectator/map returns. 404 when there is no map for the zone.
@@ -69387,6 +69447,29 @@ async function _localTrackMap(zone) {
     sources: { eqemu: '', brewall: "Brewall's EverQuest maps, read from this PC" }, generated_at: new Date().toISOString(),
   } };
 }
+const _localMeshMemo = new Map();   // 'zone|mode' -> { at, buf, stats }; a few packed answers, so a repeat skips the decode
+const LOCAL_MESH_MEMO_MAX = 8, LOCAL_MESH_WAIT_MS = 20000;
+async function _localTrackMesh(zone, floorsQ, res) {
+  const json = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+  if (typeof zone !== 'string' || !/^[a-z0-9_]{2,32}$/.test(zone)) return json(400, { error: 'bad zone' });
+  const floorsOnly = floorsQ === 'only', floors = floorsQ === '1';
+  const key = zone + '|' + (floorsOnly ? 'only' : floors ? 1 : 0);
+  let hit = _localMeshMemo.get(key);
+  if (!hit) {
+    const until = Date.now() + LOCAL_MESH_WAIT_MS;
+    let st = _mapMeshEnsure(zone, Date.now());
+    while (st === 'loading' && Date.now() < until) { await new Promise((r) => setTimeout(r, 250)); st = _mapMeshEnsure(zone, Date.now()); }
+    if (st === 'loading') return json(202, { status: 'loading' });
+    if (st !== 'ready') return json(404, { error: 'no mesh for this zone' });
+    const T = _meshDecode(fs.readFileSync(path.join(_mapPaths.mesh, zone + '.map')));
+    hit = _meshPack(T, { floors, floorsOnly });
+    if (_localMeshMemo.size >= LOCAL_MESH_MEMO_MAX) _localMeshMemo.delete(_localMeshMemo.keys().next().value);
+    _localMeshMemo.set(key, hit);
+  }
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': hit.buf.length, 'Cache-Control': 'no-store',
+    'X-Mesh-Triangles': String(hit.stats.packed), 'X-Mesh-Raw': String(hit.stats.raw) });
+  res.end(hit.buf);
+}
 // Returns true when it answered. Called from the dashboard router, after the local guard.
 function _localTrackRoute(req, res) {
   if (!req || req.method !== 'GET' || !req.url || req.url.indexOf('/api/local/track') !== 0) return false;
@@ -69395,6 +69478,12 @@ function _localTrackRoute(req, res) {
   const send = (out) => { res.writeHead(out.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(out.body)); };
   if (u.pathname === '/api/local/track/map') {
     _localTrackMap(u.searchParams.get('zone')).then(send, () => send({ status: 500, body: { error: 'local map unavailable' } }));
+    return true;
+  }
+  // The zone's walls for the 3D replay, packed as the website's /api/spectator/mesh packs them (floors=1 | only as there).
+  // 404: EQEmu has no mesh for the zone; 202: still downloading (the first ask for a zone waits a few seconds for it).
+  if (u.pathname === '/api/local/track/mesh') {
+    _localTrackMesh(u.searchParams.get('zone'), u.searchParams.get('floors'), res).catch(() => send({ status: 500, body: { error: 'mesh unavailable' } }));
     return true;
   }
   if (u.pathname === '/api/local/track/looks') {

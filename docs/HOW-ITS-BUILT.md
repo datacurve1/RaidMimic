@@ -3581,7 +3581,10 @@ bugs were a missing item from that list.
   depth-tested class-coloured disc under the figure. Data: the agent's `GET /api/local/track/looks` → `{ set, built,
   looks:{ name:[race, gender|null] } }` and `/api/local/track/model/<old|new>/<race><m|f>.glb` (path built from the
   matched id only); looks come from /who (`whoData`), Quarmy exports (Race and Gender columns) and Zeal's `target_gender`
-  for a raider this PC targets, kept in `local/looks.json` (5,000 max, never uploaded). Mimic passes the models folder
+  for a raider this PC targets, kept in `local/looks.json` (5,000 max, never uploaded). **Walls (agent 4.0.122):**
+  `GET /api/local/track/mesh?zone=<short>[&floors=1|only]` packs the EQEmu mesh the agent already caches for the radar
+  (`_mapMeshEnsure` + `_meshDecode`) with `_meshPack`, a port of `web/lib/zoneMesh.ts` packMesh, so `Replay3D` reads it with
+  the same `unpackMesh` (404 = no mesh for the zone, 202 = still downloading); `test/local-replay-mesh.test.js`. Mimic passes the models folder
   and the Models window's "My replay shows" pick to the agent as `WOLFPACK_MODELS_DIR` / `WOLFPACK_MODELS_PREFS`.
   `models-prefs-set` and `models-build-all` are STRICT. The website passes no source and keeps its spheres (§220).
 

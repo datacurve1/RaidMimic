@@ -8371,5 +8371,10 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
 - Models window: "My replay shows raiders as Old / New" and "Build all 28". `web/local` drops its Replay3D stub and ships
   three.js 0.169.0 (the website's version). The website is unchanged: it never passes figures (§220).
 - Checked in Electron on a copy of a recorded Plane of Earth A raid (49 raiders), old and new looks, paused and playing.
-- Not done: zone walls in the local 3D view (no mesh on the agent), gear and dyes, per-race old/new picks, mob models.
+- Agent 4.0.122 (beta draft): zone walls in the local 3D view. `GET /api/local/track/mesh?zone=<short>[&floors=1|only]` packs
+  the EQEmu mesh the agent already caches for the radar in the website's wire format (`_meshPack`, byte-identical to
+  `web/lib/zoneMesh.ts` packMesh; `test/local-replay-mesh.test.js` proves it against the website's own packer). 404 = EQEmu has
+  no mesh for the zone, 202 = still downloading after a 20 s wait. `LocalReplay.tsx` now passes the floors param too. Not yet
+  looked at in Electron against a real zone file: needs a local session.
+- Not done: gear and dyes, per-race old/new picks, mob models.
   Test: `test/local-replay-figures.test.js`.
