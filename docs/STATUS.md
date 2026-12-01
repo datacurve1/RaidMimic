@@ -325,7 +325,15 @@ next touch one rather than assuming a missing row means a missing doc.
   `#video` hash because a raidmimic host drops queries. `test/raidmimic-skip-video.test.js`. Picked one: graduate it and
   delete the other.
 
-- **🧾 2026-11-08 — Settings → Zeal: Stable, Zeal 1.5.0, Ours on 1.5 (Mimic beta).** The guild lead: "should be stable, then
+- **🧪 2026-12-01 — Settings → Zeal: Stable, Beta (only when newer), Our test build (Mimic beta).** The guild lead: "include the
+  latest release, if there's a later beta or alpha tagged release, then the latest Test Zeal we're doing, don't list the specifics
+  in the title but as a sub-bullet that can be pulled in from the repo if available (and fail cleanly if its not there)". The fixed
+  "Zeal 1.5.0" choice is now `pre` (`zealUpdater.pickPre`: the newest beta / alpha / rc published after the latest final release;
+  with none newer it installs the final one; a saved `zeal15` reads as `pre`). Settings shows the Beta row only while such a build
+  exists (or it is the saved choice). Each choice has a sub-line from `zeal-sources-info` (`sourcesInfo`): the release tags, and for
+  our test build what is in it, from its release notes (`releaseSummary`); anything unreadable leaves its line hidden. Test:
+  `test/zeal-source.test.js`.
+- **🧾 2026-11-08 — Settings → Zeal: Stable, Zeal 1.5.0, Ours on 1.5 (Mimic beta; replaced 2026-12-01, above).** The guild lead: "should be stable, then
   1.5.0, then ours that are updated off of 1.5". `zealUpdater.js` gains source `zeal15` (CoastalRedwood's newest v1.5.x from
   the release list, alpha included, since /releases/latest skips prereleases); the `test` source (the fork's test-all, rebased
   on v1.5.0-alpha0) is labelled "Ours on 1.5". The Wolf Pack 1.4.x build is no longer offered; a Mimic already set to it keeps

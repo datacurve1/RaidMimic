@@ -16497,6 +16497,10 @@ ipcMain.handle('zeal-set-source', (_e, source) => {
     return { ok: true, source: cfg.zealSource };
   } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
 });
+// The fixed choices' current builds, for Settings to label them (zealUpdater.sourcesInfo; each part null when unreadable).
+ipcMain.handle('zeal-sources-info', async () => {
+  try { return await zealUpdater.sourcesInfo(); } catch { return { stable: null, pre: null, upstreamRead: false, test: null }; }
+});
 // Check GitHub for the latest release (network). Returns the comparison the UI
 // needs; never writes anything.
 ipcMain.handle('zeal-check-update', async () => {

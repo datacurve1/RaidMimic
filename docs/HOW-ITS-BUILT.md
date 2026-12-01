@@ -4579,6 +4579,11 @@ build" sets `cfg.zealSource = 'test'` (IPC `zeal-set-source`, saved at once);
 is named `testall-<hash>` from the release name, so each push reads as a new
 version for Check, Install and the 12-hour reminder. Default stays `official`.
 `test/zeal-source.test.js`. DECISIONS §117.
+Since 2026-12-01 the fixed choices are Stable (`official`), Beta (`pre`: `pickPre`, the newest beta / alpha / rc newer than
+the latest final release, else that release; a saved `zeal15` reads as `pre`) and Our test build (`test`). Settings fills a
+sub-line under each from IPC `zeal-sources-info` (`zealUpdater.sourcesInfo`: one upstream list read and the test release,
+each null on failure; the test build's line is `releaseSummary` of its release notes) and shows the Beta row only while
+there is a newer beta or it is the saved choice.
 
 ### Wolf Pack Zeal: the suggested build — 2026-10-27
 The latest official Zeal release plus the commits in the fork's `wolfpack/approved.txt`, built by
