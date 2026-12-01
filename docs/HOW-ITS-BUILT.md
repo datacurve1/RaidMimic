@@ -3722,6 +3722,9 @@ up, Amplification last), a Puretone key, and a button for every Dirge the mana h
     when the board changes; the script refuses a `melody.html` without the board.
   - The Discord card is `dirge-card.png`. `pageMeta.ts` entries can now carry an `image`, which
     `/api/embed-meta` sends as a large card.
+  - `?embed=1` (web 2.2.40, 2026-12-01) draws only the overlay on its scene: the about page's Mimic stop shows it as
+    the fourth carousel card (`MelodyDemo` in `web/components/about/OverlayDemo.tsx`, a lazy iframe), replacing the
+    static picture that overlapped the carousel. The build script writes the embed rules, so a rebuild keeps them.
 - **Agent:** `_dirgeInfo()` adds `bardBuffs.dirge`:
   - the three pre-buffs by exact name;
   - Puretone up (buff window, or the disc line inside 240 s) or ready (the shared disc

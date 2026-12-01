@@ -58,9 +58,13 @@ describe('pictures the page points at', () => {
   it('every image the Tour and its figures reference exists in web/public', () => {
     const tagList = figures.match(/const TAGS = \[[^\]]+\]/)[0];   // a one-line array
     const files = [...tagList.matchAll(/'([^']+)'/g)].map(m => `about/tags/${m[1]}.png`)
-      .concat(['about/melody-dirge.png', 'wolf.png', 'wolf-solid.png', 'wolf-eyes.png', 'film/wolfpack-rise.jpg']);
+      .concat(['wolf.png', 'wolf-solid.png', 'wolf-eyes.png', 'film/wolfpack-rise.jpg', 'mimic/dirge.html']);
     for (const f of files) expect(fs.existsSync(path.join(WEB, 'public', f)), f).toBe(true);
-    expect(tour).toContain('src="/about/melody-dirge.png"');
+    // The Melody stop is a fourth carousel card running the real overlay (2026-12-01), not a picture beside the carousel.
+    expect(tour).toMatch(/<div className="snap-center shrink-0 w-\[88%\] sm:w-\[380px\]"><MelodyDemo \/><\/div>/);
+    expect(tour).not.toContain('melody-dirge.png');
+    expect(fs.readFileSync(path.join(WEB, 'components', 'about', 'OverlayDemo.tsx'), 'utf8')).toContain('src="/mimic/dirge.html?embed=1"');
+    expect(fs.readFileSync(path.join(WEB, 'public', 'mimic', 'dirge.html'), 'utf8')).toMatch(/document\.documentElement\.classList\.add\('embed'\)/);
     expect(figures).toContain('src="/film/wolfpack-rise.jpg"');
     // every literal src="/…" in either file resolves, so a new picture cannot ship without its file
     for (const m of (figures + tour).matchAll(/src="(\/[^"]+)"/g)) {

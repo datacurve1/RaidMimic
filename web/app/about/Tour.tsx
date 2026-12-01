@@ -6,9 +6,9 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Reveal, CountUp } from '@/components/about/Reveal';
-import { TankOverlayDemo, CommandCenterDemo, ChChainDemo, LootTtsDemo } from '@/components/about/OverlayDemo';
+import { TankOverlayDemo, CommandCenterDemo, ChChainDemo, MelodyDemo, LootTtsDemo } from '@/components/about/OverlayDemo';
 import {
-  BossBoardFigure, LogLineFigure, ParseCardFigure, OverlayShot, FollowYouFigure, RaidNightFigure,
+  BossBoardFigure, LogLineFigure, ParseCardFigure, FollowYouFigure, RaidNightFigure,
   FreezeWeekFigure, TagStripFigure, EraBoardFigure, PopFigure,
 } from '@/components/about/Figures';
 
@@ -77,18 +77,14 @@ function chapters(s: AboutStats): Chapter[] {
       title: 'Mimic: the part you see mid-fight',
       short: 'A desktop app that puts overlays on top of the game: DPS, tank, triggers, the CH chain, the buff queue, and a board for bards.',
       figure: (
-        <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,300px)] gap-5 items-start">
-          <div className="min-w-0">
-            <div className="text-[11px] text-dim mb-2">Three seats, three views. <span className="text-text">These run the way they run in a raid.</span> Swipe →</div>
-            <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2">
-              <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><TankOverlayDemo /></div>
-              <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><CommandCenterDemo /></div>
-              <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><ChChainDemo /></div>
-            </div>
+        <div className="min-w-0">
+          <div className="text-[11px] text-dim mb-2">Four seats, four views. <span className="text-text">These run the way they run in a raid.</span> Swipe →</div>
+          <div className="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2">
+            <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><TankOverlayDemo /></div>
+            <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><CommandCenterDemo /></div>
+            <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><ChChainDemo /></div>
+            <div className="snap-center shrink-0 w-[88%] sm:w-[380px]"><MelodyDemo /></div>
           </div>
-          <OverlayShot src="/about/melody-dirge.png" width={636} height={850}
-            alt="The Melody overlay with its Dirge board: five numbered Dirge buttons, the Puretone key turned"
-            caption={<>The real Melody overlay, rendered: a bard&apos;s Dirge board. <Link href="/mimic/dirge" className="text-blue hover:underline">Watch it run →</Link></>} />
         </div>
       ),
       plat: <>
