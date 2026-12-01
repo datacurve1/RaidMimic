@@ -8422,3 +8422,20 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
 - `web/lib/replayTargetLinger.ts` (`trackTargets`, `isStill`, `targetLabel`), `ReplayBoard.tsx` (`drawPane`, `hitTarget`). Test:
   `test/replay-target-linger.test.js`. Not done: the 3D view (its targets are instanced meshes with no per-mark alpha or hollow
   form; it would need a second ring mesh). Rendered in a harness only; not yet seen on a recorded night.
+
+### 🧪 2026-12-01 — replay: bigger class badges, class chips, Earlier / Later (web 2.2.44, beta)
+- The guild lead (picked the badges, then): *"we need the design to have larger clearer symbols, and also be able to select
+  classes, with their class icon next to each. we should also have an '<-- Earlier' [button] at the bottom, and Later --> to
+  the right when we're not at current"*.
+- **Badges:** the symbol is drawn at 15 px beside a 12 px bold initial in a 20 px pill (was 11 px, 15 px pill); `BADGE_MIN_GAP`
+  22 -> 30 px so a stacked raid still keeps plain dots. Plain Unicode, no emoji. Weakest at this size: Rogue `†`, Warrior `⚔`,
+  Shaman `☽` read thin; Necromancer `⚰` reads as a small capsule.
+- **Class chips** above the map: one per class present in the night (fixed order: tanks, healers, melee, casters), each the
+  symbol in its class colour + name (abbreviation on a phone) + head count. Tapping selects; raiders of unselected classes dim
+  as the picks do, the selected stay bright with their badges; none selected = everyone normal. Kept in the URL as `?cls=`.
+  The side list shows the class symbol where the class dot was. The 3D view does not dim by class (it draws models).
+- **Earlier / Later** at the bottom of the replay (not in the review/share window): `← Earlier` bottom-left steps to the
+  previous recorded session, `Later →` bottom-right to the next; no Later on the newest session, no Earlier on the oldest.
+  A step is one SESSION across nights (the same list as the Session picker), not a night.
+- `web/lib/replayClasses.ts` (`classChips`, `toggleClass`, `isDimmed`, `sessionNeighbours`), `raiderBadge.ts`, `SidePanel.tsx`,
+  `ReplayBoard.tsx`. Test: `test/replay-class-filter.test.js`. Rendered in a harness; not yet seen on a recorded night.

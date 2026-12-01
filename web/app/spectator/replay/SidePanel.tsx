@@ -2,7 +2,8 @@
 // A right column beside the map on a wide screen, a list under it on a phone. Pure rows come from lib/replaySide.ts.
 'use client';
 import { useMemo } from 'react';
-import { classColor } from '@/lib/spectator';
+import { canonicalClass, classColor } from '@/lib/spectator';
+import { GLYPH_FAMILY, classGlyph } from '@/lib/raiderBadge';
 import { isPicked } from '@/lib/replayFollow';
 import { buildSide, groupTag, type SideMode, type SideRaider } from '@/lib/replaySide';
 
@@ -37,7 +38,7 @@ export default function SidePanel({ raiders, mode, onMode, picked, onPick }: {
                   <li key={r.name}>
                     <button type="button" aria-pressed={isPicked(picked, r.name)} onClick={() => onPick(r.name)}
                       className={`flex w-full items-center gap-2 px-2 py-1 text-left text-xs hover:bg-raised ${isPicked(picked, r.name) ? 'bg-raised text-text' : 'text-text'}`}>
-                      <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: classColor(r.cls) }} />
+                      <span aria-hidden="true" title={canonicalClass(r.cls) ?? undefined} className="w-4 shrink-0 text-center text-base leading-none" style={{ color: classColor(r.cls), fontFamily: GLYPH_FAMILY }}>{classGlyph(r.cls)}</span>
                       <span className="min-w-0 flex-1 truncate">{r.name}</span>
                       <span className="shrink-0 tabular-nums text-dim" aria-label={groupTag(r.group) === '—' ? 'group not known' : `group ${r.group}`}>{groupTag(r.group)}</span>
                     </button>
