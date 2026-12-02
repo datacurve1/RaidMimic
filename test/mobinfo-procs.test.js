@@ -206,4 +206,20 @@ describe('_buildMobInfo carries procs', () => {
     expect(Object.keys(mob.spells[0]).sort()).toEqual(['cast_ms', 'good', 'hp_window', 'id', 'maxlevel', 'minlevel', 'mana', 'name', 'other', 'priority', 'recast_ms', 'resist_diff', 'resist_type', 'type', 'you'].sort());
     expect(mob.id).toBe(209071);
   });
+  // An NPC's recast follows the server (EQMacEmu zone/mob_ai.cpp, NPC::AI_Event_SpellCastFinished): recast_delay is
+  // SECONDS; -1 and 0 both mean the spell's own recast_time. The Plane of Time gods showed it (2026-12-02): they used to
+  // draw as "88ms" and Rain of Bile as "0ms".
+  it('a spell\'s recast is the NPC\'s override in seconds, else the spell\'s own recast, in ms', async () => {
+    const at = async (recast_delay, recast_time) => {
+      entries = [{ spellid: 1031, manacost: -1, recast_delay, priority: 1, minlevel: 0, maxlevel: 0, type: 1, min_hp: null, max_hp: null, npc_spells_id: 573 }];
+      spells[1031] = { ...STONE_GALE, mana: 100, cast_time: 3000, recast_time };
+      return (await ask('Gaukr_Sandstorm')).spells[0].recast_ms;
+    };
+    expect(await at(88, 180000)).toBe(88000);     // an override: 88 s, not the spell's 180 s
+    expect(await at(-1, 180000)).toBe(180000);    // -1: the spell's own recast
+    expect(await at(0, 60000)).toBe(60000);       // 0: the spell's own recast, no variance
+    expect(await at(-2, 60000)).toBe(0);          // -2: no wait
+    expect(await at(10000, 60000)).toBeNull();    // the server ignores 10000 and up
+    expect(await at(-1, undefined)).toBeNull();   // no spell recast to fall back on
+  });
 });

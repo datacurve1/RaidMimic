@@ -1,15 +1,15 @@
-// deploy-commands.js
+// scripts/deploy-commands.js
 // Run this ONCE (or after editing commands) to register slash commands with Discord
-// Usage: node deploy-commands.js
+// Usage, from the repo root: npm run deploy-commands   (or: node scripts/deploy-commands.js)
 
-require('dotenv').config();
+require('dotenv').config();   // reads .env from the working directory, so run it from the repo root
 
 const { REST, Routes } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
 
 const commands = [];
-const commandsPath = path.join(__dirname, 'commands');
+const commandsPath = path.join(__dirname, '..', 'commands');
 const commandFiles = fs.readdirSync(commandsPath).filter((f) => f.endsWith('.js'));
 
 for (const file of commandFiles) {

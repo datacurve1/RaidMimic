@@ -1213,7 +1213,7 @@ Mimic/agent change.
 > says 64 — **both are right.** Theirs filters to ≥50% RA over 30 days; ours
 > counts every raiding rank. Ours is not the recruiting number.
 
-**Post-merge setup required:** (1) run `node deploy-commands.js`
+**Post-merge setup required:** (1) run `npm run deploy-commands`
 (or the usual command-deploy) so `/ingestrules` registers with Discord; (2) set
 `RULES_CHANNEL_ID`, `RAID_RULES_CHANNEL_ID`, `LOOT_RULES_CHANNEL_ID` in the bot's
 Railway env (any left unset are skipped and reported).

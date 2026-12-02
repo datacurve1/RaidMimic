@@ -1,4 +1,11 @@
+<img src="apps/mimic/assets/icon-256.png" alt="Raid Mimic" width="120">
+
 # Raid Mimic
+
+[![release](https://img.shields.io/github/v/release/davehess/raidmimic?label=release)](https://github.com/davehess/raidmimic/releases/latest)
+[![tests](https://img.shields.io/github/actions/workflow/status/davehess/raidmimic/test.yml?branch=main&label=tests)](https://github.com/davehess/raidmimic/actions/workflows/test.yml)
+[![license](https://img.shields.io/github/license/davehess/raidmimic)](https://github.com/davehess/raidmimic/blob/main/LICENSE)
+[![site](https://img.shields.io/badge/site-raidmimic.com-8A2BE2)](https://raidmimic.com)
 
 **Raid Mimic** is a raid toolkit for EverQuest guilds on Project Quarm. It has three parts that work together:
 
@@ -165,10 +172,6 @@ Parser watches every recently-active EQ log file simultaneously (no need to pick
 | **Start menu** | Adds "Parser" under Start → All Apps. |
 
 After first run the repo copy is no longer needed. Everything (`Parser.bat`, `start-logsync.ps1`, `wolfpack-logsync\index.js`, `logsync.config.json`) lives inside your EQ directory. Shortcuts and the scheduled task point there directly.
-
-**Subsequent runs:**
-
-![Parser.bat normal run](docs/screenshot-logsync-run.png)
 
 **What gets watched:** any `eqlog_*_pq.proj.txt` modified in the last 30 days. Characters active in the last hour show in green with `*`. Idle log files sit at zero cost until that character logs in.
 

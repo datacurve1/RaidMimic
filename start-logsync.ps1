@@ -1,5 +1,5 @@
 ﻿# start-logsync.ps1 — Watch all recently-active EQ log files and stream encounter
-# data to the Wolf Pack bot.
+# data to the Raid Mimic bot.
 #
 # On first run this script copies itself into your EQ directory (which is
 # typically excluded from Windows Defender), then stores all config and runs
@@ -39,7 +39,7 @@ $AGENT_UPDATE_INTERVAL_HRS  = 12
 # NOT depend on this string — it compares full file content (normalized line
 # endings) so an update fires whenever the GitHub copy actually differs, even
 # if I forgot to bump the version.  The version is informational only.
-$SCRIPT_VERSION             = "2.3.0"
+$SCRIPT_VERSION             = "2.3.1"
 
 # Config and agent live next to this script file.
 # After first-run install, $PSScriptRoot == the EQ directory.
@@ -55,6 +55,9 @@ $AgentEntry = @(
 # Detect interactive console: check -NonInteractive flag, not stdin redirect.
 # stdin is redirected even when launched from a double-clicked bat file.
 $IsInteractive = [Environment]::UserInteractive -and (([Environment]::GetCommandLineArgs() -join ' ') -notlike '*-NonInteractive*')
+
+# Name the console window. Without this it shows the folder Parser.bat was run from.
+if ($IsInteractive) { try { $Host.UI.RawUI.WindowTitle = "Raid Mimic Parser" } catch { } }
 
 # ── Common EQ install locations ───────────────────────────────────────────────
 # Scans every available drive root for these subfolder names.
@@ -75,7 +78,7 @@ $CommonSubPaths = @(
 # ── Helpers ───────────────────────────────────────────────────────────────────
 function Write-Header {
     Write-Host ""
-    Write-Host "  Wolf Pack EQ -- Parser (wolfpack-logsync)" -ForegroundColor Cyan
+    Write-Host "  Raid Mimic -- Parser" -ForegroundColor Cyan
     Write-Host "  --------------------------------------------" -ForegroundColor DarkGray
     Write-Host ""
 }
@@ -193,7 +196,7 @@ function Install-ToEqDir([string]$eqDir) {
 
     # Write Parser.bat into EQ dir
     Set-Content $batDest "@echo off
-:: Parser.bat -- Wolf Pack EQ log streamer
+:: Parser.bat -- Raid Mimic log streamer
 :: Double-click to start. No setup required after first run.
 powershell.exe -NoExit -ExecutionPolicy Bypass -File ""%~dp0start-logsync.ps1""
 "
@@ -226,7 +229,7 @@ function Install-AsService([string]$eqDir) {
         -Action      $action `
         -Trigger     $trigger `
         -Settings    $settings `
-        -Description "Wolf Pack EQ -- streams EQ combat log data to the raid bot" `
+        -Description "Raid Mimic Parser -- streams EQ combat log data to the raid bot" `
         -Force | Out-Null
 
     Write-Host ""
@@ -249,7 +252,7 @@ function Install-Shortcut([string]$folder, [string]$locationLabel, [string]$eqDi
     $lnk      = $shell.CreateShortcut($linkPath)
     $lnk.TargetPath       = $batPath
     $lnk.WorkingDirectory = $eqDir
-    $lnk.Description      = "Wolf Pack EQ -- wolfpack-logsync"
+    $lnk.Description      = "Raid Mimic Parser"
     $eqExe                = Join-Path $eqDir "eqgame.exe"
     $lnk.IconLocation     = if (Test-Path $eqExe) { "$eqExe,0" } else { "cmd.exe,0" }
     $lnk.Save()
