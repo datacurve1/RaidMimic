@@ -4518,6 +4518,18 @@ fails the run and leaves the last build up. Mimic beta (agent 4.0.32, `56b30547`
 crash card labels it "🐺 Wolf Pack Zeal" (`wpZealBuildTag`). Runbook: `docs/upstream/WOLFPACK-ZEAL.md`. Tests:
 `test/zeal-source.test.js`, `test/crash-build-tag.test.js`. DECISIONS §455.
 
+### Guild Zeal builds come from the guild's settings — 2026-12-02
+The guild lead: *"don't hardcode the davehess/zeal into this"*. Mimic no longer names any fork. The builds a guild
+offers beside the official Stable and Beta are `overlay_tuning.zeal_builds` (bot 4.1.19, migration
+`20261202214500_overlay_tuning_zeal_builds.sql`): a list of `{ id, label, repo, tag, prefix?, note?, hidden? }`, read
+with the tuning row and served as `zeal_builds` beside `class_sets` on `/api/agent/overlay-tuning` and the poll's tuning
+stream (`_overlayZealBuilds`). The agent passes it on `/api/state` as `guildZealBuilds` (null until the bot answers);
+Mimic validates it (`zealUpdater.cleanGuildBuilds`), keeps the last list in `cfg.zealGuildBuilds`, and Settings draws
+one row per offered build (source `g:<id>`; a saved `test` / `wolfpack` reads as `g:test` / `g:wolfpack`). A saved
+guild build the list does not (yet) carry makes Check fail with a message; it never falls back to official. `hidden`
+keeps a build resolvable without offering it. No editor yet: the list is set in the database. Tests:
+`test/zeal-builds-tuning.test.js`, `test/zeal-source.test.js`.
+
 **Tag pictures on disk (in-game folder `uifiles\zeal\tagicons\`):**
 - `tagicons\`: pictures that ship with a build (replaced on update).
 - `tagicons\custom\`: the player's own. Nothing installs here, and a picture here
