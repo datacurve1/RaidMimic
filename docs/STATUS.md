@@ -8436,6 +8436,9 @@ Mithaniel's notes (:37) and the second reading needs zeks **7** (:57), not 6. Th
   The side list shows the class symbol where the class dot was. The 3D view does not dim by class (it draws models).
 - **Earlier / Later** at the bottom of the replay (not in the review/share window): `← Earlier` bottom-left steps to the
   previous recorded session, `Later →` bottom-right to the next; no Later on the newest session, no Earlier on the oldest.
-  A step is one SESSION across nights (the same list as the Session picker), not a night.
+  A step is one SESSION across nights (the same list as the Session picker), not a night. The raid session review
+  (https://wolfpack.quest/raid/session?from=…) gets the same row under the review: `neighbourSession` in
+  `web/app/raid/session/page.tsx` finds the recorded session just before and just after the window (two indexed one-row
+  reads, then that night split as the picker splits it); no Later on the newest. Test: `test/raid-session-neighbours.test.js`.
 - `web/lib/replayClasses.ts` (`classChips`, `toggleClass`, `isDimmed`, `sessionNeighbours`), `raiderBadge.ts`, `SidePanel.tsx`,
   `ReplayBoard.tsx`. Test: `test/replay-class-filter.test.js`. Rendered in a harness; not yet seen on a recorded night.
