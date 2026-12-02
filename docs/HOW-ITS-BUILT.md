@@ -4527,7 +4527,10 @@ stream (`_overlayZealBuilds`). The agent passes it on `/api/state` as `guildZeal
 Mimic validates it (`zealUpdater.cleanGuildBuilds`), keeps the last list in `cfg.zealGuildBuilds`, and Settings draws
 one row per offered build (source `g:<id>`; a saved `test` / `wolfpack` reads as `g:test` / `g:wolfpack`). A saved
 guild build the list does not (yet) carry makes Check fail with a message; it never falls back to official. `hidden`
-keeps a build resolvable without offering it. No editor yet: the list is set in the database. Tests:
+keeps a build resolvable without offering it. Officers edit the list on https://wolfpack.quest/admin/overlays#zeal-builds
+(web 2.2.48: `ZealBuildsEditor.tsx`, server action `saveZealBuilds` upserting only `zeal_builds`, validator
+`web/app/admin/overlays/zealBuilds.ts` `cleanZealBuilds`, which rejects a bad entry instead of dropping it); members keep
+their own extra builds in Mimic's Settings → Zeal → watch list. Tests: `test/zeal-builds-admin.test.js`,
 `test/zeal-builds-tuning.test.js`, `test/zeal-source.test.js`.
 
 **Tag pictures on disk (in-game folder `uifiles\zeal\tagicons\`):**
