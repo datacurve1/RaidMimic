@@ -3728,9 +3728,13 @@
   }
   // Heading up: the turn of the picture follows YOUR drawn heading (the glide the tracks already give it, then a short chase of
   // its own, rotStep). North up leaves it at 0 and costs nothing. No heading yet (or no you) keeps the last turn.
+  // The effective Map-up while drawing: your saved choice, except blind forces heading up (the guild lead, 2026-12-02: "when
+  // in blind mode the minimap should also go to heading versus north"). Blind is first-person navigation, so the minimap and
+  // the map inset line up with the radar; the saved orient (and the North up button it drives) comes back when blind ends.
+  function effOrient() { return S.blind ? 'heading' : S.cfg.orient; }
   function updateRot(rt) {
     var v = S.view;
-    if (S.cfg.orient !== 'heading') { v.rot = 0; S.rotHead = null; S.rotAt = 0; return; }
+    if (effOrient() !== 'heading') { v.rot = 0; S.rotHead = null; S.rotAt = 0; return; }
     var me = S.p && S.p.self ? drawn('self', S.p.self, rt) : null;
     S.rotHead = rotStep(S.rotHead == null ? null : S.rotHead, me ? me.heading : null, S.rotAt ? rt - S.rotAt : null);
     S.rotAt = rt;
@@ -3739,7 +3743,7 @@
   }
   // The picture is still turning toward your heading: the frame loop keeps painting until it arrives.
   function rotSettling(now) {
-    if (S.cfg.orient !== 'heading' || S.rotHead == null || !S.p || !S.p.self) return false;
+    if (effOrient() !== 'heading' || S.rotHead == null || !S.p || !S.p.self) return false;
     var me = drawn('self', S.p.self, now);
     return me.heading != null && Math.abs(headingGap(S.rotHead, me.heading)) >= ROT_EPS;
   }
