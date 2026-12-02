@@ -1,4 +1,11 @@
+<img src="apps/mimic/assets/icon-256.png" alt="Raid Mimic" width="120">
+
 # Raid Mimic
+
+[![release](https://img.shields.io/github/v/release/davehess/raidmimic?label=release)](https://github.com/davehess/raidmimic/releases/latest)
+[![tests](https://img.shields.io/github/actions/workflow/status/davehess/raidmimic/test.yml?branch=main&label=tests)](https://github.com/davehess/raidmimic/actions/workflows/test.yml)
+[![license](https://img.shields.io/github/license/davehess/raidmimic)](https://github.com/davehess/raidmimic/blob/main/LICENSE)
+[![site](https://img.shields.io/badge/site-raidmimic.com-8A2BE2)](https://raidmimic.com)
 
 **Raid Mimic** is a raid toolkit for EverQuest guilds on Project Quarm. It has three parts that work together:
 
