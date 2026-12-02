@@ -173,10 +173,6 @@ Parser watches every recently-active EQ log file simultaneously (no need to pick
 
 After first run the repo copy is no longer needed. Everything (`Parser.bat`, `start-logsync.ps1`, `wolfpack-logsync\index.js`, `logsync.config.json`) lives inside your EQ directory. Shortcuts and the scheduled task point there directly.
 
-**Subsequent runs:**
-
-![Parser.bat normal run](docs/screenshot-logsync-run.png)
-
 **What gets watched:** any `eqlog_*_pq.proj.txt` modified in the last 30 days. Characters active in the last hour show in green with `*`. Idle log files sit at zero cost until that character logs in.
 
 **Privacy:** all filtering is local. Officer chat, tells, group chat, and custom channels are dropped before any upload; they never leave your machine. Guild chat (`/gu`) and raid chat (`/rs`) are forwarded to read-only Discord channels (`#in-game-guild-chat`, `#in-game-raid-chat`). Only combat events from detected boss encounters are uploaded to the parse endpoint.
