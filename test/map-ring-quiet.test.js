@@ -56,7 +56,7 @@ describe('ringQuiet: which rings are quiet', () => {
     expect(H.ringQuiet(look0, { npcs: [{}] }, {}, { name: 'x' }, 'window').idle).toBe(null);
   });
   it('carries target/hover through and the Up choice', () => {
-    expect(H.ringQuiet({ target: true, hover: true }, { npcs: [{}] }, null, null, null)).toEqual({ target: true, hover: true, up: 'fill', idle: null });
+    expect(H.ringQuiet({ target: true, hover: true }, { npcs: [{}] }, null, null, null)).toMatchObject({ target: true, hover: true, up: 'fill', idle: null, idleKind: null });
   });
 });
 

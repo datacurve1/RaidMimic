@@ -37,16 +37,21 @@
   #cfg details.gsub > summary{cursor:pointer;padding:3px 0;color:var(--wp-dim);user-select:none}
   #cfg details.gsub > summary:focus-visible{outline:1px solid var(--wp-blue);outline-offset:1px}
   #cfg .row{display:flex;align-items:center;gap:6px;padding:1.5px 0}
-  #cfg .row .bl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #cfg .row .bl{flex:1 1 0;min-width:5.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #cfg .row select{min-width:0;max-width:58%;text-overflow:ellipsis}
+  #cfg .row.sub{padding-left:14px}
+  #cfg .row.sub .val{min-width:32px}
+  #cfg .row.sub .bl{flex:none;min-width:0;width:3.5em}
+  #cfg .row.sub input[type=range]{flex:1 1 0;width:auto;min-width:0}
   #cfg label.row{cursor:pointer}
   #cfg input[type=checkbox]{margin:0;accent-color:var(--wp-blue);cursor:pointer}
-  #cfg input[type=range]{width:86px;margin:0;accent-color:var(--wp-blue);cursor:ew-resize}
+  #cfg input[type=range]{width:64px;margin:0;accent-color:var(--wp-blue);cursor:ew-resize}
   #cfg input[type=color]{width:26px;height:16px;padding:0;border:1px solid rgba(110,118,129,0.6);border-radius:3px;background:none;cursor:pointer}
   #cfg select,#cfg button{background:rgba(var(--wp-panel-rgb),.9);color:var(--wp-text);border:1px solid rgba(110,118,129,0.5);border-radius:4px;font:inherit;font-size:10px;padding:1px 6px;cursor:pointer}
   #cfg button:hover,#cfg select:hover{border-color:var(--wp-blue);color:#fff}
   #cfg .rs{flex:none;width:20px;padding:0;line-height:15px;color:#8b949e}
   #cfg .gl{width:20px;text-align:center;flex:none}
-  #cfg .val{flex:none;min-width:58px;text-align:right;color:#8b949e}
+  #cfg .val{flex:none;min-width:38px;text-align:right;color:#8b949e}
   #cfg .foot{margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--wp-dim);font-size:9.5px}
   #stage{position:absolute;inset:0}
   #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -361,7 +366,7 @@
         <button class="tb" id="modeBtn" type="button" title="Full screen: the Map covers EverQuest's window and you click straight through it to the game. Window: the Map is a window you place, as before. The same switch as ⚙ → Mode and the tray.">▣ Full</button>
         <button class="tb on" id="dotsBtn" type="button" title="Spawn points: show or hide the spawn dots (the same switch as ⚙ → Spawn points).">•</button>
         <button class="tb" id="aggroBtn" type="button" title="Aggro rings: how close you can get to each spawn before it aggros (its aggro radius). Red: KOS to you (from its faction, your race, class and deity, your con, or an illusion it does not see through). Yellow: not KOS to you, but KOS to some players. Green: KOS to nobody. Dashed: how far it comes to help a friend (social aggro). Your target carries its own rings. Points on a running respawn timer have no ring.">◯</button>
-        <button class="tb" id="cfgBtn" type="button" title="Map settings: what is drawn, the height ranges, the ability icons, colours and the background">⚙</button>
+        <button class="tb" id="cfgBtn" type="button" title="Map settings: what is drawn, the height ranges, the ability icons, colors and the background">⚙</button>
       </div>
       <button class="tb" id="sideBtn" type="button" title="Slide the respawn timers list in or out. Slid in, the map takes the whole width.">Timers ▸</button>
       <div id="card"></div>
@@ -404,13 +409,14 @@
         <div class="chead"><b>Map settings</b><span class="sp"></span><button id="cfgClose" type="button" title="Close">✕</button></div>
         <!-- Opacity first (the guild lead, 2026-10-13: "Own strength should say opacity in the options and should be right at the top"). -->
         <label class="row" title="How see-through the map's background is. Off: it follows Mimic's own background slider (setup bar)."><input type="checkbox" id="cfgBgOwn"><span class="bl">Opacity</span><input type="range" id="cfgBgA" min="0" max="1" step="0.05"></label>
-        <label class="row" title="How bold the map's lines, rings and dots are. Normal is the thin look; Strong and Max thicken walls and routes, give them a dark edge, and make rings and dots stronger so they read over the game."><span class="bl">Line strength</span><input type="range" id="cfgInk" min="1" max="3" step="0.25"><span class="val" id="cfgInkVal"></span></label>
+        <label class="row" title="How bold the map's lines, rings and dots are. Normal is the thin look; Strong and Max thicken walls and routes, give them a dark edge, and make rings and dots stronger so they read over the game."><span class="bl">Lines</span><input type="range" id="cfgInk" min="1" max="3" step="0.25"><span class="val" id="cfgInkVal"></span></label>
         <label class="row" title="Window: the Map is a window you place, as before. Full screen: it covers EverQuest's window and you click straight through it to the game; the same switch as the toolbar's ▣ and the tray."><span class="bl">Mode</span><select id="cfgMode"><option value="window">Window</option><option value="full">Full screen</option></select></label>
         <div class="grp">Heights</div>
-        <label class="row" title="Walls this far above or below you stay bright; the rest fade. Height is in game units: you are about 6 tall, one floor is roughly 30 to 60, so ±100 is about your floor and the ones next to it."><span class="bl" id="levelsVal">Levels</span><input id="levels" type="range" min="0" max="7" step="1"></label>
-        <label class="row" title="Spawn points this far above or below you are shown; the rest are hidden. Same height units as Levels: ±25 is about your own floor, ±100 a floor or two either way."><span class="bl" id="spawnVal">Spawn height</span><input id="spawnLevels" type="range" min="0" max="7" step="1"></label>
+        <label class="row" title="Walls, spawn points and their rings this far above or below you stay bright; the rest fade or hide (see Outside the band). Height is in game units: you are about 6 tall, one floor is roughly 30 to 60, so ±100 is about your floor and the ones next to it."><span class="bl" id="levelsVal">Levels</span><input id="levels" type="range" min="0" max="7" step="1"></label>
+        <label class="row" title="Spawn points this far above or below you are not drawn at all, whatever Outside the band says (your target's own spot always shows). Same height units as Levels: ±25 is about your own floor, ±100 a floor or two either way."><span class="bl" id="spawnVal">Spawn height</span><input id="spawnLevels" type="range" min="0" max="7" step="1"></label>
+        <label class="row" title="What happens to walls, spawn points, their rings and their names outside the Levels band. Fade: drawn dim. Hide: not drawn at all. Your target's own spawn point always shows. Spawn height always hides."><span class="bl">Outside the band</span><select id="cfgHeightOutside"><option value="fade">Fade</option><option value="hide">Hide</option></select></label>
         <div class="grp">Blind</div>
-        <label class="row" title="What the Map shows while you are blind (or testing it). The radar is off until you pick it: Map only is the zoomed Map. With the radar on, the Map window grows to cover EverQuest's window while you are blind (clicks pass through to the game) and goes back after."><span class="bl">Blind view</span><select id="cfgBlindView"><option value="map">Map only (radar off)</option><option value="inset">Radar + mini map</option><option value="split">Map + radar</option><option value="radar">Radar</option></select></label>
+        <label class="row" title="What the Map shows while you are blind (or testing it). The radar is off until you pick it: Map only is the zoomed Map. With the radar on, the Map window grows to cover EverQuest's window while you are blind (clicks pass through to the game) and goes back after."><span class="bl">View</span><select id="cfgBlindView"><option value="map">Map only (radar off)</option><option value="inset">Radar + mini map</option><option value="split">Map + radar</option><option value="radar">Radar</option></select></label>
         <label class="row" title="How big the Map is while you are blind. Auto: if you use the Map (it is switched on in your settings), it stays the size it is now (Full stays Full, Window stays its window, Mini stays mini); if blind is the only thing showing it, it covers EverQuest. Cover EverQuest: always covers the game. Window: keeps its window. Mini: becomes the mini map, and goes back after. Full mode is never changed."><span class="bl">Map size</span><select id="cfgBlindSize"><option value="auto">Auto</option><option value="full">Cover EverQuest</option><option value="window">Window</option><option value="mini">Mini map</option></select></label>
         <label class="row" title="What the radar draws as walls. Zone mesh: the server's own 3D shape of the zone (walls, floors, ceilings, stairs, furniture), downloaded once per zone. Map lines: your map's lines stood up as walls; a line the mapmaker drew for a hill or a path shows as a wall too."><span class="bl">Radar walls</span><select id="cfgRadarWalls"><option value="mesh">Zone mesh</option><option value="lines">Map lines</option></select></label>
         <label class="row" title="How the zone mesh is drawn. Lines: its edges only. Surfaces: floors and walls filled and shaded, fading into the dark with distance. Both: surfaces with the lines over them. Only applies with Radar walls set to Zone mesh."><span class="bl">Mesh look</span><select id="cfgRadarLook"><option value="lines">Lines</option><option value="surfaces">Surfaces</option><option value="both">Both</option></select></label>
@@ -425,23 +431,26 @@
         <div class="row"><button type="button" id="blindTestBtn" title="Blind your character without a spell, for the test length above: everything a real blind opens opens, so you can see it. Click again to end it.">Test blind (30 s)</button></div>
         <div class="grp">Rings</div>
         <label class="row" title="The aggro ring of a spawn that can be fought. Filled: a tinted disc with an outline. Outline: the line only, so the map shows through. Off: none. The ◯ toolbar button still switches all rings on and off."><span class="bl">Up</span><select id="cfgRingUp"><option value="fill">Filled</option><option value="outline">Outline</option><option value="off">Off</option></select></label>
-        <label class="row" title="The ring of a spawn you cannot target (event helpers and scripted mobs, like the ones round the island in the Plane of Air). Outline: the line at normal strength, no fill. Faint: a thin faint line, no fill. Off: none."><span class="bl">Untargetable</span><select id="cfgRingUntarget"><option value="outline">Outline</option><option value="faint">Faint</option><option value="off">Off</option></select></label>
-        <label class="row" title="The ring of a spawn on its respawn window with nothing seen up there yet. Outline: the line at normal strength, no fill. Faint: a thin faint line, no fill. Off: none. A spawn still on its &quot;not yet&quot; timer draws no ring at all."><span class="bl">Not up</span><select id="cfgRingNotUp"><option value="outline">Outline</option><option value="faint">Faint</option><option value="off">Off</option></select></label>
+        <label class="row sub" title="How strong the tinted disc of an Up ring is, when Up is Filled."><span class="bl">Fill</span><input type="range" id="cfgRingUpA" min="0" max="100" step="5"><span class="val" id="cfgRingUpAVal"></span></label>
+        <label class="row" title="The ring of a spawn you cannot target (event helpers and scripted mobs, like the ones round the island in the Plane of Air). Filled: a tinted disc. Outline: the line at normal strength, no fill. Faint: a thin faint line, no fill. Off: none. Its color is under Colors."><span class="bl">Untargetable</span><select id="cfgRingUntarget"><option value="fill">Filled</option><option value="outline">Outline</option><option value="faint">Faint</option><option value="off">Off</option></select></label>
+        <label class="row sub" title="How strong the disc is when Filled; with Faint, how strong the thin line is."><span class="bl">Fill</span><input type="range" id="cfgRingUntargetA" min="0" max="100" step="5"><span class="val" id="cfgRingUntargetAVal"></span></label>
+        <label class="row" title="The ring of a spawn on its respawn window with nothing seen up there yet, and of a script-spawned point (event mobs) until one is seen up. Filled: a tinted disc. Outline: the line at normal strength, no fill. Faint: a thin faint line, no fill. Off: none. A spawn still on its &quot;not yet&quot; timer draws no ring at all."><span class="bl">Not up</span><select id="cfgRingNotUp"><option value="fill">Filled</option><option value="outline">Outline</option><option value="faint">Faint</option><option value="off">Off</option></select></label>
+        <label class="row sub" title="How strong the disc is when Filled; with Faint, how strong the thin line is."><span class="bl">Fill</span><input type="range" id="cfgRingNotUpA" min="0" max="100" step="5"><span class="val" id="cfgRingNotUpAVal"></span></label>
         <div class="grp">Show</div>
-        <label class="row" title="Which way each raider faces. Arrow: a small arrowhead in their class colour, the point is the way they look. Slice: a pizza slice of a circle opening the way they look. Off: plain dots. Yours is the same, a little bigger, with a white rim."><span class="bl">Facing</span><select id="cfgFacing"><option value="arrow">Arrow</option><option value="slice">Slice</option><option value="off">Off</option></select></label>
+        <label class="row" title="Which way each raider faces. Arrow: a small arrowhead in their class color, the point is the way they look. Slice: a pizza slice of a circle opening the way they look. Off: plain dots. Yours is the same, a little bigger, with a white rim."><span class="bl">Facing</span><select id="cfgFacing"><option value="arrow">Arrow</option><option value="slice">Slice</option><option value="off">Off</option></select></label>
         <label class="row" title="North: north is at the top. Your heading: the map turns so the way you face is the top, with you in the middle. Text never turns. The same switch as the toolbar's North up / Heading up."><span class="bl">Map up</span><select id="cfgOrient"><option value="north">North</option><option value="heading">Your heading</option></select></label>
         <label class="row" title="Where north is, always on the map. Rose: a small compass in a corner, its red needle points north, with N E S W round it. Edges: N E S W at the edges of the map. Both: the two."><span class="bl">Compass</span><select id="cfgCompass"><option value="rose">Rose</option><option value="edges">Edges</option><option value="both">Both</option></select></label>
         <div id="cfgShow"></div>
         <div class="grp">Ability icons on spawn points</div>
         <div id="cfgGlyphs"></div>
-        <div class="grp">Colours</div>
-        <div class="row"><span class="bl">Scheme</span><select id="cfgScheme"><option value="default">Default</option><option value="contrast">High contrast</option><option value="cb">Colour-blind safe</option><option value="custom">Custom</option></select></div>
-        <label class="row" title="Brewall layers: your floor in the wall colour, the floors above and below you in Brewall's layer colours (orange, green, cyan up; pink, purple down), as eqmaps.info's mapping standard draws them. A Brewall map file keeps its own colours. Map's own: each line keeps the colour its map file gives it. One colour: every wall line in the colour below."><span class="bl">Wall colours</span><select id="cfgWallMode"><option value="layers">Brewall layers</option><option value="map">Map's own</option><option value="one">One colour</option></select></label>
-        <label class="row" title="Which planned route the Planned route layer draws in the Planes of Power elemental planes. Full boss clear: every boss in order. Minimal path: the shortest way through."><span class="bl">Planned route path</span><select id="cfgPlanMode"><option value="full">Full boss clear</option><option value="min">Minimal path</option></select></label>
-        <label class="row" title="Highlights the named mobs you have targeted in this zone (the list is under Targeted named in the side panel). Their spawn points: a ring and the mob's name at every spot that can hold one, even with Spawn points off. The mobs: the mob itself where a position is known (your target, or one seen in the last minute), else a hollow ring at its spawn points. Every other spawn dot dims."><span class="bl">Targeted named mobs</span><select id="cfgHunt"><option value="off">Off</option><option value="spawns">Highlight their spawn points</option><option value="mobs">Highlight the mobs</option></select></label>
+        <div class="grp">Colors</div>
+        <div class="row"><span class="bl">Scheme</span><select id="cfgScheme"><option value="default">Default</option><option value="contrast">High contrast</option><option value="cb">Color-blind safe</option><option value="custom">Custom</option></select></div>
+        <label class="row" title="Brewall layers: your floor in the wall color, the floors above and below you in Brewall's layer colors (orange, green, cyan up; pink, purple down), as eqmaps.info's mapping standard draws them. A Brewall map file keeps its own colors. Map's own: each line keeps the color its map file gives it. One color: every wall line in the color below."><span class="bl">Walls</span><select id="cfgWallMode"><option value="layers">Brewall layers</option><option value="map">Map's own</option><option value="one">One color</option></select></label>
+        <label class="row" title="Which planned route the Planned route layer draws in the Planes of Power elemental planes. Off: none drawn. Full clear: every boss in order. Minimal: the shortest way through."><span class="bl">Route plan</span><select id="cfgPlanMode"><option value="off">Off</option><option value="full">Full clear</option><option value="min">Minimal</option></select></label>
+        <label class="row" title="Highlights the named mobs you have targeted in this zone (the list is under Targeted named in the side panel). Spawn points: a ring and the mob's name at every spot that can hold one, even with Spawn points off. The mobs: the mob itself where a position is known (your target, or one seen in the last minute), else a hollow ring at its spawn points. Every other spawn dot dims."><span class="bl">Named mobs</span><select id="cfgHunt"><option value="off">Off</option><option value="spawns">Spawn points</option><option value="mobs">The mobs</option></select></label>
         <div id="cfgCols"></div>
         <div class="grp">Background</div>
-        <div class="row"><span class="bl">Colour</span><input type="color" id="cfgBg"><button class="rs" type="button" id="cfgBgRs" title="Back to the scheme's colour">↺</button></div>
+        <div class="row"><span class="bl">Color</span><input type="color" id="cfgBg"><button class="rs" type="button" id="cfgBgRs" title="Back to the scheme's color">↺</button></div>
         <div class="grp">Text</div>
         <label class="row"><span class="bl">Label size</span><input type="range" id="cfgText" min="0.7" max="1.8" step="0.1"><span class="val" id="cfgTextVal"></span></label>
         <label class="row" title="How much of your target's walked path stays drawn, by time; the older part fades out. Off hides it. A kited mob's path piles up fast: shorten this. Your kite coach's ghost ring (the lap before) follows it too."><span class="bl">Tail</span><input type="range" id="cfgTail" min="0" max="7" step="1"><span class="val" id="cfgTailVal"></span></label>
@@ -1174,6 +1183,11 @@
     if (!range || z == null || selfZ == null) return true;
     return Math.abs(Number(z) - Number(selfZ)) <= range;
   }
+  // ⚙ → Heights → Outside the band (the guild lead, 2026-12-02: "the spawn height and levels are misleading, as this still shows the
+  // levels lower just faded"): what a thing outside the Levels band gets. 1 = inside; outside it is 0.4 (Fade) or 0 (Hide: not drawn).
+  function heightKeep(z, selfZ, range, mode) {
+    return inLevelRange(z, selfZ, range) ? 1 : mode === 'hide' ? 0 : 0.4;
+  }
   // Fit zone -> Fit group -> Fit raid (one button, click advances). A mode with nobody to fit falls back to the next
   // sensible one and says so. Raid is you + your group + the raid; group is you + your group.
   var FIT_MODES = ['zone', 'group', 'raid'];
@@ -1824,7 +1838,7 @@
     ['aeRampage', 'AE rampage ring (target)'], ['rampage', 'Rampage ring (target)'],
     ['ghosts', 'Remembered mobs (last seen, estimated)'], ['you', 'You'], ['target', 'Target ring'], ['targetLine', 'Line to target'], ['distance', 'Distance to target'],
     ['targetName', 'Target name'], ['tot', 'Target\'s target (assist bar)'],
-    ['pinLine', 'Target → its spawn point'], ['trail', 'Target\'s walked path'], ['conNames', 'Mob names in con colour'], ['group', 'Group'], ['groupNames', 'Group names'], ['raid', 'Raid'], ['raidNames', 'Raid names'],
+    ['pinLine', 'Target → its spawn point'], ['trail', 'Target\'s walked path'], ['conNames', 'Mob names in con color'], ['group', 'Group'], ['groupNames', 'Group names'], ['raid', 'Raid'], ['raidNames', 'Raid names'],
     ['focus', 'Raid focus target (MA / most targeted)'], ['corpses', 'Guild corpses (☠)'], ['raidRoute', 'Saved raid route (gold line, numbered stops)'],
     ['kite', 'Kite coach (your circling: lap, drift)'], ['kiteLoops', 'Guild kite loops'],
     ['traps', 'Traps (△ spots and trap-table traps)'],
@@ -1836,31 +1850,33 @@
     ['☮', 'Cannot be lulled'], ['⚔', 'Rampage'], ['💢', 'Enrage'], ['≋', 'Flurry'], ['⇅', 'Reverse slow'],
   ];
   var CFG_COLS = [
-    ['wall', 'Walls (one colour)'], ['oursWall', 'Walls (built-in)'], ['route', 'Walker routes'], ['routeTarget', 'Targeted walker route'],
+    ['wall', 'Walls (one color)'], ['oursWall', 'Walls (built-in)'], ['route', 'Walker routes'], ['routeTarget', 'Targeted walker route'],
     ['dot', 'Spawn point'], ['named', 'Named spawn'], ['raidTarget', 'Raid target'], ['up', 'Up / seen'],
     ['ringWait', 'Timer: not yet'], ['ringWindow', 'Timer: window open'], ['ringUp', 'Timer: up'], ['candidate', '"?" ring'], ['aggro', 'Aggro: KOS to you / unknown'],
     ['aggroSafe', 'Aggro: not to you'], ['aggroNone', 'Aggro: nobody'], ['aeRamp', 'AE rampage ring'], ['ramp', 'Rampage ring'],
     ['glyph', 'Ability icons'], ['pather', 'Walker mark'], ['bossLabel', 'Boss name'], ['raidLabel', 'Raid target name'],
     ['upLabel', 'Known mob name'], ['room', 'Room names'], ['you', 'You'], ['target', 'Target'], ['tot', 'Target\'s target'], ['pinLine', 'Target → spawn line'],
-    ['group', 'Group'], ['raid', 'Raid'], ['corpse', 'Corpses'], ['raidRoute', 'Saved raid route'], ['trap', 'Traps (types without their own colour)'],
+    ['group', 'Group'], ['raid', 'Raid'], ['corpse', 'Corpses'], ['raidRoute', 'Saved raid route'], ['trap', 'Traps (types without their own color)'],
+    ['ringUntarget', 'Untargetable rings'],
   ];
   var MAP_SCHEMES = {
     default: { wall: '#c8d6ea', oursWall: '#d6e6ff', route: '#39c5cf', routeTarget: '#7ee787', dot: '#c9d1d9', named: '#f2cc60',
       raidTarget: '#ff7b72', up: '#56d364', ringWait: '#f85149', ringWindow: '#f0b429', ringUp: '#56d364', candidate: '#d2a8ff', aggro: '#e5534b', aggroSafe: '#e3b341', aggroNone: '#56d364', aeRamp: '#ff5c5c', ramp: '#ff79c6',
       glyph: '#e6edf3', pather: '#9ecbff', bossLabel: '#f2cc60', raidLabel: '#ffa198', upLabel: '#7ee787', room: '#c9d9ee',
-      you: '#58a6ff', target: '#f0883e', tot: '#f778ba', pinLine: '#7ee787', group: '#56d364', raid: '#a371f7', corpse: '#9aa4b2', raidRoute: '#e8b923', trap: '#e8a04a', bg: '#131a26' },
+      you: '#58a6ff', target: '#f0883e', tot: '#f778ba', pinLine: '#7ee787', group: '#56d364', raid: '#a371f7', corpse: '#9aa4b2', raidRoute: '#e8b923', trap: '#e8a04a', ringUntarget: '#8fa3bf', bg: '#131a26' },
     contrast: { wall: '#ffffff', oursWall: '#ffffff', route: '#00e5ff', routeTarget: '#00ff66', dot: '#ffffff', named: '#ffd700',
       raidTarget: '#ff3b30', up: '#00ff66', ringWait: '#ff3b30', ringWindow: '#ffcc00', ringUp: '#00ff66', candidate: '#e040fb', aggro: '#ff3b30', aggroSafe: '#ffcc00', aggroNone: '#00ff66', aeRamp: '#ff3b30', ramp: '#ff80ab',
       glyph: '#ffffff', pather: '#00e5ff', bossLabel: '#ffd700', raidLabel: '#ff6b6b', upLabel: '#00ff66', room: '#ffffff',
-      you: '#00b0ff', target: '#ff9100', tot: '#ff4fd8', pinLine: '#00ff66', group: '#00ff66', raid: '#e040fb', corpse: '#c9d1d9', raidRoute: '#ffd700', trap: '#ffb000', bg: '#000000' },
+      you: '#00b0ff', target: '#ff9100', tot: '#ff4fd8', pinLine: '#00ff66', group: '#00ff66', raid: '#e040fb', corpse: '#c9d1d9', raidRoute: '#ffd700', trap: '#ffb000', ringUntarget: '#9ad0ff', bg: '#000000' },
     // Okabe–Ito: no red/green pair carries a meaning (up is sky blue, "not yet" vermillion, the window yellow).
     cb: { wall: '#d9d9d9', oursWall: '#e0e0e0', route: '#56b4e9', routeTarget: '#f0e442', dot: '#d9d9d9', named: '#e69f00',
       raidTarget: '#d55e00', up: '#56b4e9', ringWait: '#d55e00', ringWindow: '#f0e442', ringUp: '#56b4e9', candidate: '#cc79a7', aggro: '#d55e00', aggroSafe: '#f0e442', aggroNone: '#56b4e9', aeRamp: '#d55e00', ramp: '#f0e442',
       glyph: '#ffffff', pather: '#56b4e9', bossLabel: '#e69f00', raidLabel: '#d55e00', upLabel: '#56b4e9', room: '#d9d9d9',
-      you: '#009e73', target: '#e69f00', tot: '#cc79a7', pinLine: '#f0e442', group: '#009e73', raid: '#cc79a7', corpse: '#999999', raidRoute: '#e69f00', trap: '#e69f00', bg: '#14171c' },
+      you: '#009e73', target: '#e69f00', tot: '#cc79a7', pinLine: '#f0e442', group: '#009e73', raid: '#cc79a7', corpse: '#999999', raidRoute: '#e69f00', trap: '#e69f00', ringUntarget: '#999999', bg: '#14171c' },
   };
   var HEX_RE = /^#[0-9a-f]{6}$/i;
-  var RING_UP_MODES = ['fill', 'outline', 'off'], RING_IDLE_MODES = ['outline', 'faint', 'off'];
+  var RING_UP_MODES = ['fill', 'outline', 'off'], RING_IDLE_MODES = ['fill', 'outline', 'faint', 'off'];
+  var RING_IDLE_ALPHA = 0.15;   // the Fill strength a quiet ring starts with; Up's (null) follows Line strength
   function mapCfgDefaults() {
     var show = {}, col = {}, k;
     for (var i = 0; i < CFG_SHOW.length; i++) show[CFG_SHOW[i][0]] = true;
@@ -1871,7 +1887,7 @@
     // so an older save's 'map' (never chosen, it was the old default) moves to 'layers' and a newer one is kept.
     return { show: show, facing: FACING_DEFAULT, glyphsOff: {}, col: col, scheme: 'default', wallMode: 'layers', wallV: 2, bgA: null, text: 1, ink: INK_DEFAULT, avoidEq: null, showClear: false, tail: TAIL_DEFAULT,
       kiteOthers: 'live', kiteFilter: 'all', kiteDrift: false, planMode: null, orient: ORIENT_DEFAULT, compass: COMPASS_DEFAULT, huntMode: 'off',
-      ringUp: 'fill', ringUntarget: 'faint', ringNotUp: 'faint' };
+      ringUp: 'fill', ringUntarget: 'faint', ringNotUp: 'faint', ringUpA: null, ringUntargetA: RING_IDLE_ALPHA, ringNotUpA: RING_IDLE_ALPHA, heightOutside: 'fade' };
   }
   // ⚙ → Line strength (the guild lead, 2026-10-13, over the game with Opacity full and no background: "make the maps
   // and spawns more intense for how defined the lines and whatnot are ... its difficult to see"). One number, 1 to 3:
@@ -1908,13 +1924,17 @@
     if (TAIL_STEPS.indexOf(saved.tail) >= 0) c.tail = saved.tail;   // seconds of target trail drawn; anything off the slider's steps is ignored
     if (saved.kiteOthers === 'live' || saved.kiteOthers === 'all') c.kiteOthers = saved.kiteOthers;
     if (saved.kiteFilter === 'all' || saved.kiteFilter === 'speed' || saved.kiteFilter === 'near') c.kiteFilter = saved.kiteFilter;
-    if (saved.planMode === 'full' || saved.planMode === 'min') c.planMode = saved.planMode;   // null (unset) follows the JSON's default
+    if (saved.planMode === 'full' || saved.planMode === 'min' || saved.planMode === 'off') c.planMode = saved.planMode;   // null (unset) follows the JSON's default
     if (saved.kiteDrift === true) c.kiteDrift = true;   // false (unset) = no forecast
     c.huntMode = huntMode(saved.huntMode);   // Targeted named mobs: off | spawns | mobs (anything else is off)
     c.orient = orientFrom(saved); c.compass = compassFrom(saved);   // north up and the rose, unless a save says otherwise
     if (RING_UP_MODES.indexOf(saved.ringUp) >= 0) c.ringUp = saved.ringUp;       // rings of spawns that are up: fill | outline | off
     if (RING_IDLE_MODES.indexOf(saved.ringUntarget) >= 0) c.ringUntarget = saved.ringUntarget;   // untargetable: outline | faint | off
     if (RING_IDLE_MODES.indexOf(saved.ringNotUp) >= 0) c.ringNotUp = saved.ringNotUp;            // respawn window, nothing seen up: same
+    ['ringUpA', 'ringUntargetA', 'ringNotUpA'].forEach(function (key) {   // ring Fill strength, 0-1; anything else keeps the default
+      if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) c[key] = Math.round(saved[key] * 100) / 100;
+    });
+    if (saved.heightOutside === 'hide') c.heightOutside = 'hide';   // outside the Levels band: fade (default) | hide
     if (saved.showClear === true) c.showClear = true;   // outlines always on; off shows them only while ⚙ is open or editing
     return c;
   }
@@ -3936,7 +3956,7 @@
   var PLAN_DATA = null;
   function planModeOf(data, cfg) {
     var m = cfg && cfg.planMode;
-    return m === 'full' || m === 'min' ? m : (data && data.default === 'min' ? 'min' : 'full');
+    return m === 'full' || m === 'min' || m === 'off' ? m : (data && data.default === 'min' ? 'min' : 'full');
   }
   function prepPlan(data, zone, mode) {
     var z = data && data.zones && zone ? data.zones[zone] : null, r = z ? z[mode] : null, i, pts = [], stops = [];
@@ -4049,11 +4069,18 @@
   // ⚙ → Rings. A point's ring is QUIET when the mob up there is untargetable (bodytype 11 / 60: `untarget` on the zone-spawns
   // row; the mob that can spawn when none is seen) or the point is in its respawn window with nothing seen up. The look gains
   // `up` (fill | outline | off, for the normal ones) and `idle` (outline | faint | off, for the quiet ones; null = normal).
+  // A script-spawned point (`event: true`) is not up by default: with no mob seen on it, it follows Not up (the guild lead,
+  // 2026-12-02), timer or not. The look also carries which kind of quiet it is (`idleKind`), its Fill strength (`alpha`; null
+  // = the default) and, for an untargetable one, its own color (⚙ → Colors).
   function ringQuiet(look, p, un, up, tstate) {
-    var npcs = (p && p.npcs) || [], untar = un ? !!un.untarget : npcs.length > 0, i;
+    var npcs = (p && p.npcs) || [], untar = un ? !!un.untarget : npcs.length > 0, i, C = S.cfg;
     if (!un) for (i = 0; i < npcs.length; i++) if (!(npcs[i] && npcs[i].untarget)) { untar = false; break; }
-    return { target: look.target, hover: look.hover, up: S.cfg.ringUp,
-      idle: untar ? S.cfg.ringUntarget : !up && tstate === 'window' ? S.cfg.ringNotUp : null };
+    var notUp = !up && (tstate === 'window' || !!(p && p.event === true));
+    var kind = untar ? 'untarget' : notUp ? 'notup' : null;
+    return { target: look.target, hover: look.hover, up: C.ringUp,
+      idle: kind === 'untarget' ? C.ringUntarget : kind === 'notup' ? C.ringNotUp : null, idleKind: kind,
+      alpha: kind === 'untarget' ? C.ringUntargetA : kind === 'notup' ? C.ringNotUpA : C.ringUpA,
+      color: kind === 'untarget' && C.col ? C.col.ringUntarget : null };
   }
   function ringLook(pid, hoverPid, tgtPid) {
     pid = pid == null ? null : String(pid);
@@ -4071,13 +4098,16 @@
   // same band; a mez adds "zzz". All three end on their own `until`, back to the normal ring (ringState).
   function aggroRing(x, y, ar, as, kind, cc, now, look) {
     var c = S.cfg.col[AGGRO_COL[kind]] || S.cfg.col.aggro, sc = S.view.scale, I = inkStyle(S.cfg.ink);
+    var idle = look && look.idle, upMode = look && look.up;
+    if (idle && look.color) c = look.color;         // an untargetable ring has its own color (⚙ → Colors), not the danger one
     if (look && look.target) c = AGGRO_TARGET_COL;   // FB-130: your target's ring stands out in purple
     var hot = !!(look && look.hover);                 // FB-130: the ring of the dot under the cursor
+    if (look && look.alpha != null) I = { ringFill: look.alpha, ringLine: I.ringLine, ringW: I.ringW };   // ⚙ → Rings → Fill: this type's own strength
     if (hot) I = { ringFill: Math.min(0.4, I.ringFill * 2), ringLine: 1, ringW: I.ringW * 2 };
     // look.idle (ringQuiet): an untargetable or not-up spawn's ring, per ⚙ → Rings. look.up is the filled / outline / off choice for the rest.
-    var idle = look && look.idle, upMode = look && look.up;
     if (idle === 'off' || (!idle && upMode === 'off')) return;
-    var fillA = idle || upMode === 'outline' ? 0 : I.ringFill, lineA = idle === 'faint' ? Math.min(0.3, I.ringLine) : I.ringLine;
+    var fills = idle ? idle === 'fill' : upMode !== 'outline';
+    var fillA = fills ? I.ringFill : 0, lineA = idle === 'faint' ? Math.min(0.3, I.ringLine, look.alpha != null ? look.alpha * 2 : 1) : I.ringLine;
     if (idle) as = 0;   // no dashed social ring on a quiet one
     var rs = ringState(cc, now), calm = rs && rs.calm, pacified = !!calm && calm.kind === 'pacify', rr = calmRadius(ar, calm);
     ctx.lineWidth = I.ringW;
@@ -4276,6 +4306,7 @@
     var placed = pickLabels(items);
     for (var j = 0; j < placed.length; j++) {
       var c2 = placed[j].c, near = inLevelRange(c2.z, sz, range);
+      if (!near && !c2.tgt && S.cfg.heightOutside === 'hide') continue;   // Outside the band: Hide drops a name off the band (your target's stays)
       ctx.globalAlpha = c2.tier < 2 ? (near ? 1 : 0.4) : (near ? 0.95 : 0.3);
       halo(c2.text, c2.x, c2.y, c2.font, c2.col, c2.align);
     }
@@ -4389,6 +4420,7 @@
     var C = S.cfg, SH = C.show, CO = C.col;   // ⚙ Map settings: what is drawn, and in which colours
     var I = inkStyle(C.ink);                  // ⚙ → Line strength
     var oneWall = C.wallMode === 'one';
+    var hideOut = C.heightOutside === 'hide';   // ⚙ → Outside the band: Hide drops what Fade would dim (walls, spawn dots, their rings and names)
     // A wall pass: the dark casing first (over a busy game scene the coloured line alone gets lost), then the line.
     var strokeWall = function (style, width, casing) {
       if (casing > 0) { ctx.strokeStyle = 'rgba(0,0,0,' + casing + ')'; ctx.lineWidth = width + 2; ctx.stroke(); }
@@ -4402,7 +4434,7 @@
       var lvOn = !!range && sz != null;
       for (var lg = 0; lg < S.local.groups.length; lg++) {
         var G = S.local.groups[lg];
-        for (var pass = 0; pass < (lvOn ? 2 : 1); pass++) {   // 0 = bright, 1 = faint; with no level limit everything is bright
+        for (var pass = 0; pass < (lvOn && !hideOut ? 2 : 1); pass++) {   // 0 = bright, 1 = faint (skipped when Outside the band is Hide); with no level limit everything is bright
           var wallStyle = oneWall ? hexA(CO.wall, pass === 0 ? 0.85 : I.faint) : (pass === 0 ? G.bright : G.faded);
           ctx.beginPath();
           for (var li = 0, lj = 0; li < G.xy.length; li += 4, lj++) {
@@ -4420,6 +4452,7 @@
       ctx.lineCap = 'round';
       for (var b = 0; b < S.prep.gen.length; b++) {
         var bright = S.prep.bands.length <= 1 || inLevelRange(S.prep.bands[b], sz, range);
+        if (!bright && hideOut) continue;
         var layerCol = C.wallMode === 'layers' ? brewallLayer(S.prep.bands, b, sz) : null;
         var oursStyle = hexA(layerCol || (oneWall ? CO.wall : CO.oursWall), bright ? 0.95 : Math.max(0.35, I.faint));
         var a = S.prep.gen[b];
@@ -4435,7 +4468,8 @@
     }
     // The saved raid route: above the walls, under every live marker and every spawn dot.
     if (SH.raidRoute) drawRaidRoute(I, CO);
-    if (SH.plannedRoute) drawPlannedRoute(I, CO);
+    var planOn = SH.plannedRoute && planModeOf(PLAN_DATA, C) !== 'off';   // ⚙ → Route plan: Off draws neither the line nor the stops
+    if (planOn) drawPlannedRoute(I, CO);
     // Spawn dots, and first the pather routes (under the dots; every route in range, not only visible points').
     var bossC = [], corpseVis = [];
     var vis = [], flashOn =Math.floor(now / 450) % 2 === 0, anyFlash = false, kiteDots = false, srange = spawnRange();
@@ -4450,6 +4484,7 @@
       if (String(p0.id) !== tgtPid && eventHidden(p0, SH, S.evHidden, S.p && S.p.zone)) continue;   // FB-130: a hidden script-spawned point
       if (hids && hids[String(p0.id)]) { vis.push({ p: p0, x: xy0[0], y: xy0[1] }); continue; }   // Targeted named: a hunted spot shows at any height
       if (!inLevelRange(p0.z, sz, srange) && String(p0.id) !== tgtPid && !(S.pulse && S.pulse.ids[String(p0.id)])) continue;   // outside the Spawns slider: hidden (dot, route and click target), unless it is being pulsed (FB-100)
+      if (!heightKeep(p0.z, sz, range, C.heightOutside) && String(p0.id) !== tgtPid && !(S.pulse && S.pulse.ids[String(p0.id)])) continue;   // outside the Levels band with Outside the band on Hide: the dot, its ring, name and click target go too
       vis.push({ p: p0, x: xy0[0], y: xy0[1] });
     }
     // Spawn points hidden (•) hides the route markers with them, all but your target's own route (the guild lead,
@@ -4481,7 +4516,7 @@
         if (S.seenBy[String(ap.id)] && S.seenBy[String(ap.id)].charmed_by) continue;   // charmed: no ring on its spawn point
         var aup = upOn(ap.id, S.p, S.seenBy), aun = upNpc(ap, aup);
         var acc = aup && S.p ? ccFor(S.p.cc, aup.name, aup.spawn_id, !!(S.p.target && (String(S.p.target.point_id) === String(ap.id) || (aup.spawn_id != null && aup.spawn_id === S.p.target.id)))) : null;
-        ctx.globalAlpha = inLevelRange(ap.z, sz, range) ? 1 : 0.4;
+        ctx.globalAlpha = inLevelRange(ap.z, sz, range) ? 1 : 0.4;   // (Outside the band: Hide already left such a point out of `vis`)
         aggroRing(vis[ai].x, vis[ai].y, aggroRadius(ap, aun), assistRadius(ap, aun), aggroKind(ap, aun, S.p && S.p.cons, S.facs, S.p && S.p.me), acc, now, ringQuiet(ringLook(ap.id, S.hoverPid, tgtPid), ap, aun, aup, at && timerState(at, now)));
       }
       for (var mk in movedBy) {
@@ -4489,7 +4524,9 @@
         if (mb.mv.target) continue;   // your target carries its own rings, at its live position (below)
         var mun = upNpc(mb.p, mb.up), mq = wpt(mb.mv.x, mb.mv.y);
         if (mq[0] < -200 || mq[0] > w + 200 || mq[1] < -200 || mq[1] > h + 200) continue;
-        ctx.globalAlpha = (inLevelRange(mb.p.z, sz, range) ? 1 : 0.4) * movedFade(mb.mv.age);
+        var mhk = heightKeep(mb.p.z, sz, range, C.heightOutside);
+        if (!mhk) continue;
+        ctx.globalAlpha = mhk * movedFade(mb.mv.age);
         aggroRing(mq[0], mq[1], aggroRadius(mb.p, mun), assistRadius(mb.p, mun), aggroKind(mb.p, mun, S.p && S.p.cons, S.facs, S.p && S.p.me), mb.up ? ccFor(S.p && S.p.cc, mb.up.name, mb.up.spawn_id, false) : null, now, ringLook(mb.p.id, S.hoverPid, null));
       }
       ctx.globalAlpha = 1;
@@ -4550,7 +4587,7 @@
       for (tj = 0; tj < ttab.length; tj++) {
         var trw = ttab[tj], tq = wpt(trw.x, trw.y);
         if (tq[0] < -30 || tq[0] > w + 30 || tq[1] < -30 || tq[1] > h + 30) continue;
-        if (!inLevelRange(trw.z, sz, srange)) continue;
+        if (!inLevelRange(trw.z, sz, srange) || !heightKeep(trw.z, sz, range, C.heightOutside)) continue;
         if (S.clearPx.length && inClearArea(tq[0], tq[1], S.clearPx)) continue;
         tmarks.push({ x: tq[0], y: tq[1], z: trw.z, r: Number(trw.r) || 0, col: CO.trap, ch: '!', hid: !!trw.hid });
         trapHits.push({ t: trw, x: tq[0], y: tq[1] });
@@ -4579,7 +4616,7 @@
     }
     drawLabels(bossC, sz, range, w, h);
     if (SH.raidRoute) drawRaidRouteStops(CO);
-    if (SH.plannedRoute) drawPlannedStops(CO);
+    if (planOn) drawPlannedStops(CO);
     // Group and raid.
     var P = S.p;
     if (P) {
@@ -5842,7 +5879,7 @@
     var base = function () { return MAP_SCHEMES[C.scheme] || MAP_SCHEMES.default; };
     var colorRow = function (parent, key, labelText) {
       var row = el('div', 'row'), inp = document.createElement('input'), rs = el('button', 'rs', '↺');
-      inp.type = 'color'; inp.value = C.col[key]; rs.type = 'button'; rs.title = 'Back to the scheme\'s colour';
+      inp.type = 'color'; inp.value = C.col[key]; rs.type = 'button'; rs.title = 'Back to the scheme\'s color';
       inp.addEventListener('input', function () {
         C.col[key] = inp.value.toLowerCase();
         if (C.col[key] !== base()[key]) { C.scheme = 'custom'; schemeSel.value = 'custom'; }
@@ -5856,6 +5893,8 @@
     CFG_COLS.forEach(function (it) { colorRow(colEl, it[0], it[1]); });
     document.getElementById('cfgFacing').value = C.facing;
     document.getElementById('cfgRingUp').value = C.ringUp; document.getElementById('cfgRingUntarget').value = C.ringUntarget; document.getElementById('cfgRingNotUp').value = C.ringNotUp;
+    syncRingA();
+    document.getElementById('cfgHeightOutside').value = C.heightOutside === 'hide' ? 'hide' : 'fade';
     document.getElementById('cfgOrient').value = C.orient; document.getElementById('cfgCompass').value = C.compass;
     var wm = document.getElementById('cfgWallMode'); wm.value = C.wallMode;
     document.getElementById('cfgPlanMode').value = planModeOf(PLAN_DATA, C);
@@ -5870,6 +5909,27 @@
     document.getElementById('cfgTail').value = String(Math.max(0, TAIL_STEPS.indexOf(C.tail)));
     document.getElementById('cfgTailVal').textContent = tailLabel(C.tail);
   }
+  // The three ring Fill sliders (0-100 %). Up has no number of its own until moved: it shows today's strength from Line strength.
+  var RING_A_KEYS = ['Up', 'Untarget', 'NotUp'];
+  function ringAOf(k) { var v = S.cfg['ring' + k + 'A']; return v != null ? v : inkStyle(S.cfg.ink).ringFill; }
+  function syncRingA() {
+    RING_A_KEYS.forEach(function (k) {
+      var pct = Math.round(ringAOf(k) * 100);
+      document.getElementById('cfgRing' + k + 'A').value = String(pct);
+      document.getElementById('cfgRing' + k + 'AVal').textContent = pct + '%';
+    });
+  }
+  RING_A_KEYS.forEach(function (k) {
+    document.getElementById('cfgRing' + k + 'A').addEventListener('input', function (e) {
+      var pct = parseFloat(e.target.value);
+      S.cfg['ring' + k + 'A'] = Math.min(1, Math.max(0, (isFinite(pct) ? pct : 0) / 100));
+      document.getElementById('cfgRing' + k + 'AVal').textContent = Math.round(S.cfg['ring' + k + 'A'] * 100) + '%';
+      cfgCommit(); renderMap(true);
+    });
+  });
+  document.getElementById('cfgHeightOutside').addEventListener('change', function (e) {
+    S.cfg.heightOutside = e.target.value === 'hide' ? 'hide' : 'fade'; cfgCommit(); renderMap(true);
+  });
   function inkWord(k) { return k <= 1 ? 'Normal' : k >= INK_MAX ? 'Max' : k >= 1.75 ? 'Strong' : 'Medium'; }
   // The fixed controls are wired once; buildCfg only refreshes their values.
   document.getElementById('cfgScheme').addEventListener('change', function (e) {
@@ -5884,7 +5944,7 @@
   });
   ['Untarget', 'NotUp'].forEach(function (k) {
     document.getElementById('cfgRing' + k).addEventListener('change', function (e) {
-      S.cfg['ring' + k] = RING_IDLE_MODES.indexOf(e.target.value) >= 0 ? e.target.value : 'faint'; cfgCommit(); renderMap(true);
+      S.cfg['ring' + k] = RING_IDLE_MODES.indexOf(e.target.value) >= 0 ? e.target.value : 'faint'; cfgCommit(); renderMap(true);   // fill | outline | faint | off
     });
   });
   document.getElementById('cfgOrient').addEventListener('change', function (e) { setOrient(e.target.value); });
@@ -5892,7 +5952,7 @@
     S.cfg.compass = COMPASS_MODES.indexOf(e.target.value) >= 0 ? e.target.value : COMPASS_DEFAULT; cfgCommit();
   });
   document.getElementById('cfgPlanMode').addEventListener('change', function (e) {
-    S.cfg.planMode = e.target.value === 'min' ? 'min' : 'full'; cfgCommit();
+    S.cfg.planMode = e.target.value === 'min' || e.target.value === 'off' ? e.target.value : 'full'; cfgCommit();
   });
   document.getElementById('cfgHunt').addEventListener('change', function (e) {
     S.cfg.huntMode = huntMode(e.target.value); huntRecompute(); cfgCommit(); renderSide(); renderMap();
@@ -5923,6 +5983,7 @@
   document.getElementById('cfgInk').addEventListener('input', function (e) {
     S.cfg.ink = Math.round(parseFloat(e.target.value) * 4) / 4;
     document.getElementById('cfgInkVal').textContent = inkWord(S.cfg.ink);
+    syncRingA();
     cfgCommit();
   });
   document.getElementById('cfgReset').addEventListener('click', function () { S.cfg = mapCfgDefaults(); buildCfg(); cfgCommit(); });

@@ -6493,6 +6493,14 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   off), Untargetable (`ringUntarget`), Not up (`ringNotUp`; outline / faint / off, faint default, never filled, no social ring).
   Every ⚙ heading folds (`foldCfg`, `.gbody`), and Show folds again by kind (`SHOW_SUBS`, `cfgSub` `<details>`); open state in
   `wp-map-cfg-open`. The untargetable half needs the bot change on `main`. Tests: `test/map-ring-quiet.test.js`.
+- **Map: ring fill, untargetable color, fade or hide, Route plan Off** (2026-12-02, Mimic 3.2.1). `ringQuiet` also quiets
+  a script-spawned point (`p.event`) with nothing seen up (Not up); Untargetable / Not up gain Filled; each ring type has a
+  Fill slider (`ringUpA` null = follow Lines, `ringUntargetA` / `ringNotUpA` 0.15) and untargetable rings their own color
+  `col.ringUntarget`, all passed through `look` to `aggroRing`. Heights → Outside the band (`heightOutside` fade | hide;
+  pure `heightKeep(z, selfZ, range, mode)` → 1 / 0.4 / 0) applies to walls, spawn points, their rings and names, and
+  table traps (your target's spot, hunted and pulsed spots always show). `#cfgPlanMode` gains Off. Labels shortened so
+  none truncates at the panel's width (Named mobs, Walls, Route plan, View, Lines); visible "Colour" → "Color". Tests:
+  `test/map-batch2.test.js`.
 - **Map: Fit target and the blind size** (2026-12-02, Mimic beta, DECISIONS §669). Toolbar `#fitTgtBtn` (mini rim `mdFitT`;
   `wp-map-fit-target`, off by default): `fitTargetApply` runs each render before `blindZoom` and scales the view by an eased
   fraction `S.ft.k` of the raider's own zoom `S.ft.base` (pure `fitTargetK` / `fitTargetScale` / `fitTargetGoal` /
