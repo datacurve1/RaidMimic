@@ -3137,6 +3137,58 @@ function _resumeOwnTimers(ownerLower, offlineSince, gapMs) {
   _queueOwnTimers(ownerLower);
   return moved;
 }
+// ── Wake the Dead capture ────────────────────────────────────────────────────
+// Capture-only: when the LOCAL player begins "Wake the Dead", keep the next ~75s of raw log lines and write them
+// to <state-dir>/wake_capture_<char>_<start>.log. Local file + dashboard card only: nothing is uploaded and no
+// parse or attribution path reads this. The spell writes no message of its own, so the only verified anchor is
+// the caster's own begin-cast line. Unarmed cost per line: one Map.get + one indexOf.
+const WAKE_CAP_WINDOW_MS = 75000;
+const WAKE_CAP_MAX_LINES = 3000;
+const _WAKE_BEGIN_RX = /\]\s+You begin casting Wake the Dead\.\s*$/;
+// The tap sits ahead of the privacy filters, so drop the obvious private shapes from the file the user will send us.
+const _WAKE_PRIVATE_RX = / tells you, |\] You told | tells (?:the )?(?:guild|group|raid), | tells \w+:\d+, |You tell your | out of character, | auctions, | shouts, /;
+const _wakeCap = new Map();   // charLower -> { character, startMs, lines, truncated, timer }
+let _wakeLast = null;         // the newest finished capture, for the dashboard card
+function wakeCapFlush(cl) {
+  const cur = _wakeCap.get(cl);
+  if (!cur) return;
+  _wakeCap.delete(cl);
+  if (cur.timer) clearTimeout(cur.timer);
+  const res = { character: cur.character, startedAt: cur.startMs, lines: cur.lines.length, truncated: cur.truncated, file: null, error: null };
+  try {
+    const name = 'wake_capture_' + cur.character.replace(/[^A-Za-z0-9_-]/g, '_') + '_' + new Date(cur.startMs).toISOString().replace(/[:.]/g, '-') + '.log';
+    fs.writeFileSync(path.join(path.dirname(STATS_FILE || ''), name), cur.lines.join('\n') + '\n');
+    res.file = name;
+  } catch (e) { res.error = String((e && e.message) || e); }
+  _wakeLast = res;
+}
+function wakeCapTap(line, character) {
+  try {
+    if (!line || !character) return;
+    const cl = String(character).toLowerCase();
+    let cur = _wakeCap.get(cl);
+    if (!cur) {
+      if (line.indexOf('Wake the Dead') === -1 || !_WAKE_BEGIN_RX.test(line)) return;
+      const ts = parseEqTimestamp(line);
+      cur = { character: String(character), startMs: ts ? ts.getTime() : Date.now(), lines: [], truncated: false, timer: null };
+      cur.timer = setTimeout(() => wakeCapFlush(cl), WAKE_CAP_WINDOW_MS + 1500);
+      if (cur.timer.unref) cur.timer.unref();
+      _wakeCap.set(cl, cur);
+    } else {
+      const ts = parseEqTimestamp(line);
+      if (ts && ts.getTime() - cur.startMs > WAKE_CAP_WINDOW_MS) { wakeCapFlush(cl); return; }
+    }
+    if (_WAKE_PRIVATE_RX.test(line)) return;
+    cur.lines.push(line);
+    if (cur.lines.length >= WAKE_CAP_MAX_LINES) { cur.truncated = true; wakeCapFlush(cl); }
+  } catch (e) { void e; }
+}
+function wakeCapStatus() {
+  const live = [..._wakeCap.values()].map(c => ({ character: c.character, startedAt: c.startMs, lines: c.lines.length }));
+  return (live.length || _wakeLast) ? { capturing: live, last: _wakeLast } : null;
+}
+// ── end Wake the Dead capture ────────────────────────────────────────────────
+
 // Every raw line of a watched character's log passes here before any filter drops it (the tail callback), so the
 // "last time this log spoke" clock sees the lines the privacy filter never lets any further.
 const _WELCOME_RX = /\]\s+Welcome to EverQuest!/;
@@ -20949,6 +21001,7 @@ function _serializeForDashboard() {
     // Trigger checkpoint journal (#76) — newest first, capped, for the Triggers
     // tab diagnostic card. Pure in-memory; never persisted or uploaded.
     triggerJournal:      _triggerJournal.slice(-60).reverse(),
+    wakeCapture:         wakeCapStatus(),
     // #206 instant boss mechanics — newest first, for the Triggers-tab card.
     // Pure in-memory; never persisted or uploaded (record-only first pass).
     recentMechanics:     _recentMechanicsForWeb(),
@@ -25149,6 +25202,27 @@ function renderCrashReview(s) {
   wpRunCrashReview();
 }
 
+// Wake the Dead capture card: hidden until a capture is running or saved. Its own placeholder, so the fmtAgo tick
+// never forces a parent section to repaint. No apostrophes in the strings, because of the literal embed.
+function renderWakeCap(s) {
+  var el = document.getElementById('wpWakeCap');
+  if (!el) return;
+  var w = s && s.wakeCapture;
+  if (!w) { if (el.style.display !== 'none') el.style.display = 'none'; morphInto(el, ''); return; }
+  if (el.style.display === 'none') el.style.display = '';
+  var h = '<h2>Wake the Dead capture</h2>';
+  (w.capturing || []).forEach(function (c) {
+    h += '<div class="dim" style="font-size:12px">Recording ' + esc(c.character) + ': ' + esc(String(c.lines)) + ' lines so far (about 75 seconds)</div>';
+  });
+  var l = w.last;
+  if (l && l.file) {
+    h += '<div style="font-size:12px">Saved ' + esc(String(l.lines)) + ' lines' + (l.truncated ? ' (cut at the cap)' : '') + ' for ' + esc(l.character) + ', ' + esc(fmtAgo(l.startedAt)) + '</div>';
+    h += '<div class="dim" style="font-size:12px">File: ' + esc(l.file) + ' (in the agent folder, kept on this PC). Send it to an officer to decode the pet.</div>';
+  } else if (l && l.error) {
+    h += '<div class="dim" style="font-size:12px;color:var(--red)">Could not save the capture: ' + esc(l.error) + '</div>';
+  }
+  morphInto(el, h);
+}
 function renderCharmDiag(s) {
   const el = document.getElementById('wpCharmDiag');
   if (!el) return;   // Triggers tab not painted yet
@@ -25698,6 +25772,7 @@ function renderDiag(s) {
   // Charm-tracking diagnostic card — filled by renderCharmDiag(). Hidden
   // until there's data to show (no watched character casting charms, etc.).
   h += '<div id="wpCharmDiag" class="card wide" style="display:none"></div>';
+  h += '<div id="wpWakeCap" class="card wide" style="display:none"></div>';
   // Pet-buff diagnostic card (#119) — filled by renderPetBuffDiag(). Hidden
   // until there is a pet or a recent buff cast to explain.
   h += '<div id="wpPetBuffDiag" class="card wide" style="display:none"></div>';
@@ -31181,7 +31256,7 @@ async function refresh() {
                      ['party', renderPartyCard],
                      ['zealcard', renderZealCard],
                      ['recentfires', renderRecentFires], ['mutedtimers', renderMutedTimers], ['replaystatus', renderReplayStatus],
-                     ['charmdiag', renderCharmDiag], ['petbuffdiag', renderPetBuffDiag], ['triggerjournal', renderTriggerJournal],
+                     ['charmdiag', renderCharmDiag], ['wakecap', renderWakeCap], ['petbuffdiag', renderPetBuffDiag], ['triggerjournal', renderTriggerJournal],
                      ['mechanics', renderMechanics],
                      ['buffsMain', renderBuffsTab], ['overlays', renderOverlays], ['stats', renderStats], ['info', renderInfo],
                      ['loottab', renderLootTab],
@@ -68138,6 +68213,7 @@ async function main() {
         // Your own timers pause while you are logged out: the earliest point every raw line passes, before any
         // privacy filter drops it, with the character known. Keeps "when did this log last speak" and spots the login.
         try { _noteOwnRawLine(line, b.character); } catch (e) { void e; }
+        wakeCapTap(line, b.character);   // Wake the Dead capture: local file only, never throws
         // #176 — record OUR outgoing hail so a matching npc response can be trusted
         // as addressed to US (a bystander never emits "You say, 'Hail'").
         if (!_hailFound && line.indexOf('You say') !== -1) {

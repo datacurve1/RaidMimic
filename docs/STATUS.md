@@ -104,6 +104,14 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 On beta — Wake the Dead capture (agent 4.0.123, 2026-12-02, DECISIONS §664/§665).** Teardown of the ability from
+  the Quarm source + `eqemu_*` (shareable "Wake the Dead" artifact). The spell has no cast/land message and "rises to
+  serve" is a filtered discipline, so the agent captures ~75 s of raw log to a local file on the necro's own
+  `You begin casting Wake the Dead.` (card `#wpWakeCap`; `test/agent-wake-capture.test.js`). Capture-only, no upload, no
+  attribution change. Only the necro's Mimic captures — casters need the beta build. Next: credit pet damage to the necro
+  from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
+  weapon damage since the pet ignores delay).
+
 - **🧪 Map: remembered mobs (2026-12-01, Mimic beta, `apps/mimic/map.html` only; no agent, bot or migration change)**: the guild lead asked that a mob you
   tab-target while blind stays on the map after you move off it, and keeps walking toward you if it was coming. A mob nobody has targeted for
   2 s becomes a hollow, faded ghost with its age ("12s"): standing ones stay, approaching ones keep their measured speed toward where you are now

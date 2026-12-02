@@ -4079,6 +4079,27 @@ function renderCrashReview(s) {
   wpRunCrashReview();
 }
 
+// Wake the Dead capture card: hidden until a capture is running or saved. Its own placeholder, so the fmtAgo tick
+// never forces a parent section to repaint. No apostrophes in the strings, because of the literal embed.
+function renderWakeCap(s) {
+  var el = document.getElementById('wpWakeCap');
+  if (!el) return;
+  var w = s && s.wakeCapture;
+  if (!w) { if (el.style.display !== 'none') el.style.display = 'none'; morphInto(el, ''); return; }
+  if (el.style.display === 'none') el.style.display = '';
+  var h = '<h2>Wake the Dead capture</h2>';
+  (w.capturing || []).forEach(function (c) {
+    h += '<div class="dim" style="font-size:12px">Recording ' + esc(c.character) + ': ' + esc(String(c.lines)) + ' lines so far (about 75 seconds)</div>';
+  });
+  var l = w.last;
+  if (l && l.file) {
+    h += '<div style="font-size:12px">Saved ' + esc(String(l.lines)) + ' lines' + (l.truncated ? ' (cut at the cap)' : '') + ' for ' + esc(l.character) + ', ' + esc(fmtAgo(l.startedAt)) + '</div>';
+    h += '<div class="dim" style="font-size:12px">File: ' + esc(l.file) + ' (in the agent folder, kept on this PC). Send it to an officer to decode the pet.</div>';
+  } else if (l && l.error) {
+    h += '<div class="dim" style="font-size:12px;color:var(--red)">Could not save the capture: ' + esc(l.error) + '</div>';
+  }
+  morphInto(el, h);
+}
 function renderCharmDiag(s) {
   const el = document.getElementById('wpCharmDiag');
   if (!el) return;   // Triggers tab not painted yet
@@ -4628,6 +4649,7 @@ function renderDiag(s) {
   // Charm-tracking diagnostic card — filled by renderCharmDiag(). Hidden
   // until there's data to show (no watched character casting charms, etc.).
   h += '<div id="wpCharmDiag" class="card wide" style="display:none"></div>';
+  h += '<div id="wpWakeCap" class="card wide" style="display:none"></div>';
   // Pet-buff diagnostic card (#119) — filled by renderPetBuffDiag(). Hidden
   // until there is a pet or a recent buff cast to explain.
   h += '<div id="wpPetBuffDiag" class="card wide" style="display:none"></div>';
@@ -10111,7 +10133,7 @@ async function refresh() {
                      ['party', renderPartyCard],
                      ['zealcard', renderZealCard],
                      ['recentfires', renderRecentFires], ['mutedtimers', renderMutedTimers], ['replaystatus', renderReplayStatus],
-                     ['charmdiag', renderCharmDiag], ['petbuffdiag', renderPetBuffDiag], ['triggerjournal', renderTriggerJournal],
+                     ['charmdiag', renderCharmDiag], ['wakecap', renderWakeCap], ['petbuffdiag', renderPetBuffDiag], ['triggerjournal', renderTriggerJournal],
                      ['mechanics', renderMechanics],
                      ['buffsMain', renderBuffsTab], ['overlays', renderOverlays], ['stats', renderStats], ['info', renderInfo],
                      ['loottab', renderLootTab],
