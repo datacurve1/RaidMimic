@@ -1,5 +1,5 @@
 ﻿# start-logsync.ps1 — Watch all recently-active EQ log files and stream encounter
-# data to the Wolf Pack bot.
+# data to the Raid Mimic bot.
 #
 # On first run this script copies itself into your EQ directory (which is
 # typically excluded from Windows Defender), then stores all config and runs
