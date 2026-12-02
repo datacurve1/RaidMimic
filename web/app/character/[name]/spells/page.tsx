@@ -26,7 +26,8 @@ import { supabaseServer } from '@/lib/supabase-server';
 import { requireMember } from '@/lib/member';
 import { isOfficer } from '@/lib/officer';
 import { classBit, normalizeClass } from '@/lib/class-titles';
-import { groupSources, vendorSpots, type ItemSources, type VendorSpots } from '@/lib/spellSources';
+import { groupSources, redactHolders, vendorSpots, type ItemSources, type VendorSpots } from '@/lib/spellSources';
+import { ownedCharacters } from '@/lib/ownedCharacters';
 import { fetchScrollSources } from '@/lib/capSafeReads';
 import MissingSpellsView from './MissingSpellsView';
 import ClassSetter from './ClassSetter';
@@ -54,6 +55,7 @@ type MissingSpell = {
   spell_id: number | null;
   scribe_level: number | null;
   held_by: string[];
+  held_others?: number;
   buyable: boolean;
   // PoP = only obtainable from Planes of Power sources (sold only in PoK or
   // dropped in a PoP zone) or scribe level 61+. Called out separately because
@@ -145,6 +147,12 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
     if (error) rpcError = error.message;
     else missing = (data ?? []) as MissingSpell[];
   }
+  // Holders by name only for officers; anyone else sees their own characters by name and a count of the rest
+  // (redactHolders). Done here because MissingSpellsView is a client component: its props reach the browser.
+  if (!officer && missing.some(m => m.held_by.length > 0)) {
+    const own = new Set((await ownedCharacters(user.id)).map(c => c.name.toLowerCase()));
+    missing = missing.map(m => redactHolders(m, own));
+  }
 
   const hasBook = (scribedCount ?? 0) > 0;
 
@@ -190,7 +198,7 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
     }
   }
 
-  const heldCount = missing.filter(m => m.held_by.length > 0).length;
+  const heldCount = missing.filter(m => m.held_by.length + (m.held_others ?? 0) > 0).length;
   const buyableCount = missing.filter(m => m.buyable).length;
   const otherCount = missing.length - buyableCount;
   const popCount = missing.filter(m => m.pop).length;

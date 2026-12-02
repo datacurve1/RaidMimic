@@ -80,6 +80,7 @@ export type ShoppingSpell = {
   vendors: { npcId: number | null; name: string }[];  // vendors IN THIS ZONE
   onlyHere: boolean;        // this zone is the spell's only vendor zone
   heldBy: string[];
+  heldOthers: number;       // holders the viewer may not see by name (see redactHolders)
 };
 
 export type ShoppingZone = {
@@ -95,7 +96,24 @@ export type MissingForShopping = {
   scribe_level: number | null;
   pop: boolean;
   held_by: string[];
+  held_others?: number;
 };
+
+// Who holds a missing spell's scroll names guildmates' characters, bank mules and alts included. Officers see every
+// name, to sort out who passes a scroll to whom; anyone else sees their own characters by name and the rest only as a
+// count (the guild lead, 2026-12-02: "it should be just for admins/officers to try to coordinate"). Run it on the server,
+// before the rows reach a client component: anything left in them is sent to the browser.
+export function redactHolders<T extends { held_by: string[] }>(row: T, own: Set<string>): T & { held_others: number } {
+  const mine = row.held_by.filter(n => own.has(n.toLowerCase()));
+  return { ...row, held_by: mine, held_others: row.held_by.length - mine.length };
+}
+
+// "Zarrin", "Zarrin +2", "3 guildmates": the visible names, then how many more there are.
+export function holderText(names: string[], others: number): string {
+  if (!others) return names.join(', ');
+  if (!names.length) return `${others} guildmate${others === 1 ? '' : 's'}`;
+  return `${names.join(', ')} +${others}`;
+}
 
 // Zone-by-zone shopping list over MERCHANT sources only (that is what
 // shopping means). Zones sort by exclusives first, then spell count — the
@@ -122,6 +140,7 @@ export function shoppingList(missing: MissingForShopping[], sources: Map<number,
         vendors: merchants.filter(v => v.zones.some(z => z.short === short)).map(v => ({ npcId: v.npcId, name: v.name })),
         onlyHere,
         heldBy: m.held_by,
+        heldOthers: m.held_others ?? 0,
       });
       if (onlyHere) zone.exclusives++;
     }
