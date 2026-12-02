@@ -5673,6 +5673,7 @@ function _settledBounds(b, stash) {
 function _applyBounds(cfg, key, win) {
   const b = _settledBounds(win.getBounds(), win.__wpPreMenuBounds);
   if (win.__wpFolded && win.__wpFoldPrev) b.height = win.__wpFoldPrev.h;   // a folded window is saved at the height it will unfold to
+  if (win.__wpFolded) b.y -= win.__wpFoldDY || 0;                            // …and at the top edge it will unfold to (a grow-upward fold moved it down)
   cfg[key] = { x: b.x, y: b.y, width: b.width, height: b.height };
   cfg[key + 'Sig'] = _screenSignature();
   // Remembered per screen setup — but not while the screens are settling,
@@ -9559,6 +9560,8 @@ function _chatWinCfg(w) {
   if (w.lineGap === 'compact' || w.lineGap === 'normal') o.lineGap = w.lineGap;
   if (typeof w.times === 'boolean') o.times = w.times;
   if (typeof w.tags === 'boolean') o.tags = w.tags;
+  if (typeof w.unread === 'boolean') o.unread = w.unread;   // this window's own say on new-message counts / the pulse; missing = follow the shared switch
+  if (typeof w.pulse === 'boolean') o.pulse = w.pulse;
   return o;
 }
 function _chatWinMap(raw) {
@@ -9588,6 +9591,7 @@ function _chatShowMap(raw, keys) {
   for (const k of keys) out[k] = o[k] !== false;
   return out;
 }
+function _chatQuietGroups(arr) { return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && /^[a-z]{1,16}$/.test(x)).slice(0, 32) : []; }
 function _chatPrefsPayload(cfg, char) {
   const p = (cfg.chatPrefs && typeof cfg.chatPrefs === 'object') ? cfg.chatPrefs : {};
   const mine = p.byChar && p.byChar[_chatCharKey(char)];
@@ -9603,6 +9607,9 @@ function _chatPrefsPayload(cfg, char) {
     random: p.random !== false,
     other: p.other === true,
     away: p.away !== false,      // guild and raid chat relayed from other members' Mimics while you are out of game (2026-10-15): ON unless switched off
+    unread: p.unread !== false,  // new-message counts on the chips (2026-12-02): ON unless switched off; a window or a group can opt out on its own
+    pulse: p.pulse !== false,    // one quiet pulse on a chip when a new message lands on it: ON unless switched off
+    quiet: _chatQuietGroups(p.quiet),   // groups whose chip never counts or pulses, in any window
     meleeShow: _chatMeleeShow(p.meleeShow),
     spellShow: _chatShowMap(p.spellShow, _SPELL_SHOW_KEYS),
     skillShow: _chatShowMap(p.skillShow, _SKILL_SHOW_KEYS),
@@ -9623,7 +9630,8 @@ ipcMain.handle('chat-prefs-set', (_e, char, patch) => {
   const p = (cfg.chatPrefs && typeof cfg.chatPrefs === 'object') ? cfg.chatPrefs : {};
   const inc = (patch && typeof patch === 'object') ? patch : {};
   if (inc.fontSize != null) { const n = Math.round(Number(inc.fontSize)); if (n >= 9 && n <= 24) p.fontSize = n; }
-  for (const k of ['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away']) if (typeof inc[k] === 'boolean') p[k] = inc[k];
+  for (const k of ['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away', 'unread', 'pulse']) if (typeof inc[k] === 'boolean') p[k] = inc[k];
+  if (Array.isArray(inc.quiet)) p.quiet = _chatQuietGroups(inc.quiet);
   if (inc.meleeShow && typeof inc.meleeShow === 'object') {
     // Only the keys sent change, and only to a boolean: the other switches keep what they had.
     const cur = _chatMeleeShow(p.meleeShow);
@@ -12538,6 +12546,7 @@ ipcMain.handle('overlay-auto-height', (e, h) => {
         appendAgentLog(`[grow-up] ${key} h ${bounds.height}->${target} y ${bounds.y}->${y}${clampedAtTop ? ' CLAMPED-AT-TOP(no room above)' : ''} workAreaY=${disp.workArea.y}\n`);
       }
     }
+    if (win.__wpFolded) win.__wpFoldDY = (win.__wpFoldDY || 0) + (y - bounds.y);   // remembered so unfold and the saved bounds can undo it
     win.setBounds({ x: bounds.x, y, width: _fitHeldWidth(win, bounds.width), height: target });
     return true;
   } catch { return false; }
@@ -12587,7 +12596,9 @@ const _MINI_KEYS = ['hud', 'tank', 'mobinfo', 'chchain', 'charm', 'exttarget', '
 // window mid-raid would hide the callouts, so the hotkey must never reach it; pressing a window's name, the right-click
 // row and the dashboard's switch are the ways to fold these. NOT here: the Timers canvas (a screen-sized window) and the dock.
 const _FOLD_KEYS = ['trigger', 'who', 'chat', 'melody', 'zeal', 'threat', 'command', 'me', 'map', 'maptimers'];
-function _miniCapable(key) { return !!key && (_MINI_KEYS.includes(key) || _FOLD_KEYS.includes(key)); }
+function _miniCapable(key) { return !!key && (_MINI_KEYS.includes(key) || _FOLD_KEYS.includes(key) || /^chat:b[0-9]{1,3}$/.test(key)); }
+// A Chat breakout window (key 'chat:<id>', see _overlayEntries) folds like the Chat window itself, each on its own flag.
+function _isFoldKey(key) { return !!key && (_FOLD_KEYS.includes(key) || /^chat:b[0-9]{1,3}$/.test(key)); }
 
 // ── Per-character overlay state (the guild lead, 2026-10-28) ────────────────────
 // cfg.overlayCharState[<character, lower-case>] = { mini: { <overlay>: bool }, used: { <overlay>: last-shown ms }, at }.
@@ -12719,7 +12730,7 @@ function _miniPinSetting(cfg, key) {
 // a window created while mini was on must come up mini, or the setting silently
 // resets itself every time an overlay is re-enabled.
 function _sendOverlayMini(key, win, on) {
-  const fold = _FOLD_KEYS.includes(key);
+  const fold = _isFoldKey(key);
   try { if (win) win.__wpMini = !!on; } catch { /* window mid-close */ }   // which height floor the window reads (_floorSlot)
   if (fold) _foldWindow(win, !!on);
   try { win.webContents.send('wp-mini', { key, mini: !!on, fold }); } catch { /* window mid-close */ }
@@ -12735,15 +12746,18 @@ function _foldWindow(win, on) {
       const min = win.getMinimumSize();
       win.__wpFoldPrev = { h: win.getBounds().height, minH: min[1] };
       win.__wpFolded = true;
+      win.__wpFoldDY = 0;   // how far folding moved the top edge (a grow-upward window keeps its bottom: overlay-auto-height adds to this)
       win.setMinimumSize(min[0], 24);
     } else if (!on && win.__wpFolded) {
       const prev = win.__wpFoldPrev;
+      const dy = win.__wpFoldDY || 0;
       win.__wpFolded = false;
       win.__wpFoldPrev = null;
+      win.__wpFoldDY = 0;
       if (prev) {
         win.setMinimumSize(win.getMinimumSize()[0], prev.minH);
         const b = win.getBounds();
-        if (b.height < prev.h) win.setBounds({ x: b.x, y: b.y, width: b.width, height: prev.h });
+        if (b.height < prev.h) win.setBounds({ x: b.x, y: b.y - dy, width: b.width, height: prev.h });
       }
     }
   } catch { /* window mid-close */ }
@@ -13276,7 +13290,7 @@ ipcMain.handle('wp-overlay-menu-state', (e) => {
   const cfg = loadConfig();
   // The page pulls this at load, so it is also where a window that CAME UP folded learns it (before the page asks
   // for its folded height, which the height floor must not stretch).
-  if (key && _FOLD_KEYS.includes(key)) _foldWindow(win, _miniSetting(cfg, key));
+  if (key && _isFoldKey(key)) _foldWindow(win, _miniSetting(cfg, key));
   return {
     key,
     screens: key && !_coversScreen(key) ? _otherScreensFor(win) : [],
@@ -13293,7 +13307,7 @@ ipcMain.handle('wp-overlay-menu-state', (e) => {
     // foldable overlay (_FOLD_KEYS) is capable too; the 📌 is the nine designed ones' alone (miniDesigned).
     miniCapable: _miniCapable(key),
     miniDesigned: !!key && _MINI_KEYS.includes(key),
-    fold: !!key && _FOLD_KEYS.includes(key),
+    fold: _isFoldKey(key),
     label: key ? ((_PICKER_STANDARD.concat(_PICKER_MORE).find(c => c.key === key) || {}).label || null) : null,
     mini: _miniSetting(cfg, key),
     miniPinned: _miniPinSetting(cfg, key),
@@ -13523,7 +13537,7 @@ ipcMain.handle('wp-mini-state', (e) => {
   if (!_miniCapable(key)) return { key, mini: false, capable: false };
   const mini = _miniSetting(loadConfig(), key);
   try { win.__wpMini = mini; } catch { /* window mid-close */ }   // a window that comes up mini reads the mini floor from its first fit
-  return { key, mini, capable: true, fold: _FOLD_KEYS.includes(key) };
+  return { key, mini, capable: true, fold: _isFoldKey(key) };
 });
 // Dashboard-driven flip (Overlays tab). Named rather than sender-derived,
 // because the caller is the dashboard window, not the overlay.

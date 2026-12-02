@@ -568,7 +568,7 @@ function stripCssComments(s) { return s.replace(/\/\*[\s\S]*?\*\//g, ''); }
 describe('Mimic keeps the switch', () => {
   const code = stripJs(MAIN);
   it('away is remembered as a boolean through the whitelist and read back, ON unless explicitly off', () => {
-    expect(code).toMatch(/'other', 'away'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
+    expect(code).toMatch(/'other', 'away', 'unread', 'pulse'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
     expect(code).toContain('away: p.away !== false,');
   });
 });
@@ -611,7 +611,7 @@ describe('FB-91: a line in your own log is shown once, as local', () => {
 const mergeHarness = () => evalBlock(`
   var _lines = [], _histLines = [], _histHours = 0, repainted = 0, hidden = {};
   function learnChannel(){ return false; } function paintChans(){} function shownGroupIds(){ return []; }
-  function makeFilter(){ return function(){ return true; }; } function pinned(){ return true; } function toBottom(){} function paintEmpty(){} function paintNew(){}
+  function makeFilter(){ return function(){ return true; }; } function pinned(){ return true; } function toBottom(){} function paintEmpty(){} function paintNew(){} function noteUnread(){}
   function lineVisible(f, l){ return !hidden[l.n]; } function rowHtml(l){ return ''; }
   var feedEl = { insertAdjacentHTML: function(){}, children: [], removeChild: function(){} };
   var FEED_MAX = 500, _unread = 0;
