@@ -12,7 +12,7 @@ $nodeUrl     = "https://nodejs.org/dist/v$nodeVersion/node-v$nodeVersion-x64.msi
 $msiPath     = "$env:TEMP\node-v20-x64.msi"
 
 Write-Host ""
-Write-Host "  Raid Mimic -- Node.js Setup" -ForegroundColor Cyan
+Write-Host "  Wolf Pack EQ -- Node.js Setup" -ForegroundColor Cyan
 Write-Host "  ----------------------------------------" -ForegroundColor DarkGray
 Write-Host ""
 
