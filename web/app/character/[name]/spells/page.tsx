@@ -147,11 +147,17 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
     if (error) rpcError = error.message;
     else missing = (data ?? []) as MissingSpell[];
   }
-  // Holders by name only for officers; anyone else sees their own characters by name and a count of the rest
+  // Holders by name: officers see all. Anyone else sees their own characters, plus any whose owner shares that
+  // character's inventory (the /me "show inventory publicly" switch the inventory page honours); the rest are a count
   // (redactHolders). Done here because MissingSpellsView is a client component: its props reach the browser.
   if (!officer && missing.some(m => m.held_by.length > 0)) {
-    const own = new Set((await ownedCharacters(user.id)).map(c => c.name.toLowerCase()));
-    missing = missing.map(m => redactHolders(m, own));
+    const names = [...new Set(missing.flatMap(m => m.held_by))];
+    const [mine, { data: shared }] = await Promise.all([
+      ownedCharacters(user.id),
+      sb.from('characters').select('name').in('name', names).eq('show_inventory_publicly', true),
+    ]);
+    const visible = new Set([...mine, ...((shared ?? []) as { name: string }[])].map(c => c.name.toLowerCase()));
+    missing = missing.map(m => redactHolders(m, visible));
   }
 
   const hasBook = (scribedCount ?? 0) > 0;

@@ -207,7 +207,7 @@ export default function MissingSpellsView({
                         })()}
                         {(m.held_by.length > 0 || (m.held_others ?? 0) > 0) && (
                           <span className="text-green text-[10px]" title={(m.held_others ?? 0) > 0
-                            ? 'Guildmates are holding this scroll. Officers see who, to pass it on.'
+                            ? 'Held by guildmates who keep their inventory private. Officers see who.'
                             : 'A guildmate is holding this scroll'}>
                             🎒 {holderText(m.held_by, m.held_others ?? 0)}
                           </span>
