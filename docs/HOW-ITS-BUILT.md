@@ -1682,6 +1682,15 @@ Tests: `test/feedback-log-slice.test.js` (agent + card), `test/feedback-ingest.t
   Electron a cancelled unload also cancels the quit.
 - **Map — rampage rings** (bot 3.1.278–279 `utils/aeRampage.js` → mob-info `ae_rampage` / `rampage`; agent 3.7.183–184
   `_mapAeRampage` → `/api/map-state` target; `apps/mimic/map.html` `aeRampageRing`/`rampageRing`; §343).
+- **Chat overlay — new-message counts, a pulse, the folded bar, every window folds** (Mimic beta, 2026-12-02): each chip counts
+  lines that came in while the window was folded, hidden or scrolled up, and "More ▾" sums the hidden chips; one short ring
+  pulses a chip at most every 4 s (none under reduced motion). Off for every Chat window (`chatPrefs.unread` / `.pulse`), per
+  window (`chatPrefs.win[id].unread` / `.pulse`), or per group (`chatPrefs.quiet[]`, the chip's right-click). A folded window
+  shows its title row plus `#lastline`, the newest line it would show. Lines older than the page (the agent's replayed ring)
+  never count. Breakouts (`chat:b<N>`) fold too (`_isFoldKey`, `_miniCapable` in `main.js`). **Drift fix:** a grow-upward
+  window keeps its bottom when it folds; `win.__wpFoldDY` records that move so unfold and `_applyBounds` take it back out —
+  before, every hide-all/show cycle saved the moved top edge and folded again from there. `chat.html` `noteUnread` /
+  `pulse` / `paintLast`; tests `test/chat-fold-drift.test.js`, `test/chat-overlay.test.js`.
 - **Chat overlay — guild feed while away** (bot 3.1.277 `utils/guildChatFeed.js` + `GET /api/agent/guild-chat`; agent
   3.7.182 `_pollGuildFeed` / `_guildFeedRing`, policy key `away`; §342): other Mimics' /gu and /rs relayed while this
   player's game is not running; `ingame` count from the bot's reporter heartbeat registry. A relayed line already old on

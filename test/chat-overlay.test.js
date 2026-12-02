@@ -549,7 +549,7 @@ describe('Mimic prefs: chips are remembered per character, tells follow the Tell
   beforeEach(() => { globalThis.__H = {}; globalThis.__S = []; globalThis.__P = []; });
   it('defaults: 12 px, group and channels on, officer off, nothing hidden, tells off', async () => {
     const m = load({});
-    expect(await m.get('Aldenmar')).toEqual({ fontSize: 12, group: true, officer: false, custom: true, tells: false, off: [], melee: false, spells: false, skills: false, loot: false, random: true, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true }, spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {} });
+    expect(await m.get('Aldenmar')).toEqual({ fontSize: 12, group: true, officer: false, custom: true, tells: false, off: [], melee: false, spells: false, skills: false, loot: false, random: true, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true }, spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {}, unread: true, pulse: true, quiet: [] });
   });
   it('group and channels stay off once switched off', async () => {
     const m = load({ chatPrefs: { group: false, custom: false } });
@@ -612,7 +612,7 @@ describe('Mimic prefs: chips are remembered per character, tells follow the Tell
     expect(await m.get('Aldenmar')).toEqual({
       fontSize: 15, group: false, officer: true, custom: true, tells: false, off: ['raid'],
       melee: false, spells: false, skills: false, loot: false, random: true, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true },
-      spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {},
+      spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {}, unread: true, pulse: true, quiet: [],
     });
     await m.set('Aldenmar', { offChannels: ['general'] });
     const stored = m.saved().pop().chatPrefs;
@@ -2385,7 +2385,8 @@ describe('the chip row: main channels up front, the rest under More', () => {
       var chipsEl = { innerHTML: '', addEventListener: function(t, f){ handlers[t] = f; } };
       function esc(s){ return String(s == null ? '' : s); }
       function brkGroupId(){ return _only[0] || ''; }
-      function repaint(){} function openMenu(x, y, items){ calls.menu = items; }
+      var _pulseGid = {}; function unreadOf(){ return 0; } function clearUnread(){} function quietGroup(){ return false; } function toggleQuiet(){}
+      function repaint(){} function openMenu(x, y, items){ calls.menu = items.filter(function(i){ return !/new-message counts|Count new messages/.test(i.label); }); }
       function savePrefs(p){ calls.saved.push(p); } function moveGroup(id, target){ calls.moved.push([id, target]); }
       ${sliceBlock(s, 'function groupOf(ch){', 'return out;\n  }')}
       ${sliceBlock(s, 'function winId(){', 'tags: w.tags !== false };\n  }')}
@@ -2520,6 +2521,7 @@ describe('the chip row: main channels up front, the rest under More', () => {
       var _groups = ${JSON.stringify(agent.CHAT_GROUPS)}, _channels = {}, _prefs = { off: [] }, _only = [], _out = [], _isBrk = false;
       var localStorage = { getItem: function(){ throw new Error('blocked'); }, setItem: function(){ throw new Error('blocked'); } };
       var chipsEl = { innerHTML: '' }; function esc(s){ return String(s); } function brkGroupId(){ return ''; }
+      var _pulseGid = {}; function unreadOf(){ return 0; }
       ${sliceBlock(s, 'function groupOf(ch){', 'return out;\n  }')}
       ${sliceBlock(s, 'function winId(){', 'tags: w.tags !== false };\n  }')}
       ${sliceBlock(s, 'var MAIN_CHIPS = [', 'chipsEl.__wpHtml = h; }\n  }')}
@@ -2742,7 +2744,7 @@ describe('the ⚙ drawer: text and the three opt-in channels up front, the rest 
       var els = {};
       var document = { getElementById: function(id){ return els[id] || (els[id] = { innerHTML: '', textContent: '' }); } };
       function esc(x){ return String(x); }
-      function applyWin(){} function paintChans(){} function paintOnly(){} function paintMeleeOpts(){} function paintShowOpts(){} function paintMoreSet(){}
+      function applyWin(){} function paintChans(){} function paintOnly(){} function paintMeleeOpts(){} function paintShowOpts(){} function paintMoreSet(){} function paintLast(){}
       ${sliceBlock(s, 'var OPTINS = [', '\n  ];')}
       ${sliceBlock(s, 'function paintSettings(){', "'Tells are off. Choose Local or Synced under Settings → Tells to show them here.';\n  }")}
       paintSettings();
@@ -2751,7 +2753,7 @@ describe('the ⚙ drawer: text and the three opt-in channels up front, the rest 
   it('Group, Officer and Custom are written to the visible row; Melee, Spells and Skills to the fold', () => {
     const els = paint({ melee: true });
     const ids = (h) => [...h.matchAll(/data-optin="(\w+)"/g)].map(m => m[1]);
-    expect(ids(els.optins.innerHTML)).toEqual(['away', 'group', 'officer', 'custom']);
+    expect(ids(els.optins.innerHTML)).toEqual(['away', 'unread', 'pulse', 'group', 'officer', 'custom']);
     expect(ids(els.moreoptins.innerHTML)).toEqual(['melee', 'spells', 'skills', 'loot', 'random', 'other']);
     expect(els.moreoptins.innerHTML).toMatch(/data-optin="melee" checked/);
     expect(els.moreoptins.innerHTML).not.toMatch(/data-optin="spells" checked/);
@@ -3077,7 +3079,7 @@ describe('Loot, Random and Other: three more opt-in groups, built the way Skills
   });
   it('Mimic remembers the three switches (Loot and Other default off, Random default on) and only as booleans', () => {
     const code = stripJs(MAIN);
-    expect(code).toMatch(/for \(const k of \['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
+    expect(code).toMatch(/for \(const k of \['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away', 'unread', 'pulse'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
     for (const id of ['loot', 'other']) expect(code).toContain(`${id}: p.${id} === true,`);
     expect(code).toContain('random: p.random !== false,');   // untouched (no saved value) = on; a saved false is a deliberate off and stays off
   });
