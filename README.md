@@ -66,7 +66,7 @@ Pro is for guilds. It pays for **keeping** your raids.
 
 1. Download the installer from the [latest release](https://github.com/davehess/raidmimic/releases/latest). Setup help: [raidmimic.com/setup](https://raidmimic.com/setup).
 2. Run it. Mimic bundles its own Node runtime, so there is nothing else to install.
-3. The installer is not code-signed, so Windows SmartScreen will warn. Click **More info → Run anyway**. In Edge: ⋯ → Keep → Keep anyway.
+3. The installer is code-signed (through Microsoft), so Windows shows a verified publisher.
 4. Mimic updates itself in place after that.
 
 Beta builds are on the [Releases](https://github.com/davehess/raidmimic/releases) page.

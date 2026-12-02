@@ -68,10 +68,9 @@ describe('the page', () => {
     for (const h of ['The short version', 'Signing in', 'Your data in our database', 'What you upload to the website', 'Mimic on your PC',
       'The live party view', 'Who can see what', 'Open source', 'Reporting a security problem', 'Changes']) expect(src, h).toContain(`title="${h}"`);
   });
-  it('says plainly that the installers are unsigned and that signing is coming', () => {
+  it('says plainly that the installers are code-signed', () => {
     const t = everythingShown();
-    expect(t).toMatch(/installers are not code-signed today/);
-    expect(t).toMatch(/Signing is\s+coming/);
+    expect(t).toMatch(/installers are code-signed/);
   });
   it('keeps the promises it can keep: private chat dropped on the PC, the control page on the PC only, nothing stored by the party view', () => {
     const t = everythingShown();

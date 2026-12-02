@@ -77,14 +77,10 @@ export default function StartPage() {
             ))}
           </div>
           <p>
-            <b className="text-[#f2ede1]">Your browser will flag it. That is expected.</b> We are not
-            code-signed yet, so Windows calls the installer &ldquo;not commonly downloaded&rdquo;. It is
-            not a virus.
+            <b className="text-[#f2ede1]">The installer is code-signed</b>, so Windows shows a verified
+            publisher — no &ldquo;unknown publisher&rdquo; warning.
           </p>
           <ul className="ml-5 list-disc space-y-1 marker:text-dim">
-            <li><b className="text-[#f2ede1]">Edge:</b> open Downloads (<Kbd>Ctrl</Kbd>+<Kbd>J</Kbd>) → hover the file → <Kbd>⋯</Kbd> → <Kbd>Keep</Kbd> → <i>Show more</i> → <Kbd>Keep anyway</Kbd>.</li>
-            <li><b className="text-[#f2ede1]">Chrome:</b> downloads bar → <Kbd>⋯</Kbd> → <Kbd>Keep</Kbd>.</li>
-            <li>Running it: SmartScreen → <Kbd>More info</Kbd> → <Kbd>Run anyway</Kbd>.</li>
             <li>It installs <b className="text-[#f2ede1]">only for you</b> — no admin prompt. Click <Kbd>Install</Kbd>.</li>
             <li>Leave <Kbd>Run Wolf Pack Mimic</Kbd> ticked and click <Kbd>Finish</Kbd>.</li>
           </ul>

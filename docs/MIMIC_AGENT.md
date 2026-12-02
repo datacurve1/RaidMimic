@@ -45,7 +45,7 @@ packaged installer + auto-update).
 - Port the engine into the main process / a forked child — it's already a clean
   single file, but assumes a CLI + `process.exit` + a localhost server: ~3–5 days
 - Dashboard HTML → renderer window (keep the existing HTML at first, React later): ~2–4 days
-- Code signing (cert + CI; kills SmartScreen friction): ~1–2 days + cert $
+- Code signing — DONE (2026-11-17): Windows builds signed via Microsoft / Azure Trusted Signing
 - **MVP (installer + auto-update + current dashboard in a window): ~2–3 weeks.**
 - **Full Mimic (overlays, timer bars, DPS meter, UI editor, tells panel): ~6–10 weeks.**
 
