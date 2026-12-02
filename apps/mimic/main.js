@@ -422,9 +422,12 @@ function defaultConfig() {
     // Zeal.asi (that stays a one-click user action; the game may have it loaded).
     zealInstalledTag: null,
     zealAutoCheck: true,
-    // Where Zeal installs come from: 'official' (CoastalRedwood) or 'test' (the
-    // guild's fork, test-all build). zealUpdater.ZEAL_SOURCES; set from Settings.
+    // Where Zeal installs come from: 'official' (CoastalRedwood), 'pre', 'w:<id>' (watch list) or 'g:<id>' (a build
+    // the guild offers). zealUpdater.ZEAL_SOURCES; set from Settings.
     zealSource: 'official',
+    // The guild's Zeal builds as last seen on the agent's /api/state (guildZealBuilds, cleaned by
+    // zealUpdater.cleanGuildBuilds), so a cold start still resolves a saved 'g:<id>' choice before the agent has spoken.
+    zealGuildBuilds: [],
     // The Zeal watch list: saved extra sources, each newest / pinned / pre-releases ('w:<id>' in zealSource).
     zealWatch: [],
     // Custom UI packs (Nillipuss etc.) installed via the uiPacks updater —
@@ -3253,6 +3256,7 @@ function _pollBlindState() {
       try { _lastLayoutObserve(s && s.activeCharacter, s && s.zealClients); } catch {}
       // Fresh-install class seeding (one-shot; no-ops instantly once done).
       try { _maybeSeedClassSet(s); } catch {}
+      try { _rememberGuildZealBuilds(s); } catch {}
       const a = s && s.blind && s.blind.active;
       const nowOn = !!(a && a.active);
       if (nowOn && !_blindActive) {
@@ -3487,6 +3491,17 @@ const _CLASS_SET_FLAG_BY_KEY = {
   exttarget: 'showExtTarget', command: 'showCommand', popraid: 'showPopRaid',
   me: 'showMe',
 };
+// Keep the guild's Zeal build list (agent /api/state → guildZealBuilds) in cfg.zealGuildBuilds, written only on a change.
+// An EMPTY array from the agent replaces a saved list on purpose: a guild that removes every build should see them go.
+// A missing field (older agent) leaves the saved list alone.
+function _rememberGuildZealBuilds(s) {
+  if (!s || !Array.isArray(s.guildZealBuilds)) return;
+  const next = zealUpdater.cleanGuildBuilds(s.guildZealBuilds);
+  const cfg = loadConfig();
+  if (JSON.stringify(next) === JSON.stringify(cfg.zealGuildBuilds || [])) return;
+  cfg.zealGuildBuilds = next;
+  saveConfig(cfg);
+}
 function _maybeSeedClassSet(s) {
   const sets = s && s.classOverlaySets;
   const cls  = s && s.activeCharacterClass;
@@ -16483,7 +16498,8 @@ setInterval(() => { try { _weaveHub.tick(); } catch { /* never throw from a time
 ipcMain.handle('zeal-status', () => {
   try {
     const cfg = loadConfig();
-    return { ...zealUpdater.localStatus(_zealEqDir(), cfg.zealInstalledTag), source: zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch), watch: zealUpdater.cleanWatch(cfg.zealWatch) };
+    return { ...zealUpdater.localStatus(_zealEqDir(), cfg.zealInstalledTag), source: zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds), watch: zealUpdater.cleanWatch(cfg.zealWatch),
+      guildPrefixes: zealUpdater.cleanGuildBuilds(cfg.zealGuildBuilds).map(g => g.prefix) };
   } catch (e) { return { eqDir: null, hasZealAsi: false, installedTag: null, source: 'official', watch: [] }; }
 });
 // The watch list: saved extra sources (zealUpdater.cleanWatch says what a valid entry is). The Settings card
@@ -16492,7 +16508,7 @@ ipcMain.handle('zeal-watch-save', (_e, list) => {
   try {
     const cfg = loadConfig();
     cfg.zealWatch = zealUpdater.cleanWatch(list);
-    cfg.zealSource = zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch);
+    cfg.zealSource = zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     saveConfig(cfg);
     _zealNotifiedTag = null;
     return { ok: true, watch: cfg.zealWatch, source: cfg.zealSource };
@@ -16504,7 +16520,7 @@ ipcMain.handle('zeal-watch-save', (_e, list) => {
 ipcMain.handle('zeal-set-source', (_e, source) => {
   try {
     const cfg = loadConfig();
-    cfg.zealSource = zealUpdater._zealSource(source, cfg.zealWatch);
+    cfg.zealSource = zealUpdater._zealSource(source, cfg.zealWatch, cfg.zealGuildBuilds);
     saveConfig(cfg);
     _zealNotifiedTag = null;     // the other source's newest build is news again
     appendAgentLog(`[zeal-update] Zeal source set to ${cfg.zealSource}\n`);
@@ -16512,8 +16528,21 @@ ipcMain.handle('zeal-set-source', (_e, source) => {
   } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
 });
 // The fixed choices' current builds, for Settings to label them (zealUpdater.sourcesInfo; each part null when unreadable).
+// `guildBuilds` = the guild's offered builds (id, label, note), each merged with its fetched tag / summary when readable,
+// so Settings can draw a row even when GitHub could not be read.
 ipcMain.handle('zeal-sources-info', async () => {
-  try { return await zealUpdater.sourcesInfo(); } catch { return { stable: null, pre: null, upstreamRead: false, test: null }; }
+  let offered = [];
+  try {
+    const list = zealUpdater.cleanGuildBuilds(loadConfig().zealGuildBuilds);
+    offered = list.filter(g => !g.hidden);
+    const info = await zealUpdater.sourcesInfo(list);
+    const byId = new Map((info.guild || []).map(x => [x.id, x]));
+    return { ...info, guildBuilds: offered.map(g => ({ id: g.id, label: g.label, note: g.note, prefix: g.prefix,
+      tag: (byId.get(g.id) || {}).tag || null, summary: (byId.get(g.id) || {}).summary || '' })) };
+  } catch {
+    return { stable: null, pre: null, upstreamRead: false, guild: [],
+      guildBuilds: offered.map(g => ({ id: g.id, label: g.label, note: g.note, prefix: g.prefix, tag: null, summary: '' })) };
+  }
 });
 // Check GitHub for the latest release (network). Returns the comparison the UI
 // needs; never writes anything.
@@ -16522,7 +16551,7 @@ ipcMain.handle('zeal-check-update', async () => {
     const cfg = loadConfig();
     const eqDir = _zealEqDir();
     const local = zealUpdater.localStatus(eqDir, cfg.zealInstalledTag);
-    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch);
+    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     return {
       ok: true,
       source: latest.source,
@@ -16568,7 +16597,7 @@ ipcMain.handle('zeal-install-update', async () => {
       return { ok: false, error: 'EverQuest (eqgame.exe) is running on this PC — Zeal.asi is loaded by the game and can\'t be replaced while it\'s open. Close it and try again. Don\'t see a game window? A stuck one may still be running: Task Manager → Details → eqgame.exe → End task.' };
     }
     const cfg = loadConfig();
-    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch });
+    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch, guild: cfg.zealGuildBuilds });
     cfg.zealInstalledTag = res.tag || cfg.zealInstalledTag;
     saveConfig(cfg);
     appendAgentLog(`[zeal-update] installed ${res.tag} into ${eqDir} — ${res.written.length} file(s), ${res.backedUp.length} backed up\n`);
@@ -16609,7 +16638,7 @@ async function checkZealUpdate({ manual = false } = {}) {
     if (!manual && cfg.zealAutoCheck === false) return;
     const eqDir = _zealEqDir();
     if (!eqDir) return;                              // no EQ folder yet — nothing to update
-    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch);
+    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     if (!latest.tag) return;
     const current = latest.tag === cfg.zealInstalledTag;
     // Tell the agent on EVERY check, before the once-per-tag latch below.
@@ -16623,12 +16652,9 @@ async function checkZealUpdate({ manual = false } = {}) {
     appendAgentLog(`[zeal-update] newer Zeal available: ${latest.tag} (installed: ${cfg.zealInstalledTag || 'unknown'})\n`);
     if (Notification.isSupported()) {
       const n = new Notification({
-        title: latest.source === 'test' ? 'New Zeal test build'
-          : latest.source === 'wolfpack' ? 'New Wolf Pack Zeal build' : 'Zeal update available',
-        body: latest.source === 'test'
-          ? `Zeal test build ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
-          : latest.source === 'wolfpack'
-          ? `Wolf Pack Zeal ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
+        title: String(latest.source).startsWith('g:') ? 'New guild Zeal build' : 'Zeal update available',
+        body: String(latest.source).startsWith('g:')
+          ? `Your guild's Zeal build ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
           : `Zeal ${latest.tag} is out. Open Mimic Settings → Zeal to install it in one click.`,
         silent: true,
       });
