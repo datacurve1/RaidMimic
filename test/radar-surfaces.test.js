@@ -214,7 +214,13 @@ describe('map.html: ⚙ → Mesh look and the drawing', () => {
   it('the lines keep the same band and are cut to the square around you', () => {
     const d = sliceBlock(MAP, '  function drawMesh(', '\n  }\n');
     expect(d).toMatch(/if \(mz - sz > RADAR_FLOOR_Z \* 2 \|\| sz - mz > RADAR_FLOOR_Z\) continue;/);
-    expect(d).toMatch(/clipSegBox\(\[segs\[i\], segs\[i \+ 1\], segs\[i \+ 2\]\], \[segs\[i \+ 3\], segs\[i \+ 4\], segs\[i \+ 5\]\], ms\.sx, ms\.sy, RADAR_R\)/);
+    expect(d).toMatch(/clipSegBox\(\[segs\[i\], segs\[i \+ 1\], segs\[i \+ 2\]\], \[segs\[i \+ 3\], segs\[i \+ 4\], segs\[i \+ 5\]\], ms\.sx, ms\.sy, RADAR_DRAW_R\)/);
+    // walls draw out to RADAR_DRAW_R (240, past the 160 fog) and the agent must have sent that far: fetched 400, refetched every 120
+    const consts = stripJs(MAP);
+    const num = (re) => Number(consts.match(re)[1]);
+    const drawR = num(/RADAR_DRAW_R = (\d+)/), meshR = num(/MESH_R = (\d+)/), move = num(/MESH_MOVE = (\d+)/);
+    expect(drawR).toBeGreaterThan(num(/RADAR_R = (\d+)/));
+    expect(meshR - move).toBeGreaterThanOrEqual(drawR);
   });
 });
 
