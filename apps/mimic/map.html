@@ -2803,19 +2803,36 @@
   }
   // Draw the mesh edges, lit by radarGlow: the floor you stand on (±BLIND_LEVEL) full strength, the rest within
   // RADAR_FLOOR_Z * 2 at 40%; one stroke per brightness step, so ten thousand edges stay cheap.
+  // The projected, clipped mesh depends on the camera pose only (segDist / clipSegBox / radarSeg), so it is built once per
+  // pose and reused — the same trick surfCache uses for surfaces. Only radarGlow's alpha animates per frame, so a blind,
+  // standing player redraws ten thousand edges for a bucket + a stroke, not a reproject (the radar loop runs at FRAME_MS
+  // over a live game, and the reproject was the cost). Rebuilds when the pose or the mesh array changes; same quarter-unit /
+  // milliradian rounding as surfCacheKey, so a hand twitch does not thrash it.
+  var meshProj = null, meshProjKey = '', meshProjSegs = null;
   function drawMesh(g, c, segs, ms, sz, w, h, col, style, t, beat) {
+    var mr2 = function (v) { return Math.round(v * 4) / 4; }, mr3 = function (v) { return Math.round(v * 1000) / 1000; };
+    var key = [mr2(c.x), mr2(c.y), mr2(c.z), mr3(c.fx), mr3(c.fy), mr3(c.cp), mr2(sz), w, h, RADAR_FOV].join(',');
+    if (key !== meshProjKey || segs !== meshProjSegs) {
+      meshProjKey = key; meshProjSegs = segs;
+      var list = [];
+      for (var i = 0; i + 5 < segs.length; i += 6) {
+        var mz = (segs[i + 2] + segs[i + 5]) / 2, dz = Math.abs(mz - sz);
+        if (mz - sz > RADAR_FLOOR_Z * 2 || sz - mz > RADAR_FLOOR_Z) continue;   // well under your floor is under the world, not your room
+        var d = segDist(ms.sx, ms.sy, segs[i], segs[i + 1], segs[i + 3], segs[i + 4]);
+        if (d > RADAR_R) continue;
+        var cut = clipSegBox([segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], ms.sx, ms.sy, RADAR_R);
+        var pp = cut && radarSeg(c, cut[0], cut[1], w, h);
+        if (!pp) continue;
+        var pang = Math.atan2((segs[i + 1] + segs[i + 4]) / 2 - ms.sy, (segs[i] + segs[i + 3]) / 2 - ms.sx);
+        list.push({ p: pp, d: d, dz: dz, ang: pang });
+      }
+      meshProj = list;
+    }
     var paths = [];
     for (var s = 0; s < MESH_ALPHA_STEPS; s++) paths.push([]);
-    for (var i = 0; i + 5 < segs.length; i += 6) {
-      var mz = (segs[i + 2] + segs[i + 5]) / 2, dz = Math.abs(mz - sz);
-      if (mz - sz > RADAR_FLOOR_Z * 2 || sz - mz > RADAR_FLOOR_Z) continue;   // well under your floor is under the world, not your room
-      var d = segDist(ms.sx, ms.sy, segs[i], segs[i + 1], segs[i + 3], segs[i + 4]);
-      if (d > RADAR_R) continue;
-      var cut = clipSegBox([segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], ms.sx, ms.sy, RADAR_R);
-      var p = cut && radarSeg(c, cut[0], cut[1], w, h);
-      if (!p) continue;
-      var ang = Math.atan2((segs[i + 1] + segs[i + 4]) / 2 - ms.sy, (segs[i] + segs[i + 3]) / 2 - ms.sx);
-      var a = (dz <= BLIND_LEVEL ? 0.95 : 0.4) * radarGlow(style, d, ang, t, beat);
+    for (var mi = 0; mi < meshProj.length; mi++) {
+      var e = meshProj[mi], p = e.p;
+      var a = (e.dz <= BLIND_LEVEL ? 0.95 : 0.4) * radarGlow(style, e.d, e.ang, t, beat);
       paths[Math.min(MESH_ALPHA_STEPS - 1, Math.floor(a * MESH_ALPHA_STEPS))].push(p);
     }
     var st = RADAR_STYLES[style] || RADAR_STYLES.plain;
