@@ -233,9 +233,11 @@ describe('the radar over EverQuest leaves mouse look alone', () => {
     expect(MAP).toMatch(/cursorRaf = requestAnimationFrame\(cursorFrame\);/);
     expect(sliceBlock(MAP, '  function cursorFrame() {', '\n  }\n')).toMatch(/updateLocBar\(Date\.now\(\)\);/);
   });
-  it('the preload arms such a page only once the pointer has rested on a control', () => {
-    expect(PRE).toMatch(/const dwell = want && !_wpHoverArmed \? _wpDwellMs\(\) : 0;/);
+  it('the preload arms such a page only once the pointer has rested on a control, and never while a button is held', () => {
+    expect(PRE).toMatch(/const dwell = want && !_wpHoverArmed && !dragging \? _wpDwellMs\(\) : 0;/);
+    expect(PRE).toMatch(/const dragging = \(ev\.buttons \| 0\) !== 0;/);
     expect(PRE).toMatch(/_wpDwellTimer = setTimeout\(function \(\) \{/);
     expect(PRE).toMatch(/if \(!want && _wpDwellTimer\) \{ clearTimeout\(_wpDwellTimer\); _wpDwellTimer = null; \}/);
+    expect(PRE).toMatch(/if \(dragging && !_wpHoverArmed && _wpDwellMs\(\)\) \{ if \(_wpDwellTimer\) \{ clearTimeout\(_wpDwellTimer\); _wpDwellTimer = null; \} return; \}/);
   });
 });

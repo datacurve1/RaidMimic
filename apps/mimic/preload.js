@@ -203,7 +203,11 @@ document.addEventListener('mousemove', function (ev) {
   if (!_wpOverlayDoc()) return;
   const want = _wpIsInteractive(ev.target);
   const now = Date.now();
-  const dwell = want && !_wpHoverArmed ? _wpDwellMs() : 0;
+  // A held mouse button is a look / drag gesture in EverQuest (the right-click turn), never intent to click an overlay
+  // control — so a covering window must not arm while one is down, even if the sweep pauses over the toolbar (the guild
+  // lead, 2026-12-02: "tighten the arm-dwell so mouse look never sticks"). Forwarded moves carry ev.buttons; absent reads 0.
+  const dragging = (ev.buttons | 0) !== 0;
+  const dwell = want && !_wpHoverArmed && !dragging ? _wpDwellMs() : 0;
   if (dwell) {
     // Not armed yet: wait for the pointer to settle. Each move restarts the wait; leaving the controls cancels it.
     if (_wpDwellTimer) clearTimeout(_wpDwellTimer);
@@ -214,6 +218,9 @@ document.addEventListener('mousemove', function (ev) {
     return;
   }
   if (!want && _wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; }
+  // A covering page mid-gesture (a button is down) that has not armed yet: cancel any pending arm and do not arm now —
+  // without this the fall-through below would arm the instant the drag swept onto a control.
+  if (dragging && !_wpHoverArmed && _wpDwellMs()) { if (_wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; } return; }
   if (want) {
     // Re-assert every 150ms while over a control — a legacy per-element
     // mouseleave (button → button hop) may have disarmed behind our back,
