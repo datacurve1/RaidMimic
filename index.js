@@ -12852,18 +12852,20 @@ async function _handleAgentTargetBuffs(req, res) {
 // 60s cache; fetch failure keeps the last good values (or {} — defaults).
 // The same row also carries `class_sets` (per-class default overlay sets —
 // which overlays a fresh Mimic install enables for each class; pretty-place
-// phase 2). Fetched together, served together on the same agent poll.
-let _overlayTuningCache = { at: 0, values: {}, classSets: {} };
+// phase 2). Fetched together, served together on the same agent poll. So is `zeal_builds` (the guild's own Zeal
+// builds that Mimic's Settings offers; the guild lead, 2026-12-02: "don't hardcode the davehess/zeal into this").
+let _overlayTuningCache = { at: 0, values: {}, classSets: {}, zealBuilds: [] };
 async function _refreshOverlayTuningCache() {
   if (Date.now() - _overlayTuningCache.at < 60_000) return;
   const supabase = require('./utils/supabase');
   try {
     const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
     const rows = await supabase.select('overlay_tuning',
-      `guild_id=eq.${encodeURIComponent(guildId)}&select=tuning,class_sets&limit=1`);
+      `guild_id=eq.${encodeURIComponent(guildId)}&select=tuning,class_sets,zeal_builds&limit=1`);
     const row = Array.isArray(rows) && rows[0];
     const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
-    _overlayTuningCache = { at: Date.now(), values: asObj(row && row.tuning), classSets: asObj(row && row.class_sets) };
+    _overlayTuningCache = { at: Date.now(), values: asObj(row && row.tuning), classSets: asObj(row && row.class_sets),
+      zealBuilds: Array.isArray(row && row.zeal_builds) ? row.zeal_builds.slice(0, 8) : [] };
     // No-deploy OpenDKP kill switch. `flag_opendkp_halt = 1` on /admin/overlays
     // stops every outbound OpenDKP call within one cache period (60s). The env
     // var OPENDKP_HALT still works and still needs a redeploy; this is the one
@@ -12926,6 +12928,10 @@ async function _overlayTuningMap() {
 async function _overlayClassSets() {
   await _refreshOverlayTuningCache();
   return _overlayTuningCache.classSets;
+}
+async function _overlayZealBuilds() {
+  await _refreshOverlayTuningCache();
+  return _overlayTuningCache.zealBuilds;
 }
 // ── Mid-raid load-shed kill switches (the guild lead, 2026-07-13; #74 full coverage 2026-07-18) ──
 // Officers can shed a misbehaving/flooding ingest stream DURING a raid with
@@ -14578,9 +14584,9 @@ function _raidHoldNow(tuning) {
 async function _handleAgentOverlayTuning(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
-  const [tuning, notices, classSets] = await Promise.all([_overlayTuningMap(), _activeNotices(), _overlayClassSets()]);
+  const [tuning, notices, classSets, zealBuilds] = await Promise.all([_overlayTuningMap(), _activeNotices(), _overlayClassSets(), _overlayZealBuilds()]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  return res.end(JSON.stringify({ tuning: _tuningForAgent(tuning, identity), notices, class_sets: classSets, raid_hold: _raidHoldNow(tuning) }));
+  return res.end(JSON.stringify({ tuning: _tuningForAgent(tuning, identity), notices, class_sets: classSets, zeal_builds: zealBuilds, raid_hold: _raidHoldNow(tuning) }));
 }
 
 // POST /api/agent/crash_report — opt-in EQ client crash telemetry (agent
@@ -22315,8 +22321,8 @@ function _pollTuningVersion(payload) {
 // version. `tune` is passed in (already read once for the control plane + shed
 // checks); notices/class_sets are their own 60s caches.
 async function _tuningBundleFor(tune) {
-  const [notices, classSets] = await Promise.all([_activeNotices(), _overlayClassSets()]);
-  const payload = { tuning: tune, notices, class_sets: classSets, raid_hold: _raidHoldNow(tune) };
+  const [notices, classSets, zealBuilds] = await Promise.all([_activeNotices(), _overlayClassSets(), _overlayZealBuilds()]);
+  const payload = { tuning: tune, notices, class_sets: classSets, zeal_builds: zealBuilds, raid_hold: _raidHoldNow(tune) };
   return { version: _pollTuningVersion(payload), ...payload };
 }
 
