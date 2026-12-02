@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { POP_TURN_INS, type TurnInKey } from '@/lib/popSpells';
 import type { ItemSources, VendorSpots } from '@/lib/spellSources';
-import { shoppingList, spotCommand, type MissingForShopping } from '@/lib/spellSources';
+import { holderText, shoppingList, spotCommand, type MissingForShopping } from '@/lib/spellSources';
 import CopyChip from '@/components/CopyChip';
 import SpellLevelEditor from './SpellLevelEditor';
 
@@ -19,6 +19,7 @@ export type MissingSpellRow = {
   spell_id: number | null;
   scribe_level: number | null;
   held_by: string[];
+  held_others?: number;   // holders this viewer may not see by name (redactHolders, on the server)
   buyable: boolean;
   pop: boolean;
 };
@@ -204,9 +205,11 @@ export default function MissingSpellsView({
                             </span>
                           );
                         })()}
-                        {m.held_by.length > 0 && (
-                          <span className="text-green text-[10px]" title="A guildmate is holding this scroll">
-                            🎒 {m.held_by.join(', ')}
+                        {(m.held_by.length > 0 || (m.held_others ?? 0) > 0) && (
+                          <span className="text-green text-[10px]" title={(m.held_others ?? 0) > 0
+                            ? 'Guildmates are holding this scroll. Officers see who, to pass it on.'
+                            : 'A guildmate is holding this scroll'}>
+                            🎒 {holderText(m.held_by, m.held_others ?? 0)}
                           </span>
                         )}
                         {officer && lk === 'unknown' && m.spell_id && (
@@ -271,7 +274,7 @@ export default function MissingSpellsView({
                       ))}
                       {s.vendors.length > 3 ? ` +${s.vendors.length - 3}` : ''}
                     </span>
-                    {s.heldBy.length > 0 && <span className="text-green text-[10px]">🎒 {s.heldBy.join(', ')}</span>}
+                    {(s.heldBy.length > 0 || s.heldOthers > 0) && <span className="text-green text-[10px]">🎒 {holderText(s.heldBy, s.heldOthers)}</span>}
                   </li>
                 ))}
               </ul>
