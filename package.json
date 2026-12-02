@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "deploy-commands": "node deploy-commands.js",
+    "deploy-commands": "node scripts/deploy-commands.js",
     "test:sync": "node scripts/test-sync-parser.js",
     "check:dashboard": "node scripts/check-agent-dashboard.js",
     "golden:update": "node scripts/update-golden.js",

@@ -12,7 +12,7 @@ config fixes the causes: `tools.profile: "messaging"`, an honest `contextWindow`
 `midTurnPrecheck`, smaller bootstrap caps.
 
 ## Deploy (Coolify)
-1. New Resource → Docker Compose, from this repo, branch `main`, Base Directory `/deploy/openclaw-bristlebane`,
+1. New Resource → Docker Compose, from this repo, branch `main`, Base Directory `/apps/openclaw-bristlebane`,
    Compose Location `/docker-compose.yml`. Turn on **Preserve repository during deployment**. No domain, no ports.
 2. Environment (Coolify blocks the deploy until the required ones are set):
    - `DISCORD_BOT_TOKEN` — the **Bristlebane** application's token (not miMIC's). Reset it in the Developer

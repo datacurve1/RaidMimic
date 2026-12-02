@@ -1,5 +1,5 @@
 @echo off
-:: RUN-FIRST-for-Node.js.bat — Wolf Pack EQ Parser: Node.js installer
+:: RUN-FIRST-for-Node.js.bat — Raid Mimic Parser: Node.js installer
 ::
 :: Run this ONCE before Parser.bat. It installs Node.js 20 (required to
 :: run the agent). After it finishes, double-click Parser.bat.
