@@ -196,7 +196,7 @@ function Install-ToEqDir([string]$eqDir) {
 
     # Write Parser.bat into EQ dir
     Set-Content $batDest "@echo off
-:: Parser.bat -- Wolf Pack EQ log streamer
+:: Parser.bat -- Raid Mimic log streamer
 :: Double-click to start. No setup required after first run.
 powershell.exe -NoExit -ExecutionPolicy Bypass -File ""%~dp0start-logsync.ps1""
 "
