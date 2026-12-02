@@ -347,6 +347,7 @@
         <button class="tb grip" id="toolsGrip" type="button" title="Drag the buttons anywhere on the map; let go near an edge and they lock to it (on the left or right edge they stand upright).">⠿</button>
         <button class="tb on" id="followBtn" type="button" title="Keep the map centred on you. Dragging the map turns it off.">Follow me</button>
         <button class="tb" id="fitBtn" type="button" title="Fit the view. Click to cycle: zone, group, raid.">Fit zone</button>
+        <button class="tb" id="fitTgtBtn" type="button" title="Fit target. On: the map zooms out just far enough to keep you and your target in view, then returns to your own zoom when the target clears. Off: the zoom is yours.">Fit target</button>
         <button class="tb" id="orientBtn" type="button" title="Which way is up. North up: north is at the top, as a map has always been drawn. Heading up: the map turns so the way you face is the top, with you in the middle (it turns Follow me on). The compass shows where north is in both (⚙ → Compass). The same switch as ⚙ → Map up.">North up</button>
         <button class="tb" id="panBtn" type="button" title="Over this button: the mouse wheel zooms, and dragging it pans the map, locked or not. A click switches Pan on, so the whole map drags and zooms; right-click centres on you.">✋ Pan / zoom</button>
         <button class="tb on" id="labelsBtn" type="button" title="Names on the map: boss names and room names. Switch off when it gets busy.">Labels: on</button>
@@ -391,6 +392,7 @@
         <button class="rd" id="mdPan" type="button" style="--a:242deg"><i>✋</i></button>
         <button class="rd" id="mdFollow" type="button" style="--a:252deg"><i>◎</i></button>
         <button class="rd" id="mdFit" type="button" style="--a:262deg"><i>⤢</i></button>
+        <button class="rd" id="mdFitT" type="button" style="--a:324deg"><i>⌖</i></button>
         <button class="rd" id="mdCfg" type="button" style="--a:210deg"><i>⚙</i></button>
         <button class="rd" id="mdExit" type="button" style="--a:200deg" title="Back to the full Map" aria-label="Back to the full Map"><i>▭</i></button>
         <button class="rd" id="mdNorth" type="button" style="--a:314deg"><i><svg viewBox="0 0 10 10" aria-hidden="true"><polygon points="5,0.5 7.4,5 2.6,5" fill="rgb(255,107,94)"/><polygon points="5,9.5 7.4,5 2.6,5" fill="rgb(201,209,217)"/></svg></i></button>
@@ -409,6 +411,7 @@
         <label class="row" title="Spawn points this far above or below you are shown; the rest are hidden. Same height units as Levels: ±25 is about your own floor, ±100 a floor or two either way."><span class="bl" id="spawnVal">Spawn height</span><input id="spawnLevels" type="range" min="0" max="7" step="1"></label>
         <div class="grp">Blind</div>
         <label class="row" title="What the Map shows while you are blind (or testing it). The radar is off until you pick it: Map only is the zoomed Map. With the radar on, the Map window grows to cover EverQuest's window while you are blind (clicks pass through to the game) and goes back after."><span class="bl">Blind view</span><select id="cfgBlindView"><option value="map">Map only (radar off)</option><option value="inset">Radar + mini map</option><option value="split">Map + radar</option><option value="radar">Radar</option></select></label>
+        <label class="row" title="How big the Map is while you are blind. Auto: if you use the Map (it is switched on in your settings), it stays the size it is now (Full stays Full, Window stays its window, Mini stays mini); if blind is the only thing showing it, it covers EverQuest. Cover EverQuest: always covers the game. Window: keeps its window. Mini: becomes the mini map, and goes back after. Full mode is never changed."><span class="bl">Map size</span><select id="cfgBlindSize"><option value="auto">Auto</option><option value="full">Cover EverQuest</option><option value="window">Window</option><option value="mini">Mini map</option></select></label>
         <label class="row" title="What the radar draws as walls. Zone mesh: the server's own 3D shape of the zone (walls, floors, ceilings, stairs, furniture), downloaded once per zone. Map lines: your map's lines stood up as walls; a line the mapmaker drew for a hill or a path shows as a wall too."><span class="bl">Radar walls</span><select id="cfgRadarWalls"><option value="mesh">Zone mesh</option><option value="lines">Map lines</option></select></label>
         <label class="row" title="How the zone mesh is drawn. Lines: its edges only. Surfaces: floors and walls filled and shaded, fading into the dark with distance. Both: surfaces with the lines over them. Only applies with Radar walls set to Zone mesh."><span class="bl">Mesh look</span><select id="cfgRadarLook"><option value="lines">Lines</option><option value="surfaces">Surfaces</option><option value="both">Both</option></select></label>
         <label class="row" title="How the radar looks. Pulse: a sonar ring leaves you every two seconds and lights the walls as it reaches them. Sweep: a beam turns around you lighting what it passes. Ember: everything glows red and breathes, brighter near you. Plain: steady walls. All but Plain tint the window's edges so it is plain you are blind."><span class="bl">Radar style</span><select id="cfgRadarStyle"><option value="pulse">Pulse</option><option value="sweep">Sweep</option><option value="ember">Ember</option><option value="plain">Plain</option></select></label>
@@ -1176,6 +1179,48 @@
   var FIT_MODES = ['zone', 'group', 'raid'];
   var FIT_LABEL = { zone: 'Fit zone', group: 'Fit group', raid: 'Fit raid' };
   function nextFitMode(m) { return FIT_MODES[(FIT_MODES.indexOf(m) + 1) % FIT_MODES.length]; }
+  // Fit target (the guild lead, 2026-12-02, pick A: "a toolbar toggle beside Fit group that zooms out just enough to keep you
+  // and your target in view, then goes back to your zoom when the target clears. Damped so it doesn't jitter while the mob
+  // walks"). All of this is pure: positions are canvas pixels AT THE RAIDER'S OWN ZOOM, the answer is the fraction k (1 = their
+  // zoom, never more; FT_FLOOR at the least) to scale the picture by about `pivot` (the canvas middle, or the dot Follow pins).
+  var FT_MARGIN = 48, FT_MARGIN_MINI = 24, FT_FLOOR = 1 / 40, FT_EASE = 0.2, FT_SNAP = 0.01, FT_COMFORT = 0.85;
+  // The largest k <= 1 that keeps one point inside the box (or, in mini, the circle) at `frac` of its size.
+  function fitTargetKOne(p, pv, w, h, margin, mini, frac) {
+    var dx = p[0] - pv[0], dy = p[1] - pv[1], ex = pv[0] - w / 2, ey = pv[1] - h / 2, k = 1;
+    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return 1;   // the pivot itself never moves
+    if (mini) {
+      var R = Math.max(1, (Math.min(w, h) / 2 - margin) * frac), a = dx * dx + dy * dy, b = ex * dx + ey * dy, c = ex * ex + ey * ey - R * R;
+      var disc = b * b - a * c;
+      return disc < 0 ? 0 : Math.min(1, Math.max(0, (-b + Math.sqrt(disc)) / a));
+    }
+    var bx = Math.max(1, (w / 2 - margin) * frac), by = Math.max(1, (h / 2 - margin) * frac);
+    if (dx > 1e-9) k = Math.min(k, (bx - ex) / dx); else if (dx < -1e-9) k = Math.min(k, (bx + ex) / -dx);
+    if (dy > 1e-9) k = Math.min(k, (by - ey) / dy); else if (dy < -1e-9) k = Math.min(k, (by + ey) / -dy);
+    return Math.max(0, k);
+  }
+  function fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, frac) {
+    var pv = pivot || [w / 2, h / 2], f = frac == null ? 1 : frac;
+    var k = Math.min(fitTargetKOne(selfPx, pv, w, h, margin, mini, f), fitTargetKOne(targetPx, pv, w, h, margin, mini, f));
+    return Math.max(FT_FLOOR, Math.min(1, k));
+  }
+  // The scale that holds both points inside the view with `margin` px to spare: userScale or smaller, never larger.
+  function fitTargetScale(userScale, selfPx, targetPx, w, h, margin, mini, pivot) {
+    return userScale * fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, 1);
+  }
+  // Where the zoom wants to be. Hysteresis: at the raider's own zoom it starts zooming out only when a point passes the inset
+  // edge; zoomed out, it goes back to 1 only once both would sit within 85% of the bounds at their own zoom. In between it only
+  // ever zooms FURTHER out (a mob pacing at the edge does not breathe the map; the next release is the full return to 1).
+  function fitTargetGoal(curK, selfPx, targetPx, w, h, margin, mini, pivot) {
+    var need = fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, 1);
+    if (curK >= 1) return need;
+    if (fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, FT_COMFORT) >= 1) return 1;
+    return need < curK ? need : curK;
+  }
+  // One frame of easing: a fifth of the gap, snapping when within 1%.
+  function fitTargetStep(curK, goalK) {
+    if (Math.abs(goalK - curK) <= FT_SNAP * Math.max(goalK, curK)) return goalK;
+    return curK + (goalK - curK) * FT_EASE;
+  }
   function resolveFit(mode, nGroup, nRaid) {
     if (mode === 'raid') {
       if (nRaid > 0) return { use: 'raid', note: '' };
@@ -2469,11 +2514,13 @@
     src: 'direct', smooth: 'light', direct: null, sampleAt: 0, sampleSrc: '',   // beta tuning knobs + the latest pushed positions
     pulse: null, respOpen: false,   // FB-100: the spots being pulsed ({ ids, t0 }), and Respawns listing its spots (saved: wp-map-resp-open)
     hunt: { key: '', store: {}, ids: {}, by: {}, last: '', clearAt: 0 },   // Targeted named mobs: see noteHunt
+    ft: { on: false, k: 1, base: 0, applied: null, moving: false },   // Fit target: on/off (wp-map-fit-target), the eased fraction k, the raider's own scale and the drawn one (see fitTargetApply)
   };
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
   try { var sv = parseFloat(localStorage.getItem('wp-map-scale')); if (sv > 0.02 && sv < 20) S.view.scale = sv; } catch (e) {}
   S.respOpen = lsGet('wp-map-resp-open') === '1';
+  S.ft.on = lsGet('wp-map-fit-target') === '1';
   (function () {
     var lv = parseInt(lsGet('wp-map-levels'), 10), fm = lsGet('wp-map-fit'), sr = lsGet('wp-map-src'), sm = lsGet('wp-map-smooth');
     if (lv >= 0 && lv < LEVEL_STEPS.length) S.levels = lv;
@@ -3125,6 +3172,15 @@
       lsSet('wp-map-blind-view', S.blindView); syncBlindView(); renderMap();
     });
   }
+  // ⚙ → Blind → Blind size: main owns it (cfg.blindMapSize); this only shows it and writes a change back.
+  var blindSizeSel = document.getElementById('cfgBlindSize');
+  if (blindSizeSel) {
+    var mm = window.mimic;
+    if (mm && mm.getBlindMapSize) Promise.resolve(mm.getBlindMapSize()).then(function (v) { if (v) blindSizeSel.value = v; }).catch(function () {});
+    blindSizeSel.addEventListener('change', function () { if (mm && mm.setBlindMapSize) Promise.resolve(mm.setBlindMapSize(blindSizeSel.value)).catch(function () {}); });
+  }
+  // Main puts the Map in mini mode for blind (Blind size: Mini) and takes it out after.
+  window.mimic && window.mimic.onMapBlindMini && window.mimic.onMapBlindMini(function (on) { setMini(on); });
   var radarWallsSel = document.getElementById('cfgRadarWalls');
   if (radarWallsSel) {
     radarWallsSel.value = S.radarWalls;
@@ -3358,7 +3414,7 @@
   }
   // Where to draw a reported thing right now: its glide, or the reported spot when it has no track.
   function drawn(key, m, now) { var tr = S.trk[key]; return tr ? trackAt(tr, now) : m; }
-  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none') || ghostsMoving(now); }   // blind: the arrows move; a ghost walks to you
+  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!S.ft.moving || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none') || ghostsMoving(now); }   // blind: the arrows move; a ghost walks to you
   // Animation: a frame loop that runs only while something is gliding (no idle CPU), at most ~30 frames a second.
   var raf = 0, lastFrame = 0, lastHits = 0;
   var FRAME_MS = 33, HITS_MS = 200, lastAge = 0;
@@ -4289,6 +4345,30 @@
     for (i = 0; i < list.length; i++) if (list[i].id === hot) one(list[i], true);
     ctx.restore();
   }
+  // Fit target, per frame. S.view.scale is what is drawn; S.ft.base is the raider's own zoom (what the wheel and the buttons set)
+  // while the map is zoomed out, S.ft.applied the scale this function wrote. A scale that is no longer `applied` was changed by
+  // someone else (wheel, Fit, blind), and that becomes the new base. Off, no target, no you, or blind: the base comes back at once.
+  function fitTargetApply(rt) {
+    var v = S.view, ft = S.ft, P = S.p;
+    var mine = ft.applied != null && v.scale === ft.applied;
+    var base = mine ? ft.base : v.scale;
+    var tgt = P && P.self && P.target && P.target.x != null ? P.target : null;
+    var goal = 1;
+    if (ft.on && !S.blind && tgt && S.w > 0 && S.h > 0) {
+      v.scale = base;   // measure at the raider's own zoom, with Follow's centring at that zoom
+      if (S.follow && !S.drag) followTo(followSubject(rt));
+      var me = drawn('self', P.self, rt), tg = drawn(targetKey(tgt), tgt, rt);
+      var sp = wpt(me.x, me.y), tp = wpt(tg.x, tg.y), fs = S.follow ? followSubject(rt) : null;
+      var pv = fs ? wpt(fs.x, fs.y) : null;
+      goal = fitTargetGoal(ft.k, sp, tp, S.w, S.h, S.miniOn ? FT_MARGIN_MINI : FT_MARGIN, !!S.miniOn, pv);
+      ft.k = fitTargetStep(ft.k, goal);
+    } else if (ft.on && !S.blind && ft.k < 1) {   // the target cleared: ease back to the raider's zoom
+      goal = 1; ft.k = fitTargetStep(ft.k, 1);
+    } else ft.k = 1;
+    ft.moving = ft.k !== goal;
+    if (ft.k === 1) { v.scale = base; ft.applied = null; }
+    else { v.scale = base * ft.k; ft.applied = v.scale; ft.base = base; }
+  }
   function renderMapInner(animating) {
     if (PART_TIMERS) return;   // the pop-out has no map pane to draw
     var dpr = window.devicePixelRatio || 1;
@@ -4296,6 +4376,7 @@
     ctx.clearRect(0, 0, S.w, S.h);
     var rt = Date.now();
     updateRot(rt);   // heading up: turn the picture to your heading first, so everything below projects through it
+    fitTargetApply(rt);   // Fit target: before blindZoom, which it leaves alone (blind puts the base back)
     blindZoom(rt);   // blind: keep the nearest wall in view (before Follow, which places the view at this scale)
     // Follow me: the view rides the DRAWN position of you, so the map glides with you instead of stepping per poll.
     if (S.follow && S.p && !S.drag) followTo(followSubject(rt));
@@ -5578,6 +5659,14 @@
     else S.follow = false;
     syncFollowBtn(); syncFitBtn(plan.note); renderMap();
   });
+  // Fit target: its own toggle beside Fit (Fit above is a one-shot fit; this one keeps you and your target in view).
+  var fitTgtBtn = document.getElementById('fitTgtBtn');
+  function syncFitTgt() { fitTgtBtn.classList.toggle('on', !!S.ft.on); if (typeof syncMiniDots === 'function') syncMiniDots(); }
+  fitTgtBtn.addEventListener('click', function () {
+    S.ft.on = !S.ft.on; lsSet('wp-map-fit-target', S.ft.on ? 1 : 0);
+    syncFitTgt(); renderMap(); kickAnim();
+  });
+  syncFitTgt();
   document.getElementById('panBtn').addEventListener('click', function () {
     if (S.panDragged) { S.panDragged = false; return; }   // that was a drag from the button, not a click
     S.panMode = !S.panMode; syncInteract();
@@ -5885,7 +5974,7 @@
   function slotChanged(before) {
     var after = slotOpen();
     var w0 = window.outerWidth || window.innerWidth || 0, h0 = window.outerHeight || window.innerHeight || 0;
-    if (before !== after && S.sideMode === 'grow' && S.mode !== 'full' && w0 && h0 && window.mimic && typeof window.mimic.overlaySetBounds === 'function') {
+    if (before !== after && S.sideMode === 'grow' && S.mode !== 'full' && !S.blindCovered && w0 && h0 && window.mimic && typeof window.mimic.overlaySetBounds === 'function') {
       window.mimic.overlaySetBounds({ width: w0 + (after ? SIDE_W : -SIDE_W), height: h0 });   // resize follows via the observer
     } else resize();
   }
@@ -5966,14 +6055,17 @@
   // Zoom by a wheel step: around (mx, my) on the canvas, or the middle when there is no point (the button).
   function zoomBy(deltaY, mx, my) {
     var v = S.view, f = Math.exp(-deltaY * 0.0015), ns = Math.max(0.02, Math.min(20, v.scale * f));
+    var ftm = S.ft.applied != null && v.scale === S.ft.applied;   // Fit target has the map zoomed out: the wheel moves the raider's own zoom, and the fit keeps its fraction of it
+    var nb = ftm ? Math.max(0.02, Math.min(20, S.ft.base * f)) : ns;
     if (!S.follow && mx != null) {   // around the cursor; while following, around you
       var zu = unturnPx(mx - S.w / 2, my - S.h / 2, v);   // (heading up: the cursor's offset on the unturned picture)
       var wx = zu.dx / v.scale + v.cx, wy = zu.dy / v.scale + v.cy;
       v.cx = wx - zu.dx / ns; v.cy = wy - zu.dy / ns;
     }
-    v.scale = ns; S.userScale = ns; S.fitted = true;
+    v.scale = ns; S.userScale = nb; S.fitted = true;
+    if (ftm) { S.ft.base = nb; S.ft.applied = ns; }
     if (S.blind) S.blind.auto = false;   // your wheel wins over the blind zoom until blind ends
-    try { localStorage.setItem('wp-map-scale', String(ns)); } catch (err) {}
+    try { localStorage.setItem('wp-map-scale', String(nb)); } catch (err) {}
     renderMap();
   }
   stage.addEventListener('wheel', function (e) {
@@ -6016,7 +6108,7 @@
     var on = function (id, v) { var e = document.getElementById(id); if (e && e.classList.contains('on') !== !!v) e.classList.toggle('on', !!v); };
     var q = function (id) { var e = document.getElementById(id); return !!(e && e.classList.contains('on')); };
     on('mdLabels', S.labels !== 'off'); on('mdRaiders', q('namesBtn')); on('mdTimers', S.cfg.show.timers !== false);
-    on('mdRing', !!S.cfg.show.aggro); on('mdFollow', !!S.follow); on('mdNorth', S.cfg.orient === 'heading');
+    on('mdRing', !!S.cfg.show.aggro); on('mdFollow', !!S.follow); on('mdFitT', !!S.ft.on); on('mdNorth', S.cfg.orient === 'heading');
     var ring = document.getElementById('mdRing');
     setTextIf(ring && ring.firstChild, S.cfg.show.aggro ? '◉' : '•');
     setTextIf(document.getElementById('mdLabels').firstChild, S.labels === 'targets' ? 'T' : 'Aa');
@@ -6028,6 +6120,7 @@
     t('mdPan', 'Pan / zoom the map (not the window move ✥): ' + (S.panMode ? 'on, drag the map to pan, wheel to zoom' : 'off, click to turn on; wheel over this dot zooms, drag from it pans'));
     t('mdFollow', document.getElementById('followBtn').textContent + ' (click to change)');
     t('mdFit', document.getElementById('fitBtn').textContent + ' (click to cycle zone, group, raid)');
+    t('mdFitT', 'Fit target: ' + (S.ft.on ? 'on, the map zooms out to keep you and your target in view (click to turn off)' : 'off (click: zoom out to keep you and your target in view)'));
     t('mdCfg', 'Map settings (leaves the mini map)');
     t('mdNorth', S.cfg.orient === 'heading' ? 'Heading up: the N on the rim is north. Click for North up' : 'North up: the N on the rim is north. Click for Heading up');
   }
@@ -6063,6 +6156,7 @@
   miniClick('mdRing', viaBtn('aggroBtn'));
   miniClick('mdFollow', viaBtn('followBtn'));
   miniClick('mdFit', viaBtn('fitBtn'));
+  miniClick('mdFitT', viaBtn('fitTgtBtn'));
   miniClick('mdNorth', viaBtn('orientBtn'));   // the same North up / Heading up switch as the toolbar and ⚙ → Map up
   miniClick('mdTimers', function () { S.cfg.show.timers = S.cfg.show.timers === false; if (cfgBuilt) buildCfg(); cfgCommit(); });
   miniClick('mdZoomIn', function () { zoomBy(-200, null, null); });

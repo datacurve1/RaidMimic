@@ -1681,6 +1681,11 @@ contextBridge.exposeInMainWorld('mimic', {
   onMapGeom:          (cb)         => ipcRenderer.on('map-geom', (_e, b) => cb(b)),
   // Blind radar (2026-11-26): mapBlindCover(on) grows the Map window over EverQuest's window, click-through, while the radar shows.
   mapBlindCover:      (on)         => ipcRenderer.invoke('map-blind-cover', !!on),
+  // Blind's Map size (2026-12-02): getBlindMapSize / setBlindMapSize are cfg.blindMapSize ('auto' | 'full' | 'window' | 'mini');
+  // onMapBlindMini hears main put the Map in mini mode for blind (true) and take it out after (false).
+  getBlindMapSize:    ()           => ipcRenderer.invoke('map-blind-size-get'),
+  setBlindMapSize:    (v)          => ipcRenderer.invoke('map-blind-size-set', v),
+  onMapBlindMini:     (cb)         => ipcRenderer.on('map-blind-mini', (_e, on) => cb(!!on)),
   // Mini map (2026-11-09): mapMiniSize(on) shrinks the Map window to a small square (the old size is kept) or gives the size back;
   // onMapMiniToggle hears the ✥ right-click menu's "Mini map" row.
   mapMiniSize:        (on)         => ipcRenderer.invoke('map-mini-size', !!on),

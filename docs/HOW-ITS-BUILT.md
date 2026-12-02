@@ -6493,6 +6493,15 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   off), Untargetable (`ringUntarget`), Not up (`ringNotUp`; outline / faint / off, faint default, never filled, no social ring).
   Every ⚙ heading folds (`foldCfg`, `.gbody`), and Show folds again by kind (`SHOW_SUBS`, `cfgSub` `<details>`); open state in
   `wp-map-cfg-open`. The untargetable half needs the bot change on `main`. Tests: `test/map-ring-quiet.test.js`.
+- **Map: Fit target and the blind size** (2026-12-02, Mimic beta, DECISIONS §669). Toolbar `#fitTgtBtn` (mini rim `mdFitT`;
+  `wp-map-fit-target`, off by default): `fitTargetApply` runs each render before `blindZoom` and scales the view by an eased
+  fraction `S.ft.k` of the raider's own zoom `S.ft.base` (pure `fitTargetK` / `fitTargetScale` / `fitTargetGoal` /
+  `fitTargetStep`: only zooms out, 48 px inset or the mini circle, 1/40 floor, back to 1 only once both fit at 85%); off,
+  blind or no you restores the base at once. ⚙ → Blind → Map size `#cfgBlindSize` writes `cfg.blindMapSize` in main
+  (IPC `map-blind-size-get/set`); `_blindMapPlan(cfg, mapMode, miniOn)` → cover / keep / mini decides `_setMapBlindCover`
+  (Auto: `cfg.showMap` keeps the Map's size, else cover; Mini goes through `map-blind-mini` → `setMini`). #24: opening ⚙
+  no longer widens the window while blind (`slotChanged`), and a focused Map puts the HUD back on top while blind. Tests:
+  `test/map-fit-target.test.js`, `test/map-blind-size.test.js`, `test/map-mini.test.js`.
   Picks built 2026-11-26 (agent 4.0.115): `RADAR_DARK` 0.3 (faded, never gone); `radarBeat(P.pulse)` (calm 1.8 s / fight
   1.1 s / at ≤ 40% health a two-ring heartbeat, 0.9 s down to 0.5 s) from the agent's map feed `pulse` ({ hp, fight }, sent
   while blind); `ringAge(d, t, beat)` drives the walls, the floor rings (`drawRadarWave`) and `ping` (raiders, target, aimed
