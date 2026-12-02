@@ -262,6 +262,17 @@ writes.
   class from a single Discord class role on the main, `registered_via_web_*` audit pair; nothing created in OpenDKP; an owned or
   roster-listed character comes back in `conflicts`). Tests: `test/recruit-stage.test.js`, `test/recruit-card-agent.test.js`.
 
+### Wake the Dead capture (agent 4.0.123, 2026-12-02, DECISIONS §664)
+- **What:** a capture-only path so we can get a real Wake the Dead pet into our data for the first time. The spell writes
+  no message of its own and the "rises to serve" spawn line is a filtered discipline, so the only verified anchor is the
+  caster's own `You begin casting Wake the Dead.` line.
+- **Where:** `packages/wolfpack-logsync/index.js` — `wakeCapTap` (tapped in the tail loop right after `_noteOwnRawLine`),
+  `wakeCapFlush`, `wakeCapStatus`; served on the dashboard state as `wakeCapture`. Card `renderWakeCap` / `#wpWakeCap` in
+  `dashboard.html`. Writes `wake_capture_<char>_<start>.log` next to `logsync.stats.json`; ~75 s window, 3000-line cap,
+  drops obvious private chat, never uploads, never alters parse/attribution. Test `test/agent-wake-capture.test.js`.
+- **Only the necro's Mimic captures** (the local caster), so the casters need the beta build. Next: credit the pet's
+  damage to the necro from a real capture. Reconstructed mechanics + the shareable teardown: DECISIONS §665.
+
 ## Release & deploy pipeline
 
 ### Quest-scripted spawns and loot (2026-11-19)
