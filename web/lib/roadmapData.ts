@@ -66,6 +66,7 @@ export const releases: Release[] = [
     features: [
       { name: 'Signed download', blurb: 'Every Windows download — stable and beta — is code-signed. It runs without the “unknown publisher” warning, so new raiders have an easier first install.' },
     ],
+    fixes: [],
   },
   {
     key: 'quarm-patch-2026-11-23',
