@@ -39,7 +39,7 @@ import {
   median, nearestBand, parseZoneMap, scaleBarUnits, toScreen, zoomAt,
   type View, type ZoneMap,
 } from '@/lib/spectator';
-import { badgeText, crowded, drawBadge } from '@/lib/raiderBadge';
+import { GLYPH_FAMILY, badgeText, crowded, drawBadge } from '@/lib/raiderBadge';
 import { lingerKey, targetLabel, trackTargets, type LingerTarget, type LiveTarget } from '@/lib/replayTargetLinger';
 import {
   FRAME_GAP_MS, MINUTE_MS, NIGHTS_POLL_MS, REPLAY_WINDOW_MS, SPLIT_INIT, decodeRows, defaultSessionIndex, frameIndexAt,
@@ -50,6 +50,7 @@ import {
 } from '@/lib/raidReplay';
 import { FRAME_SNAP_MS, easeScale, frameStep } from '@/lib/replayFraming';
 import { sideKey, type SideMode, type SideRaider } from '@/lib/replaySide';
+import { classChips, classesSearch, isDimmed, parseClasses, sessionNeighbours, toggleClass } from '@/lib/replayClasses';
 import SidePanel from './SidePanel';
 import {
   NO_PICKS, collectRoster, decayOffset, groupRoster, isFollowed, isPicked, offsetSettled, parsePicks, pickedSet,
@@ -85,7 +86,7 @@ const TARGET_TEXT = '#fecaca';           // a target's name on its red frame
 const BOSS_R = 13;                     // a killed boss (where the raid fought it, or its spawn point): a big red dot
 const FONT = '12px "Cascadia Code", Consolas, ui-monospace, monospace';
 const DOT_R = 4.5;
-const BADGE_TICK_R = 13;   // a badged raider's heading tick starts past the badge's side (lib/raiderBadge.ts)
+const BADGE_TICK_R = 19;  // a badged raider's heading tick starts past the badge's side (lib/raiderBadge.ts)
 const TAIL_MS = 30_000;
 const TELEPORT = 200;   // a raider who moved further than this between two frames did not walk it: no glide, no tail
 const SPEEDS = [1, 10, 30, 60];
@@ -147,6 +148,7 @@ type PaneArgs = {
   bosses: ReadonlySet<string>;   // normMobName of the night's killed bosses: a target in it draws as a big red dot
   frames: ReplayFrame[]; idx: number; hasFrame: boolean; tails: boolean; entry: MapEntry | undefined;
   hl: ReadonlySet<string>; picks: Picks; fol: Placed | null;
+  cls: ReadonlySet<string>;      // the classes selected with the class chips (canonical names); empty = no class filter
   me: ReadonlySet<string>;       // lower-case names of the member's own characters
   ma: string | null;             // lower-case name of the declared main assist at this moment
   arcs: Arc[];                   // heal casts under way in this zone
@@ -465,7 +467,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
         if (r.zone !== o.zone) continue;
         const prev = last.get(r.name);
         if (prev && Math.hypot(r.x - prev.x, r.y - prev.y) < TELEPORT) {
-          ctx.globalAlpha = anyHl && !isPicked(hl, r.name) ? alpha * 0.4 : alpha;
+          ctx.globalAlpha = isDimmed(r.name, r.cls, hl, o.cls) ? alpha * 0.4 : alpha;
           ctx.strokeStyle = classColor(r.cls);
           ctx.beginPath();
           ctx.moveTo(sx(prev.x), sy(prev.y));
@@ -482,7 +484,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
   if (o.route) drawRouteUnder(ctx, w, h, p, o.route, ink, sx, sy);
 
   // Dots, the picked ones last (on top), everyone else dimmed while anyone is picked.
-  const placed = here.slice().sort((a, b) => Number(isPicked(hl, a.r.name)) - Number(isPicked(hl, b.r.name)));
+  const placed = here.slice().sort((a, b) => Number(!isDimmed(a.r.name, a.r.cls, hl, o.cls)) - Number(!isDimmed(b.r.name, b.r.cls, hl, o.cls)));
   ctx.lineCap = 'butt';
   // A raider with no name tag (not picked, not hovered) and room around them carries a badge: class symbol + initial
   // (lib/raiderBadge.ts). Raiders standing too close together keep plain dots, so a stacked raid stays readable.
@@ -494,7 +496,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     const pick = anyHl && isPicked(hl, r.name);
     const color = classColor(r.cls);
     const badged = !pick && r.name !== p.hover && !tight.has(i);
-    ctx.globalAlpha = anyHl && !pick ? 0.3 : 1;
+    ctx.globalAlpha = isDimmed(r.name, r.cls, hl, o.cls) ? 0.3 : 1;
     if (pick) {
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.28;
@@ -780,6 +782,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
   const [, setFloorTick] = useState(0);            // the parchment store's status changed: the notes re-read it
   const [showBosses, setShowBosses] = useState(true);
   const [picks, setPicks] = useState<Picks>(NO_PICKS);
+  const [classSel, setClassSel] = useState<string[]>([]);   // the class chips; `?cls=` in the URL
   const [urlReady, setUrlReady] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [side, setSide] = useState<SideRaider[]>([]);
@@ -846,6 +849,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
   const pinnedRef = useRef<string | null>(null);
   const picksRef = useRef<Picks>(NO_PICKS);
   const hlRef = useRef<Set<string>>(new Set());
+  const clsRef = useRef<ReadonlySet<string>>(new Set());
   const autoZoneRef = useRef<string | null>(null);
   const splitRef = useRef<SplitState>(SPLIT_INIT);
   const framesRef = useRef<ReplayFrame[]>([]);
@@ -1264,7 +1268,7 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       }
       if (drawPane(pane, {
         t, zone, here, targets, linger, spawns, bosses: bossNamesRef.current, frames, idx, hasFrame: !!a, tails: tailsRef.current,
-        entry: mapsRef.current[zone], hl, picks: pk, fol: folHere, me, ma: maName, arcs: arcsAll.filter(x => x.zone === zone), snap, bg: bgRef.current, store: parchment, route,
+        entry: mapsRef.current[zone], hl, cls: clsRef.current, picks: pk, fol: folHere, me, ma: maName, arcs: arcsAll.filter(x => x.zone === zone), snap, bg: bgRef.current, store: parchment, route,
       })) out.animating = true;
     }
     out.elsewhere = a ? a.raiders.length - heldTotal : 0;
@@ -1378,7 +1382,9 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       setPicks(parsePicks(window.location.search));
       urlSessionRef.current = parseSessionParam(window.location.search);
       setSessionFrom(urlSessionRef.current);
-      setBg(parseBg(window.location.search));    } catch { /* no URL to read */ }
+      setBg(parseBg(window.location.search));
+      setClassSel(parseClasses(window.location.search));
+    } catch { /* no URL to read */ }
     setUrlReady(true);
   }, []);
   // The session in the URL (so a link opens the same one). Always written once there is one: the default is not
@@ -1401,6 +1407,16 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
       if (s !== window.location.search) window.history.replaceState(null, '', window.location.pathname + s + window.location.hash);
     } catch { /* a blocked history API only costs the shareable link */ }
   }, [picks, urlReady, schedule]);
+  // The class chips, kept in the URL like the picks.
+  useEffect(() => {
+    clsRef.current = new Set(classSel);
+    schedule();
+    if (!urlReady) return;
+    try {
+      const s = classesSearch(classSel, window.location.search);
+      if (s !== window.location.search) window.history.replaceState(null, '', window.location.pathname + s + window.location.hash);
+    } catch { /* a blocked history API only costs the shareable link */ }
+  }, [classSel, urlReady, schedule]);
   // The background, both panes at once, kept in the URL like the picks (the default is left out of it).
   useEffect(() => {
     bgRef.current = bg;
@@ -1677,6 +1693,9 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
   const roster = useMemo(() => [...rosterRef.current.values()], [rosterVer]);   // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => groupRoster(roster, query, groupBy), [roster, query, groupBy]);
   const hlNow = useMemo(() => pickedSet(picks), [picks]);
+  const chips = useMemo(() => classChips(roster), [roster]);
+  const clsNow = useMemo(() => new Set(classSel), [classSel]);
+  const steps = useMemo(() => sessionNeighbours(nights, chosen?.session?.from ?? null), [nights, chosen]);
   const clsOf = (name: string) => rosterRef.current.get(name.toLowerCase())?.cls ?? null;
 
   // ── render ─────────────────────────────────────────────────────────────────
@@ -1822,6 +1841,26 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
           </ol>
         )}
       </div>
+
+      {chips.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Classes">
+          {chips.map(c => {
+            const on = clsNow.has(c.cls);
+            return (
+              <button key={c.cls} type="button" aria-pressed={on} title={c.cls}
+                onClick={() => setClassSel(sel => toggleClass(sel, c.cls))}
+                className={`${chip} ${on ? 'border-text bg-raised text-text' : chipIdle} flex items-center gap-1.5`}>
+                <span aria-hidden="true" className="text-lg leading-none" style={{ color: c.color, fontFamily: GLYPH_FAMILY }}>{c.glyph}</span>
+                <span><span className="hidden sm:inline">{c.cls}</span><span className="sm:hidden">{c.abbr}</span></span>
+                <span className="tabular-nums text-dim">{c.count}</span>
+              </button>
+            );
+          })}
+          {classSel.length > 0 && (
+            <button type="button" className={`${chip} ${chipIdle}`} onClick={() => setClassSel([])}>Clear classes</button>
+          )}
+        </div>
+      )}
 
       {pickerOpen && (
         <div className="mb-2 rounded-md border border-border bg-panel p-2 text-xs">
@@ -2005,6 +2044,17 @@ export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: Bou
           })}
         </ol>
       </div>
+
+      {!bounded && (steps.earlier != null || steps.later != null) && (
+        <nav aria-label="Other recorded sessions" className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3">
+          {steps.earlier != null
+            ? <button type="button" className={`${chip} ${chipIdle}`} onClick={() => { setLiveOff(); setSessionFrom(steps.earlier); }}>← Earlier</button>
+            : <span />}
+          {steps.later != null
+            ? <button type="button" className={`${chip} ${chipIdle}`} onClick={() => { setLiveOff(); setSessionFrom(steps.later); }}>Later →</button>
+            : <span />}
+        </nav>
+      )}
     </div>
   );
 }

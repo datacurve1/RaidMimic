@@ -101,10 +101,12 @@ export default async function RaidSessionPage({ searchParams }: { searchParams: 
 
   const admin = supabaseAdmin();
   const officer = await isOfficer(user.id);
-  const [review, slices, mine] = await Promise.all([
+  const [review, slices, mine, earlier, later] = await Promise.all([
     loadSessionReview(admin, win, { breaks: true, groups: true, group: wanted, groupWin: parent, stats: officer }),
     loadSlices(admin),
     ownedCharacters(user.id).then(cs => cs.map(c => c.name)).catch(() => [] as string[]),   // the replay's Me button
+    neighbourSession(win, 'prev').catch(() => null),
+    neighbourSession(win, 'next').catch(() => null),   // null on the newest session: no Later
   ]);
   const raid = review.group && review.groupIndex ? { id: review.group, index: review.groupIndex } : null;
   const marks = await loadNightMarks(admin, win, review.bundle.kills, raid).catch(() => ({ fights: [], deaths: [], mass: [] }));
@@ -146,8 +148,50 @@ export default async function RaidSessionPage({ searchParams }: { searchParams: 
         awards={awards}
         officerStats={officerStats}
       />
+      {(earlier || later) && (
+        <nav aria-label="Other sessions" className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3 text-sm">
+          {earlier
+            ? <Link href={earlier.href} className="inline-flex min-h-11 items-center gap-1 text-blue hover:underline" title={earlier.label}>&larr; Earlier</Link>
+            : <span />}
+          {later
+            ? <Link href={later.href} className="inline-flex min-h-11 items-center gap-1 text-blue hover:underline" title={later.label}>Later &rarr;</Link>
+            : <span />}
+        </nav>
+      )}
     </div>
   );
+}
+
+const sessionHref = (s: { from: number; to: number }) =>
+  `/raid/session?from=${encodeURIComponent(new Date(s.from).toISOString())}&to=${encodeURIComponent(new Date(s.to).toISOString())}`;
+
+/**
+ * The recorded session just before (`prev`) or just after (`next`) this window, as a review link, or null (the guild lead,
+ * 2026-12-01: "an '<-- Earlier' [at] the bottom, and Later --> to the right when we're not at current"). Two small reads:
+ * the nearest recorded minute outside the window, then that minute's night, split into sessions as the picker splits them
+ * (summarizeNights with the raid cuts). The session holding that minute is the neighbour.
+ */
+async function neighbourSession(win: { fromMs: number; toMs: number }, dir: 'prev' | 'next') {
+  const admin = supabaseAdmin();
+  const { data } = dir === 'prev'
+    ? await admin.from('raid_track_minutes').select('night_key, minute_at').eq('guild_id', GUILD_TAG)
+      .lt('minute_at', new Date(win.fromMs).toISOString()).order('minute_at', { ascending: false }).limit(1)
+    : await admin.from('raid_track_minutes').select('night_key, minute_at').eq('guild_id', GUILD_TAG)
+      .gt('minute_at', new Date(win.toMs).toISOString()).order('minute_at', { ascending: true }).limit(1);
+  const hit = data?.[0] as { night_key: string | null; minute_at: string } | undefined;
+  if (!hit?.night_key) return null;
+  const rows = await selectAll<NightMinute>((from, to) => admin.from('raid_track_minutes')
+    .select('night_key, minute_at, zones, raiders')
+    .eq('guild_id', GUILD_TAG)
+    .eq('night_key', hit.night_key)
+    .order('minute_at')
+    .range(from, to));
+  const cuts = await loadRaidCuts(admin, rows).catch(() => []);
+  const at = Date.parse(hit.minute_at);
+  const sessions = summarizeNights(rows, cuts).flatMap(n => n.sessions);
+  const s = sessions.find(x => x.from <= at && at <= x.to)
+    ?? sessions.slice().sort((a, b) => Math.abs(a.from - at) - Math.abs(b.from - at))[0];
+  return s ? { href: sessionHref(s), label: `${etDay.format(s.from)} · ${sessionLabel(s)}` } : null;
 }
 
 /** The last two weeks of recorded sessions, newest first, each a link that opens its review. */
@@ -167,6 +211,6 @@ async function recentSessions() {
       from: s.from,
       day: etDay.format(s.from),
       label: sessionLabel(s),
-      href: `/raid/session?from=${encodeURIComponent(new Date(s.from).toISOString())}&to=${encodeURIComponent(new Date(s.to).toISOString())}`,
+      href: sessionHref(s),
     }));
 }
