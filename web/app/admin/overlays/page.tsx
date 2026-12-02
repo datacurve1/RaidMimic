@@ -24,6 +24,8 @@ import { actorName, shownActor } from '@/lib/actorName';
 import MoreInfo, { FoldText } from '@/components/MoreInfo';
 import { VERSION_FLOOR_KEY } from '@/lib/adminTyped';
 import { DangerFlag, DangerFloor } from './DangerControls';
+import ZealBuildsEditor from './ZealBuildsEditor';
+import { cleanZealBuilds } from './zealBuilds';
 import { guildRlsView, type GuildRlsStatus } from '@/lib/guildRlsStatus';
 
 export const metadata = {
@@ -282,6 +284,33 @@ async function saveClassSets(formData: FormData) {
   revalidatePath('/admin/overlays');
 }
 
+async function saveZealBuilds(formData: FormData) {
+  'use server';
+  const { data: { user } } = await supabaseServer().auth.getUser();
+  if (!user || !(await isOfficer(user.id))) redirect('/?error=admin_required');
+
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(String(formData.get('builds') ?? '[]')); } catch { /* reported below */ }
+  const { builds, errors } = cleanZealBuilds(parsed);
+  // A bad entry rejects the whole save with a message; nothing is written and nothing is silently dropped.
+  if (errors.length) redirect(`/admin/overlays?zb=bad&zbm=${encodeURIComponent(errors.join(' ').slice(0, 400))}#zeal-builds`);
+
+  // Upsert touches ONLY zeal_builds (+ audit columns), so `tuning` and `class_sets` stay as they are.
+  const { error } = await supabaseAdmin()
+    .from('overlay_tuning')
+    .upsert({
+      guild_id: GUILD_TAG,
+      zeal_builds: builds,
+      updated_by_discord_id: discordIdOf(user),
+      updated_by_name: actorName(user),
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'guild_id' });
+  if (error) redirect('/admin/overlays?zb=bad&zbm=' + encodeURIComponent('The database refused the write. Try again in a moment.') + '#zeal-builds');
+
+  revalidatePath('/admin/overlays');
+  redirect('/admin/overlays?zb=saved#zeal-builds');
+}
+
 // What the Danger zone says after a control was used: `danger` is the outcome code applyDangerControl redirected with and
 // `k` the key it was about. Closed vocabulary, so a hand-typed URL can only ever pick one of these sentences.
 const DANGER_NOTES: Record<string, { ok: boolean; text: string }> = {
@@ -296,7 +325,7 @@ const DANGER_NOTES: Record<string, { ok: boolean; text: string }> = {
 export default async function OverlayTuningPage({
   searchParams,
 }: {
-  searchParams: Promise<{ danger?: string; k?: string }>;
+  searchParams: Promise<{ danger?: string; k?: string; zb?: string; zbm?: string }>;
 }) {
   await requireOfficer();
   const sp = await searchParams;
@@ -323,6 +352,8 @@ export default async function OverlayTuningPage({
     if (Array.isArray(arr)) classSets[ck] = new Set(arr.filter(k => OVERLAY_KEY_SET.has(k)));
   }
   const craftedCount = Object.keys(classSets).length;
+  const zealBuilds = cleanZealBuilds(data?.zeal_builds ?? []).builds;
+  const zbBad = sp?.zb === 'bad' ? String(sp.zbm ?? 'Nothing saved.').slice(0, 400) : null;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -519,6 +550,17 @@ export default async function OverlayTuningPage({
           </div>
         </section>
       </form>
+
+      <section id="zeal-builds" className="scroll-mt-24 bg-panel border border-border rounded-lg p-5">
+        <div className="text-base font-semibold text-text mb-1">Zeal builds</div>
+        <p className="text-xs text-dim mb-4 leading-5">
+          Builds your guild offers in Mimic → Settings → Zeal, beside the official Stable and Beta. Members can still add
+          their own in Settings → Zeal → Your watch list.
+        </p>
+        {zbBad && <p role="alert" className="mb-3 text-xs rounded border border-red/60 text-red px-3 py-2">Nothing saved. {zbBad}</p>}
+        {sp?.zb === 'saved' && <p role="status" className="mb-3 text-xs text-green">Saved.</p>}
+        <ZealBuildsEditor initial={zealBuilds} action={saveZealBuilds} />
+      </section>
 
       {/* The Danger zone (the guild lead, 2026-10-31, DECISIONS §493): every control here takes the whole fleet, or a data
           stream, down. Each is its own form, and setting one needs its phrase typed; the server checks it. Clearing never asks. */}
