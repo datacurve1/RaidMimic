@@ -141,9 +141,15 @@ describe('scroll holders: names for officers, a count for everyone else', () => 
 
   it('the spells page redacts for non-officers on the server, before the client component', () => {
     const page = stripJs(fs.readFileSync(path.join(__dirname, '..', 'web', 'app', 'character', '[name]', 'spells', 'page.tsx'), 'utf8'));
-    const redact = page.indexOf('missing.map(m => redactHolders(m, own))');
+    const redact = page.indexOf('missing.map(m => redactHolders(m, visible))');
     expect(redact).toBeGreaterThan(0);
     expect(page).toMatch(/if \(!officer && missing\.some\(m => m\.held_by\.length > 0\)\)/);
     expect(redact).toBeLessThan(page.indexOf('<MissingSpellsView'));
+  });
+
+  it('a holder shows by name to a non-officer only when its owner shares that character\'s inventory', () => {
+    const page = stripJs(fs.readFileSync(path.join(__dirname, '..', 'web', 'app', 'character', '[name]', 'spells', 'page.tsx'), 'utf8'));
+    expect(page).toMatch(/from\('characters'\)\.select\('name'\)\.in\('name', names\)\.eq\('show_inventory_publicly', true\)/);
+    expect(page).toContain('const visible = new Set([...mine, ...((shared ?? []) as { name: string }[])].map(c => c.name.toLowerCase()));');
   });
 });

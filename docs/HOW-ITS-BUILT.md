@@ -476,9 +476,10 @@ boundaries, `#if 0` C++ — the index above stays the map of intent. The
 - **Where (web):** `web/app/character/[name]/spells/ClassSetter.tsx` (officers only), `setCharacterClass` in the same folder's
   `actions.ts`, lists and validation in `web/lib/characterClass.ts`. Visible at `https://wolfpack.quest/character/<name>/spells`.
 - **Not done:** OpenDKP is not edited; its "edit character" request has not been captured. Test: `test/character-class-set.test.js`.
-- **Scroll holders on Missing spells** (web 2.2.45, beta, 2026-12-02, DECISIONS §667): the 🎒 next to a missing spell names
+- **Scroll holders on Missing spells** (web 2.2.46, beta, 2026-12-02, DECISIONS §667): the 🎒 next to a missing spell names
   the guild characters holding its scroll (`held_by` from `character_missing_spells`). Officers see every name; anyone else
-  sees their own characters by name and the rest as a count ("🎒 3 guildmates"). `redactHolders` / `holderText` in
+  sees their own characters, and characters whose owner turned on "show inventory publicly" (`/me`,
+  `characters.show_inventory_publicly`), by name, and the rest as a count ("🎒 3 guildmates"). `redactHolders` / `holderText` in
   `web/lib/spellSources.ts`, applied in `web/app/character/[name]/spells/page.tsx` on the server, before `MissingSpellsView`
   (a client component, so its props reach the browser). `/admin/spells` stays the officers' full view. Test:
   `test/spell-sources.test.js`.

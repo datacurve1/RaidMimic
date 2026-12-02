@@ -100,12 +100,13 @@ export type MissingForShopping = {
 };
 
 // Who holds a missing spell's scroll names guildmates' characters, bank mules and alts included. Officers see every
-// name, to sort out who passes a scroll to whom; anyone else sees their own characters by name and the rest only as a
-// count (the guild lead, 2026-12-02: "it should be just for admins/officers to try to coordinate"). Run it on the server,
-// before the rows reach a client component: anything left in them is sent to the browser.
-export function redactHolders<T extends { held_by: string[] }>(row: T, own: Set<string>): T & { held_others: number } {
-  const mine = row.held_by.filter(n => own.has(n.toLowerCase()));
-  return { ...row, held_by: mine, held_others: row.held_by.length - mine.length };
+// name, to sort out who passes a scroll to whom (the guild lead, 2026-12-02: "exposed to officers by default for
+// coordination"). Anyone else sees the names in `visible` (lower-cased: their own characters, and those whose owner shares
+// that character's inventory) and the rest only as a count ("exposing if you have it could be something done by each
+// user"). Run it on the server, before the rows reach a client component: anything left in them is sent to the browser.
+export function redactHolders<T extends { held_by: string[] }>(row: T, visible: Set<string>): T & { held_others: number } {
+  const shown = row.held_by.filter(n => visible.has(n.toLowerCase()));
+  return { ...row, held_by: shown, held_others: row.held_by.length - shown.length };
 }
 
 // "Zarrin", "Zarrin +2", "3 guildmates": the visible names, then how many more there are.
