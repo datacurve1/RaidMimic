@@ -290,9 +290,11 @@ describe('4. the app says Raid Mimic for the product and Wolf Pack for the guild
     expect(mainCode).toContain('`🐺 Raid Mimic ${v} — Connected · :${s.agentPort}`');
   });
 
-  it('the dashboard header is Raid Mimic under Mimic and keeps its own name as the standalone parser', () => {
+  // The standalone parser is Raid Mimic too (the guild lead, 2026-12-02, DECISIONS §666); it had kept "Wolf Pack EQ".
+  it('the dashboard header is Raid Mimic under Mimic and as the standalone parser', () => {
     const html = read('packages', 'wolfpack-logsync', 'dashboard.html');
-    expect(html).toContain("{{WP:process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Wolf Pack EQ — Parser'}}");
+    expect(html).toContain("{{WP:process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Raid Mimic — Parser'}}");
+    expect(html).toContain('<title>Raid Mimic</title>');
     expect(html).toContain('title="Quit Raid Mimic (');
     expect(html).toContain("confirm('Quit Raid Mimic?')");
     expect(html).toContain("document.title = 'Raid Mimic — Feedback';");
@@ -363,7 +365,12 @@ describe('4. the app says Raid Mimic for the product and Wolf Pack for the guild
 
   it('the agent that ships inside Mimic carries the same header (the generated WEB_HTML is in sync)', () => {
     const agent = read('packages', 'wolfpack-logsync', 'index.js');
-    expect(agent).toContain("process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Wolf Pack EQ — Parser'");
+    expect(agent).toContain("process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Raid Mimic — Parser'");
+    // The console screens of the standalone parser (§666).
+    for (const screen of ['Parser', 'Pet Dashboard', 'Tank Dashboard', 'Healing Dashboard']) {
+      expect(agent).toContain('${C.cyan}${C.bold}  Raid Mimic - ' + screen + '${C.reset}');
+    }
+    expect(agent).not.toMatch(/Wolf Pack EQ - (?:Parser|Pet Dashboard|Tank Dashboard|Healing Dashboard)/);
     expect(agent).not.toMatch(/Wolf Pack Mimic|Wolf Pack miMIC/);
   });
 });

@@ -60,7 +60,7 @@ describe('cleanWatch and _zealSource', () => {
     expect(zu._zealSource('w:a1', [good])).toBe('w:a1');
     expect(zu._zealSource('w:a1', [])).toBe('official');
     expect(zu._zealSource('w:a1')).toBe('official');
-    expect(zu._zealSource('test', [])).toBe('test');
+    expect(zu._zealSource('test', [])).toBe('g:test');   // the old fixed name now means a guild build
   });
 });
 

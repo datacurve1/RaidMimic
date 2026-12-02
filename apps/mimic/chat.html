@@ -172,6 +172,20 @@
     font-size:11px;line-height:1;cursor:move;opacity:0.45;transition:opacity .12s}
   #move-btn:hover{opacity:1;color:#2da68a;border-color:#2da68a}
   body.setup #move-btn{top:30px}
+  /* new-message counts on the chips, and the bar a folded window shrinks to (the guild lead, 2026-12-02: "tabs should say how many
+     new messages have been received and also pulse", "the minimized bar should just show the last entry"). The pulse is one
+     short ring in the chip's own colour, at most once every 4 s per chip, and none at all under reduced motion. */
+  .uc{font-style:normal;font-weight:bold;font-size:9px;line-height:13px;padding:0 4px;border-radius:7px;background:rgb(0 0 0 / 0.5);
+    color:var(--wp-text);border:1px solid var(--c,var(--wp-border));font-variant-numeric:tabular-nums}
+  .chip.pulse{border-color:var(--c);color:var(--wp-text)}
+  .lastline{display:none;flex:0 0 100%;min-width:0;margin-top:2px;font-size:11px;line-height:15px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;color:var(--wp-dim);text-shadow:0 1px 2px rgb(0 0 0);border-radius:3px}
+  .lastline.pulse{color:var(--wp-text)}
+  body.wp-fold .title{flex-wrap:wrap}
+  body.wp-fold .lastline{display:block}
+  @keyframes chipPulse{from{box-shadow:0 0 0 2px var(--c)}to{box-shadow:0 0 0 0 transparent}}
+  @keyframes lastPulse{from{background:rgba(126,231,199,0.28)}to{background:transparent}}
+  @media (prefers-reduced-motion: no-preference){ .chip.pulse{animation:chipPulse 1.2s ease-out 1} .lastline.pulse{animation:lastPulse 1.2s ease-out 1} }
   @media (prefers-reduced-motion: reduce){ #hide-btn,#move-btn{transition:none} }
 </style></head>
 <body>
@@ -187,7 +201,7 @@
     <button id="exitSetupBtn">Done</button>
   </div>
   <div id="wrap">
-    <div class="title"><span id="conn" class="conn bad">○</span><span id="ttl" data-wp-name>💬 Chat</span><span id="awayhint" class="awayhint" hidden title="You are out of game: the guild's /gu and /rs chat is coming from other members' Mimics. It stops when EverQuest starts.">away · guild feed</span><input id="find" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="character…" title="Show only one character: what they said, or what was heard on that character of yours. Enter or Esc leaves the box."><button id="fpick" class="fbtn" title="Pick one of your characters">▾</button><span class="sp"></span><button id="histbtn" class="fbtn" title="Show the chat from before this window opened, read from the game's own log files on this PC">⏱</button><button id="linkbtn" class="fbtn" aria-pressed="false" title="Link this window to the chat windows touching it, so they move together">🔗</button><button id="gear" class="fbtn" aria-pressed="false" title="Text size, and the channels that are off until you switch them on">⚙</button></div>
+    <div class="title"><span id="conn" class="conn bad">○</span><span id="ttl" data-wp-name>💬 Chat</span><span id="awayhint" class="awayhint" hidden title="You are out of game: the guild's /gu and /rs chat is coming from other members' Mimics. It stops when EverQuest starts.">away · guild feed</span><input id="find" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="character…" title="Show only one character: what they said, or what was heard on that character of yours. Enter or Esc leaves the box."><button id="fpick" class="fbtn" title="Pick one of your characters">▾</button><span class="sp"></span><button id="histbtn" class="fbtn" title="Show the chat from before this window opened, read from the game's own log files on this PC">⏱</button><button id="linkbtn" class="fbtn" aria-pressed="false" title="Link this window to the chat windows touching it, so they move together">🔗</button><button id="gear" class="fbtn" aria-pressed="false" title="Text size, and the channels that are off until you switch them on">⚙</button><span id="lastline" class="lastline"></span></div>
     <div id="cpick"></div>
     <div id="spanel">
       <div class="row"><span>Text size</span><button id="fsm" class="fbtn" title="Smaller">A−</button><span id="fsz">12</span><button id="fsp" class="fbtn" title="Larger">A+</button><button id="lsp" class="fbtn" title="Line spacing">compact</button></div>
@@ -295,6 +309,10 @@
   var feedEl = document.getElementById('feed'), chipsEl = document.getElementById('chips');
   var emptyEl = document.getElementById('empty'), newEl = document.getElementById('newchip');
   var EMPTY_TEXT = emptyEl.textContent;
+  var lastEl = document.getElementById('lastline');
+  var _unreadBy = {};          // group id -> lines that came in while nobody could see them (folded, hidden or scrolled up)
+  var _pulseGid = {}, _pulseAt = {}, _pulseT = {};
+  var _pageT0 = Date.now() - 1500;   // lines older than this window are the agent's replayed ring, not news
   var _find = '', _findQ = '';   // the search box: this window only, this session only (never saved)
   var _histLines = [];           // the last N hours read from the game's log files, oldest first (n < 0), above the live feed
   var _histHours = 0;            // 0 = off: nothing is read from disk until it is switched on
@@ -531,7 +549,7 @@
     });
   });
   function pinned(){ return feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 28; }
-  function toBottom(){ feedEl.scrollTop = feedEl.scrollHeight; _unread = 0; paintNew(); }
+  function toBottom(){ feedEl.scrollTop = feedEl.scrollHeight; _unread = 0; paintNew(); markSeen(); }
   function paintNew(){
     newEl.textContent = _unread > 0 ? '↓ ' + _unread + ' new' : '↓ new';
     newEl.classList.toggle('show', _unread > 0);
@@ -614,6 +632,7 @@
       if (fresh[j].ch === 'custom') anyChan = true;
     }
     if (anyChan) paintChans();
+    noteUnread(fresh);   // before anything is painted, so "scrolled up" is judged on the feed as the reader left it
     if (learned || gone) { for (var q = 0; q < fresh.length; q++) _lines.push(fresh[q]); if (_lines.length > FEED_MAX) _lines.splice(0, _lines.length - FEED_MAX); repaint(); return; }
     var f = makeFilter(shownGroupIds()), h = '', shown = 0, stick = pinned();
     for (var i = 0; i < fresh.length; i++) { _lines.push(fresh[i]); if (lineVisible(f, fresh[i])) { h += rowHtml(fresh[i]); if (!fresh[i].sep) shown++; } }
@@ -627,7 +646,69 @@
     }
     paintEmpty();
   }
-  feedEl.addEventListener('scroll', function(){ if (pinned() && _unread) { _unread = 0; paintNew(); } });
+  feedEl.addEventListener('scroll', function(){ if (pinned() && _unread) { _unread = 0; paintNew(); } markSeen(); });
+
+  // ── new-message counts and the pulse (the guild lead, 2026-12-02) ─────────
+  // A line is UNREAD while nobody can see it: the window is folded or hidden, or the feed is scrolled up. It is counted on its
+  // group's chip (and on the folded bar), and cleared when the window is open, shown and at the newest line again, or when
+  // the chip is clicked. Off by one shared switch (unread / pulse in the prefs), by this window's own override
+  // (win[<id>].unread / .pulse), or for one group (quiet[]; right-click its chip).
+  function folded(){ return document.body.classList.contains('wp-fold'); }
+  function seenNow(){ return !document.hidden && !folded() && pinned(); }
+  function winSwitch(k){ var w = (_prefs.win && _prefs.win[winId()]) || {}; return typeof w[k] === 'boolean' ? w[k] : _prefs[k] !== false; }
+  function quietGroup(gid){ return (_prefs.quiet || []).indexOf(gid) !== -1; }
+  function countsFor(gid){ return winSwitch('unread') && !quietGroup(gid); }
+  function unreadOf(gid){ return countsFor(gid) ? (_unreadBy[gid] || 0) : 0; }
+  function totalUnread(){ var t = 0; for (var k in _unreadBy) t += unreadOf(k); return t; }
+  function noteUnread(fresh){
+    if (seenNow()) return;
+    var f = makeFilter(shownGroupIds()), hit = [], i;
+    for (i = 0; i < fresh.length; i++) {
+      var l = fresh[i]; if (l.sep || !(l.t >= _pageT0) || !lineVisible(f, l)) continue;
+      var g = groupOf(l.ch); if (!g || !countsFor(g.id)) continue;
+      _unreadBy[g.id] = (_unreadBy[g.id] || 0) + 1;
+      if (hit.indexOf(g.id) === -1) hit.push(g.id);
+    }
+    if (!hit.length) return;
+    paintChips(); paintLast();
+    if (winSwitch('pulse')) for (i = 0; i < hit.length; i++) pulse(hit[i]);
+  }
+  function pulse(gid){
+    var now = Date.now();
+    if (now - (_pulseAt[gid] || 0) < 4000) return;    // a busy channel must not flicker all raid
+    _pulseAt[gid] = now; _pulseGid[gid] = true; paintChips();
+    if (folded()) { lastEl.classList.remove('pulse'); void lastEl.offsetWidth; lastEl.classList.add('pulse'); }
+    clearTimeout(_pulseT[gid]);
+    _pulseT[gid] = setTimeout(function(){ _pulseGid[gid] = false; lastEl.classList.remove('pulse'); paintChips(); }, 1400);
+  }
+  function clearUnread(gid){
+    if (gid) { if (!_unreadBy[gid]) return; delete _unreadBy[gid]; } else { if (!totalAny()) return; _unreadBy = {}; }
+    paintChips(); paintLast();
+  }
+  function totalAny(){ for (var k in _unreadBy) if (_unreadBy[k]) return true; return false; }
+  function markSeen(){ if (seenNow()) clearUnread(); }
+  function toggleQuiet(gid){
+    var q = (_prefs.quiet || []).filter(function(x){ return x !== gid; });
+    if (!quietGroup(gid)) q.push(gid);
+    _prefs.quiet = q; delete _unreadBy[gid];
+    savePrefs({ quiet: q }); paintChips(); paintLast();
+  }
+  // The folded bar: the title row, and under it the newest line this window shows (with the count when there is one).
+  function lastVisible(){
+    var f = makeFilter(shownGroupIds());
+    for (var i = _lines.length - 1; i >= 0; i--) if (!_lines[i].sep && lineVisible(f, _lines[i])) return _lines[i];
+    return null;
+  }
+  function paintLast(){
+    var l = lastVisible(), n = totalUnread(), h = n ? '<b class="uc">' + (n > 99 ? '99+' : n) + '</b> ' : '';
+    if (l) {
+      var noWho = /^(?:zone|melee|spell|skill|loot|random|other|money|emote|pet|who|death|bcast|zeal)$/.test(l.ch);
+      h += '<span style="color:' + esc(lineColor(l)) + '">' + hhmm(l.t) + ' ' + (tagText(l) ? '[' + esc(tagText(l)) + '] ' : '')
+        + (noWho ? '' : esc(l.self ? 'You' : l.who) + ': ') + esc(l.text) + '</span>';
+    } else h += 'nothing yet';
+    if (lastEl.__wpHtml !== h) { lastEl.innerHTML = h; lastEl.__wpHtml = h; }
+  }
+  window.addEventListener('wp-mini-change', function(){ paintLast(); markSeen(); });   // the preload fires it when a window folds or unfolds
   newEl.addEventListener('click', toBottom);
 
   // Lines the current switches no longer allow are dropped, not just hidden: turning Officer off should
@@ -665,11 +746,13 @@
     var tip = isOut ? esc(label) + ' is in its own window: click, or right-click, to put it back'
       : _isBrk ? (solo ? esc(label) + ': right-click to move it to another window' : (on ? 'Hide ' : 'Show ') + esc(label) + ' in this window (right-click to move it to another window)')
       : (on ? 'Hide ' : 'Show ') + esc(label) + ' (right-click to break it out into its own window, or move it to one)';
-    return '<button type="button" class="chip' + (on ? ' on' : '') + (isOut ? ' out' : '') + (solo ? ' solo' : '') + '" data-g="' + esc(g.id) + '" aria-pressed="' + on + '" style="--c:' + esc(c) + '" title="' + tip + '"><i></i>' + esc(label) + (isOut ? ' <em>out</em>' : '') + '</button>';
+    var un = unreadOf(g.id), cnt = un ? ' <b class="uc" title="' + un + ' new since you last looked">' + (un > 99 ? '99+' : un) + '</b>' : '';
+    return '<button type="button" class="chip' + (on ? ' on' : '') + (isOut ? ' out' : '') + (solo ? ' solo' : '') + (_pulseGid[g.id] ? ' pulse' : '') + '" data-g="' + esc(g.id) + '" aria-pressed="' + on + '" style="--c:' + esc(c) + '" title="' + tip + '"><i></i>' + esc(label) + (isOut ? ' <em>out</em>' : '') + cnt + '</button>';
   }
   // "More ▾" / "More (3) ▾": the count is the chips inside that are ON, shown while it is closed so nothing is on out of sight.
-  function moreHtml(nOn){
+  function moreHtml(nOn, nUn){
     var cnt = !_moreOpen && nOn ? ' (' + nOn + ')' : '';
+    if (!_moreOpen && nUn) cnt += ' <b class="uc">' + (nUn > 99 ? '99+' : nUn) + '</b>';
     return '<button type="button" class="chip more' + (nOn ? ' on' : '') + '" data-more="1" aria-expanded="' + _moreOpen + '" style="--c:#8b949e" title="' + (_moreOpen ? 'Fold the other channels away' : 'Show the other channels') + (nOn ? ' (' + nOn + ' of them on)' : '') + '">More' + cnt + (_moreOpen ? ' ▴' : ' ▾') + '</button>';
   }
   function paintChips(){
@@ -684,7 +767,7 @@
         if (MAIN_CHIPS.indexOf(g.id) !== -1) main[g.id] = g; else { rest.push(g); if (chipIsOn(g)) nOn++; }
       }
       for (k = 0; k < MAIN_CHIPS.length; k++) if (main[MAIN_CHIPS[k]]) h += chipHtml(main[MAIN_CHIPS[k]]);
-      if (rest.length) h += moreHtml(nOn);
+      if (rest.length) { var nUn = 0; for (k = 0; k < rest.length; k++) nUn += unreadOf(rest[k].id); h += moreHtml(nOn, nUn); }
       if (_moreOpen) for (k = 0; k < rest.length; k++) h += chipHtml(rest[k]);
     }
     if (chipsEl.__wpHtml !== h) { chipsEl.innerHTML = h; chipsEl.__wpHtml = h; }
@@ -694,6 +777,7 @@
     if (!b) return;
     if (b.hasAttribute('data-more')) { setMore(!_moreOpen); return; }
     var id = b.getAttribute('data-g');
+    clearUnread(id);
     if (_isBrk) {
       // A breakout's chips hide and show a group in THIS window only; a window of one group has nothing to switch.
       if (_only.length < 2) return;
@@ -918,6 +1002,7 @@
     } else if (canNew) {
       items.push({ label: 'Break out into its own window', run: function(){ moveGroup(id, 'new'); } });
     }
+    items.push({ label: (quietGroup(id) ? 'Count new messages for ' : 'Mute new-message counts for ') + groupLabel(id), run: function(){ toggleQuiet(id); } });
     return items;
   }
   // A breakout's title bar: right-click puts the groups back (the ✕ does the same). The window is named for what it holds.
@@ -946,6 +1031,8 @@
   // A fourth field of 1 puts the switch under "More settings" instead of on the drawer itself.
   var OPTINS = [
     ['away',    'Guild and raid chat from the guild while I\'m out of game', 'When EverQuest is not running, show the guild\'s /gu and /rs chat relayed from other members\' Mimics. It stops when the game starts and is never sent anywhere. Needs a linked Wolf Pack account.'],
+    ['unread',  'New-message counts on the chips', 'A number on a chip for lines that came in while the window was folded, hidden or scrolled up. This is the switch for every Chat window; the checkboxes below it are per window, and a chip\'s right-click mutes one group.'],
+    ['pulse',   'Pulse a chip on a new message', 'One short ring around the chip (the folded bar lights too), at most every few seconds per chip. Off for every Chat window; each window can override it below.'],
     ['group',   'Group chat',     'Your group\'s private chat'],
     ['officer', 'Officer chat',   'The officer channel'],
     ['custom',  'Custom channels','Other chat channels you have joined'],
@@ -979,7 +1066,9 @@
     document.getElementById('fsz').textContent = String(c.fontSize);
     document.getElementById('lsp').textContent = c.lineGap === 'compact' ? 'spacing: compact' : 'spacing: normal';
     var h = '<label><input type="checkbox" data-win="times"' + (c.times ? ' checked' : '') + '>Timestamps</label>' +
-            '<label><input type="checkbox" data-win="tags"' + (c.tags ? ' checked' : '') + '>Channel tags</label>';
+            '<label><input type="checkbox" data-win="tags"' + (c.tags ? ' checked' : '') + '>Channel tags</label>' +
+            '<label title="This window only: overrides the shared switch"><input type="checkbox" data-win="unread"' + (winSwitch('unread') ? ' checked' : '') + '>New counts</label>' +
+            '<label title="This window only: overrides the shared switch"><input type="checkbox" data-win="pulse"' + (winSwitch('pulse') ? ' checked' : '') + '>Pulse</label>';
     var te = document.getElementById('textopts');
     if (te.__wpHtml !== h) { te.innerHTML = h; te.__wpHtml = h; }
     document.getElementById('wintxt').textContent = _isBrk ? 'These text settings are for this window only.' : 'These text settings are for this window only; each extra window has its own.';
@@ -1082,7 +1171,7 @@
     var oe = document.getElementById('optins'), me = document.getElementById('moreoptins');
     if (oe.__wpHtml !== h) { oe.innerHTML = h; oe.__wpHtml = h; }
     if (me.__wpHtml !== hm) { me.innerHTML = hm; me.__wpHtml = hm; }
-    applyWin(); paintChans(); paintOnly(); paintMeleeOpts(); paintShowOpts(); paintMoreSet();
+    applyWin(); paintChans(); paintOnly(); paintMeleeOpts(); paintShowOpts(); paintMoreSet(); paintLast();
     document.getElementById('tellhint').textContent = _prefs.tells
       ? 'Tells are showing: Settings has Tells on Local or Synced.'
       : 'Tells are off. Choose Local or Synced under Settings → Tells to show them here.';
@@ -1124,7 +1213,7 @@
   });
   document.getElementById('textopts').addEventListener('change', function(e){
     var k = e.target && e.target.getAttribute ? e.target.getAttribute('data-win') : null;
-    if (k !== 'times' && k !== 'tags') return;
+    if (k !== 'times' && k !== 'tags' && k !== 'unread' && k !== 'pulse') return;
     var patch = {}; patch[k] = !!e.target.checked;
     saveWin(patch);
   });
@@ -1237,7 +1326,9 @@
       off: Array.isArray(p.off) ? p.off.slice() : [],
       offChannels: Array.isArray(p.offChannels) ? p.offChannels.slice() : [],
       only: typeof p.only === 'string' ? p.only : '',
-      win: (p.win && typeof p.win === 'object') ? p.win : {}
+      win: (p.win && typeof p.win === 'object') ? p.win : {},
+      unread: p.unread !== false, pulse: p.pulse !== false,
+      quiet: Array.isArray(p.quiet) ? p.quiet.slice() : []
     };
     paintSettings();
     if (tellsWas !== _prefs.tells || meleeWas !== _prefs.melee || spellsWas !== _prefs.spells || skillsWas !== _prefs.skills || extraWas !== [_prefs.loot, _prefs.random, _prefs.other, _prefs.away].join() || showWas !== JSON.stringify([_prefs.meleeShow, _prefs.spellShow, _prefs.skillShow])) { purgeGated(); paintChips(); repaint(); }
@@ -1325,6 +1416,7 @@
       // poll fails to build) must not put a purged line back.
       var fresh = (s.lines || []).filter(function(l){ return l && l.n > _lastN; });
       if (fresh.length) { _lastN = fresh[fresh.length - 1].n; addLines(fresh); } else paintEmpty();
+      paintLast(); markSeen();   // (the poll also notices a window that has just been shown again)
     } catch (e) {
       var c2 = document.getElementById('conn'); c2.className = 'conn bad'; c2.textContent = '○';
       paintAway(null);

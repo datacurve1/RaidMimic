@@ -29,7 +29,7 @@ const MAIN = stripJs(readSource(path.join(ROOT, 'apps', 'mimic', 'main.js')));
 const PRELOAD = stripJs(readSource(path.join(ROOT, 'apps', 'mimic', 'preload.js')));
 const STYLE = HTML.slice(HTML.indexOf('<style>'), HTML.indexOf('</style>')).replace(/\/\*[\s\S]*?\*\//g, '');
 const BODY = HTML.slice(HTML.indexOf('<body>'), HTML.indexOf('<script src="kiteCoach.js">')).replace(/<!--[\s\S]*?-->/g, '');
-const DOT_IDS = ['mdLabels', 'mdRaiders', 'mdTimers', 'mdRing', 'mdZoomIn', 'mdZoomOut', 'mdPan', 'mdFollow', 'mdFit', 'mdCfg', 'mdExit', 'mdNorth'];
+const DOT_IDS = ['mdLabels', 'mdRaiders', 'mdTimers', 'mdRing', 'mdZoomIn', 'mdZoomOut', 'mdPan', 'mdFollow', 'mdFit', 'mdFitT', 'mdCfg', 'mdExit', 'mdNorth'];
 
 describe('Mini switch', () => {
   it('is a button in the Map toolbar', () => {
@@ -66,7 +66,7 @@ describe('the rim dots', () => {
     expect((BODY.match(/<button class="rd"/g) || []).length).toBe(DOT_IDS.length);
   });
 
-  it('keep a hit target of 19x22px with a 14px dot (twelve of them fit one arc)', () => {
+  it('keep a hit target of 19x22px with a 14px dot (thirteen of them fit one arc)', () => {
     expect(STYLE).toMatch(/#mini \.rd\{width:19px;height:22px/);
     expect(STYLE).toMatch(/#mini \.rd i\{width:14px;height:14px/);
   });
@@ -180,7 +180,7 @@ describe('the window: main gives the round map a square, and takes it back', () 
 describe('the rim dots are ONE sequence on one arc', () => {
   const angles = [...BODY.matchAll(/<button class="rd" id="(\w+)" type="button" style="--a:(\d+)deg"/g)].map((m) => [m[1], +m[2]]);
 
-  it('all twelve sit inside one bounded arc, with room between neighbours', () => {
+  it('all thirteen sit inside one bounded arc, with room between neighbours', () => {
     expect(angles.length).toBe(DOT_IDS.length);
     const a = angles.map((x) => x[1]).sort((x, y) => x - y);
     expect(a[a.length - 1] - a[0]).toBeLessThanOrEqual(125);       // one contiguous run, not spread round the rim

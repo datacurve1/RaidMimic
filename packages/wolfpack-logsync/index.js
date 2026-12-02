@@ -3137,6 +3137,58 @@ function _resumeOwnTimers(ownerLower, offlineSince, gapMs) {
   _queueOwnTimers(ownerLower);
   return moved;
 }
+// ── Wake the Dead capture ────────────────────────────────────────────────────
+// Capture-only: when the LOCAL player begins "Wake the Dead", keep the next ~75s of raw log lines and write them
+// to <state-dir>/wake_capture_<char>_<start>.log. Local file + dashboard card only: nothing is uploaded and no
+// parse or attribution path reads this. The spell writes no message of its own, so the only verified anchor is
+// the caster's own begin-cast line. Unarmed cost per line: one Map.get + one indexOf.
+const WAKE_CAP_WINDOW_MS = 75000;
+const WAKE_CAP_MAX_LINES = 3000;
+const _WAKE_BEGIN_RX = /\]\s+You begin casting Wake the Dead\.\s*$/;
+// The tap sits ahead of the privacy filters, so drop the obvious private shapes from the file the user will send us.
+const _WAKE_PRIVATE_RX = / tells you, |\] You told | tells (?:the )?(?:guild|group|raid), | tells \w+:\d+, |You tell your | out of character, | auctions, | shouts, /;
+const _wakeCap = new Map();   // charLower -> { character, startMs, lines, truncated, timer }
+let _wakeLast = null;         // the newest finished capture, for the dashboard card
+function wakeCapFlush(cl) {
+  const cur = _wakeCap.get(cl);
+  if (!cur) return;
+  _wakeCap.delete(cl);
+  if (cur.timer) clearTimeout(cur.timer);
+  const res = { character: cur.character, startedAt: cur.startMs, lines: cur.lines.length, truncated: cur.truncated, file: null, error: null };
+  try {
+    const name = 'wake_capture_' + cur.character.replace(/[^A-Za-z0-9_-]/g, '_') + '_' + new Date(cur.startMs).toISOString().replace(/[:.]/g, '-') + '.log';
+    fs.writeFileSync(path.join(path.dirname(STATS_FILE || ''), name), cur.lines.join('\n') + '\n');
+    res.file = name;
+  } catch (e) { res.error = String((e && e.message) || e); }
+  _wakeLast = res;
+}
+function wakeCapTap(line, character) {
+  try {
+    if (!line || !character) return;
+    const cl = String(character).toLowerCase();
+    let cur = _wakeCap.get(cl);
+    if (!cur) {
+      if (line.indexOf('Wake the Dead') === -1 || !_WAKE_BEGIN_RX.test(line)) return;
+      const ts = parseEqTimestamp(line);
+      cur = { character: String(character), startMs: ts ? ts.getTime() : Date.now(), lines: [], truncated: false, timer: null };
+      cur.timer = setTimeout(() => wakeCapFlush(cl), WAKE_CAP_WINDOW_MS + 1500);
+      if (cur.timer.unref) cur.timer.unref();
+      _wakeCap.set(cl, cur);
+    } else {
+      const ts = parseEqTimestamp(line);
+      if (ts && ts.getTime() - cur.startMs > WAKE_CAP_WINDOW_MS) { wakeCapFlush(cl); return; }
+    }
+    if (_WAKE_PRIVATE_RX.test(line)) return;
+    cur.lines.push(line);
+    if (cur.lines.length >= WAKE_CAP_MAX_LINES) { cur.truncated = true; wakeCapFlush(cl); }
+  } catch (e) { void e; }
+}
+function wakeCapStatus() {
+  const live = [..._wakeCap.values()].map(c => ({ character: c.character, startedAt: c.startMs, lines: c.lines.length }));
+  return (live.length || _wakeLast) ? { capturing: live, last: _wakeLast } : null;
+}
+// ── end Wake the Dead capture ────────────────────────────────────────────────
+
 // Every raw line of a watched character's log passes here before any filter drops it (the tail callback), so the
 // "last time this log spoke" clock sees the lines the privacy filter never lets any further.
 const _WELCOME_RX = /\]\s+Welcome to EverQuest!/;
@@ -19923,6 +19975,8 @@ function _serializeForDashboard() {
     })(),
     // Officer-crafted per-class default overlay sets (see pollOverlayTuning).
     classOverlaySets:   _classOverlaySets,
+    // The guild's own Zeal builds (overlay_tuning.zeal_builds, see _applyTuningResponse); null until the bot answers.
+    guildZealBuilds:    _guildZealBuilds,
     blind:              { byChar: _blindOut, active: _blindActive && _blindActive.active ? _blindActive : null },
     // Blind-event ring buffer (start / end / self-hit / target-change). The
     // trigger overlay dedupes on `ts` and speaks `tts`, same as trigger fires.
@@ -20949,6 +21003,7 @@ function _serializeForDashboard() {
     // Trigger checkpoint journal (#76) — newest first, capped, for the Triggers
     // tab diagnostic card. Pure in-memory; never persisted or uploaded.
     triggerJournal:      _triggerJournal.slice(-60).reverse(),
+    wakeCapture:         wakeCapStatus(),
     // #206 instant boss mechanics — newest first, for the Triggers-tab card.
     // Pure in-memory; never persisted or uploaded (record-only first pass).
     recentMechanics:     _recentMechanicsForWeb(),
@@ -21069,7 +21124,7 @@ const LIVE_FIGHT_QUIET_MS = 150_000;
 // as {{WP:expr}}); `npm run sync:dashboard` folds it in here with all escaping
 // done mechanically, and check:dashboard fails the build on any drift.
 const WEB_HTML = `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Wolf Pack EQ — Parser</title>
+<html><head><meta charset="utf-8"><title>Raid Mimic</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 /* Theme tokens (DESIGN-theming §2): the same --wp-* names as the site and the overlays, seeded with today's values.
@@ -21081,6 +21136,13 @@ const WEB_HTML = `<!DOCTYPE html>
 :root { --bg:var(--wp-bg); --panel:var(--wp-panel); --border:var(--wp-border); --text:var(--wp-text); --dim:var(--wp-dim);
         --blue:var(--wp-blue); --gold:var(--wp-gold); --green:var(--wp-green); --red:var(--wp-red); --orange:var(--wp-orange); }
 * { box-sizing:border-box }
+/* Scrollbars in the theme, not Windows' grey ones (the guild lead, 2026-12-01: "These default scrollbars are ugly and don't match
+   theme"). The same rule Mimic's preload puts in every window (_WP_SCROLL_CSS): a thin thumb in --wp-dim at an alpha on no track.
+   An element that sets scrollbar-width or scrollbar-color uses those instead (Chromium), so it names its colour itself (.wp-index). */
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
+::-webkit-scrollbar-thumb { background-color:rgba(110,118,129,0.55); border:2px solid transparent; background-clip:padding-box; border-radius:6px; }
+::-webkit-scrollbar-thumb:hover { background-color:rgba(110,118,129,0.85); }
 body { background:var(--bg); color:var(--text); font-family:var(--wp-font-mono); margin:0; padding:16px; }
 h1 { color:var(--blue); margin:0 0 4px 0; font-size:22px; }
 h2 { color:var(--gold); border-bottom:1px solid var(--border); padding-bottom:6px; margin:0 0 12px 0; font-size:14px; text-transform:uppercase; letter-spacing:.05em; }
@@ -21191,7 +21253,7 @@ body.wp-overlay-mode #localpage, body.wp-feedback-mode #localpage { display:none
    pass UNDER it); a single line that scrolls sideways rather than a second and third row. */
 .wp-index { position:sticky; top:var(--wp-topbar-h, 118px); z-index:110; display:flex; gap:6px; align-items:center;
             overflow-x:auto; white-space:nowrap; padding:6px 0; margin:0 0 8px; background:var(--bg,#0d1117);
-            border-bottom:1px solid var(--border); scrollbar-width:thin; }
+            border-bottom:1px solid var(--border); scrollbar-width:thin; scrollbar-color:rgba(110,118,129,0.55) transparent; }
 .wp-index[hidden] { display:none; }
 .wp-index .wp-ixl { color:var(--gold); font-size:12px; flex:none; }
 .wp-index button { flex:none; max-width:26ch; overflow:hidden; text-overflow:ellipsis; background:transparent; color:var(--text);
@@ -21510,7 +21572,7 @@ body.wp-feedback-mode { padding:12px !important; }
 body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(style) { display:none !important; }
 </style></head><body>
 <div id="wpTopBar">
-<h1 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:2px"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAYF0lEQVR42sWaeZRdVZ3vP3ufc+481FypSk1JJZWkQhIghBCGkMjgc4iAmBJERbAZhOfwsFtb7e5KtQvFfoK2UwtPjKAIVoVBRJExBBAICSSQpDJWpea56t5bdz7D3u+PSmTSfmv1eu951rrrnnXWOfd+f8P+7d/v+z3wnkOLP5/pt87/1kd7e7t8Cxd/FZcAGNr7fIsw5i50dnYaf0vgc06cc2T/nheWv/nmY6V/0bm6XUuAh7776/afXfsr995vbX1E6zdL56zfbv4totHe3m4CIOGhn93zDz+9/h593zfu26317pDWWmithTgZno6ODtXb+1hj562Hj86UW5bfsYjpzL6Lr2m5ftWqS145GY22tjbv/0u6dEAHHUrrqdgvvtv1vd7DuWuzpaYbTnrmmrPKrv3IZz+zdXv7dvNkXkmAVx8ZvajoE1bFkhI3tKzEG7GtFV0/6N6x7e6tt2p9JNbW1uZ1bv5/m1KdnZ1GR0eH6jA71LO/7/z4d75w784jvfa1JasbvOqWEtKmq4Z60lcLA57reE6ZAN3dyzXA5ET2oqLP0k3RCv706uvGaRtXqvRwxvfqzrGv9+977GPP/e7Bf9yw6fKHQQutBUKg/2+Db2tr847P/nHpsz86/m9Pdh3bpCtLqVtV73Xv32esOX25lkuFGDs8eKpy91YJceqEBERXV5untTZSGfsUI2yJ1iULZOuyFl59+XVpxExdcWa9O235WrY/1PtQ50+23mZYUm8R7eI/WxcnclTq9nbZ2dlpvL2K/Gfgn3/y/gs6v3Hghb5xsal63RKvaXWD2rt7t2HbRRY1N4tYeVQ7SsRf2zm4BMDUWiOEAPqimVShvGFFE6Zfirq6eRzs6WPXzj1iyeLFZnxRqSqWB/UbO6e/+ovbfhr79D/ccFPtDaPW9vPb9XMnQHTv6NYArXRpIYSC90RIbmazANgMHDi/VQAsr0K2tbXZT2y7d9PT9/Zsy5REfHUry13XLppHDvYhhObcs9fiOA6RkohWjhTjB1JxAHPLli0C0GNjA6VYMh6OR8kXHNCK01Ys4fVdexnq7yccCsvS6phuuGiZM7x77HMP/fL+/suuuvI77ynCYm5FpZ101Stbn2zMzKRVMBwymta1TC4987TjXW4XaOjSwI63Hh2YeWnFw//zwP0lq1t94Uje6z181BSGSXJ2mrPWriEaDYPyiEejyrQsmcvYVQDmyR+YmSmayvMMw2fieZpcOkchU6S6poaDBw9RUlVKf89RMXhwjynSqLEu99af/nN7s5zyZ1xHW07Ok9rw4mg3aITs4C+u+qczyFGZc4tEAz56n34pe8cnbnlF2P6ERDqm37KlEBlDm66KaufH/33rJROzKly7qsobP5gwKpqWcfTQYRrqa7ELOZKJBEHLwgoGkKZBsWD73mFAOKxdKfAMISy76JDJ5Fi7dgXHe/uwApLupx8l3bePllWNQtoZkeidwLNOu85nRPAZElC4joPWCl/CZkKkueaOT4GXJxDx6c4fPRWefnn0gvr5tWjPwHQkUgsc2yOTcJjt78aIpHU0vcwYOnSc/ft3s+i897N40WIaGuqZzWXIZnPEI0GkJZAB0waQW7Zs0QCNjctnpavTmZkMpmWglUPYb7Bh/RqCmUHUyF7+44F/5ru3X01dSLDujAa9aJl2Kxel3MrmhFvZPOPOX5R0GxbPevH5Cc+s8uuYOYYvsYtgoU+UzvPritq017Q4481bOO2WN064pfXjbsXCKbe5Ne1e1bZMnd1UKq746GrufPTbtNT5mHhjJ+vPOZOWlkXkMmkMQ1AsFIVEEI2bswDm3AIGmJ8yLTGTmSlUZnIZrRxPDAxN0nOwmwd/fie/efhr1C+SPHDLD9ETM4Qb54venkHTNASmBGkYGIaJJSGXtZHRIPbYAZzRPly3QDwcECPZvDE+PE22UEADQoJhSECQSifxBYL8ov3n3Pw9ze2/+gJXXbiFB+/8AZs+exPp2TQl0SjpRFoW01kq5teNARgAmzd3GmzupvhU4X2OsJaalVLV1tTKZc11fOfvP8/nrlvHulMdnrv3KV5+9jhNC2tJZvIUXUXBURRtje1B0VYUXcVkMosM+zj77CocxyMQDDI47rDnlX78AT9FW6E8gesq7IIiX1AkU3mUEBQck6EjR1mxLM+6jWdx5/e30bp6DaevO5fhkQk9NZ4Ss8eHs5dce+a3AoGatATo6mpTbaLNi7SqfUMTA1ja0kXX4dH77qWlzuDyzU1Mv3mUh7ftw4yVYSuN3zKI+E0iQYtgyMIyDdAaRykkgmDARAYsDNPCkC5usUjaFZiWQJoSw29i+PwI08QyDCLBAD4hqJwXZf+bkxx+oZe6hgxXXLWOh+76DyaGhsjbtj56qB9Z7kzNb1o70NHRoSQgXnzkkchT93R+vnf/zDXDqQSJZMFws2m6fnkPV31yJSQH6D1UxLAtogGD0Zk80xmHgitwPcF0apbBqSRp28VnGUgBAVOj3SwOLlp4BAMgtIdyBQofidkio9MpZm0XJS3ytks276Jsj7JoCbt2JikODnDpBXEmRo7wx0cfwQr4ZbqQ1GOp3Py7v3vXfX/a9uhSA+DLl37urJ4ddmePyMWaTm1gNpMTA92vUR0Y51OXVTDbP8LDD/aihY9AyMS2HTBM9h6b4Lm9x0h7IQaSmiO9g8RM8PtDhGKSlSsCFGwXnz9AMqEY6J7GBf7wp4P0pDwmCj72HhlhcmKaunllaK1QnkYELA4eHmdJY5zaBZC3Q3TvG2d+cyvKMIQtw2R3qpX1sdJFsr29XUY/bu0qVI8/6GRS+sjhPmUYBq+9sINLP7AEw3IZGMixc/8ok5k0qUyWeDjIwMAoxzOC//GDe7l7+24e3XOQ2x98klH/fP7wcg8ahSkMTNPCQyCRDI2n2b5/iMu/citdL+/n/ud38ZPfPkP56o08/sphCp5gLJlhYibF8EyBN96cBiXY9KEl5GcG6T3czdj4uJ7oPy6Czbmh8Kl8SwI0iLPz137zss+U1dpjlvKJTHpKhUSO5YtDqJRNX49HPBilPB7H1QajYykGEoJ7fv8EbVd8gnA4yMHu/SxqXc7/evwFwk0toFzwLOyMwMnZ+A3BnsEUf/+jX3HDF7/E8NAAEs2pp6/mrvsfZt7q83nxjR5C4TB+v4/6eTHGhvIUEy6V/llqqi0O7dtHMBz2Kist1t4Yv/WsCze9IJcvXy4Adj7+4in+0bJ5sUhEdL/6qmxp9FMms+RG0/T2TROKBlBao7B49ego5155Nc0trYyM9PPA/b/h9tu+w7LGJn7zy1/wr//+fY6M2eRzmkK2gJtTHDg0yPs2f4LT157JT378I/7xi1/gvNNO43cPdwLwlfYtpByTQqGIVJpI0E//SJ7RngwqleKsVeUkB/vwm5YRnCkXg/fJU9vb2+VbHeK0z1ocacoG8wnXLMzoU+qjZDMpJhMe+49OU3RsbNdDCLACPtaeuxbPdbn7rrtYfcYarvm7z6ITKb5+03Wk8g6BkkYmx5JoB7Rj0D9mc/5/ez8/+eEPueFzN7B+w/kM9PTxza99mcnJQZa1trKweSnFTA7tSZRyGZuYZXAggWM7tC6tpirskRvpyzaLqmKFW+Hv6OhQ5skJ66xPbXrhjTceXPbhlR+uvm3zwO/qytI1xaKnnWBcNK9cTH/fNFOZPCqZx3Y8qqpKMEyT3gN7uPm3D1LMZSmtCJPJ59m793Xqa+uZnXqTcDyOXbDxqwCxaJxnH32I7Y89ysxIPy1NJUxNTzEy0kdl5XmEw2GO75vCKoVoJMDSlQspbV5AOpPCyCRUc6xerv1g8+fXn7niuZ7cYIJvvq0Xam9vl6tWXT60u6cnXZ6JBMr8M+QTRSQe13xsGRktmUllmJ4s8NSLfex8eTeu8lNMzNC3/zAlpT4aaytIpnxU+qa48OIKnFQzrilQpuT88yNU1U4T92n6Du3FCEWwfEFKA/DGK7vwXA0iz1U3X0BZbYCquI+SkA8vkyU74xA2taqWpXL4aS1LL1nXd5KAeItCaW+XbNmid9z/9Kn773no9fXv71VlJUIWizau4+IpjTQhWhnj2FiUV3f1E4ho8DSelkwnkvQdnWL5qYs47aIzeGbXIKliGMOy8LSH8NKsX1VJ0Fbcc+dvqa+NU18dpjwWp+AKZrJFSqIhPvrBanRmkkK2iON4WJj4TD9Wmc957tFqMx9f/a3+8sl/qR2tNW646wbnHRyQEILdL7xQf+SuP73Rc+yJknykTy9oiokF1WHKoiaxoDHXdSoI+SRaC7SWKCkpIihgkA5X8rWtfdQ1tdJQV4vP8lFwHaZmE+zb2811H4hzXnURZ2KaeMxCILGEAO2RKzhoT2H5/DhKULA1g+MZ9h6b0olBS6xccDkNF6y5cuNNlz6gOzsN0dbm/TmFhBD6hBEDL+58YuP4XanbX3txeOOTew7qklBQ1JQHqAxblEX9NFQHaagKEw1LAj4DwxDkiy7VC0uZSk0zNp4mW9zHoe7X8QeCOLaN1i6zRYOhoSILTi/nUH+egvZQQNHR2K4gm/c4dHya/f050kVFsVBkMpnXUgY5Z+2Hh0ouWvy1jTdf+sAJnN475oGTRmzfvt08d+3GvQ89ftedy0cWvi/kn1H9yawwKxZy9uUf5vVX9vLS8Ci/23WMaMhHxC+IhWHBvBLOLQ+woirCh1YFuPuZXkrKSqiPREilcvQeH2TdkhquWNtAOlVgNC1587URxqfzJPMST7soz2TxylNZ8/EVDA+N8Mi9v6a5JqoWVdQZTevrd11y42d+1bm50zgJ/s90ytvXwcaNG91DPc+vPPy9N39a5U7qRdVhYSjB8d7jnLJ6ObduvYMFSxqZzGk2f+mLrL/q05StuoDf70nxencSN1Hk8xeV8q8fbaAu4DI9NopVyHHN2bXccUUd5TrB+ECGe54+xkx8IadfdiWf3fJVqluXMzRb5JM3tnHtLdeRnBhBakXINI2ldaje+/Zd1nn73V9q62rz3k4QGO+YaHdsEM/pB0L33LjtEaOwd+Hi06T6/c4JmVYGqZkEExNJYpFSfvRv32c6keXiTe/jI9dcSy41yRN/eIaJyQwRKQloj9Yqi41L4qTHJ7j2nBquXBNH55P09mf47Y5h9vZO0dK6mFs6vkBFVRW//ul9HOoeJFwSYvD4AA/9/JeEozEGZiVVNTFOaUZPHlAXf+OOf3rx09ff2NvZudno6urW5ttoDdnW1uatu3vFRcHCzOr3fW6h6zc889vrTmFgOMt373iU/S+9xIFXXkUKk/JyP11bt7H+g5dx36/+wOhIiosu3MRrs2me2d9LPCDJFR1Gpgo8u+s4ew75yRU1WRXktPMuYN7UEzzc9QSf+fzNvLHzNY4e7mFxSxmPP/gIjjawi/CpT57DhosW4yRnxLymgPfkVts89Nujn0XwLF1/IYUA8ukijp3UqX1viqldr5F5/RUWFHu57kMrUEqSyRb5yrf/iUs/cSW7X3qNr/7dTfTt348hIJHO8q2tP2bdRy5hx75hXjmWZjhRZFdfmsd39TNrhPjhtp+xYNkSRgenqAmG+fev38adt/2Yyvl1fP/+rSxeuhQ7k2P9mhYuqLPhwMu4xw8ytOM1kc1M6YJhMzfDvMuAzQc2a4DSBaX9OVuTyzhGMOrD0RaDw1kqgzk+vG4pFeWltK5cxJqzTyUcNNn11HPMm1fJVTdezTN/3M6fnnqJnp4hPMfD7zMQGnyepqWiBiOV4+Wde3js14+wIBCh7cw1nBUJs6GlmfmRGD5lU1PfwJqWRVxyTiNH+0Y5NuYhpEFZPKb9riF8UX8fGlrbW9+1kc2VJp3Wo1Xf29hxcNXyPWWrz4rqbQ8Pi8O9SWRA0txQTXV1JY+/eoxFa1ZzYMeLFNKzbLl3K7VNTXzynA3EY1GKriaTTeMzDSplhNaa+ZzeWIuHx2NHurliw0YyeYcj3YfZcMoSapoaGLQdfrbtYZRPs2bZfI4e6sEzLbKZHNdvXkAobHrbn240qjZcdF3bLZ/52fb2dnNjR4cr31ZCAYgwb5qQf8xVIYIRU4dLLErLS1hQX0s2VySZmGTjqnom9+0lb+coqa2hPGZQVao5a8OZTE+kcAsepvBRIcNcuLiFdY3zkZkC1abFl9avZ4HfYk3LAjZedAG7j/UzMTLKivoavnL11YRdQd/AMLGyUipLwiypL6GmoYx0UcrJpCZeGzkCMLl8js+V76AzQUi/9CJl4XGUhS8kdUmZgdIuQcsjHPaRKbikZ2e4+MyFXHXxWVSH/Xzt+i/zzS/9C8WCg/bP3V/i83NG40IqI3HGUikOJqfZOzrO7GwODAONpqk8QmvrUoYSKdLTU1THo3zgwvdTzBQx/YLRRBpbSkrKgzrgj4tgMGTPX71gBODAgQPvMYCuzZ1S25pIONKDDmGFpS6viuHYHoaQoBUBw0BoiyM9QyQTk5yxtIpN61ooLSYosTOsaamjtjJKKGxwdHaCR3v2sWN0gAOZKZ7v7+W1gXESySx2JstsMsGixvkIDelcgdTUJCsb6olHqvFLQSQaBUvgCyidSgtkKDC+fNHpYwBbtnTo9+zEla0HBIC/JNQz3eNHGyb1jQGC/hGKnovtKaTWIBRCmszmXGZyY/gtk9JYhHlllYR8Bi4K1wPHdVGIE6EVjEykOXpwlOaqMmJlcUx8KLtIY2Mjji0wlItPZagrn8/gTDdBv8nyxSVYcb9OTGUpqsCoFbYyJzL+vQacZJlDpdHe6UIQW9qirNakKE0yRYUhJFpINAKURmmN0Ca5nEdyNkk6NYhpSsKxEH6fRcA0saREComrFGMzWSYKORKZLDrvoE0/ds4mZJoox8W1i0i7QFgIZjIulusxrz4KsYBWnkcwFDrm5l02s1l20fXeXmjLFlRHB1S2Vh4//KzQM8NFo7ZG4WibgZEUFbEgUkg0Eg8NQmJKiSkFAVPiL43RPznL4dEJfIYg5DcxjDmNznE90raNKkgUJp7r4hWzuEWNYVho5eDkc6hAAFMoUrNp7KxBIODDyzjknSDltZE+NNzU3iq6Ov7CRrZly9z3KZtOG/U8MzfTbyNtdEO1n5DfhyMNMo4iVfDIFjS2o7E9h6LnkXE90o5HeVmYJXWl1JRG8FkmBWfuurJ8VFVWUFISJlnMMpvO4uWKuK7DbHKGxMwMxVweCYxPTlIRD1EeDxEJmSQnsmJiXBEsDx97e6a8JwIdHXMLo5y6iVAsPDQz6i5RnqFrq8JieKCAp3wooTAtScAwMKQGXDwNSkm01qA14YCPgC9IyIMSpUBq/OYc4TXgFDgyNsqKefMwUlnKGuvIBHLkZnOE8RidmOTQyAix+RGqI5qSkMnMRFYk02Gaa6uGAZafKKHvMQDQ7bRLYQr7jsu+cTQ1aSyxs2ktDB99w7PEKlxAIYUgwxyVqNBzwIUCOTfkoDVKaUwhMA0DA01OKfKOR8p2KdgOuwdGOGdZC1Pj44R8fkKWj7HkLL/btYfhYp6xEYfWRTEsQ+n0pJLS8uvqM2om5rjcA3/VADgfyQ5UpCrcU0z5GRua0HXVfm7+yvsJhsw50Uh7KOWh0WgpMIQxRzULgdIKpefadVMbCDlXLpRSaK1JZYsUsy4D+0d55JWXmRcrA6VI5QtkyXLex5ZyWVM5dsFGZmaZHEwyOSKIRINTS5evGDyR7Bo6/rIBGzZAxw4Ixcv7U8ekdpRW5UFbWcaE1rZAaoFAo7WH1voEbgnCEAKhxZxZeEqDRmittJRgSIk0JcWoFAk7T/lSg6ESi3RiEkMKYkGLhQ0V1FR72lCTmAEoeAVhCumNDdpSF6MjMWIzJwevd7xa8C51UQoh1NP3/fHM4W3P77T8u5FWfk7tF6DlnBAmEAihQZwEK0DPVQV5gm46aYw+ofUpDQoQWuAoDyE1SIllGfgNA6/oUXBcNAIpJKYPhAZ7fCnWytXfu+K262/p3NxptHW9JbaLvyaRCin0Mz/u/FT/rv6bpjPjfkMLG41wxdz4bEip5ZyyhKOUEEjDUygphBBoTxpaYiC1h9JKCOWCVkpLA0OaQghLoJXGcbTWas4vpmloaWk8T6EKGoI6EDHDsrqm4fnzbzv/q+UsTv8fI/Cetz8CAtMw8VwPxJzvT3r0zyKqECeaQX3SAXNREmIuzd72T39WhN4lwOqT3djbkLk5V8w9ItR/TTmfe61AvEtE/Wsf/sK973aS+K/i+Gui+v8GlRj1P1QhM0QAAAAASUVORK5CYII=" alt="" style="height:48px;width:48px;flex:none"><span style="white-space:nowrap">${process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Wolf Pack EQ — Parser'}</span><span style="font-size:13px;font-weight:normal;color:#8b949e;vertical-align:middle">${process.env.WOLFPACK_APP_VERSION ? '(v' + process.env.WOLFPACK_APP_VERSION + ') ' : ''}(agent ${AGENT_VERSION})</span><span id="wpUpdSlot"></span>${(/-/.test(String(process.env.WOLFPACK_APP_VERSION || '')) ? ' ' + (String(process.env.WOLFPACK_APP_VERSION || '').indexOf('-alpha.') >= 0 ? '<span title="Running an alpha build: the Mimic 3.0 overlay builder, tried first" style="font-size:10px;font-weight:600;color:#1a0f2e;background:var(--wp-purple);border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">ALPHA</span>' : '<span title="Running a beta (pre-release) build" style="font-size:10px;font-weight:600;color:#1f1300;background:#f0b429;border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">BETA</span>') + ' <button id="wpRevertStable" title="Switch back to the stable release — Mimic confirms before doing anything" style="font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">↩ stable</button>' : (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpJoinBeta" title="Get beta builds of Mimic — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">⤴ beta</button>' : '')) + (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpAlpha" title="Try the Mimic 3.0 alpha — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">α alpha</button>' : '')}<span id="wpTopRight">
+<h1 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:2px"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAYF0lEQVR42sWaeZRdVZ3vP3ufc+481FypSk1JJZWkQhIghBCGkMjgc4iAmBJERbAZhOfwsFtb7e5KtQvFfoK2UwtPjKAIVoVBRJExBBAICSSQpDJWpea56t5bdz7D3u+PSmTSfmv1eu951rrrnnXWOfd+f8P+7d/v+z3wnkOLP5/pt87/1kd7e7t8Cxd/FZcAGNr7fIsw5i50dnYaf0vgc06cc2T/nheWv/nmY6V/0bm6XUuAh7776/afXfsr995vbX1E6zdL56zfbv4totHe3m4CIOGhn93zDz+9/h593zfu26317pDWWmithTgZno6ODtXb+1hj562Hj86UW5bfsYjpzL6Lr2m5ftWqS145GY22tjbv/0u6dEAHHUrrqdgvvtv1vd7DuWuzpaYbTnrmmrPKrv3IZz+zdXv7dvNkXkmAVx8ZvajoE1bFkhI3tKzEG7GtFV0/6N6x7e6tt2p9JNbW1uZ1bv5/m1KdnZ1GR0eH6jA71LO/7/z4d75w784jvfa1JasbvOqWEtKmq4Z60lcLA57reE6ZAN3dyzXA5ET2oqLP0k3RCv706uvGaRtXqvRwxvfqzrGv9+977GPP/e7Bf9yw6fKHQQutBUKg/2+Db2tr847P/nHpsz86/m9Pdh3bpCtLqVtV73Xv32esOX25lkuFGDs8eKpy91YJceqEBERXV5untTZSGfsUI2yJ1iULZOuyFl59+XVpxExdcWa9O235WrY/1PtQ50+23mZYUm8R7eI/WxcnclTq9nbZ2dlpvL2K/Gfgn3/y/gs6v3Hghb5xsal63RKvaXWD2rt7t2HbRRY1N4tYeVQ7SsRf2zm4BMDUWiOEAPqimVShvGFFE6Zfirq6eRzs6WPXzj1iyeLFZnxRqSqWB/UbO6e/+ovbfhr79D/ccFPtDaPW9vPb9XMnQHTv6NYArXRpIYSC90RIbmazANgMHDi/VQAsr0K2tbXZT2y7d9PT9/Zsy5REfHUry13XLppHDvYhhObcs9fiOA6RkohWjhTjB1JxAHPLli0C0GNjA6VYMh6OR8kXHNCK01Ys4fVdexnq7yccCsvS6phuuGiZM7x77HMP/fL+/suuuvI77ynCYm5FpZ101Stbn2zMzKRVMBwymta1TC4987TjXW4XaOjSwI63Hh2YeWnFw//zwP0lq1t94Uje6z181BSGSXJ2mrPWriEaDYPyiEejyrQsmcvYVQDmyR+YmSmayvMMw2fieZpcOkchU6S6poaDBw9RUlVKf89RMXhwjynSqLEu99af/nN7s5zyZ1xHW07Ok9rw4mg3aITs4C+u+qczyFGZc4tEAz56n34pe8cnbnlF2P6ERDqm37KlEBlDm66KaufH/33rJROzKly7qsobP5gwKpqWcfTQYRrqa7ELOZKJBEHLwgoGkKZBsWD73mFAOKxdKfAMISy76JDJ5Fi7dgXHe/uwApLupx8l3bePllWNQtoZkeidwLNOu85nRPAZElC4joPWCl/CZkKkueaOT4GXJxDx6c4fPRWefnn0gvr5tWjPwHQkUgsc2yOTcJjt78aIpHU0vcwYOnSc/ft3s+i897N40WIaGuqZzWXIZnPEI0GkJZAB0waQW7Zs0QCNjctnpavTmZkMpmWglUPYb7Bh/RqCmUHUyF7+44F/5ru3X01dSLDujAa9aJl2Kxel3MrmhFvZPOPOX5R0GxbPevH5Cc+s8uuYOYYvsYtgoU+UzvPritq017Q4481bOO2WN064pfXjbsXCKbe5Ne1e1bZMnd1UKq746GrufPTbtNT5mHhjJ+vPOZOWlkXkMmkMQ1AsFIVEEI2bswDm3AIGmJ8yLTGTmSlUZnIZrRxPDAxN0nOwmwd/fie/efhr1C+SPHDLD9ETM4Qb54venkHTNASmBGkYGIaJJSGXtZHRIPbYAZzRPly3QDwcECPZvDE+PE22UEADQoJhSECQSifxBYL8ov3n3Pw9ze2/+gJXXbiFB+/8AZs+exPp2TQl0SjpRFoW01kq5teNARgAmzd3GmzupvhU4X2OsJaalVLV1tTKZc11fOfvP8/nrlvHulMdnrv3KV5+9jhNC2tJZvIUXUXBURRtje1B0VYUXcVkMosM+zj77CocxyMQDDI47rDnlX78AT9FW6E8gesq7IIiX1AkU3mUEBQck6EjR1mxLM+6jWdx5/e30bp6DaevO5fhkQk9NZ4Ss8eHs5dce+a3AoGatATo6mpTbaLNi7SqfUMTA1ja0kXX4dH77qWlzuDyzU1Mv3mUh7ftw4yVYSuN3zKI+E0iQYtgyMIyDdAaRykkgmDARAYsDNPCkC5usUjaFZiWQJoSw29i+PwI08QyDCLBAD4hqJwXZf+bkxx+oZe6hgxXXLWOh+76DyaGhsjbtj56qB9Z7kzNb1o70NHRoSQgXnzkkchT93R+vnf/zDXDqQSJZMFws2m6fnkPV31yJSQH6D1UxLAtogGD0Zk80xmHgitwPcF0apbBqSRp28VnGUgBAVOj3SwOLlp4BAMgtIdyBQofidkio9MpZm0XJS3ytks276Jsj7JoCbt2JikODnDpBXEmRo7wx0cfwQr4ZbqQ1GOp3Py7v3vXfX/a9uhSA+DLl37urJ4ddmePyMWaTm1gNpMTA92vUR0Y51OXVTDbP8LDD/aihY9AyMS2HTBM9h6b4Lm9x0h7IQaSmiO9g8RM8PtDhGKSlSsCFGwXnz9AMqEY6J7GBf7wp4P0pDwmCj72HhlhcmKaunllaK1QnkYELA4eHmdJY5zaBZC3Q3TvG2d+cyvKMIQtw2R3qpX1sdJFsr29XUY/bu0qVI8/6GRS+sjhPmUYBq+9sINLP7AEw3IZGMixc/8ok5k0qUyWeDjIwMAoxzOC//GDe7l7+24e3XOQ2x98klH/fP7wcg8ahSkMTNPCQyCRDI2n2b5/iMu/citdL+/n/ud38ZPfPkP56o08/sphCp5gLJlhYibF8EyBN96cBiXY9KEl5GcG6T3czdj4uJ7oPy6Czbmh8Kl8SwI0iLPz137zss+U1dpjlvKJTHpKhUSO5YtDqJRNX49HPBilPB7H1QajYykGEoJ7fv8EbVd8gnA4yMHu/SxqXc7/evwFwk0toFzwLOyMwMnZ+A3BnsEUf/+jX3HDF7/E8NAAEs2pp6/mrvsfZt7q83nxjR5C4TB+v4/6eTHGhvIUEy6V/llqqi0O7dtHMBz2Kist1t4Yv/WsCze9IJcvXy4Adj7+4in+0bJ5sUhEdL/6qmxp9FMms+RG0/T2TROKBlBao7B49ego5155Nc0trYyM9PPA/b/h9tu+w7LGJn7zy1/wr//+fY6M2eRzmkK2gJtTHDg0yPs2f4LT157JT378I/7xi1/gvNNO43cPdwLwlfYtpByTQqGIVJpI0E//SJ7RngwqleKsVeUkB/vwm5YRnCkXg/fJU9vb2+VbHeK0z1ocacoG8wnXLMzoU+qjZDMpJhMe+49OU3RsbNdDCLACPtaeuxbPdbn7rrtYfcYarvm7z6ITKb5+03Wk8g6BkkYmx5JoB7Rj0D9mc/5/ez8/+eEPueFzN7B+w/kM9PTxza99mcnJQZa1trKweSnFTA7tSZRyGZuYZXAggWM7tC6tpirskRvpyzaLqmKFW+Hv6OhQ5skJ66xPbXrhjTceXPbhlR+uvm3zwO/qytI1xaKnnWBcNK9cTH/fNFOZPCqZx3Y8qqpKMEyT3gN7uPm3D1LMZSmtCJPJ59m793Xqa+uZnXqTcDyOXbDxqwCxaJxnH32I7Y89ysxIPy1NJUxNTzEy0kdl5XmEw2GO75vCKoVoJMDSlQspbV5AOpPCyCRUc6xerv1g8+fXn7niuZ7cYIJvvq0Xam9vl6tWXT60u6cnXZ6JBMr8M+QTRSQe13xsGRktmUllmJ4s8NSLfex8eTeu8lNMzNC3/zAlpT4aaytIpnxU+qa48OIKnFQzrilQpuT88yNU1U4T92n6Du3FCEWwfEFKA/DGK7vwXA0iz1U3X0BZbYCquI+SkA8vkyU74xA2taqWpXL4aS1LL1nXd5KAeItCaW+XbNmid9z/9Kn773no9fXv71VlJUIWizau4+IpjTQhWhnj2FiUV3f1E4ho8DSelkwnkvQdnWL5qYs47aIzeGbXIKliGMOy8LSH8NKsX1VJ0Fbcc+dvqa+NU18dpjwWp+AKZrJFSqIhPvrBanRmkkK2iON4WJj4TD9Wmc957tFqMx9f/a3+8sl/qR2tNW646wbnHRyQEILdL7xQf+SuP73Rc+yJknykTy9oiokF1WHKoiaxoDHXdSoI+SRaC7SWKCkpIihgkA5X8rWtfdQ1tdJQV4vP8lFwHaZmE+zb2811H4hzXnURZ2KaeMxCILGEAO2RKzhoT2H5/DhKULA1g+MZ9h6b0olBS6xccDkNF6y5cuNNlz6gOzsN0dbm/TmFhBD6hBEDL+58YuP4XanbX3txeOOTew7qklBQ1JQHqAxblEX9NFQHaagKEw1LAj4DwxDkiy7VC0uZSk0zNp4mW9zHoe7X8QeCOLaN1i6zRYOhoSILTi/nUH+egvZQQNHR2K4gm/c4dHya/f050kVFsVBkMpnXUgY5Z+2Hh0ouWvy1jTdf+sAJnN475oGTRmzfvt08d+3GvQ89ftedy0cWvi/kn1H9yawwKxZy9uUf5vVX9vLS8Ci/23WMaMhHxC+IhWHBvBLOLQ+woirCh1YFuPuZXkrKSqiPREilcvQeH2TdkhquWNtAOlVgNC1587URxqfzJPMST7soz2TxylNZ8/EVDA+N8Mi9v6a5JqoWVdQZTevrd11y42d+1bm50zgJ/s90ytvXwcaNG91DPc+vPPy9N39a5U7qRdVhYSjB8d7jnLJ6ObduvYMFSxqZzGk2f+mLrL/q05StuoDf70nxencSN1Hk8xeV8q8fbaAu4DI9NopVyHHN2bXccUUd5TrB+ECGe54+xkx8IadfdiWf3fJVqluXMzRb5JM3tnHtLdeRnBhBakXINI2ldaje+/Zd1nn73V9q62rz3k4QGO+YaHdsEM/pB0L33LjtEaOwd+Hi06T6/c4JmVYGqZkEExNJYpFSfvRv32c6keXiTe/jI9dcSy41yRN/eIaJyQwRKQloj9Yqi41L4qTHJ7j2nBquXBNH55P09mf47Y5h9vZO0dK6mFs6vkBFVRW//ul9HOoeJFwSYvD4AA/9/JeEozEGZiVVNTFOaUZPHlAXf+OOf3rx09ff2NvZudno6urW5ttoDdnW1uatu3vFRcHCzOr3fW6h6zc889vrTmFgOMt373iU/S+9xIFXXkUKk/JyP11bt7H+g5dx36/+wOhIiosu3MRrs2me2d9LPCDJFR1Gpgo8u+s4ew75yRU1WRXktPMuYN7UEzzc9QSf+fzNvLHzNY4e7mFxSxmPP/gIjjawi/CpT57DhosW4yRnxLymgPfkVts89Nujn0XwLF1/IYUA8ukijp3UqX1viqldr5F5/RUWFHu57kMrUEqSyRb5yrf/iUs/cSW7X3qNr/7dTfTt348hIJHO8q2tP2bdRy5hx75hXjmWZjhRZFdfmsd39TNrhPjhtp+xYNkSRgenqAmG+fev38adt/2Yyvl1fP/+rSxeuhQ7k2P9mhYuqLPhwMu4xw8ytOM1kc1M6YJhMzfDvMuAzQc2a4DSBaX9OVuTyzhGMOrD0RaDw1kqgzk+vG4pFeWltK5cxJqzTyUcNNn11HPMm1fJVTdezTN/3M6fnnqJnp4hPMfD7zMQGnyepqWiBiOV4+Wde3js14+wIBCh7cw1nBUJs6GlmfmRGD5lU1PfwJqWRVxyTiNH+0Y5NuYhpEFZPKb9riF8UX8fGlrbW9+1kc2VJp3Wo1Xf29hxcNXyPWWrz4rqbQ8Pi8O9SWRA0txQTXV1JY+/eoxFa1ZzYMeLFNKzbLl3K7VNTXzynA3EY1GKriaTTeMzDSplhNaa+ZzeWIuHx2NHurliw0YyeYcj3YfZcMoSapoaGLQdfrbtYZRPs2bZfI4e6sEzLbKZHNdvXkAobHrbn240qjZcdF3bLZ/52fb2dnNjR4cr31ZCAYgwb5qQf8xVIYIRU4dLLErLS1hQX0s2VySZmGTjqnom9+0lb+coqa2hPGZQVao5a8OZTE+kcAsepvBRIcNcuLiFdY3zkZkC1abFl9avZ4HfYk3LAjZedAG7j/UzMTLKivoavnL11YRdQd/AMLGyUipLwiypL6GmoYx0UcrJpCZeGzkCMLl8js+V76AzQUi/9CJl4XGUhS8kdUmZgdIuQcsjHPaRKbikZ2e4+MyFXHXxWVSH/Xzt+i/zzS/9C8WCg/bP3V/i83NG40IqI3HGUikOJqfZOzrO7GwODAONpqk8QmvrUoYSKdLTU1THo3zgwvdTzBQx/YLRRBpbSkrKgzrgj4tgMGTPX71gBODAgQPvMYCuzZ1S25pIONKDDmGFpS6viuHYHoaQoBUBw0BoiyM9QyQTk5yxtIpN61ooLSYosTOsaamjtjJKKGxwdHaCR3v2sWN0gAOZKZ7v7+W1gXESySx2JstsMsGixvkIDelcgdTUJCsb6olHqvFLQSQaBUvgCyidSgtkKDC+fNHpYwBbtnTo9+zEla0HBIC/JNQz3eNHGyb1jQGC/hGKnovtKaTWIBRCmszmXGZyY/gtk9JYhHlllYR8Bi4K1wPHdVGIE6EVjEykOXpwlOaqMmJlcUx8KLtIY2Mjji0wlItPZagrn8/gTDdBv8nyxSVYcb9OTGUpqsCoFbYyJzL+vQacZJlDpdHe6UIQW9qirNakKE0yRYUhJFpINAKURmmN0Ca5nEdyNkk6NYhpSsKxEH6fRcA0saREComrFGMzWSYKORKZLDrvoE0/ds4mZJoox8W1i0i7QFgIZjIulusxrz4KsYBWnkcwFDrm5l02s1l20fXeXmjLFlRHB1S2Vh4//KzQM8NFo7ZG4WibgZEUFbEgUkg0Eg8NQmJKiSkFAVPiL43RPznL4dEJfIYg5DcxjDmNznE90raNKkgUJp7r4hWzuEWNYVho5eDkc6hAAFMoUrNp7KxBIODDyzjknSDltZE+NNzU3iq6Ov7CRrZly9z3KZtOG/U8MzfTbyNtdEO1n5DfhyMNMo4iVfDIFjS2o7E9h6LnkXE90o5HeVmYJXWl1JRG8FkmBWfuurJ8VFVWUFISJlnMMpvO4uWKuK7DbHKGxMwMxVweCYxPTlIRD1EeDxEJmSQnsmJiXBEsDx97e6a8JwIdHXMLo5y6iVAsPDQz6i5RnqFrq8JieKCAp3wooTAtScAwMKQGXDwNSkm01qA14YCPgC9IyIMSpUBq/OYc4TXgFDgyNsqKefMwUlnKGuvIBHLkZnOE8RidmOTQyAix+RGqI5qSkMnMRFYk02Gaa6uGAZafKKHvMQDQ7bRLYQr7jsu+cTQ1aSyxs2ktDB99w7PEKlxAIYUgwxyVqNBzwIUCOTfkoDVKaUwhMA0DA01OKfKOR8p2KdgOuwdGOGdZC1Pj44R8fkKWj7HkLL/btYfhYp6xEYfWRTEsQ+n0pJLS8uvqM2om5rjcA3/VADgfyQ5UpCrcU0z5GRua0HXVfm7+yvsJhsw50Uh7KOWh0WgpMIQxRzULgdIKpefadVMbCDlXLpRSaK1JZYsUsy4D+0d55JWXmRcrA6VI5QtkyXLex5ZyWVM5dsFGZmaZHEwyOSKIRINTS5evGDyR7Bo6/rIBGzZAxw4Ixcv7U8ekdpRW5UFbWcaE1rZAaoFAo7WH1voEbgnCEAKhxZxZeEqDRmittJRgSIk0JcWoFAk7T/lSg6ESi3RiEkMKYkGLhQ0V1FR72lCTmAEoeAVhCumNDdpSF6MjMWIzJwevd7xa8C51UQoh1NP3/fHM4W3P77T8u5FWfk7tF6DlnBAmEAihQZwEK0DPVQV5gm46aYw+ofUpDQoQWuAoDyE1SIllGfgNA6/oUXBcNAIpJKYPhAZ7fCnWytXfu+K262/p3NxptHW9JbaLvyaRCin0Mz/u/FT/rv6bpjPjfkMLG41wxdz4bEip5ZyyhKOUEEjDUygphBBoTxpaYiC1h9JKCOWCVkpLA0OaQghLoJXGcbTWas4vpmloaWk8T6EKGoI6EDHDsrqm4fnzbzv/q+UsTv8fI/Cetz8CAtMw8VwPxJzvT3r0zyKqECeaQX3SAXNREmIuzd72T39WhN4lwOqT3djbkLk5V8w9ItR/TTmfe61AvEtE/Wsf/sK973aS+K/i+Gui+v8GlRj1P1QhM0QAAAAASUVORK5CYII=" alt="" style="height:48px;width:48px;flex:none"><span style="white-space:nowrap">${process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Raid Mimic — Parser'}</span><span style="font-size:13px;font-weight:normal;color:#8b949e;vertical-align:middle">${process.env.WOLFPACK_APP_VERSION ? '(v' + process.env.WOLFPACK_APP_VERSION + ') ' : ''}(agent ${AGENT_VERSION})</span><span id="wpUpdSlot"></span>${(/-/.test(String(process.env.WOLFPACK_APP_VERSION || '')) ? ' ' + (String(process.env.WOLFPACK_APP_VERSION || '').indexOf('-alpha.') >= 0 ? '<span title="Running an alpha build: the Mimic 3.0 overlay builder, tried first" style="font-size:10px;font-weight:600;color:#1a0f2e;background:var(--wp-purple);border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">ALPHA</span>' : '<span title="Running a beta (pre-release) build" style="font-size:10px;font-weight:600;color:#1f1300;background:#f0b429;border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">BETA</span>') + ' <button id="wpRevertStable" title="Switch back to the stable release — Mimic confirms before doing anything" style="font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">↩ stable</button>' : (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpJoinBeta" title="Get beta builds of Mimic — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">⤴ beta</button>' : '')) + (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpAlpha" title="Try the Mimic 3.0 alpha — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">α alpha</button>' : '')}<span id="wpTopRight">
     <button id="wpMailBtn" type="button" style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit;position:relative"
        title="Notices from the Wolf Pack team">✉<span id="wpMailDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--red,#f87171)"></span></button>
     <!-- 💬 Feedback sits beside Reload in the title row's top-right (the guild lead, 2026-10-29: "put the feedback
@@ -25142,6 +25204,27 @@ function renderCrashReview(s) {
   wpRunCrashReview();
 }
 
+// Wake the Dead capture card: hidden until a capture is running or saved. Its own placeholder, so the fmtAgo tick
+// never forces a parent section to repaint. No apostrophes in the strings, because of the literal embed.
+function renderWakeCap(s) {
+  var el = document.getElementById('wpWakeCap');
+  if (!el) return;
+  var w = s && s.wakeCapture;
+  if (!w) { if (el.style.display !== 'none') el.style.display = 'none'; morphInto(el, ''); return; }
+  if (el.style.display === 'none') el.style.display = '';
+  var h = '<h2>Wake the Dead capture</h2>';
+  (w.capturing || []).forEach(function (c) {
+    h += '<div class="dim" style="font-size:12px">Recording ' + esc(c.character) + ': ' + esc(String(c.lines)) + ' lines so far (about 75 seconds)</div>';
+  });
+  var l = w.last;
+  if (l && l.file) {
+    h += '<div style="font-size:12px">Saved ' + esc(String(l.lines)) + ' lines' + (l.truncated ? ' (cut at the cap)' : '') + ' for ' + esc(l.character) + ', ' + esc(fmtAgo(l.startedAt)) + '</div>';
+    h += '<div class="dim" style="font-size:12px">File: ' + esc(l.file) + ' (in the agent folder, kept on this PC). Send it to an officer to decode the pet.</div>';
+  } else if (l && l.error) {
+    h += '<div class="dim" style="font-size:12px;color:var(--red)">Could not save the capture: ' + esc(l.error) + '</div>';
+  }
+  morphInto(el, h);
+}
 function renderCharmDiag(s) {
   const el = document.getElementById('wpCharmDiag');
   if (!el) return;   // Triggers tab not painted yet
@@ -25691,6 +25774,7 @@ function renderDiag(s) {
   // Charm-tracking diagnostic card — filled by renderCharmDiag(). Hidden
   // until there's data to show (no watched character casting charms, etc.).
   h += '<div id="wpCharmDiag" class="card wide" style="display:none"></div>';
+  h += '<div id="wpWakeCap" class="card wide" style="display:none"></div>';
   // Pet-buff diagnostic card (#119) — filled by renderPetBuffDiag(). Hidden
   // until there is a pet or a recent buff cast to explain.
   h += '<div id="wpPetBuffDiag" class="card wide" style="display:none"></div>';
@@ -31174,7 +31258,7 @@ async function refresh() {
                      ['party', renderPartyCard],
                      ['zealcard', renderZealCard],
                      ['recentfires', renderRecentFires], ['mutedtimers', renderMutedTimers], ['replaystatus', renderReplayStatus],
-                     ['charmdiag', renderCharmDiag], ['petbuffdiag', renderPetBuffDiag], ['triggerjournal', renderTriggerJournal],
+                     ['charmdiag', renderCharmDiag], ['wakecap', renderWakeCap], ['petbuffdiag', renderPetBuffDiag], ['triggerjournal', renderTriggerJournal],
                      ['mechanics', renderMechanics],
                      ['buffsMain', renderBuffsTab], ['overlays', renderOverlays], ['stats', renderStats], ['info', renderInfo],
                      ['loottab', renderLootTab],
@@ -41160,7 +41244,7 @@ function renderDashboard() {
   // ASCII means the dashboard looks the same in cmd, PowerShell, and Terminal.
   const out = [];
   out.push(C.clear);
-  out.push(`${C.cyan}${C.bold}  Wolf Pack EQ - Parser (wolfpack-logsync)${C.reset}\n`);
+  out.push(`${C.cyan}${C.bold}  Raid Mimic - Parser${C.reset}\n`);
   out.push(`${C.gray}  ------------------------------------------${C.reset}\n`);
   out.push(`  ${C.dim}Current version ${C.reset}${C.bold}${AGENT_VERSION}${C.reset}`);
   // Inline new-version badge next to the current version
@@ -43643,7 +43727,7 @@ function showInfo() {
 function showPets() {
   const out = [];
   out.push(C.clear);
-  out.push(`${C.cyan}${C.bold}  Wolf Pack EQ - Pet Dashboard${C.reset}\n`);
+  out.push(`${C.cyan}${C.bold}  Raid Mimic - Pet Dashboard${C.reset}\n`);
   out.push(`${C.gray}  ------------------------------------------${C.reset}\n\n`);
 
   // Identify which characters are "mine" (being parsed by this agent instance)
@@ -43719,7 +43803,7 @@ function showPets() {
 function showTanks() {
   const out = [];
   out.push(C.clear);
-  out.push(`${C.cyan}${C.bold}  Wolf Pack EQ - Tank Dashboard${C.reset}\n`);
+  out.push(`${C.cyan}${C.bold}  Raid Mimic - Tank Dashboard${C.reset}\n`);
   out.push(`${C.gray}  ------------------------------------------${C.reset}\n\n`);
 
   // Per-tank session totals
@@ -43798,7 +43882,7 @@ function showTanks() {
 function showHealers() {
   const out = [];
   out.push(C.clear);
-  out.push(`${C.cyan}${C.bold}  Wolf Pack EQ - Healing Dashboard${C.reset}\n`);
+  out.push(`${C.cyan}${C.bold}  Raid Mimic - Healing Dashboard${C.reset}\n`);
   out.push(`${C.gray}  ------------------------------------------${C.reset}\n\n`);
 
   const healerEntries = Object.entries(stats.sessionHealers)
@@ -50796,6 +50880,11 @@ let _guildNotices = [];
 // Consumed by Mimic (via /api/state) to seed a never-customized install the
 // first time it learns the active character's class.
 let _classOverlaySets = {};
+// The guild's own Zeal builds (the guild lead, 2026-12-02: "don't hardcode the davehess/zeal into this"): which forks'
+// releases Mimic's Settings offers beside the official ones, from the guild's overlay_tuning.zeal_builds. Passed to
+// Mimic on /api/state as-is; Mimic validates each entry (zealUpdater.cleanGuildBuilds). null = the bot has not said,
+// so Mimic keeps its last list; [] = the guild offers none.
+let _guildZealBuilds = null;
 function tuneNum(key, dflt) {
   const v = _overlayTuning[key];
   return (typeof v === 'number' && isFinite(v)) ? v : dflt;
@@ -50812,6 +50901,7 @@ function _applyTuningResponse(resp) {
   if (resp.class_sets && typeof resp.class_sets === 'object' && !Array.isArray(resp.class_sets)) {
     _classOverlaySets = resp.class_sets;
   }
+  if (Array.isArray(resp.zeal_builds)) _guildZealBuilds = resp.zeal_builds.slice(0, 8);
   if (typeof resp.raid_hold === 'boolean' && resp.raid_hold !== _raidHold) {
     _raidHold = resp.raid_hold;
     console.log(_raidHold
@@ -56235,13 +56325,34 @@ function _mapMeshFor(short) {
 // The triangles' own grid, for the radar's filled surfaces: built the first time a zone is asked for them (a radar that only draws
 // lines never pays for it), kept on the zone's entry beside the edge grid. The triangles are decoded again from the file because
 // the edge pass does not keep them; that is one extra decode per zone, only for a radar set to Surfaces or Both.
+// A triangle is filed under every cell its footprint's box touches, not only its middle's (2026-11-30, the guild lead: the radar
+// showed "stuff under the world": a big ground triangle with its middle far away was never sent, so the ground you stood on was
+// missing). One spanning more than MESH_BIG_CELLS cells either way goes on grid.big instead, which every query reads.
+const MESH_BIG_CELLS = 4;
 function _meshTriGrid(tris) {
   const grid = new Map();
+  grid.big = [];
   for (let i = 0; i + 8 < tris.length; i += 9) {
-    const k = Math.floor((tris[i] + tris[i + 3] + tris[i + 6]) / 3 / MESH_CELL) + ':' + Math.floor((tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3 / MESH_CELL);
-    let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+    const c0x = Math.floor(Math.min(tris[i], tris[i + 3], tris[i + 6]) / MESH_CELL), c1x = Math.floor(Math.max(tris[i], tris[i + 3], tris[i + 6]) / MESH_CELL);
+    const c0y = Math.floor(Math.min(tris[i + 1], tris[i + 4], tris[i + 7]) / MESH_CELL), c1y = Math.floor(Math.max(tris[i + 1], tris[i + 4], tris[i + 7]) / MESH_CELL);
+    if (c1x - c0x > MESH_BIG_CELLS || c1y - c0y > MESH_BIG_CELLS) { grid.big.push(i); continue; }
+    for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
+      const k = cx + ':' + cy;
+      let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i);
+    }
   }
   return grid;
+}
+// Flat distance from (x, y) to the triangle at T[i..i+8]: 0 when the point is over it, else to its nearest edge.
+function _meshTriFlatDist(T, i, x, y) {
+  const ax = T[i], ay = T[i + 1], bx = T[i + 3], by = T[i + 4], cx = T[i + 6], cy = T[i + 7];
+  const s1 = (bx - ax) * (y - ay) - (by - ay) * (x - ax), s2 = (cx - bx) * (y - by) - (cy - by) * (x - bx), s3 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
+  if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return 0;
+  const seg = (px, py, qx, qy) => {
+    const dx = qx - px, dy = qy - py, l2 = dx * dx + dy * dy, t = l2 > 0 ? Math.max(0, Math.min(1, ((x - px) * dx + (y - py) * dy) / l2)) : 0;
+    return Math.hypot(x - (px + t * dx), y - (py + t * dy));
+  };
+  return Math.min(seg(ax, ay, bx, by), seg(bx, by, cx, cy), seg(cx, cy, ax, ay));
 }
 function _mapMeshTrisFor(short, m) {
   if (m.triGrid) return m;
@@ -56249,21 +56360,24 @@ function _mapMeshTrisFor(short, m) {
   m.triData = tris; m.triGrid = _meshTriGrid(tris);
   return m;
 }
-// The triangles whose middle is within r (flat) of (x, y) and within dz of z, nearest first, at most `cap`, coordinates to 0.1:
+// The triangles whose footprint comes within r (flat) of (x, y) and whose height range reaches within dz of z, nearest first (by
+// that footprint distance, so the ground you stand on is distance 0 however big it is), at most `cap`, coordinates to 0.1:
 // { tris: [x1,y1,z1,x2,y2,z2,x3,y3,z3, ...], total } (total = how many qualified before the cap).
 function _mapMeshTrisNear(m, x, y, z, r, dz, cap) {
   const T = m.triData, c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
-  const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), hit = [];
+  const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), hit = [], seen = new Set();
+  const consider = (i) => {
+    if (seen.has(i)) return;
+    seen.add(i);
+    if (z != null && (Math.min(T[i + 2], T[i + 5], T[i + 8]) > z + dz || Math.max(T[i + 2], T[i + 5], T[i + 8]) < z - dz)) return;
+    const d = _meshTriFlatDist(T, i, x, y);
+    if (d <= r) hit.push([d, i]);
+  };
   for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
     const a = m.triGrid.get(cx + ':' + cy);
-    if (!a) continue;
-    for (const i of a) {
-      const mx = (T[i] + T[i + 3] + T[i + 6]) / 3, my = (T[i + 1] + T[i + 4] + T[i + 7]) / 3, mz = (T[i + 2] + T[i + 5] + T[i + 8]) / 3;
-      const d = Math.hypot(mx - x, my - y);
-      if (d > r || (z != null && Math.abs(mz - z) > dz)) continue;
-      hit.push([d, i]);
-    }
+    if (a) for (const i of a) consider(i);
   }
+  for (const i of (m.triGrid.big || [])) consider(i);
   hit.sort((p, q) => p[0] - q[0]);
   const out = [];
   for (let n = 0; n < hit.length && n < cap; n++) {
@@ -56273,19 +56387,23 @@ function _mapMeshTrisNear(m, x, y, z, r, dz, cap) {
   return { tris: out, total: hit.length };
 }
 // The edges within r (flat) of (x, y) whose middle is within dz of z, rounded to whole units: [x1,y1,z1,x2,y2,z2, ...].
+// Past MESH_MAX_SEGS the NEAREST are kept (grid-cell order used to decide, so a dense zone could drop the fence in front of you).
 function _mapMeshNear(m, x, y, z, r, dz) {
-  const out = [], c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
+  const hit = [], c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
   const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), S = m.segs;
   for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
     const a = m.grid.get(cx + ':' + cy);
     if (!a) continue;
     for (const i of a) {
       const mx = (S[i] + S[i + 3]) / 2, my = (S[i + 1] + S[i + 4]) / 2, mz = (S[i + 2] + S[i + 5]) / 2;
-      if (Math.hypot(mx - x, my - y) > r || (z != null && Math.abs(mz - z) > dz)) continue;
-      for (let k = 0; k < 6; k++) out.push(Math.round(S[i + k]));
-      if (out.length >= MESH_MAX_SEGS * 6) return out;
+      const d = Math.hypot(mx - x, my - y);
+      if (d > r || (z != null && Math.abs(mz - z) > dz)) continue;
+      hit.push([d, i]);
     }
   }
+  if (hit.length > MESH_MAX_SEGS) { hit.sort((p, q) => p[0] - q[0]); hit.length = MESH_MAX_SEGS; }
+  const out = [];
+  for (const [, i] of hit) for (let k = 0; k < 6; k++) out.push(Math.round(S[i + k]));
   return out;
 }
 // GET /api/map-mesh?zone=<short>&x=&y=&z=&r= (server frame) -> { ok, zone, status, segs?, edges? }. status: ready | loading |
@@ -56296,7 +56414,7 @@ function _mapMeshAnswer(q, now) {
   if (st !== 'ready') return { ok: true, zone, status: st };
   const x = Number(q.get('x')), y = Number(q.get('y')), zq = q.get('z'), z = zq == null || zq === '' ? null : Number(zq);
   if (!isFinite(x) || !isFinite(y)) return { ok: false, zone, status: 'error', error: 'x and y' };
-  const r = Math.max(50, Math.min(600, Number(q.get('r')) || 300));
+  const r = Math.max(50, Math.min(600, Number(q.get('r')) || 300));   // Mimic asks 400
   let m;
   try { m = _mapMeshFor(zone); } catch (e) { return { ok: false, zone, status: 'error', error: String(e && e.message) }; }
   if (!m) return { ok: true, zone, status: 'loading' };
@@ -56309,6 +56427,65 @@ function _mapMeshAnswer(q, now) {
     } catch (e) { ans.tris = []; ans.trisTotal = 0; }   // the lines still draw
   }
   return ans;
+}
+// The 3D replay's wall mesh, packed exactly as web/lib/zoneMesh.ts packMesh does (the website's /api/spectator/mesh), so My
+// replay's Replay3D reads it with the same unpackMesh. Little endian: u32 magic 'WPM1', u32 triangle count, u32 flags (1 floors,
+// 2 floors only), f32 centre x3, f32 scale x3, then 9 x i16 a triangle (v - centre) / scale. T is _meshDecode's output (9 floats
+// a triangle, server frame). Triangles that are degenerate, slivers, or (unless floors) near-horizontal are dropped; over the cap
+// the LARGEST by area stay, in their original order. Keep the constants in step with web/lib/zoneMesh.ts.
+const MESH_PACK_MAGIC = 0x314d5057, MESH_PACK_HEADER = 36, MESH_PACK_TRI_BYTES = 18;
+const MESH_PACK_TRI_CAP = 100000, MESH_PACK_FLOOR_CAP = 60000, MESH_PACK_STEEP_NZ = 0.7, MESH_PACK_MIN_AREA = 4;
+function _meshPack(T, opts) {
+  const floorsOnly = !!(opts && opts.floorsOnly), floors = !!(opts && opts.floors) || floorsOnly;
+  const cap = Math.max(1, Math.floor((opts && opts.cap) || (floorsOnly ? MESH_PACK_FLOOR_CAP : MESH_PACK_TRI_CAP)));
+  const nTri = Math.floor(T.length / 9), keep = [], area = [];
+  for (let t = 0; t < nTri; t++) {
+    const o = t * 9;
+    const ax = T[o], ay = T[o + 1], az = T[o + 2], bx = T[o + 3], by = T[o + 4], bz = T[o + 5], cx = T[o + 6], cy = T[o + 7], cz = T[o + 8];
+    if (!Number.isFinite(ax + ay + az + bx + by + bz + cx + cy + cz)) continue;
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const nl = Math.sqrt(nx * nx + ny * ny + nz * nz), a = nl / 2;
+    if (!(a >= MESH_PACK_MIN_AREA)) continue;
+    const flat = Math.abs(nz / nl) >= MESH_PACK_STEEP_NZ;
+    if (floorsOnly ? !flat : (!floors && flat)) continue;
+    keep.push(t); area.push(a);
+  }
+  let chosen = keep;
+  if (keep.length > cap) {
+    const sorted = Float32Array.from(area).sort();
+    const cut = sorted[sorted.length - cap];
+    let above = 0;
+    for (const a of area) if (Math.fround(a) > cut) above++;
+    let ties = cap - above;
+    chosen = [];
+    for (let k = 0; k < keep.length; k++) {
+      const a = Math.fround(area[k]);
+      if (a > cut) chosen.push(keep[k]);
+      else if (a === cut && ties > 0) { chosen.push(keep[k]); ties--; }
+    }
+  }
+  const n = chosen.length, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const t of chosen) for (let c = 0; c < 9; c++) {
+    const k = c % 3, v = T[t * 9 + c];
+    if (v < lo[k]) lo[k] = v;
+    if (v > hi[k]) hi[k] = v;
+  }
+  if (!n) { lo.fill(0); hi.fill(0); }
+  const centre = lo.map((l, k) => Math.fround((l + hi[k]) / 2));
+  const scale = lo.map((l, k) => Math.fround(hi[k] - l > 0 ? (hi[k] - l) / 65534 : 1));
+  const buf = Buffer.alloc(MESH_PACK_HEADER + MESH_PACK_TRI_BYTES * n);
+  buf.writeUInt32LE(MESH_PACK_MAGIC, 0);
+  buf.writeUInt32LE(n, 4);
+  buf.writeUInt32LE((floors ? 1 : 0) | (floorsOnly ? 2 : 0), 8);
+  for (let k = 0; k < 3; k++) { buf.writeFloatLE(centre[k], 12 + 4 * k); buf.writeFloatLE(scale[k], 24 + 4 * k); }
+  let w = MESH_PACK_HEADER;
+  for (const t of chosen) for (let c = 0; c < 9; c++) {
+    const k = c % 3;
+    buf.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round((T[t * 9 + c] - centre[k]) / scale[k]))), w);
+    w += 2;
+  }
+  return { buf, stats: { raw: nTri, kept: keep.length, packed: n } };
 }
 // ── end Zone meshes ──
 
@@ -68048,6 +68225,7 @@ async function main() {
         // Your own timers pause while you are logged out: the earliest point every raw line passes, before any
         // privacy filter drops it, with the character known. Keeps "when did this log last speak" and spots the login.
         try { _noteOwnRawLine(line, b.character); } catch (e) { void e; }
+        wakeCapTap(line, b.character);   // Wake the Dead capture: local file only, never throws
         // #176 — record OUR outgoing hail so a matching npc response can be trusted
         // as addressed to US (a bystander never emits "You say, 'Hail'").
         if (!_hailFound && line.indexOf('You say') !== -1) {
@@ -69287,6 +69465,7 @@ function _localTrackWindow(store, o = {}) {
 //        the boss kills this PC's own fight records hold for that night (logsync.myfights.json + the History ring),
 //        the shape /api/spectator/replay/bosses returns. `points` is where a raider was seen targeting the boss
 //        (the recorder's own samples, server frame); empty when none was. times are epoch ms.
+//   GET /api/local/track/mesh?zone=<short>[&floors=1|only] -> the zone's walls, packed as web/lib/zoneMesh.ts packMesh (404 none, 202 loading)
 //   GET /api/local/track/map?zone=<short> -> { zone, frame:'server', eqemu:null, brewall:{lines,labels}, ... }
 //        the zone's Brewall map files this PC already reads for the Mimic map (_mapLocalFor), in the shape
 //        /api/spectator/map returns. 404 when there is no map for the zone.
@@ -69356,6 +69535,29 @@ async function _localTrackMap(zone) {
     sources: { eqemu: '', brewall: "Brewall's EverQuest maps, read from this PC" }, generated_at: new Date().toISOString(),
   } };
 }
+const _localMeshMemo = new Map();   // 'zone|mode' -> { at, buf, stats }; a few packed answers, so a repeat skips the decode
+const LOCAL_MESH_MEMO_MAX = 8, LOCAL_MESH_WAIT_MS = 20000;
+async function _localTrackMesh(zone, floorsQ, res) {
+  const json = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+  if (typeof zone !== 'string' || !/^[a-z0-9_]{2,32}$/.test(zone)) return json(400, { error: 'bad zone' });
+  const floorsOnly = floorsQ === 'only', floors = floorsQ === '1';
+  const key = zone + '|' + (floorsOnly ? 'only' : floors ? 1 : 0);
+  let hit = _localMeshMemo.get(key);
+  if (!hit) {
+    const until = Date.now() + LOCAL_MESH_WAIT_MS;
+    let st = _mapMeshEnsure(zone, Date.now());
+    while (st === 'loading' && Date.now() < until) { await new Promise((r) => setTimeout(r, 250)); st = _mapMeshEnsure(zone, Date.now()); }
+    if (st === 'loading') return json(202, { status: 'loading' });
+    if (st !== 'ready') return json(404, { error: 'no mesh for this zone' });
+    const T = _meshDecode(fs.readFileSync(path.join(_mapPaths.mesh, zone + '.map')));
+    hit = _meshPack(T, { floors, floorsOnly });
+    if (_localMeshMemo.size >= LOCAL_MESH_MEMO_MAX) _localMeshMemo.delete(_localMeshMemo.keys().next().value);
+    _localMeshMemo.set(key, hit);
+  }
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': hit.buf.length, 'Cache-Control': 'no-store',
+    'X-Mesh-Triangles': String(hit.stats.packed), 'X-Mesh-Raw': String(hit.stats.raw) });
+  res.end(hit.buf);
+}
 // Returns true when it answered. Called from the dashboard router, after the local guard.
 function _localTrackRoute(req, res) {
   if (!req || req.method !== 'GET' || !req.url || req.url.indexOf('/api/local/track') !== 0) return false;
@@ -69364,6 +69566,12 @@ function _localTrackRoute(req, res) {
   const send = (out) => { res.writeHead(out.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(out.body)); };
   if (u.pathname === '/api/local/track/map') {
     _localTrackMap(u.searchParams.get('zone')).then(send, () => send({ status: 500, body: { error: 'local map unavailable' } }));
+    return true;
+  }
+  // The zone's walls for the 3D replay, packed as the website's /api/spectator/mesh packs them (floors=1 | only as there).
+  // 404: EQEmu has no mesh for the zone; 202: still downloading (the first ask for a zone waits a few seconds for it).
+  if (u.pathname === '/api/local/track/mesh') {
+    _localTrackMesh(u.searchParams.get('zone'), u.searchParams.get('floors'), res).catch(() => send({ status: 500, body: { error: 'mesh unavailable' } }));
     return true;
   }
   if (u.pathname === '/api/local/track/looks') {

@@ -279,7 +279,8 @@ function defaultConfig() {
   return {
     overlayHotkeys: { map: 'CommandOrControl+M' },   // per-overlay keys (dashboard Overlays tab); the Map starts on Ctrl+M (see loadConfig)
     mapHotkeyDefaulted: true,
-    eqPath: null,            // legacy single-folder (kept for back-compat read)
+    blindMapSize: 'auto',    // the Map's size while blind: 'auto' | 'full' | 'window' | 'mini' (the Map's ⚙ → Blind; _blindMapPlan)
+    eqPath: null,           // legacy single-folder (kept for back-compat read)
     eqPaths: [],             // multi-folder picker — every EQ install to tail
     eqPathsExcluded: [],     // auto-detected paths the user explicitly unchecked
     // Onboarding "old log backups anywhere else?" picks (the guild lead, 2026-09-13).
@@ -422,9 +423,12 @@ function defaultConfig() {
     // Zeal.asi (that stays a one-click user action; the game may have it loaded).
     zealInstalledTag: null,
     zealAutoCheck: true,
-    // Where Zeal installs come from: 'official' (CoastalRedwood) or 'test' (the
-    // guild's fork, test-all build). zealUpdater.ZEAL_SOURCES; set from Settings.
+    // Where Zeal installs come from: 'official' (CoastalRedwood), 'pre', 'w:<id>' (watch list) or 'g:<id>' (a build
+    // the guild offers). zealUpdater.ZEAL_SOURCES; set from Settings.
     zealSource: 'official',
+    // The guild's Zeal builds as last seen on the agent's /api/state (guildZealBuilds, cleaned by
+    // zealUpdater.cleanGuildBuilds), so a cold start still resolves a saved 'g:<id>' choice before the agent has spoken.
+    zealGuildBuilds: [],
     // The Zeal watch list: saved extra sources, each newest / pinned / pre-releases ('w:<id>' in zealSource).
     zealWatch: [],
     // Custom UI packs (Nillipuss etc.) installed via the uiPacks updater —
@@ -3253,6 +3257,7 @@ function _pollBlindState() {
       try { _lastLayoutObserve(s && s.activeCharacter, s && s.zealClients); } catch {}
       // Fresh-install class seeding (one-shot; no-ops instantly once done).
       try { _maybeSeedClassSet(s); } catch {}
+      try { _rememberGuildZealBuilds(s); } catch {}
       const a = s && s.blind && s.blind.active;
       const nowOn = !!(a && a.active);
       if (nowOn && !_blindActive) {
@@ -3272,6 +3277,9 @@ function _pollBlindState() {
         applyPetsVisibility();
         applyTriggerVisibility();
         applyMapVisibility();
+        // Blind is the Map over all of EverQuest, in every Blind view, plain Map included (the guild lead, 2026-11-30: "when
+        // blinded it should become the full screen map"). The page asks too; this is in case it asked before main knew.
+        try { _setMapBlindCover(true); } catch { /* mid-close */ }
         applyMeVisibility();
         // One that lives on the Timers canvas shows there, not twice.
         _reapDisabledOverlays();
@@ -3484,6 +3492,17 @@ const _CLASS_SET_FLAG_BY_KEY = {
   exttarget: 'showExtTarget', command: 'showCommand', popraid: 'showPopRaid',
   me: 'showMe',
 };
+// Keep the guild's Zeal build list (agent /api/state → guildZealBuilds) in cfg.zealGuildBuilds, written only on a change.
+// An EMPTY array from the agent replaces a saved list on purpose: a guild that removes every build should see them go.
+// A missing field (older agent) leaves the saved list alone.
+function _rememberGuildZealBuilds(s) {
+  if (!s || !Array.isArray(s.guildZealBuilds)) return;
+  const next = zealUpdater.cleanGuildBuilds(s.guildZealBuilds);
+  const cfg = loadConfig();
+  if (JSON.stringify(next) === JSON.stringify(cfg.zealGuildBuilds || [])) return;
+  cfg.zealGuildBuilds = next;
+  saveConfig(cfg);
+}
 function _maybeSeedClassSet(s) {
   const sets = s && s.classOverlaySets;
   const cls  = s && s.activeCharacterClass;
@@ -5670,6 +5689,7 @@ function _settledBounds(b, stash) {
 function _applyBounds(cfg, key, win) {
   const b = _settledBounds(win.getBounds(), win.__wpPreMenuBounds);
   if (win.__wpFolded && win.__wpFoldPrev) b.height = win.__wpFoldPrev.h;   // a folded window is saved at the height it will unfold to
+  if (win.__wpFolded) b.y -= win.__wpFoldDY || 0;                            // …and at the top edge it will unfold to (a grow-upward fold moved it down)
   cfg[key] = { x: b.x, y: b.y, width: b.width, height: b.height };
   cfg[key + 'Sig'] = _screenSignature();
   // Remembered per screen setup — but not while the screens are settling,
@@ -8777,6 +8797,8 @@ function createMapOverlay() {
   // In Full mode the window is the screen-sized cover, not the user's window: only Window mode saves its bounds.
   mapWindow.on('moved',  () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
   mapWindow.on('resize', () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  // Blind: a click on the Map (its ⚙ opens settings) raises it over the HUD ring, which the full-screen radar then hides; put the HUD back on top.
+  mapWindow.on('focus', () => { try { if (_blindActive && _live(meWindow) && meWindow.isVisible()) meWindow.moveTop(); } catch { /* mid-close */ } });
   mapWindow.once('ready-to-show', () => {
     mapWindow.webContents.send('agent-port', agentPort);
     applyMapVisibility();
@@ -8854,8 +8876,31 @@ async function _setMapMode(mode) {
 // Window position size"). While the radar shows, a Map in Window mode grows to EverQuest's client area (_mapFullRect), turns
 // click-through (_coversScreen) and saves nothing; it goes back to the rectangle it had when the radar closes or blind ends.
 // Full mode already covers EverQuest, so it is left alone.
+// The Map's size while blind is cfg.blindMapSize (the guild lead, 2026-12-02: "The fullscreen versus mini versus regular size for
+// blind mode should be an option and default to the map size if set/used, otherwise go with fullscreen"). Pure, so a test runs it:
+//   'full' covers EverQuest, 'window' keeps the Map's rectangle, 'mini' puts the Map in mini mode (it goes back after),
+//   'auto' keeps the Map exactly as it is when the raider uses it (cfg.showMap: shown outside blind too) and covers EverQuest
+//   when blind is the only thing showing it. Full mode is left alone by every setting. Returns 'cover' | 'keep' | 'mini'.
+function _blindMapPlan(cfg, mapMode, miniOn) {
+  const c = cfg || {};
+  if (mapMode === 'full') return 'keep';
+  const want = c.blindMapSize === 'full' || c.blindMapSize === 'window' || c.blindMapSize === 'mini' ? c.blindMapSize : 'auto';
+  if (want === 'full') return 'cover';
+  if (want === 'window') return 'keep';
+  if (want === 'mini') return miniOn ? 'keep' : 'mini';
+  return c.showMap ? 'keep' : 'cover';
+}
+let _mapBlindMini = false;   // blind put the Map in mini mode (_blindMapPlan 'mini'): leaving blind takes it out again
+function _mapBlindMiniPush(on) { if (_live(mapWindow)) { try { mapWindow.webContents.send('map-blind-mini', !!on); } catch { /* loading */ } } }
 function _setMapBlindCover(on) {
-  if (!_live(mapWindow)) { _mapBlindCover = null; return false; }
+  if (!_live(mapWindow)) { _mapBlindCover = null; _mapBlindMini = false; return false; }
+  if (on && !_mapBlindCover && !_mapBlindMini) {
+    let cfg = {}; try { cfg = loadConfig(); } catch { /* defaults */ }
+    const plan = _blindMapPlan(cfg, _mapFull ? 'full' : 'window', !!cfg.mapPreMini);
+    if (plan === 'mini') { _mapBlindMini = true; _mapBlindMiniPush(true); return false; }
+    if (plan === 'keep') return false;
+  } else if (on && _mapBlindMini) { _mapBlindMiniPush(true); return false; }   // the page asked now it is up: say it again
+  if (!on && _mapBlindMini) { _mapBlindMini = false; _mapBlindMiniPush(false); return false; }
   if (on && !_mapFull && !_mapBlindCover) {
     _mapBlindCover = mapWindow.getBounds();
     try { mapWindow.setBounds(_mapFullRect()); } catch { /* mid-close */ }
@@ -8869,6 +8914,14 @@ function _setMapBlindCover(on) {
   return !!_mapBlindCover;
 }
 ipcMain.handle('map-blind-cover', (_e, on) => _setMapBlindCover(!!on && _blindActive));
+// ⚙ → Blind → Map size: cfg.blindMapSize is the one copy (the page only shows it); read at boot, written on a change.
+const _BLIND_MAP_SIZES = ['auto', 'full', 'window', 'mini'];
+ipcMain.handle('map-blind-size-get', () => { try { const v = loadConfig().blindMapSize; return _BLIND_MAP_SIZES.includes(v) ? v : 'auto'; } catch { return 'auto'; } });
+ipcMain.handle('map-blind-size-set', (_e, v) => {
+  const next = _BLIND_MAP_SIZES.includes(v) ? v : 'auto';
+  try { const cfg = loadConfig(); cfg.blindMapSize = next; saveConfig(cfg); } catch { /* keeps the old one */ }
+  return next;
+});
 ipcMain.handle('map-mode-get', () => { try { return loadConfig().mapMode === 'full' ? 'full' : 'window'; } catch { return 'window'; } });
 ipcMain.handle('map-mode-set', (_e, mode) => _setMapMode(mode === 'full' ? 'full' : 'window'));
 // The Map's mini mode (2026-11-09): a small square window so the round map fits. Going in keeps the size it had in
@@ -9556,6 +9609,8 @@ function _chatWinCfg(w) {
   if (w.lineGap === 'compact' || w.lineGap === 'normal') o.lineGap = w.lineGap;
   if (typeof w.times === 'boolean') o.times = w.times;
   if (typeof w.tags === 'boolean') o.tags = w.tags;
+  if (typeof w.unread === 'boolean') o.unread = w.unread;   // this window's own say on new-message counts / the pulse; missing = follow the shared switch
+  if (typeof w.pulse === 'boolean') o.pulse = w.pulse;
   return o;
 }
 function _chatWinMap(raw) {
@@ -9585,6 +9640,7 @@ function _chatShowMap(raw, keys) {
   for (const k of keys) out[k] = o[k] !== false;
   return out;
 }
+function _chatQuietGroups(arr) { return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && /^[a-z]{1,16}$/.test(x)).slice(0, 32) : []; }
 function _chatPrefsPayload(cfg, char) {
   const p = (cfg.chatPrefs && typeof cfg.chatPrefs === 'object') ? cfg.chatPrefs : {};
   const mine = p.byChar && p.byChar[_chatCharKey(char)];
@@ -9600,6 +9656,9 @@ function _chatPrefsPayload(cfg, char) {
     random: p.random !== false,
     other: p.other === true,
     away: p.away !== false,      // guild and raid chat relayed from other members' Mimics while you are out of game (2026-10-15): ON unless switched off
+    unread: p.unread !== false,  // new-message counts on the chips (2026-12-02): ON unless switched off; a window or a group can opt out on its own
+    pulse: p.pulse !== false,    // one quiet pulse on a chip when a new message lands on it: ON unless switched off
+    quiet: _chatQuietGroups(p.quiet),   // groups whose chip never counts or pulses, in any window
     meleeShow: _chatMeleeShow(p.meleeShow),
     spellShow: _chatShowMap(p.spellShow, _SPELL_SHOW_KEYS),
     skillShow: _chatShowMap(p.skillShow, _SKILL_SHOW_KEYS),
@@ -9620,7 +9679,8 @@ ipcMain.handle('chat-prefs-set', (_e, char, patch) => {
   const p = (cfg.chatPrefs && typeof cfg.chatPrefs === 'object') ? cfg.chatPrefs : {};
   const inc = (patch && typeof patch === 'object') ? patch : {};
   if (inc.fontSize != null) { const n = Math.round(Number(inc.fontSize)); if (n >= 9 && n <= 24) p.fontSize = n; }
-  for (const k of ['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away']) if (typeof inc[k] === 'boolean') p[k] = inc[k];
+  for (const k of ['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away', 'unread', 'pulse']) if (typeof inc[k] === 'boolean') p[k] = inc[k];
+  if (Array.isArray(inc.quiet)) p.quiet = _chatQuietGroups(inc.quiet);
   if (inc.meleeShow && typeof inc.meleeShow === 'object') {
     // Only the keys sent change, and only to a boolean: the other switches keep what they had.
     const cur = _chatMeleeShow(p.meleeShow);
@@ -12535,6 +12595,7 @@ ipcMain.handle('overlay-auto-height', (e, h) => {
         appendAgentLog(`[grow-up] ${key} h ${bounds.height}->${target} y ${bounds.y}->${y}${clampedAtTop ? ' CLAMPED-AT-TOP(no room above)' : ''} workAreaY=${disp.workArea.y}\n`);
       }
     }
+    if (win.__wpFolded) win.__wpFoldDY = (win.__wpFoldDY || 0) + (y - bounds.y);   // remembered so unfold and the saved bounds can undo it
     win.setBounds({ x: bounds.x, y, width: _fitHeldWidth(win, bounds.width), height: target });
     return true;
   } catch { return false; }
@@ -12584,7 +12645,9 @@ const _MINI_KEYS = ['hud', 'tank', 'mobinfo', 'chchain', 'charm', 'exttarget', '
 // window mid-raid would hide the callouts, so the hotkey must never reach it; pressing a window's name, the right-click
 // row and the dashboard's switch are the ways to fold these. NOT here: the Timers canvas (a screen-sized window) and the dock.
 const _FOLD_KEYS = ['trigger', 'who', 'chat', 'melody', 'zeal', 'threat', 'command', 'me', 'map', 'maptimers'];
-function _miniCapable(key) { return !!key && (_MINI_KEYS.includes(key) || _FOLD_KEYS.includes(key)); }
+function _miniCapable(key) { return !!key && (_MINI_KEYS.includes(key) || _FOLD_KEYS.includes(key) || /^chat:b[0-9]{1,3}$/.test(key)); }
+// A Chat breakout window (key 'chat:<id>', see _overlayEntries) folds like the Chat window itself, each on its own flag.
+function _isFoldKey(key) { return !!key && (_FOLD_KEYS.includes(key) || /^chat:b[0-9]{1,3}$/.test(key)); }
 
 // ── Per-character overlay state (the guild lead, 2026-10-28) ────────────────────
 // cfg.overlayCharState[<character, lower-case>] = { mini: { <overlay>: bool }, used: { <overlay>: last-shown ms }, at }.
@@ -12716,7 +12779,7 @@ function _miniPinSetting(cfg, key) {
 // a window created while mini was on must come up mini, or the setting silently
 // resets itself every time an overlay is re-enabled.
 function _sendOverlayMini(key, win, on) {
-  const fold = _FOLD_KEYS.includes(key);
+  const fold = _isFoldKey(key);
   try { if (win) win.__wpMini = !!on; } catch { /* window mid-close */ }   // which height floor the window reads (_floorSlot)
   if (fold) _foldWindow(win, !!on);
   try { win.webContents.send('wp-mini', { key, mini: !!on, fold }); } catch { /* window mid-close */ }
@@ -12732,15 +12795,18 @@ function _foldWindow(win, on) {
       const min = win.getMinimumSize();
       win.__wpFoldPrev = { h: win.getBounds().height, minH: min[1] };
       win.__wpFolded = true;
+      win.__wpFoldDY = 0;   // how far folding moved the top edge (a grow-upward window keeps its bottom: overlay-auto-height adds to this)
       win.setMinimumSize(min[0], 24);
     } else if (!on && win.__wpFolded) {
       const prev = win.__wpFoldPrev;
+      const dy = win.__wpFoldDY || 0;
       win.__wpFolded = false;
       win.__wpFoldPrev = null;
+      win.__wpFoldDY = 0;
       if (prev) {
         win.setMinimumSize(win.getMinimumSize()[0], prev.minH);
         const b = win.getBounds();
-        if (b.height < prev.h) win.setBounds({ x: b.x, y: b.y, width: b.width, height: prev.h });
+        if (b.height < prev.h) win.setBounds({ x: b.x, y: b.y - dy, width: b.width, height: prev.h });
       }
     }
   } catch { /* window mid-close */ }
@@ -13273,7 +13339,7 @@ ipcMain.handle('wp-overlay-menu-state', (e) => {
   const cfg = loadConfig();
   // The page pulls this at load, so it is also where a window that CAME UP folded learns it (before the page asks
   // for its folded height, which the height floor must not stretch).
-  if (key && _FOLD_KEYS.includes(key)) _foldWindow(win, _miniSetting(cfg, key));
+  if (key && _isFoldKey(key)) _foldWindow(win, _miniSetting(cfg, key));
   return {
     key,
     screens: key && !_coversScreen(key) ? _otherScreensFor(win) : [],
@@ -13290,7 +13356,7 @@ ipcMain.handle('wp-overlay-menu-state', (e) => {
     // foldable overlay (_FOLD_KEYS) is capable too; the 📌 is the nine designed ones' alone (miniDesigned).
     miniCapable: _miniCapable(key),
     miniDesigned: !!key && _MINI_KEYS.includes(key),
-    fold: !!key && _FOLD_KEYS.includes(key),
+    fold: _isFoldKey(key),
     label: key ? ((_PICKER_STANDARD.concat(_PICKER_MORE).find(c => c.key === key) || {}).label || null) : null,
     mini: _miniSetting(cfg, key),
     miniPinned: _miniPinSetting(cfg, key),
@@ -13520,7 +13586,7 @@ ipcMain.handle('wp-mini-state', (e) => {
   if (!_miniCapable(key)) return { key, mini: false, capable: false };
   const mini = _miniSetting(loadConfig(), key);
   try { win.__wpMini = mini; } catch { /* window mid-close */ }   // a window that comes up mini reads the mini floor from its first fit
-  return { key, mini, capable: true, fold: _FOLD_KEYS.includes(key) };
+  return { key, mini, capable: true, fold: _isFoldKey(key) };
 });
 // Dashboard-driven flip (Overlays tab). Named rather than sender-derived,
 // because the caller is the dashboard window, not the overlay.
@@ -16466,7 +16532,8 @@ setInterval(() => { try { _weaveHub.tick(); } catch { /* never throw from a time
 ipcMain.handle('zeal-status', () => {
   try {
     const cfg = loadConfig();
-    return { ...zealUpdater.localStatus(_zealEqDir(), cfg.zealInstalledTag), source: zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch), watch: zealUpdater.cleanWatch(cfg.zealWatch) };
+    return { ...zealUpdater.localStatus(_zealEqDir(), cfg.zealInstalledTag), source: zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds), watch: zealUpdater.cleanWatch(cfg.zealWatch),
+      guildPrefixes: zealUpdater.cleanGuildBuilds(cfg.zealGuildBuilds).map(g => g.prefix) };
   } catch (e) { return { eqDir: null, hasZealAsi: false, installedTag: null, source: 'official', watch: [] }; }
 });
 // The watch list: saved extra sources (zealUpdater.cleanWatch says what a valid entry is). The Settings card
@@ -16475,7 +16542,7 @@ ipcMain.handle('zeal-watch-save', (_e, list) => {
   try {
     const cfg = loadConfig();
     cfg.zealWatch = zealUpdater.cleanWatch(list);
-    cfg.zealSource = zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch);
+    cfg.zealSource = zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     saveConfig(cfg);
     _zealNotifiedTag = null;
     return { ok: true, watch: cfg.zealWatch, source: cfg.zealSource };
@@ -16487,12 +16554,29 @@ ipcMain.handle('zeal-watch-save', (_e, list) => {
 ipcMain.handle('zeal-set-source', (_e, source) => {
   try {
     const cfg = loadConfig();
-    cfg.zealSource = zealUpdater._zealSource(source, cfg.zealWatch);
+    cfg.zealSource = zealUpdater._zealSource(source, cfg.zealWatch, cfg.zealGuildBuilds);
     saveConfig(cfg);
     _zealNotifiedTag = null;     // the other source's newest build is news again
     appendAgentLog(`[zeal-update] Zeal source set to ${cfg.zealSource}\n`);
     return { ok: true, source: cfg.zealSource };
   } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+});
+// The fixed choices' current builds, for Settings to label them (zealUpdater.sourcesInfo; each part null when unreadable).
+// `guildBuilds` = the guild's offered builds (id, label, note), each merged with its fetched tag / summary when readable,
+// so Settings can draw a row even when GitHub could not be read.
+ipcMain.handle('zeal-sources-info', async () => {
+  let offered = [];
+  try {
+    const list = zealUpdater.cleanGuildBuilds(loadConfig().zealGuildBuilds);
+    offered = list.filter(g => !g.hidden);
+    const info = await zealUpdater.sourcesInfo(list);
+    const byId = new Map((info.guild || []).map(x => [x.id, x]));
+    return { ...info, guildBuilds: offered.map(g => ({ id: g.id, label: g.label, note: g.note, prefix: g.prefix,
+      tag: (byId.get(g.id) || {}).tag || null, summary: (byId.get(g.id) || {}).summary || '' })) };
+  } catch {
+    return { stable: null, pre: null, upstreamRead: false, guild: [],
+      guildBuilds: offered.map(g => ({ id: g.id, label: g.label, note: g.note, prefix: g.prefix, tag: null, summary: '' })) };
+  }
 });
 // Check GitHub for the latest release (network). Returns the comparison the UI
 // needs; never writes anything.
@@ -16501,7 +16585,7 @@ ipcMain.handle('zeal-check-update', async () => {
     const cfg = loadConfig();
     const eqDir = _zealEqDir();
     const local = zealUpdater.localStatus(eqDir, cfg.zealInstalledTag);
-    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch);
+    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     return {
       ok: true,
       source: latest.source,
@@ -16547,7 +16631,7 @@ ipcMain.handle('zeal-install-update', async () => {
       return { ok: false, error: 'EverQuest (eqgame.exe) is running on this PC — Zeal.asi is loaded by the game and can\'t be replaced while it\'s open. Close it and try again. Don\'t see a game window? A stuck one may still be running: Task Manager → Details → eqgame.exe → End task.' };
     }
     const cfg = loadConfig();
-    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch });
+    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch, guild: cfg.zealGuildBuilds });
     cfg.zealInstalledTag = res.tag || cfg.zealInstalledTag;
     saveConfig(cfg);
     appendAgentLog(`[zeal-update] installed ${res.tag} into ${eqDir} — ${res.written.length} file(s), ${res.backedUp.length} backed up\n`);
@@ -16588,7 +16672,7 @@ async function checkZealUpdate({ manual = false } = {}) {
     if (!manual && cfg.zealAutoCheck === false) return;
     const eqDir = _zealEqDir();
     if (!eqDir) return;                              // no EQ folder yet — nothing to update
-    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch);
+    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     if (!latest.tag) return;
     const current = latest.tag === cfg.zealInstalledTag;
     // Tell the agent on EVERY check, before the once-per-tag latch below.
@@ -16602,12 +16686,9 @@ async function checkZealUpdate({ manual = false } = {}) {
     appendAgentLog(`[zeal-update] newer Zeal available: ${latest.tag} (installed: ${cfg.zealInstalledTag || 'unknown'})\n`);
     if (Notification.isSupported()) {
       const n = new Notification({
-        title: latest.source === 'test' ? 'New Zeal test build'
-          : latest.source === 'wolfpack' ? 'New Wolf Pack Zeal build' : 'Zeal update available',
-        body: latest.source === 'test'
-          ? `Zeal test build ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
-          : latest.source === 'wolfpack'
-          ? `Wolf Pack Zeal ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
+        title: String(latest.source).startsWith('g:') ? 'New guild Zeal build' : 'Zeal update available',
+        body: String(latest.source).startsWith('g:')
+          ? `Your guild's Zeal build ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
           : `Zeal ${latest.tag} is out. Open Mimic Settings → Zeal to install it in one click.`,
         silent: true,
       });
