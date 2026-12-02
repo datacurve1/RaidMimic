@@ -19975,6 +19975,8 @@ function _serializeForDashboard() {
     })(),
     // Officer-crafted per-class default overlay sets (see pollOverlayTuning).
     classOverlaySets:   _classOverlaySets,
+    // The guild's own Zeal builds (overlay_tuning.zeal_builds, see _applyTuningResponse); null until the bot answers.
+    guildZealBuilds:    _guildZealBuilds,
     blind:              { byChar: _blindOut, active: _blindActive && _blindActive.active ? _blindActive : null },
     // Blind-event ring buffer (start / end / self-hit / target-change). The
     // trigger overlay dedupes on `ts` and speaks `tts`, same as trigger fires.
@@ -50878,6 +50880,11 @@ let _guildNotices = [];
 // Consumed by Mimic (via /api/state) to seed a never-customized install the
 // first time it learns the active character's class.
 let _classOverlaySets = {};
+// The guild's own Zeal builds (the guild lead, 2026-12-02: "don't hardcode the davehess/zeal into this"): which forks'
+// releases Mimic's Settings offers beside the official ones, from the guild's overlay_tuning.zeal_builds. Passed to
+// Mimic on /api/state as-is; Mimic validates each entry (zealUpdater.cleanGuildBuilds). null = the bot has not said,
+// so Mimic keeps its last list; [] = the guild offers none.
+let _guildZealBuilds = null;
 function tuneNum(key, dflt) {
   const v = _overlayTuning[key];
   return (typeof v === 'number' && isFinite(v)) ? v : dflt;
@@ -50894,6 +50901,7 @@ function _applyTuningResponse(resp) {
   if (resp.class_sets && typeof resp.class_sets === 'object' && !Array.isArray(resp.class_sets)) {
     _classOverlaySets = resp.class_sets;
   }
+  if (Array.isArray(resp.zeal_builds)) _guildZealBuilds = resp.zeal_builds.slice(0, 8);
   if (typeof resp.raid_hold === 'boolean' && resp.raid_hold !== _raidHold) {
     _raidHold = resp.raid_hold;
     console.log(_raidHold
