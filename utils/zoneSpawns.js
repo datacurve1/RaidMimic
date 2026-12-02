@@ -50,6 +50,8 @@ const NPC_SELECT = 'id,name,level,raid_target,see_invis,see_invis_undead,see_hid
 // radius and a faction in the data, so the Map drew them red (the guild lead, 2026-10-16: "These emotes show up as
 // red"). They get no aggro ring and no faction. Race 127 (Invisible Man) alone is NOT the test: real fighters use it.
 const HELPER_BODYTYPES = new Set([65, 66, 67]);
+// EQEmu BT_NoTarget (11) and BT_NoTarget2 (60): the client cannot target them. The Map draws their ring quiet (`untarget` on the row).
+const UNTARGETABLE_BODYTYPES = new Set([11, 60]);
 const ARTICLE_RE = /^(a|an|the)\s/i;
 
 // "Gram_Dunnar" / "#The_Final_Arbiter" → "Gram Dunnar" / "The Final Arbiter" (utils/supabase.js npcDisplayName).
@@ -205,6 +207,7 @@ async function build(supabase, zone, bosses) {
         fac: !helper && num(npc.npc_faction_id) > 0 ? num(npc.npc_faction_id) : 0,
         assist: !helper && num(npc.assistradius) > 0 ? num(npc.assistradius) : null,
         pf: helper ? 0 : (pfOf.get(num(npc.npc_faction_id)) || 0),   // its primary faction: a key into the body's `factions`
+        ...(UNTARGETABLE_BODYTYPES.has(num(npc.bodytype)) ? { untarget: true } : {}),   // absent, not false, so every other row keeps its shape
       };
       // A mob that splits when it dies: what it breaks into and how many ({ into: [{ name, min, max }], at?, note? };
       // max null = unknown). Only on the rows that split, so every other row keeps its shape; the badge lets an older

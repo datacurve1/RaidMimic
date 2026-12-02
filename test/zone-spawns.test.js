@@ -80,8 +80,8 @@ function world() {
       npc(1008, 'a_pack_wolf'), npc(1009, 'Grimfang'),
       npc(1010, 'Zone_Event_Mob', { bodytype: 67, assistradius: 50 }),   // a zone helper NPC (scripted spawner / emote)
       npc(1011, 'Both_Eyes', { see_invis: true, see_invis_undead: true, see_hide: true }),
-      npc(1012, 'Undead_Eyes', { see_invis_undead: true }),
-      npc(1013, 'Sharp_Eyes', { see_improved_hide: true }),
+      npc(1012, 'Undead_Eyes', { see_invis_undead: true, bodytype: 60 }),   // BT_NoTarget2
+      npc(1013, 'Sharp_Eyes', { see_improved_hide: true, bodytype: 11 }),   // BT_NoTarget
       npc(1014, 'Nasty_One', { special_abilities: '1,1^31,1^3,1^50,1^24,1' }),
     ],
     // every fixture NPC is on npc_faction 1430 (primary 479, KOS) except the pup (no faction)
@@ -199,6 +199,16 @@ describe('the response shape', () => {
     const b = await body();
     expect(npcNamed(b, 'Zone Event Mob')).toMatchObject({ aggro: null, fac: 0, assist: null, pf: 0 });
     expect(npcNamed(b, 'Lord Rax')).toMatchObject({ aggro: 70, fac: 1430 });   // a real mob keeps both
+  });
+
+  // the guild lead, 2026-12-02: the Plane of Air island's untargetable mobs drew solid rings over everything. Body type
+  // 11 / 60 (the client cannot target them) rides as `untarget: true`; the Map draws their ring quiet. Absent otherwise.
+  it('an untargetable NPC (body type 11 / 60) carries untarget: true; every other row has no such key', async () => {
+    const b = await body();
+    expect(npcNamed(b, 'Sharp Eyes').untarget).toBe(true);
+    expect(npcNamed(b, 'Undead Eyes').untarget).toBe(true);
+    expect('untarget' in npcNamed(b, 'Lord Rax')).toBe(false);
+    expect('untarget' in npcNamed(b, 'Zone Event Mob')).toBe(false);   // a helper (65-67) is not this
   });
 
   it('keeps the server frame (spawn2 x/y as stored) and only enabled points of THIS zone', async () => {

@@ -29,6 +29,15 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.19': [
+    'Internal: the Zeal builds Mimic offers beside the official ones now come from each guild\'s own settings instead of being built into Mimic.',
+  ],
+  '4.1.18': [
+    'Map: mobs you cannot target (like the ones round the Plane of Air island) are now marked, so Mimic\'s Map can draw their aggro rings faint instead of solid.',
+  ],
+  '4.1.17': [
+    'Fix: Mob Info and the HUD show a mob\'s spell recasts correctly. A boss that recasts on its own schedule showed it in milliseconds ("88ms" for Cazic Thule\'s 88-second Call of the Faceless), and spells on the default schedule showed none.',
+  ],
   '4.1.16': [
     'Internal: a new pipe API lets a third-party program send a raider\'s summarised fights and read merged fights back. Reads open only for accounts that contribute to most of their own fights.',
   ],
