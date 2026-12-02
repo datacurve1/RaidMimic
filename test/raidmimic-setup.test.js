@@ -113,13 +113,11 @@ describe('the page', () => {
     expect(page).toMatch(/STEPS\.map/);
     expect(page).toMatch(/TROUBLESHOOTING\.list\.map/);
   });
-  it('step 1: the releases page, the SmartScreen way through, and the requirements', () => {
+  it('step 1: the releases page, the signed-download note, and the requirements', () => {
     expect(S.RELEASES_URL).toBe('https://github.com/davehess/raidmimic/releases/latest');
     const dl = S.STEPS.find(s => s.id === 'download');
     expect(dl.link.href).toBe(S.RELEASES_URL);
-    expect(JSON.stringify(dl)).toMatch(/More info/);
-    expect(JSON.stringify(dl)).toMatch(/Run anyway/);
-    expect(JSON.stringify(dl)).toMatch(/not code-signed/);
+    expect(JSON.stringify(dl)).toMatch(/code-signed/);
     expect(JSON.stringify(dl)).toMatch(/newest release/);
     const need = S.REQUIREMENTS.items.join(' ');
     expect(need).toMatch(/Windows/);

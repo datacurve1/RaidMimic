@@ -40,8 +40,8 @@ npm run dist                # build Raid-Mimic-Setup-<version>.exe (Windows NSIS
 - ✅ Architecture matches the agent's real `/` + `/api/state` server.
 - ⚠️ **Not built into a binary from CI** — needs `npm install && npm run dist`
   on a machine with the Electron toolchain (the dev sandbox has no Electron).
-- ⚠️ **Not code-signed** — Windows SmartScreen will warn ("More info → Run
-  anyway"). Signing cert is a follow-up.
+- ✅ **Code-signed** — signed through Microsoft (Azure Trusted Signing) since
+  2026-11-17; Windows shows a verified publisher. See `docs/code-signing.md`.
 - ⚠️ Overlay reads `/api/state` fields defensively; the exact `sessionDeeps`
   shape may need a one-line tweak once tested against a live fight.
 - ⚠️ EQ-folder auto-detect inside the agent is reused as-is; the polished

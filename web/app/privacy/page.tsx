@@ -269,14 +269,14 @@ export default function PrivacyPage() {
         <p className="text-sm">
           <B>Verify it yourself:</B> scan the installer on{' '}
           <a href="https://www.virustotal.com" target="_blank" rel="noreferrer" className="text-blue hover:underline">VirusTotal</a>{' '}
-          (an unsigned installer can trip one or two over-cautious scanners); read the code; open the
+          (a fresh installer can trip one or two over-cautious scanners); read the code; open the
           local dashboard, which shows how many items each stream is waiting to send. The
           pending-upload file is plain text you can open. Your live status goes out directly, so it
           never sits in that file.
         </p>
         <p className="text-sm text-dim">
-          The <B>&ldquo;unknown publisher&rdquo;</B> warning means the installer isn&apos;t code-signed.
-          That costs money we haven&apos;t spent; it says nothing about safety.
+          The installer is <B>code-signed</B> (through Microsoft), so Windows shows a verified publisher
+          rather than &ldquo;unknown publisher&rdquo;.
         </p>
         <p className="text-sm text-dim">
           The older standalone Parser (<code>Parser.bat</code>) works like Mimic, but keeps its token in a

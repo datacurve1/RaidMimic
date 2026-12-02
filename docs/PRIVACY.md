@@ -139,14 +139,14 @@ Zeal and UI packs); public internet time servers (Microsoft, the NTP Pool and
 Cloudflare), so raid timers line up; and, only if you sign in to OpenDKP
 through it, Amazon's sign-in service, which OpenDKP uses.
 
-**Verify it yourself:** scan the installer on VirusTotal (an unsigned installer
+**Verify it yourself:** scan the installer on VirusTotal (a fresh installer
 can trip one or two over-cautious scanners); read the code; open the local
 dashboard, which shows how many items each stream is waiting to send. The
 pending-upload file is plain text you can open. Your live status goes out
 directly, so it never sits in that file.
 
-The **"unknown publisher"** warning means the installer isn't code-signed. That
-costs money we haven't spent; it says nothing about safety.
+The installer is **code-signed** (through Microsoft), so Windows shows a verified
+publisher rather than "unknown publisher".
 
 *The older standalone Parser (`Parser.bat`) works like Mimic, but keeps its token
 in a plain-text file in your EQ folder and sets itself up to start when you log
