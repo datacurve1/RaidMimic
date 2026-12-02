@@ -2227,6 +2227,21 @@
     var at = function (t) { return [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t]; };
     return [at(t0), at(t1)];
   }
+  // Where the target line's distance goes (the guild lead, 2026-12-02: "It should always be on the screen if the line itself
+  // is on the screen"): the middle of the part of segment a-b ([x, y] on screen) inside the w×h canvas less `pad` on every
+  // side, so a line running off screen still shows its distance. The whole line on screen = its own middle, as before.
+  // null when none of the line is on screen. Pure.
+  function onScreenMid(a, b, w, h, pad) {
+    var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1];
+    var ps = [-dx, dx, -dy, dy], qs = [a[0] - pad, w - pad - a[0], a[1] - pad, h - pad - a[1]];
+    for (var i = 0; i < 4; i++) {
+      if (ps[i] === 0) { if (qs[i] < 0) return null; continue; }
+      var t = qs[i] / ps[i];
+      if (ps[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+    }
+    var tm = (t0 + t1) / 2;
+    return [a[0] + dx * tm, a[1] + dy * tm];
+  }
   // Which triangles to draw, and in what order. tris = screen-frame triangles; c = radarCam; view = { space(sx, sy, z) ->
   // [right, depth, up] (camera space), proj([right, depth, up]) -> [px, py, depth], near, w, h }; o = { sx, sy (your spot), sz,
   // range (half-side of the square drawn around you), below / above (the height band around sz), max (most to draw), minArea (px²) }.
@@ -4659,7 +4674,8 @@
           var sd = drawn('self', P.self, rt), sq = wpt(sd.x, sd.y);
           ctx.beginPath(); ctx.setLineDash([2, 4]); ctx.moveTo(sq[0], sq[1]); ctx.lineTo(tq[0], tq[1]);
           ctx.lineWidth = 1.5; ctx.strokeStyle = CO.target; ctx.stroke(); ctx.setLineDash([]);
-          if (P.target.dist != null && SH.distance && !S.miniOn) halo(rangeText(targetRange(sd, td)), (sq[0] + tq[0]) / 2, (sq[1] + tq[1]) / 2 - 7, labelFont('dist'), CO.target, 'center');   // from the drawn spots, so it keeps up with the dots
+          var dm = P.target.dist != null && SH.distance && !S.miniOn ? onScreenMid(sq, tq, w, h, 28) : null;
+          if (dm) halo(rangeText(targetRange(sd, td)), dm[0], dm[1] - 7, labelFont('dist'), CO.target, 'center');   // from the drawn spots, so it keeps up with the dots
         }
         // The path we have watched it walk, and where it is heading (the guild lead, 2026-10-13: "Can we show the path
         // that we observed a mob walking towards?"): its positions since you targeted it, fading with age, and an
