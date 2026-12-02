@@ -230,7 +230,7 @@ describe('the content module', () => {
   it('the standalone setup has its six steps and the three-part troubleshooting, EPERM first', () => {
     expect(C.SETUP_STEPS).toHaveLength(6);
     const text = C.SETUP_STEPS.map(s => s.title + ' ' + s.body).join(' ');
-    for (const needle of ['SmartScreen', 'More info', 'Run anyway', 'outside your EverQuest folder', 'Run local-only', 'Browse', 'Set up EQ for me', 'Log=TRUE', 'eqclient.ini', '/log on', 'Zeal', 'tray']) expect(text).toContain(needle);
+    for (const needle of ['code-signed', 'verified publisher', 'outside your EverQuest folder', 'Run local-only', 'Browse', 'Set up EQ for me', 'Log=TRUE', 'eqclient.ini', '/log on', 'Zeal', 'tray']) expect(text).toContain(needle);
     expect(C.TROUBLESHOOTING).toHaveLength(3);
     expect(C.TROUBLESHOOTING[0].sign).toContain('EPERM');
     expect(C.TROUBLESHOOTING[0].fix).toMatch(/compatibility mode on eqgame\.exe/);

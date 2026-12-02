@@ -58,6 +58,16 @@ export const releases: Release[] = [
     ],
   },
   {
+    key: 'signed-installer-2026-11-17',
+    title: 'Signed installer',
+    version: 'Mimic (all channels)',
+    date: '2026-11-17',
+    headline: 'Mimic’s installer is signed now, so Windows shows a verified publisher instead of the scary “unknown publisher” warning.',
+    features: [
+      { name: 'Signed download', blurb: 'Every Windows download — stable and beta — is code-signed. It runs without the “unknown publisher” warning, so new raiders have an easier first install.' },
+    ],
+  },
+  {
     key: 'quarm-patch-2026-11-23',
     title: 'Quarm\'s Monday patch',
     version: 'Web 2.2.34 · Agent 4.0.109 · Bot 4.1.12',

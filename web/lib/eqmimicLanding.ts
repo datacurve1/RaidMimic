@@ -136,8 +136,8 @@ export const PIECES: Piece[] = [
 export interface Step { title: string; body: string }
 export const SETUP_STEPS: Step[] = [
   { title: 'Download the installer',
-    body: 'Windows SmartScreen and your browser will warn, because Mimic is not code-signed: choose More info, then ' +
-      'Run anyway. It installs for your user only (no admin prompt). Install it outside your EverQuest folder.' },
+    body: 'Mimic is code-signed, so Windows shows a verified publisher. It installs for your user only (no admin prompt). ' +
+      'Install it outside your EverQuest folder.' },
   { title: 'First run: choose “Run local-only”',
     body: 'Pick “Run local-only” instead of Discord sign-in. Nothing is sent anywhere, and you can sign in later from the tray.' },
   { title: 'Point it at your EverQuest folder',

@@ -64,7 +64,7 @@ export const STEPS: Step[] = [
     lead: 'Newest release, Windows installer.',
     items: [
       'Download the Windows installer from the newest release and run it.',
-      'It is not code-signed: if Windows shows a blue SmartScreen warning, click More info, then Run anyway.',
+      'It is code-signed, so Windows shows a verified publisher.',
       'GINA and EQLogParser can stay installed.',
     ],
     link: { label: 'Open the latest release', href: RELEASES_URL },

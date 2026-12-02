@@ -1568,7 +1568,7 @@ TODO, abandoned, folly; retired queues live in `docs/archive/`). Ordered plan:
 `docs/raid-hub-roadmap.md`,
 `docs/DESIGN-buff-debuff-queue.md`, `docs/DESIGN-ch-chain.md`,
 `docs/MIMIC.md` / `docs/MIMIC_AGENT.md`, `docs/opendkp-capture-playbook.md`,
-`docs/code-signing.md` (CLOSED 2026-07-14 — SignPath declined: user base too small; installers stay unsigned unless another provider appears), `docs/PRIVACY.md`.
+`docs/code-signing.md` (SIGNING LIVE 2026-11-17 — every Windows build is code-signed through Microsoft / Azure Trusted Signing; first signed build `v3.1.0-alpha.1679`; the cert is individual-validation so it names a person — keep the guild lead's legal name off public surfaces, say "verified publisher"), `docs/PRIVACY.md`.
 Headline items parked for later: UI Studio web viewer/editor on `/me/ui` +
 automatic UI/eqclient.ini cloud backups; OpenDKP change feed / scoped service
 credential (every write endpoint is captured and wired in `utils/opendkp.js` — the

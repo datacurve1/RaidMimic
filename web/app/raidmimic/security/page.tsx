@@ -151,10 +151,9 @@ export default function RaidmimicSecurityPage() {
           <li>
             <B>Updates</B> come from Mimic’s releases on GitHub, through the standard Electron updater.
           </li>
-          {/* docs/code-signing.md STATUS 2026-10-29: pipeline ready, nothing signed yet */}
+          {/* docs/code-signing.md: signing live since 2026-11-17 (Microsoft / Azure Trusted Signing) */}
           <li>
-            <B>The installers are not code-signed today.</B> That is why Windows may warn you when you run one. Signing is{' '}
-            <B>coming</B> once a signing account is in place. Until then, download Mimic only from the link on this site or from the{' '}
+            <B>The installers are code-signed</B> — signed through Microsoft, so Windows shows a verified publisher. Download Mimic only from the link on this site or from the{' '}
             <a href={REPO_URL} {...EXT} className={LEGAL_LINK}>public repository</a>.
           </li>
         </Bullets>
