@@ -149,7 +149,7 @@ describe('scroll holders: names for officers, a count for everyone else', () => 
 
   it('a holder shows by name to a non-officer only when its owner shares that character\'s inventory', () => {
     const page = stripJs(fs.readFileSync(path.join(__dirname, '..', 'web', 'app', 'character', '[name]', 'spells', 'page.tsx'), 'utf8'));
-    expect(page).toMatch(/from\('characters'\)\.select\('name'\)\.in\('name', names\)\.eq\('show_inventory_publicly', true\)/);
+    expect(page).toMatch(/from\('characters'\)\.select\('name'\)\.eq\('guild_id', GUILD_TAG\)\.in\('name', names\)\.eq\('show_inventory_publicly', true\)/);
     expect(page).toContain('const visible = new Set([...mine, ...((shared ?? []) as { name: string }[])].map(c => c.name.toLowerCase()));');
   });
 });
