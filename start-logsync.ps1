@@ -57,7 +57,7 @@ $AgentEntry = @(
 $IsInteractive = [Environment]::UserInteractive -and (([Environment]::GetCommandLineArgs() -join ' ') -notlike '*-NonInteractive*')
 
 # Name the console window. Without this it shows the folder Parser.bat was run from.
-if ($IsInteractive) { try { $Host.UI.RawUI.WindowTitle = "Wolf Pack EQ Parser" } catch { } }
+if ($IsInteractive) { try { $Host.UI.RawUI.WindowTitle = "Raid Mimic Parser" } catch { } }
 
 # ── Common EQ install locations ───────────────────────────────────────────────
 # Scans every available drive root for these subfolder names.
@@ -78,7 +78,7 @@ $CommonSubPaths = @(
 # ── Helpers ───────────────────────────────────────────────────────────────────
 function Write-Header {
     Write-Host ""
-    Write-Host "  Wolf Pack EQ -- Parser (wolfpack-logsync)" -ForegroundColor Cyan
+    Write-Host "  Raid Mimic -- Parser" -ForegroundColor Cyan
     Write-Host "  --------------------------------------------" -ForegroundColor DarkGray
     Write-Host ""
 }
@@ -229,7 +229,7 @@ function Install-AsService([string]$eqDir) {
         -Action      $action `
         -Trigger     $trigger `
         -Settings    $settings `
-        -Description "Wolf Pack EQ -- streams EQ combat log data to the raid bot" `
+        -Description "Raid Mimic Parser -- streams EQ combat log data to the raid bot" `
         -Force | Out-Null
 
     Write-Host ""
@@ -252,7 +252,7 @@ function Install-Shortcut([string]$folder, [string]$locationLabel, [string]$eqDi
     $lnk      = $shell.CreateShortcut($linkPath)
     $lnk.TargetPath       = $batPath
     $lnk.WorkingDirectory = $eqDir
-    $lnk.Description      = "Wolf Pack EQ -- wolfpack-logsync"
+    $lnk.Description      = "Raid Mimic Parser"
     $eqExe                = Join-Path $eqDir "eqgame.exe"
     $lnk.IconLocation     = if (Test-Path $eqExe) { "$eqExe,0" } else { "cmd.exe,0" }
     $lnk.Save()
