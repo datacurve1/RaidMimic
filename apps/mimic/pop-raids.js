@@ -604,8 +604,10 @@ window.POP_RAIDS = {
             'Planeshift on a 7-min CD (can pre-trigger by leashing).',
           ],
           stats: { hp: '1.5M', hits: '3500+', slow: 'NO slow', ramp: 'rampages' },
+          // Plane of Time recasts are each NPC's npc_spells_entries.recast_delay (+ a random 0-4 s), not the spell defaults
+          // PQDI lists; 0 means the spell's own recast, no variance (EQMacEmu zone/mob_ai.cpp @ 9e215290, 2026-12-02).
           abilities: [
-            { name: 'Barb of Tallon', note: 'every 5s — 1 of 4 types' },
+            { name: 'Barb of Tallon', note: 'every 4–6 s — 1 of 4 types' },
             { name: 'Tallon\'s Balance', note: '−300 all resists, unresistable' },
             { name: 'Strategic Blow', note: 'stun' },
           ],
@@ -662,7 +664,7 @@ window.POP_RAIDS = {
           stats: { hp: '1.2M', hits: '1900+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
             { name: 'Quivering Nightmares', note: 'PBAE' },
-            { name: 'Phantasmal Torment', note: 'PBAE' },
+            { name: 'Phantasmal Torment', note: 'PBAE · recast 58–62 s' },
           ],
           tracker: [
             { id: 'a90', label: '~90% adds' }, { id: 'a50', label: '50% adds' },
@@ -686,8 +688,8 @@ window.POP_RAIDS = {
           ],
           stats: { hp: '1.9M', hits: '1500+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
-            { name: 'Aura of Fear', note: 'PBAE' },
-            { name: 'Call of the Faceless', note: 'silence + snare' },
+            { name: 'Aura of Fear', note: 'PBAE · recast 58–62 s' },
+            { name: 'Call of the Faceless', note: 'silence + snare · recast 88–92 s' },
             { name: 'Timeless Panic', note: 'ST tank fear' },
           ],
           tracker: [
@@ -704,8 +706,8 @@ window.POP_RAIDS = {
           ],
           stats: { hp: '1.9M', hits: '1900+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
-            { name: 'Rain of Bile', note: 'targeted AE' },
-            { name: 'Black Plague', note: 'PBAE — 18-counter disease cure' },
+            { name: 'Rain of Bile', note: 'targeted AE · recast 60 s' },
+            { name: 'Black Plague', note: 'PBAE — 18-counter disease cure · recast 58–62 s' },
           ],
           tracker: [
             { id: 'e1', label: 'Emote 1' }, { id: 'e2', label: 'Emote 2' },
@@ -718,12 +720,12 @@ window.POP_RAIDS = {
           callouts: [
             'Hits hard / fast / accurate — Defensive. Power gains: 75% AE ramp, 50% flurry, 25% increased attack.',
             'Adds at 90/75/50/25%.',
-            'DISPEL BLIND RAGE before/during engage (self-buff, 7 min).',
+            'DISPEL BLIND RAGE before/during engage. Self-buff, ~3:40; he can recast it 3:12–3:16 after the last cast, so dispel again.',
           ],
           stats: { hp: '1.9M', hits: '2600+', slow: 'NO slow', ramp: 'rampage + AE ramp + flurry' },
           abilities: [
             { name: 'Rage of Zek', note: 'PBAE curse' },
-            { name: 'Vindictive Strike', note: 'ST 3850 + stun' },
+            { name: 'Vindictive Strike', note: 'ST 3850 + stun · recast 19–23 s' },
           ],
           tracker: [
             { id: 'dispel', label: 'Blind Rage dispelled' },
@@ -742,8 +744,8 @@ window.POP_RAIDS = {
           ],
           stats: { hp: '1.9M', hits: '2200+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
-            { name: 'Barrier of Hatred', note: 'self-buff damage shield' },
-            { name: 'Seething Hatred', note: 'PBAE fear' },
+            { name: 'Barrier of Hatred', note: 'self-buff damage shield · recast 19–23 s' },
+            { name: 'Seething Hatred', note: 'PBAE fear · recast 59–63 s' },
           ],
           tracker: [
             { id: 'tank', label: 'Fear-immune tank' },
