@@ -72,7 +72,8 @@ Two distinct cases:
   instance can't block the new one's UI from coming up.
 
 ## Sample
-`experiments/mimic-agent/` ships a runnable, zero-dep prototype of Path B:
+`experiments/mimic-agent/` shipped a runnable, zero-dep prototype of Path B (removed from the repo 2026-12-02; it is in git
+history, and the real supervisor is `packages/wolfpack-logsync/supervisor.js`):
 - `supervisor.js` — version check, hash-verified download, atomic swap, child
   lifecycle with restart backoff, free-port probe.
 - `README.md` — how to run it, what's proven, what's still stubbed (real download

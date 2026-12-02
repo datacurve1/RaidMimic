@@ -11,7 +11,7 @@ dockerfilePath = "Dockerfile"
 # subtract the sibling components that deploy elsewhere or aren't bot runtime:
 #   web/      → Vercel        apps/     → Mimic (GitHub Actions)
 #   packages/ → agent (bundled in Mimic / release-parser.yml)
-#   docs/ releases/ experiments/ → non-code
+#   docs/ releases/ → non-code
 # Negations REQUIRE the preceding `**` include (Railway rule). This errs toward
 # deploying: any NEW top-level bot dir is auto-included, so we never silently
 # skip a real bot deploy — only the known non-bot trees are excluded.
@@ -23,7 +23,6 @@ watchPatterns = [
   "!packages/**",
   "!docs/**",
   "!releases/**",
-  "!experiments/**",
   "!supabase/**",   # migrations apply via the GitHub↔Supabase integration — no bot restart needed
   "!test/**",       # tests never run in the container. Adding test/item-flags.test.js to an
                     # otherwise web-only commit bounced the bot mid-session (2026-08-04) —

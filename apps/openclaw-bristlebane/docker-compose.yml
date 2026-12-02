@@ -2,7 +2,7 @@
 # NOT the voice bot: that is apps/bristlebane, Discord application "miMIC" (DECISIONS §323).
 #
 # Coolify: Docker Compose build pack from this Git repo.
-#   Base Directory = /deploy/openclaw-bristlebane   Compose Location = /docker-compose.yml
+#   Base Directory = /apps/openclaw-bristlebane   Compose Location = /docker-compose.yml
 #   Turn ON "Preserve repository during deployment" (the seed file below is a bind mount).
 #   No domain, no published ports: Discord is outbound-only.
 # Compose (not a plain image app) on purpose: Coolify stops the old container before starting the new one,
