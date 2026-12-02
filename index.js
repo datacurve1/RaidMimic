@@ -12852,18 +12852,20 @@ async function _handleAgentTargetBuffs(req, res) {
 // 60s cache; fetch failure keeps the last good values (or {} — defaults).
 // The same row also carries `class_sets` (per-class default overlay sets —
 // which overlays a fresh Mimic install enables for each class; pretty-place
-// phase 2). Fetched together, served together on the same agent poll.
-let _overlayTuningCache = { at: 0, values: {}, classSets: {} };
+// phase 2). Fetched together, served together on the same agent poll. So is `zeal_builds` (the guild's own Zeal
+// builds that Mimic's Settings offers; the guild lead, 2026-12-02: "don't hardcode the davehess/zeal into this").
+let _overlayTuningCache = { at: 0, values: {}, classSets: {}, zealBuilds: [] };
 async function _refreshOverlayTuningCache() {
   if (Date.now() - _overlayTuningCache.at < 60_000) return;
   const supabase = require('./utils/supabase');
   try {
     const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
     const rows = await supabase.select('overlay_tuning',
-      `guild_id=eq.${encodeURIComponent(guildId)}&select=tuning,class_sets&limit=1`);
+      `guild_id=eq.${encodeURIComponent(guildId)}&select=tuning,class_sets,zeal_builds&limit=1`);
     const row = Array.isArray(rows) && rows[0];
     const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
-    _overlayTuningCache = { at: Date.now(), values: asObj(row && row.tuning), classSets: asObj(row && row.class_sets) };
+    _overlayTuningCache = { at: Date.now(), values: asObj(row && row.tuning), classSets: asObj(row && row.class_sets),
+      zealBuilds: Array.isArray(row && row.zeal_builds) ? row.zeal_builds.slice(0, 8) : [] };
     // No-deploy OpenDKP kill switch. `flag_opendkp_halt = 1` on /admin/overlays
     // stops every outbound OpenDKP call within one cache period (60s). The env
     // var OPENDKP_HALT still works and still needs a redeploy; this is the one
@@ -12926,6 +12928,10 @@ async function _overlayTuningMap() {
 async function _overlayClassSets() {
   await _refreshOverlayTuningCache();
   return _overlayTuningCache.classSets;
+}
+async function _overlayZealBuilds() {
+  await _refreshOverlayTuningCache();
+  return _overlayTuningCache.zealBuilds;
 }
 // ── Mid-raid load-shed kill switches (the guild lead, 2026-07-13; #74 full coverage 2026-07-18) ──
 // Officers can shed a misbehaving/flooding ingest stream DURING a raid with
@@ -14578,9 +14584,9 @@ function _raidHoldNow(tuning) {
 async function _handleAgentOverlayTuning(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
-  const [tuning, notices, classSets] = await Promise.all([_overlayTuningMap(), _activeNotices(), _overlayClassSets()]);
+  const [tuning, notices, classSets, zealBuilds] = await Promise.all([_overlayTuningMap(), _activeNotices(), _overlayClassSets(), _overlayZealBuilds()]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  return res.end(JSON.stringify({ tuning: _tuningForAgent(tuning, identity), notices, class_sets: classSets, raid_hold: _raidHoldNow(tuning) }));
+  return res.end(JSON.stringify({ tuning: _tuningForAgent(tuning, identity), notices, class_sets: classSets, zeal_builds: zealBuilds, raid_hold: _raidHoldNow(tuning) }));
 }
 
 // POST /api/agent/crash_report — opt-in EQ client crash telemetry (agent
@@ -18197,17 +18203,28 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
           const ids = inWindow.map(e => e.spellid).filter(Boolean);
             if (ids.length > 0) {
               const catRows = await supabase.select('eqemu_spells',
-                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
+                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,recast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
               const cat = new Map((Array.isArray(catRows) ? catRows : []).map(s => [s.id, s]));
               silenceChip = mobSpecials.silenceLabel(catRows);
               // npc_spells_entries.manacost = -1 means "use the spell's catalog
-              // mana cost"; same convention for recast_delay (-1 = spell default).
-              // Without this, the overlay rendered every spell at -1 because the
-              // entry's manacost happens to be -1 in the EQEmu data.
+              // mana cost". Without this, the overlay rendered every spell at -1
+              // because the entry's manacost happens to be -1 in the EQEmu data.
               const _resolveNum = (entryVal, catVal) => {
                 if (entryVal != null && Number(entryVal) >= 0) return entryVal;
                 if (catVal   != null && Number(catVal)   >= 0) return catVal;
                 return null;
+              };
+              // npc_spells_entries.recast_delay is in SECONDS, and the server reads it (EQMacEmu zone/mob_ai.cpp,
+              // NPC::AI_Event_SpellCastFinished, main @ 9e215290): > 0 → that many seconds plus a random 0-4 s (it
+              // ignores 10000 and up); -1 → the spell's own recast_time plus 0-4 s; 0 → the spell's own recast_time,
+              // no variance; -2 → no wait. Sent as the floor, in ms. It used to pass the seconds through as ms, so
+              // a Plane of Time god's 88 s recast drew as "88ms", and -1 / 0 lost the spell's recast entirely.
+              const _npcRecastMs = (delay, spellRecastMs) => {
+                const d = Number(delay);
+                if (d > 0) return d < 10000 ? d * 1000 : null;
+                if (d === -2) return 0;
+                const s = Number(spellRecastMs);
+                return spellRecastMs != null && s >= 0 ? s : null;
               };
               spells = inWindow.slice(0, 40).map(e => {
                 const c = cat.get(e.spellid) || {};
@@ -18216,7 +18233,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
                   name:         c.name || ('Spell #' + e.spellid),
                   mana:         _resolveNum(e.manacost, c.mana),
                   cast_ms:      _resolveNum(c.cast_time, null),
-                  recast_ms:    _resolveNum(e.recast_delay, null),
+                  recast_ms:    _npcRecastMs(e.recast_delay, c.recast_time),
                   // Resist family — 0/null = unresistable; resist_diff < 0 means
                   // "lure" (harder to resist by that amount). Negative values
                   // are rendered as "-200 lure"; positive as a plain modifier.
@@ -22304,8 +22321,8 @@ function _pollTuningVersion(payload) {
 // version. `tune` is passed in (already read once for the control plane + shed
 // checks); notices/class_sets are their own 60s caches.
 async function _tuningBundleFor(tune) {
-  const [notices, classSets] = await Promise.all([_activeNotices(), _overlayClassSets()]);
-  const payload = { tuning: tune, notices, class_sets: classSets, raid_hold: _raidHoldNow(tune) };
+  const [notices, classSets, zealBuilds] = await Promise.all([_activeNotices(), _overlayClassSets(), _overlayZealBuilds()]);
+  const payload = { tuning: tune, notices, class_sets: classSets, zeal_builds: zealBuilds, raid_hold: _raidHoldNow(tune) };
   return { version: _pollTuningVersion(payload), ...payload };
 }
 
