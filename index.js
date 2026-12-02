@@ -18197,17 +18197,28 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
           const ids = inWindow.map(e => e.spellid).filter(Boolean);
             if (ids.length > 0) {
               const catRows = await supabase.select('eqemu_spells',
-                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
+                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,recast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
               const cat = new Map((Array.isArray(catRows) ? catRows : []).map(s => [s.id, s]));
               silenceChip = mobSpecials.silenceLabel(catRows);
               // npc_spells_entries.manacost = -1 means "use the spell's catalog
-              // mana cost"; same convention for recast_delay (-1 = spell default).
-              // Without this, the overlay rendered every spell at -1 because the
-              // entry's manacost happens to be -1 in the EQEmu data.
+              // mana cost". Without this, the overlay rendered every spell at -1
+              // because the entry's manacost happens to be -1 in the EQEmu data.
               const _resolveNum = (entryVal, catVal) => {
                 if (entryVal != null && Number(entryVal) >= 0) return entryVal;
                 if (catVal   != null && Number(catVal)   >= 0) return catVal;
                 return null;
+              };
+              // npc_spells_entries.recast_delay is in SECONDS, and the server reads it (EQMacEmu zone/mob_ai.cpp,
+              // NPC::AI_Event_SpellCastFinished, main @ 9e215290): > 0 → that many seconds plus a random 0-4 s (it
+              // ignores 10000 and up); -1 → the spell's own recast_time plus 0-4 s; 0 → the spell's own recast_time,
+              // no variance; -2 → no wait. Sent as the floor, in ms. It used to pass the seconds through as ms, so
+              // a Plane of Time god's 88 s recast drew as "88ms", and -1 / 0 lost the spell's recast entirely.
+              const _npcRecastMs = (delay, spellRecastMs) => {
+                const d = Number(delay);
+                if (d > 0) return d < 10000 ? d * 1000 : null;
+                if (d === -2) return 0;
+                const s = Number(spellRecastMs);
+                return spellRecastMs != null && s >= 0 ? s : null;
               };
               spells = inWindow.slice(0, 40).map(e => {
                 const c = cat.get(e.spellid) || {};
@@ -18216,7 +18227,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
                   name:         c.name || ('Spell #' + e.spellid),
                   mana:         _resolveNum(e.manacost, c.mana),
                   cast_ms:      _resolveNum(c.cast_time, null),
-                  recast_ms:    _resolveNum(e.recast_delay, null),
+                  recast_ms:    _npcRecastMs(e.recast_delay, c.recast_time),
                   // Resist family — 0/null = unresistable; resist_diff < 0 means
                   // "lure" (harder to resist by that amount). Negative values
                   // are rendered as "-200 lure"; positive as a plain modifier.
