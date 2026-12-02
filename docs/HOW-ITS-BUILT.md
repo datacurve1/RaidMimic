@@ -6468,6 +6468,19 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   ang, t)` (pure: how lit a wall is), `drawMesh` buckets by it, `drawRadarWave` (the sonar ring / the beam on the floor),
   `drawRadarVignette` (tinted edges, the blind cue), `radarTick` / `kickRadar` (own requestAnimationFrame loop at FRAME_MS,
   only while `radarAnimating()`).
+  Agent 4.0.125 (2026-12-02, "i can't see the fences in front of me from a small distance"): mesh edges draw out to `RADAR_DRAW_R`
+  (240; the fog still keys off `RADAR_R` 160); `meshFetch` asks within `MESH_R` 400 (was 300) so `MESH_R - MESH_MOVE` stays above
+  it, and the agent's `_mapMeshNear` keeps the NEAREST 24,000 edges by distance instead of the first 24,000 in grid order. ⚙ → Blind's
+  camera sliders read Back / Up / Tilt / FOV (Back is the camera, not how far walls draw). Not verified in game: a fence the zone's
+  .map file marks non-collidable is not in the mesh at all. Tests: `test/radar-surfaces.test.js`.
+- **Map ⚙ → Rings and folding sections** (2026-12-02, Mimic beta, agent 4.0.125; the guild lead: untargetable mobs on the Plane of
+  Air island "show their draw distance and it makes it impossible to see anything … they shouldn't show as opaque. The map menu
+  needs those distinctions called out as options. Options menu needs collapsed sections"). `ringQuiet(look, p, un, up, tstate)` marks
+  a ring quiet when the mob is untargetable (bot `utils/zoneSpawns.js` `untarget` on a spawn row: bodytype 11 / 60) or the point is
+  in its respawn window with nothing seen up; `aggroRing` reads `look.idle` / `look.up`. ⚙ → Rings: Up (`ringUp` fill / outline /
+  off), Untargetable (`ringUntarget`), Not up (`ringNotUp`; outline / faint / off, faint default, never filled, no social ring).
+  Every ⚙ heading folds (`foldCfg`, `.gbody`), and Show folds again by kind (`SHOW_SUBS`, `cfgSub` `<details>`); open state in
+  `wp-map-cfg-open`. The untargetable half needs the bot change on `main`. Tests: `test/map-ring-quiet.test.js`.
   Picks built 2026-11-26 (agent 4.0.115): `RADAR_DARK` 0.3 (faded, never gone); `radarBeat(P.pulse)` (calm 1.8 s / fight
   1.1 s / at ≤ 40% health a two-ring heartbeat, 0.9 s down to 0.5 s) from the agent's map feed `pulse` ({ hp, fight }, sent
   while blind); `ringAge(d, t, beat)` drives the walls, the floor rings (`drawRadarWave`) and `ping` (raiders, target, aimed

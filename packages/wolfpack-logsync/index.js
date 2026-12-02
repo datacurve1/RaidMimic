@@ -56379,19 +56379,23 @@ function _mapMeshTrisNear(m, x, y, z, r, dz, cap) {
   return { tris: out, total: hit.length };
 }
 // The edges within r (flat) of (x, y) whose middle is within dz of z, rounded to whole units: [x1,y1,z1,x2,y2,z2, ...].
+// Past MESH_MAX_SEGS the NEAREST are kept (grid-cell order used to decide, so a dense zone could drop the fence in front of you).
 function _mapMeshNear(m, x, y, z, r, dz) {
-  const out = [], c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
+  const hit = [], c0x = Math.floor((x - r) / MESH_CELL), c1x = Math.floor((x + r) / MESH_CELL);
   const c0y = Math.floor((y - r) / MESH_CELL), c1y = Math.floor((y + r) / MESH_CELL), S = m.segs;
   for (let cx = c0x; cx <= c1x; cx++) for (let cy = c0y; cy <= c1y; cy++) {
     const a = m.grid.get(cx + ':' + cy);
     if (!a) continue;
     for (const i of a) {
       const mx = (S[i] + S[i + 3]) / 2, my = (S[i + 1] + S[i + 4]) / 2, mz = (S[i + 2] + S[i + 5]) / 2;
-      if (Math.hypot(mx - x, my - y) > r || (z != null && Math.abs(mz - z) > dz)) continue;
-      for (let k = 0; k < 6; k++) out.push(Math.round(S[i + k]));
-      if (out.length >= MESH_MAX_SEGS * 6) return out;
+      const d = Math.hypot(mx - x, my - y);
+      if (d > r || (z != null && Math.abs(mz - z) > dz)) continue;
+      hit.push([d, i]);
     }
   }
+  if (hit.length > MESH_MAX_SEGS) { hit.sort((p, q) => p[0] - q[0]); hit.length = MESH_MAX_SEGS; }
+  const out = [];
+  for (const [, i] of hit) for (let k = 0; k < 6; k++) out.push(Math.round(S[i + k]));
   return out;
 }
 // GET /api/map-mesh?zone=<short>&x=&y=&z=&r= (server frame) -> { ok, zone, status, segs?, edges? }. status: ready | loading |
@@ -56402,7 +56406,7 @@ function _mapMeshAnswer(q, now) {
   if (st !== 'ready') return { ok: true, zone, status: st };
   const x = Number(q.get('x')), y = Number(q.get('y')), zq = q.get('z'), z = zq == null || zq === '' ? null : Number(zq);
   if (!isFinite(x) || !isFinite(y)) return { ok: false, zone, status: 'error', error: 'x and y' };
-  const r = Math.max(50, Math.min(600, Number(q.get('r')) || 300));
+  const r = Math.max(50, Math.min(600, Number(q.get('r')) || 300));   // Mimic asks 400
   let m;
   try { m = _mapMeshFor(zone); } catch (e) { return { ok: false, zone, status: 'error', error: String(e && e.message) }; }
   if (!m) return { ok: true, zone, status: 'loading' };

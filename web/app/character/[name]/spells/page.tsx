@@ -154,7 +154,7 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
     const names = [...new Set(missing.flatMap(m => m.held_by))];
     const [mine, { data: shared }] = await Promise.all([
       ownedCharacters(user.id),
-      sb.from('characters').select('name').in('name', names).eq('show_inventory_publicly', true),
+      sb.from('characters').select('name').eq('guild_id', GUILD_TAG).in('name', names).eq('show_inventory_publicly', true),
     ]);
     const visible = new Set([...mine, ...((shared ?? []) as { name: string }[])].map(c => c.name.toLowerCase()));
     missing = missing.map(m => redactHolders(m, visible));

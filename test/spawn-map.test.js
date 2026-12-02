@@ -719,7 +719,7 @@ describe('the overlay (apps/mimic/map.html)', () => {
       expect(js).toMatch(/if \(as > 0 && as !== ar && as \* sc >= 4\) \{/);
       expect(js).toMatch(/ctx\.setLineDash\(\[5, 4\]\); ctx\.arc\(x, y, as \* sc/);
       expect(js).toMatch(/if \(tnpc\) aggroRing\(tq\[0\], tq\[1\], aggroRadius\(null, tnpc\), assistRadius\(null, tnpc\), aggroKind\(null, tnpc, P\.cons, S\.facs, P\.me\), ccFor\(P\.cc, P\.target\.name, P\.target\.id, true\), now,\s*\{ target: true, hover:[^}]*\}\);/);   // FB-130: + the purple look
-      expect(js).toMatch(/aggroKind\(ap, aun, S\.p && S\.p\.cons, S\.facs, S\.p && S\.p\.me\), acc, now, ringLook\(/);   // FB-130: + the look
+      expect(js).toMatch(/aggroKind\(ap, aun, S\.p && S\.p\.cons, S\.facs, S\.p && S\.p\.me\), acc, now, ringQuiet\(ringLook\(/);   // FB-130: + the look; ⚙ → Rings: quiet rings (map-ring-quiet.test.js)
       // an unpinned target's label carries its spawn id
       expect(js).toMatch(/\+ \(P\.target\.id != null \? ' #' \+ P\.target\.id : ''\) : '';/);
     });
@@ -1383,7 +1383,9 @@ describe('pather routes', () => {
     base.all.cfgBtn.listeners.click.forEach(f => f());
     expect(base.all.cfg.hidden).toBe(false);
     expect(base.all.cfgBtn.classList.contains('on')).toBe(true);
-    const showRows = base.all.cfgShow.children, glyphRows = base.all.cfgGlyphs.children, colRows = base.all.cfgCols.children;
+    const subs = [...base.all.cfgShow.children];                               // Show folds by kind (map-ring-quiet.test.js)
+    expect(subs.map(d => d.tag)).toEqual(Array(6).fill('details'));
+    const showRows = subs.flatMap(d => [...d.children].slice(1)), glyphRows = base.all.cfgGlyphs.children, colRows = base.all.cfgCols.children;
     expect(showRows).toHaveLength(36);                                         // (+ Remembered mobs, 2026-12-01) (FB-130: + Scripted-mob spawn points) 25 +Kite coach + Guild kite loops (2026-10-15) + AE rampage ring + Rampage ring + Guild corpses + Saved raid route + Traps (2026-10-23) + Sol Ro warders (2026-11-04) + Planned route (2026-11-06) (Facing is a choice above the list, not a tick box: test/map-facing-wedges.test.js)
     expect(glyphRows).toHaveLength(9);
     expect(colRows).toHaveLength(32);                                          // ...and the Corpses, Saved raid route and Traps colours
