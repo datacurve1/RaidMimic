@@ -279,7 +279,8 @@ function defaultConfig() {
   return {
     overlayHotkeys: { map: 'CommandOrControl+M' },   // per-overlay keys (dashboard Overlays tab); the Map starts on Ctrl+M (see loadConfig)
     mapHotkeyDefaulted: true,
-    eqPath: null,            // legacy single-folder (kept for back-compat read)
+    blindMapSize: 'auto',    // the Map's size while blind: 'auto' | 'full' | 'window' | 'mini' (the Map's ⚙ → Blind; _blindMapPlan)
+    eqPath: null,           // legacy single-folder (kept for back-compat read)
     eqPaths: [],             // multi-folder picker — every EQ install to tail
     eqPathsExcluded: [],     // auto-detected paths the user explicitly unchecked
     // Onboarding "old log backups anywhere else?" picks (the guild lead, 2026-09-13).
@@ -8796,6 +8797,8 @@ function createMapOverlay() {
   // In Full mode the window is the screen-sized cover, not the user's window: only Window mode saves its bounds.
   mapWindow.on('moved',  () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
   mapWindow.on('resize', () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  // Blind: a click on the Map (its ⚙ opens settings) raises it over the HUD ring, which the full-screen radar then hides; put the HUD back on top.
+  mapWindow.on('focus', () => { try { if (_blindActive && _live(meWindow) && meWindow.isVisible()) meWindow.moveTop(); } catch { /* mid-close */ } });
   mapWindow.once('ready-to-show', () => {
     mapWindow.webContents.send('agent-port', agentPort);
     applyMapVisibility();
@@ -8873,8 +8876,31 @@ async function _setMapMode(mode) {
 // Window position size"). While the radar shows, a Map in Window mode grows to EverQuest's client area (_mapFullRect), turns
 // click-through (_coversScreen) and saves nothing; it goes back to the rectangle it had when the radar closes or blind ends.
 // Full mode already covers EverQuest, so it is left alone.
+// The Map's size while blind is cfg.blindMapSize (the guild lead, 2026-12-02: "The fullscreen versus mini versus regular size for
+// blind mode should be an option and default to the map size if set/used, otherwise go with fullscreen"). Pure, so a test runs it:
+//   'full' covers EverQuest, 'window' keeps the Map's rectangle, 'mini' puts the Map in mini mode (it goes back after),
+//   'auto' keeps the Map exactly as it is when the raider uses it (cfg.showMap: shown outside blind too) and covers EverQuest
+//   when blind is the only thing showing it. Full mode is left alone by every setting. Returns 'cover' | 'keep' | 'mini'.
+function _blindMapPlan(cfg, mapMode, miniOn) {
+  const c = cfg || {};
+  if (mapMode === 'full') return 'keep';
+  const want = c.blindMapSize === 'full' || c.blindMapSize === 'window' || c.blindMapSize === 'mini' ? c.blindMapSize : 'auto';
+  if (want === 'full') return 'cover';
+  if (want === 'window') return 'keep';
+  if (want === 'mini') return miniOn ? 'keep' : 'mini';
+  return c.showMap ? 'keep' : 'cover';
+}
+let _mapBlindMini = false;   // blind put the Map in mini mode (_blindMapPlan 'mini'): leaving blind takes it out again
+function _mapBlindMiniPush(on) { if (_live(mapWindow)) { try { mapWindow.webContents.send('map-blind-mini', !!on); } catch { /* loading */ } } }
 function _setMapBlindCover(on) {
-  if (!_live(mapWindow)) { _mapBlindCover = null; return false; }
+  if (!_live(mapWindow)) { _mapBlindCover = null; _mapBlindMini = false; return false; }
+  if (on && !_mapBlindCover && !_mapBlindMini) {
+    let cfg = {}; try { cfg = loadConfig(); } catch { /* defaults */ }
+    const plan = _blindMapPlan(cfg, _mapFull ? 'full' : 'window', !!cfg.mapPreMini);
+    if (plan === 'mini') { _mapBlindMini = true; _mapBlindMiniPush(true); return false; }
+    if (plan === 'keep') return false;
+  } else if (on && _mapBlindMini) { _mapBlindMiniPush(true); return false; }   // the page asked now it is up: say it again
+  if (!on && _mapBlindMini) { _mapBlindMini = false; _mapBlindMiniPush(false); return false; }
   if (on && !_mapFull && !_mapBlindCover) {
     _mapBlindCover = mapWindow.getBounds();
     try { mapWindow.setBounds(_mapFullRect()); } catch { /* mid-close */ }
@@ -8888,6 +8914,14 @@ function _setMapBlindCover(on) {
   return !!_mapBlindCover;
 }
 ipcMain.handle('map-blind-cover', (_e, on) => _setMapBlindCover(!!on && _blindActive));
+// ⚙ → Blind → Map size: cfg.blindMapSize is the one copy (the page only shows it); read at boot, written on a change.
+const _BLIND_MAP_SIZES = ['auto', 'full', 'window', 'mini'];
+ipcMain.handle('map-blind-size-get', () => { try { const v = loadConfig().blindMapSize; return _BLIND_MAP_SIZES.includes(v) ? v : 'auto'; } catch { return 'auto'; } });
+ipcMain.handle('map-blind-size-set', (_e, v) => {
+  const next = _BLIND_MAP_SIZES.includes(v) ? v : 'auto';
+  try { const cfg = loadConfig(); cfg.blindMapSize = next; saveConfig(cfg); } catch { /* keeps the old one */ }
+  return next;
+});
 ipcMain.handle('map-mode-get', () => { try { return loadConfig().mapMode === 'full' ? 'full' : 'window'; } catch { return 'window'; } });
 ipcMain.handle('map-mode-set', (_e, mode) => _setMapMode(mode === 'full' ? 'full' : 'window'));
 // The Map's mini mode (2026-11-09): a small square window so the round map fits. Going in keeps the size it had in
