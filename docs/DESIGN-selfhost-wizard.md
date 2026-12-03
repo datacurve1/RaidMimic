@@ -746,6 +746,11 @@ and the same never-refetch guarantee.
 - **2026-12-03 — Mimic overlay settings live server-side per member** (the guild lead; §671): table `mimic_settings`, one small
   JSON row per member per overlay kind plus optional per-character rows (≤ 32 KB each, names EQ-shaped). Tiny next to the
   log-derived tables, so no retention sweep. For the wizard: create the table; nothing to seed.
+- **2026-12-03 — the one Discord application is Raid Mimic, and voice is opt-in** (the guild lead: *"RaidMimic is the
+  application/bot"*; the raid-voice bot is not in use). Base invite `2252135089695744` (no Connect, Speak, Use Voice Activity
+  or Change Nickname); `2252135089695760` with Manage Channels; `2252135126395904` with voice for spoken guild triggers in
+  `RAID_VOICE_CHANNEL_ID`; `2252684845509633` as a Discord Activity. Built from bits in `utils/discordProvisioner.js`
+  `invitePermissions`, which `/setup discord status` prints. Supersedes the numbers in the 2026-10-06 entry above.
 
 ## 4. Open questions for whoever builds it
 

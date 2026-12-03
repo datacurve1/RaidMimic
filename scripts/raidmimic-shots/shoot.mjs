@@ -28,6 +28,7 @@ let NPC = null;
 let STATE_THREAT = null;
 let MAPSTATE = null;
 let ME = null;
+let EXT = null;
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const json = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -35,6 +36,7 @@ const srv = http.createServer((req, res) => {
   if (u.pathname === '/api/command-center' || u.pathname === '/api/state' || u.pathname === '/api/timers') return json(STATE);
   if (u.pathname === '/api/map-state') return json(MAPSTATE || {});
   if (u.pathname === '/api/me') return json(ME || {});
+  if (u.pathname === '/api/extended-target') return json(EXT || { targets: [] });
   if (u.pathname === '/api/target-history')return json({ targets: [], rev: 'x' });
   if (u.pathname === '/api/npc-interact') return json(NPC || { loading: true });
   if (u.pathname === '/__compose') {
@@ -94,7 +96,13 @@ async function shootWrap(page, name, { pad = 22, minW = 0 } = {}) {
 
 // Command Center
 STATE = F.commandCenter();
-await shootWrap(await open('command.html', { w: 480 }), 'cc');
+{
+  // Cure, rez and deaths collapsed; every hailed name shown (the "+N more" toggle opened).
+  const p = await open('command.html', { w: 480, ls: { wp_cmd_collapsed: JSON.stringify({ cures: true, needsrez: true, deathrecaps: true }) } });
+  await p.click('[data-hail-more$="|hailed"]');
+  await p.waitForTimeout(500);
+  await shootWrap(p, 'cc');
+}
 
 // Rolls: the same overlay, first set expanded
 STATE = F.rollsState();
@@ -183,6 +191,29 @@ const tickClock = async (page) => {
 STATE = F.targetDebuffs();
 await shootWrap(await open('mobinfo.html', { w: 604 }), 'target-debuffs');
 
+// Extended Target, Raid scope: the Air bosses and their two Servants.
+EXT = F.extTarget();
+// (The page's first poll goes out before it knows the port, so it takes the second one, 2 s on.)
+{
+  const p = await open('extarget.html', { w: 580 });
+  await p.waitForTimeout(2200);
+  await shootWrap(p, 'ext-target');
+}
+
+// Extended Target folded to its mini rows. The page's own mini rules are in the page; the shared ones (hide the header, thin bars)
+// live in preload.js, which the stand-in does not run, so they are read from it here.
+EXT = F.extTargetMini();
+{
+  const pre = fs.readFileSync(path.join(MIMIC, 'preload.js'), 'utf8');
+  const css = new Function(pre.slice(pre.indexOf('const _WP_MINI_CSS ='), pre.indexOf('// `fold` is true')) + '; return _WP_MINI_CSS;')();
+  const p = await open('extarget.html', { w: 520 });
+  await p.waitForTimeout(2200);
+  await p.addStyleTag({ content: css });
+  await p.evaluate(() => { document.body.classList.add('wp-mini'); window.dispatchEvent(new Event('wp-mini-change')); });
+  await p.waitForTimeout(500);
+  await shootWrap(p, 'ext-target-mini');
+}
+
 // The Map with Target Info stacked under it, one column: the Map's target is the mob the card describes. Both read their own
 // route of the stand-in, so the two iframes need nothing more than their sizes (measured the way the DPS pair is).
 {
@@ -202,6 +233,39 @@ await shootWrap(await open('mobinfo.html', { w: 604 }), 'target-debuffs');
 // The HUD, Box view.
 ME = F.me();
 await shootWrap(await open('me.html', { w: 330, ls: { wpMeStyle: 'a' } }), 'hud-box');
+
+// The HUD, ring view: the same page pinned to the ring (wpMeStyle hud), a monk mid-fight. The page is 400 wide at the ring's own size.
+ME = F.meRing();
+{
+  const p = await open('me.html', { w: 640, h: 640, ls: { wpMeStyle: 'hud' } });
+  await p.waitForTimeout(600);
+  await p.screenshot({ path: path.join(OUT, 'hud-ring.png'), clip: { x: 0, y: 0, width: 640, height: 640 } });
+  await p.close();
+  console.log('hud-ring ok');
+}
+
+// The ring for a level 65 bard kiting: dirge/FM counts in the mana slot, a total per mob, the dirge's small per-tick hits.
+ME = F.meRingBard();
+{
+  const p = await open('me.html', { w: 640, h: 640, ls: { wpMeStyle: 'hud' } });
+  await p.waitForTimeout(600);
+  await p.screenshot({ path: path.join(OUT, 'hud-ring-bard.png'), clip: { x: 0, y: 0, width: 640, height: 640 } });
+  await p.close();
+  console.log('hud-ring-bard ok');
+}
+
+// Alerts and timers: three loot auctions, a recast and the server tick, with an enrage callout and its timing-vote row.
+// The stand-in has no Mimic status, so the page's own fire() is handed the callout after the first poll.
+STATE = F.timerRows();
+{
+  const p = await open('triggers.html', { w: 900, h: 540 });
+  // "Timers start at the top" is the page's own switch (triggerTimersTopDown): auctions first, then the rest in the agent's order.
+  await p.evaluate((f) => { document.body.classList.add('timers-topdown'); alertsEnabled = true; fire(f); }, F.ENRAGE_FIRE);
+  await p.waitForTimeout(500);
+  await p.screenshot({ path: path.join(OUT, 'timer-alert.png'), clip: { x: 0, y: 0, width: 900, height: 540 } });
+  await p.close();
+  console.log('timer-alert ok');
+}
 
 // CH Chain.
 STATE = F.chChain();
@@ -224,6 +288,23 @@ STATE = F.dpsRaid(); STATE_THREAT = F.threatRaid();
   console.log('dps-raid ok');
 }
 STATE_THREAT = null;
+
+// ─── Bard captures: Melody, and the Map with a bard kiting a train (fixtures.mjs `melody`, map-fixture.mjs `kiteMapState`) ───
+STATE = F.melody();
+await shootWrap(await open('melody.html', { w: 460 }), 'melody');
+
+// The Map: the kite coach needs the bard's positions to arrive over time (one per poll), so the page runs for a while before
+// the capture. The stand-in answers each poll with the bard a tenth of a second further round the circle.
+MAPSTATE = MAP.kiteMapState();
+{
+  const p = await open('map.html', { w: 1200, h: 590, ls: MAP.KITE_MAP_LS });
+  // The page's clock is frozen, so its chip refresh waits for tickClock below; the positions keep arriving meanwhile.
+  await p.waitForTimeout(30000);
+  await tickClock(p);
+  await p.screenshot({ path: path.join(OUT, 'map-kite.png'), clip: { x: 0, y: 0, width: 1200, height: 590 } });
+  await p.close();
+  console.log('map-kite ok');
+}
 
 await browser.close();
 srv.close();
