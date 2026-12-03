@@ -4545,6 +4545,22 @@ at 32 KB, and a character must look like an EQ name (letters, at most 15). Logic
 `test/mimic-settings.test.js`. The Map side (merge defaults ← account ← character, a "This character only" switch,
 localStorage kept as the offline cache) ships on beta.
 
+### Mob Info: attack speed, what the mob does to a raid, and tank / heal suggestions — 2026-12-03
+The guild lead: *"build in mob attack speed into the target info … Make suggestions on Warrior or knight tank, CH or fast
+heals … if we need a defensive"*, and *"use our past kills and who tanked as a basis"*. Bot 4.1.22, `utils/mobCombat.js`
+(an estimate, constants in one place): `attackProfile` — `attack_delay` is tenths of a second (`hits_every_s`), attacks per
+round from triple attack / dual wield / flurry, `max_dps_est` and `avg_dps_est` (rampage not counted: it hits others);
+`spellFlags` from the spell list + procs — `slows` / `slow_pct` (SPA 11 below 100), `drains_mana` (SPA 15 negative),
+`mem_blur` (SPA 92 negative or SPA 63 without a mez); `tankHistory` — the latest 100 of the guild's fights with this NPC,
+kill = ended and not a wipe, the tank = the top damage taker (`encounter_combat_rollup.taken`, ≥ 50% of the fight's taken)
+**counted only when a Warrior, Paladin or Shadow Knight**, returned as class counts, never names. All built inside
+`_buildMobInfo` (6 h cache, zone packs, `MOB_PACK_VERSION` / agent `MOB_PACK_SHAPE` 13). Only ~6% of encounters carry
+damage-taken data, so most mobs show a small sample or none. Mimic (agent 4.0.129, beta): `apps/mimic/mobinfo.html`
+Stats tab — "Hits every 1.1 s · up to 4,022/s" (red at 1.3 s or faster) and Suggested chips from one `suggestions()`
+function with `ATTACK_TUNE` thresholds (heavy 1,200/s → Warrior + CH chain; 2,000/s → Defensive at pull; hate drops,
+hate wipes, mem blur or slows → Knight + fast heals; mana drain → watch healer mana; past kills lead at 3 or more).
+Tests: `test/mob-combat.test.js`, `test/mobinfo-attack-suggest.test.js`. DECISIONS §672.
+
 **Tag pictures on disk (in-game folder `uifiles\zeal\tagicons\`):**
 - `tagicons\`: pictures that ship with a build (replaced on update).
 - `tagicons\custom\`: the player's own. Nothing installs here, and a picture here
