@@ -282,6 +282,9 @@ writes.
   shape test `test/quest-scripted-data.test.js`). Served at `GET /api/public/catalog/quest-scripted` by `utils/questScriptedCatalog.js`
   (no sign-in; `{version, fetched_at, count, entries: spawns, script_refs, loot, timer_overrides, source, notes}`, strong ETag, 304;
   `test/quest-scripted-catalog.test.js`). Mimic bundling and the agent's local route are on `beta`.
+  Also a `mechanics` section (hate drops, leash wipes, reset-and-heal found in per-NPC scripts by `scripts/quest-mechanics.js`),
+  which the agent's `scriptMechanicsFor` sends as `script_mechanics` and Mob Info's Stats tab draws as chips
+  (`test/quest-mechanics.test.js`).
 
 ### Only the newest 3 Mimic betas keep a release (2026-10-30; DECISIONS §479)
 - **What:** 28 betas in three days pushed the stable (still marked Latest) to page 3 of the GitHub releases list. Pick A + B:

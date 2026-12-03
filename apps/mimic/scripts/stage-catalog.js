@@ -50,7 +50,7 @@ async function main() {
       // first check is a 304 instead of a full download.
       // (quest-scripted carries more sections beside `entries`; they ride along.)
       const out = { fetched_at: data.fetched_at, etag, entries: data.entries };
-      for (const k of ['script_refs', 'loot', 'timer_overrides', 'source', 'notes']) if (data[k] !== undefined) out[k] = data[k];
+      for (const k of ['script_refs', 'loot', 'timer_overrides', 'mechanics', 'source', 'notes']) if (data[k] !== undefined) out[k] = data[k];
       fs.writeFileSync(path.join(OUT, file), JSON.stringify(out));
       console.log(`[stage-catalog] ${name}: ${data.entries.length} entries`);
     } catch (err) {

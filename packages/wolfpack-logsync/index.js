@@ -47863,6 +47863,7 @@ function _pastMobInfo(e, now = Date.now()) {
     target_buffs: [], target_is_pc: false, target_slots: null, target_casting: [], target_slow: null,
     target_mana: null, target_lastcast: null, target_player: null, target_npc_ht: null, target_timers: null,
     target_lull: lullVerdictFor(e.name, zone),
+    script_mechanics: scriptMechanicsFor(e.name, zone),
     target_hits: mobHitTypesFor(e.name),
     target_invis: seeInvisObsFor(e.name, null),
     target_hist_key: e.key,
@@ -48879,6 +48880,32 @@ function _localQuestScriptedRoute(req, res) {
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(_questScripted ? _questScriptedBody : '{"loaded":false,"entries":[]}');
   return true;
+}
+
+// Boss tricks that only the server's scripts carry (hate drops, leash wipes, reset-and-heal), from the dataset's
+// `mechanics` section (scripts/quest-mechanics.js). The guild lead, raid night 2026-12-02: "Warlord Gintolaken doesn't
+// show that he has a memory blur, but he did it multiple times" — a script, not a spell, so no spell list shows it.
+// Rows are keyed by zone dir + the script file's name; the target matches on its normalised name in its zone (the
+// zone is skipped when unknown, and then only an unambiguous name counts). Returns [{type, ..., script}] or null.
+let _scriptMechIdx = null, _scriptMechSrc = null;
+function scriptMechanicsFor(name, zoneId) {
+  const rows = _questScripted && _questScripted.mechanics;
+  if (!Array.isArray(rows) || !rows.length || !name) return null;
+  if (_scriptMechSrc !== rows) {
+    _scriptMechSrc = rows;
+    _scriptMechIdx = new Map();
+    for (const r of rows) {
+      if (!r || !r.npc_name || !Array.isArray(r.mechanics) || !r.mechanics.length) continue;
+      const k = _normMobNameAgent(r.npc_name);
+      if (!_scriptMechIdx.has(k)) _scriptMechIdx.set(k, []);
+      _scriptMechIdx.get(k).push(r);
+    }
+  }
+  const cands = _scriptMechIdx.get(_normMobNameAgent(name));
+  if (!cands) return null;
+  const short = _mapZoneShort(zoneId);
+  const hit = short ? cands.filter(r => r.zone === short) : (cands.length === 1 ? cands : []);
+  return hit.length ? hit[0].mechanics : null;
 }
 
 // Local item search for the wishlist picker. No network, no database.
@@ -61528,6 +61555,9 @@ function buildMobInfo() {
     // 'unaffected', spell, caster_level, at_ms } (learned from the server's
     // message) / null (unknown — the overlay draws nothing).
     target_lull:    lullVerdictFor(st.target_name, myZoneId),
+    // What the server's script does to this mob's fight that no spell or ability shows (hate drops, leash wipes,
+    // reset-and-heal): [{type, ..., script}] from the bundled quest-scripted dataset, or null (scriptMechanicsFor).
+    script_mechanics: scriptMechanicsFor(st.target_name, myZoneId),
     // How this mob hits, from the melee verbs seen: { seen, slash, pierce, blunt, max, verbs } or
     // null until one was seen (noteMobMelee). Local only; the overlay draws nothing for null.
     target_hits:    mobHitTypesFor(st.target_name),
@@ -72893,7 +72923,7 @@ async function _partyRoute(req, res) {
 // Export internals for tests; only run main() when invoked directly as CLI.
 module.exports = {
   // Quest-scripted spawns and loot (2026-11-19): see the block above searchItemCatalog.
-  loadQuestScriptedFromDisk, fetchQuestScripted, _localQuestScriptedRoute, _questScriptedForTest: () => _questScripted,
+  loadQuestScriptedFromDisk, fetchQuestScripted, _localQuestScriptedRoute, scriptMechanicsFor, _questScriptedForTest: () => _questScripted,
   _questScriptedResetForTest: () => { _questScripted = null; _questScriptedBody = ''; },
   // Raid Mimic party (2026-11-15): see the block above module.exports.
   _buffQueueTtl, _buffQueueFast, _maybeUploadRaidRoster, _resetBuffQueueFastForTest: () => { _buffQueueFastUntil = 0; },

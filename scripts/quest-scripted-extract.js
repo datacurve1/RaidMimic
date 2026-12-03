@@ -13,6 +13,10 @@ const argv = process.argv.slice(2);
 const mergeAt = argv.indexOf('--merge-into');
 const mergeInto = mergeAt >= 0 ? argv[mergeAt + 1] : null;
 if (mergeAt >= 0) argv.splice(mergeAt, 2);
+// --mechanics-only (with --merge-into): write only the `mechanics` section, leaving rewards and the rest as they are.
+const mechOnlyAt = argv.indexOf('--mechanics-only');
+const mechanicsOnly = mechOnlyAt >= 0;
+if (mechanicsOnly) argv.splice(mechOnlyAt, 1);
 const root = argv[0];
 const out = argv[1];
 // optional 3rd arg: {zone_dir: {id}} so ids written in a script that fall in its own zone's npc range
@@ -29,22 +33,8 @@ function walk(dir, acc) {
   return acc;
 }
 
-// Blank out comments but keep every newline, so line numbers stay true.
-function stripLua(src) {
-  let s = src.replace(/--\[(=*)\[[\s\S]*?\]\1\]/g, m => m.replace(/[^\n]/g, ' '));
-  let res = '';
-  for (const line of s.split('\n')) {
-    let inS = null, cut = -1;
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (inS) { if (c === '\\') i++; else if (c === inS) inS = null; }
-      else if (c === '"' || c === "'") inS = c;
-      else if (c === '-' && line[i + 1] === '-') { cut = i; break; }
-    }
-    res += (cut < 0 ? line : line.slice(0, cut)) + '\n';
-  }
-  return res.slice(0, -1);
-}
+// Comment stripping (line numbers kept) lives with the mechanics detector, which needs the same view of a script.
+const { stripLua, detectMechanics } = require('./quest-mechanics');
 
 function splitArgs(s) {
   const args = []; let depth = 0, cur = '', inS = null;
@@ -123,6 +113,7 @@ const spawns = [], loot = [], tables = [], refs = [], overrides = [];
 // Turn-in rewards: `X:QuestReward(npc, copper, silver, gold, platinum, item, exp)` or `QuestReward(npc, {..})`,
 // and `X:SummonCursorItem(id)`. Only literal ids/amounts are kept; the rest is counted in rewardNotes.
 const rewards = [];
+const mechanics = [];   // boss tricks only the scripts carry (scripts/quest-mechanics.js), one row per NPC script
 const rewardNotes = { calls: 0, computed_item: 0, computed_coin: 0, computed_exp: 0, turnin_items_not_literal: 0, no_turnin_found: 0, not_a_per_npc_file: 0 };
 const COIN = ['copper', 'silver', 'gold', 'platinum'];
 const litNum = (t) => { t = (t || '').trim(); return NUM.test(t) ? Number(t) : null; };
@@ -187,7 +178,12 @@ for (const f of files) {
   const perNpc = rparts.length === 2 && !/^(player|global_npc|global_player|script_init|zone|init)$/i.test(rbase);
   const fileNpc = !perNpc ? { id: null, name: null }
     : /^\d+$/.test(rbase) ? { id: Number(rbase), name: null }
-    : { id: null, name: rbase.replace(/^#/, '').replace(/_/g, ' ') };
+    : { id: null, name: rbase.replace(/^#/, '').replace(/_/g, ' ').trim() };   // `#_Name.lua` leaves a leading space
+
+  if (perNpc) {
+    const found = detectMechanics(raw, rel);
+    if (found.length) mechanics.push({ zone, npc_id: fileNpc.id, npc_name: fileNpc.name, script: rel, mechanics: found });
+  }
 
   // `check_turn_in(e.self, e.trade, {item1 = N, item2 = N})` calls, so each reward can say what hands it out
   const turnins = [];
@@ -258,20 +254,27 @@ for (const f of files) {
 }
 if (mergeInto) {
   const d = JSON.parse(fs.readFileSync(mergeInto, 'utf8'));
-  d.rewards = rewards;
-  const note = 'rewards: literal ids and amounts only. Not literal (counted, not listed): '
+  let sha = null;
+  try { sha = require('child_process').execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (e) { /* not a git checkout */ }
+  d.mechanics = mechanics;
+  d.notes = (d.notes || []).filter(n => !String(n).startsWith('mechanics:')).concat(
+    'mechanics: ' + mechanics.length + ' per-NPC scripts, read at ' + (sha ? 'SecretsOTheP/quests@' + sha.slice(0, 8) : 'a local checkout')
+    + ' (the other sections were read at source.sha). Only literal patterns are listed (hate_drop, hate_wipe, reset_heal; scripts/quest-mechanics.js); '
+    + 'a script that does something similar in another shape is not listed. Keyed by zone dir + npc_name (npc_id is set only for a number-named file).');
+  if (!mechanicsOnly) d.rewards = rewards;
+  const note ='rewards: literal ids and amounts only. Not literal (counted, not listed): '
     + `${rewardNotes.computed_item} item args, ${rewardNotes.computed_coin} coin args, ${rewardNotes.computed_exp} exp args. `
     + `${rewardNotes.no_turnin_found} of ${rewardNotes.calls} calls have no check_turn_in earlier in the same handler (gives_for null); `
     + `${rewardNotes.turnin_items_not_literal} turn-in checks carry a non-literal item. `
     + `${rewardNotes.not_a_per_npc_file} calls sit in a file that names no single npc (encounters/, items/, zone-level). `
     + 'gives_for is the nearest check_turn_in above the call in the same function, not a proof the reward needs exactly that hand-in.';
-  d.notes = (d.notes || []).filter(n => !String(n).startsWith('rewards:')).concat(note);
+  if (!mechanicsOnly) d.notes = (d.notes || []).filter(n => !String(n).startsWith('rewards:')).concat(note);
   // Same layout the file already has: one array element per line, objects compact.
   const body = Object.entries(d).map(([k, v]) => Array.isArray(v)
     ? `  ${JSON.stringify(k)}: [\n${v.map(x => '    ' + JSON.stringify(x)).join(',\n')}\n  ]`
     : `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n');
   fs.writeFileSync(mergeInto, `{\n${body}\n}\n`);
 } else {
-  fs.writeFileSync(out, JSON.stringify({ files: files.length, spawns, loot, tables, refs, overrides, rewards, rewardNotes }));
+  fs.writeFileSync(out, JSON.stringify({ files: files.length, spawns, loot, tables, refs, overrides, rewards, mechanics, rewardNotes }));
 }
 console.error('files', files.length, 'spawn calls', spawns.length, 'loot calls', loot.length, 'rewards', rewards.length, JSON.stringify(rewardNotes));

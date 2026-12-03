@@ -27,6 +27,7 @@ function load(file = FILE) {
     script_refs: d.script_refs || [],
     loot: d.loot || [],
     timer_overrides: d.timer_overrides || [],
+    mechanics: d.mechanics || [],   // boss tricks only the scripts carry (scripts/quest-mechanics.js); Mob Info shows them
     source: d.source,
     notes: d.notes,
   });
