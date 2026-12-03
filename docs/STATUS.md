@@ -104,6 +104,14 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-03 — Target Info: attack speed + Suggested line, client half (agent 4.0.129, beta; `claude/mob-attack-speed-client`).**
+  The guild lead, 2026-12-02: *"mob attack speed into the target info ... suggest Warrior or knight tank, CH or fast heals ...
+  use our past kills and who tanked."* `apps/mimic/mobinfo.html` Stats tab: "Hits every 1.1 s · up to 4,022/s" (red at 1.3 s or
+  faster) and a Suggested row (Tank / Heals / Defensive at pull), each chip with a tooltip. Rules and thresholds sit in one block
+  (`ATTACK_TUNE`, `suggestions`). Needs bot 4.1.20 (`claude/mob-attack-speed-bot`, on main): an older bot sends none of the new
+  keys and the overlay draws nothing extra. The agent already hands the whole catalog row to Target Info; the pack shape moves to 13
+  with the bot's commit, which reaches beta by the main sync.
+
 - **🧪 On beta — Wake the Dead capture (agent 4.0.123, 2026-12-02, DECISIONS §664/§665).** Teardown of the ability from
   the Quarm source + `eqemu_*` (shareable "Wake the Dead" artifact). The spell has no cast/land message and "rises to
   serve" is a filtered discipline, so the agent captures ~75 s of raw log to a local file on the necro's own
