@@ -13311,6 +13311,14 @@ function _otherScreensFor(win) {
   // Two screens both "on the right": the size tells them apart.
   return out.map(s => ({ id: s.id, label: s.where + (out.filter(o => o.where === s.where).length > 1 ? ' (' + s.size + ')' : '') + (s.eq ? ' — EverQuest' : '') }));
 }
+// Dashboard messages in a native dialog titled "Raid Mimic". window.alert() would
+// be titled with the package name (which must not change: it pins userData).
+ipcMain.handle('wp-notify', async (e, message) => {
+  const text = String(message == null ? '' : message).slice(0, 4000);
+  try {
+    await dialog.showMessageBox(BrowserWindow.fromWebContents(e.sender) || null, { type: 'info', title: 'Raid Mimic', noLink: true, message: text });
+  } catch { /* no dialog */ }
+});
 ipcMain.handle('wp-move-to-display', (e, id) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);

@@ -19,6 +19,14 @@ const { _EQ_SETUP_KEYS } = evalBlock(
   sliceBlock(src, 'const _EQ_SETUP_KEYS = [', '\n// ── /tag channel autojoin '),
   ['_EQ_SETUP_KEYS'],
 );
+// The keys the setup writes for a guild with / without a tag channel in tuning.
+function keysFor(tuning) {
+  return evalBlock(
+    `const _overlayTuning = ${JSON.stringify(tuning)};\n` + sliceBlock(src, 'const _EQ_SETUP_KEYS = [', '\n// ── /tag channel autojoin ')
+    + '\n' + sliceBlock(src, 'function _tagChannelName() {', '\n// Merge `spec` into an existing autojoin list.'),
+    ['_eqSetupKeys'],
+  )._eqSetupKeys();
+}
 const zeal = Object.fromEntries(_EQ_SETUP_KEYS.filter(k => k[0] === 'zeal.ini' && k[1] === 'Zeal').map(k => [k[2], k[3]]));
 
 describe('the zeal.ini keys the setup writes', () => {
@@ -38,8 +46,25 @@ describe('the zeal.ini keys the setup writes', () => {
     expect(zeal.NameplateTagPrettyPrint).toBe('FALSE');
   });
 
-  it('points at the guild channel by NAME', () => {
-    expect(zeal.NameplateTagChannel).toBe('Ztwolfpacktag');
+  it('writes no NameplateTagChannel when the guild has no tag channel spec', () => {
+    expect(zeal.NameplateTagChannel).toBeUndefined();
+    expect(keysFor({}).some(k => k[2] === 'NameplateTagChannel')).toBe(false);
+    expect(keysFor({ tag_channel_spec: '   ' }).some(k => k[2] === 'NameplateTagChannel')).toBe(false);
+  });
+
+  it('writes the guild channel NAME only, never the password', () => {
+    const keys = keysFor({ tag_channel_spec: 'Abcguildtag:pw' });
+    const row = keys.find(k => k[2] === 'NameplateTagChannel');
+    expect(row).toEqual(['zeal.ini', 'Zeal', 'NameplateTagChannel', 'Abcguildtag']);
+    expect(JSON.stringify(keys)).not.toMatch(/pw/);
+  });
+
+  it('uses the bot-sent channel name when there is no spec, and the spec when both are sent', () => {
+    const row = (t) => (keysFor(t).find(k => k[2] === 'NameplateTagChannel') || [])[3];
+    expect(row({ tag_channel_name: 'Defguildtag' })).toBe('Defguildtag');
+    expect(row({ tag_channel_spec: 'Abcguildtag:pw', tag_channel_name: 'Defguildtag' })).toBe('Abcguildtag');
+    // A name that is not channel-shaped is ignored rather than written into the user's zeal.ini.
+    expect(row({ tag_channel_name: 'bad name;x' })).toBeUndefined();
   });
 
   it('does not touch base nameplate display keys', () => {
@@ -66,13 +91,15 @@ describe('the join specs come from tuning, never from source', () => {
   function load(tuning, identity) {
     return evalBlock(
       `const _overlayTuning = ${JSON.stringify(tuning)}; const _mimicIdentity = ${JSON.stringify(identity)};\n`
-      + sliceBlock(src, "const TAG_CHANNEL_NAME = 'Ztwolfpacktag';", '\n// Merge `spec` into an existing autojoin list.'),
+      + sliceBlock(src, 'function _tagChannelName() {', '\n// Merge `spec` into an existing autojoin list.'),
       ['_tagChannelSpecs'],
     );
   }
 
-  it('passes the raid spec through when it names our channel', () => {
-    expect(load({ tag_channel_spec: 'Ztwolfpacktag:secret' }, null)._tagChannelSpecs().raid).toBe('Ztwolfpacktag:secret');
+  it('passes the raid spec through, with its name split out', () => {
+    const s = load({ tag_channel_spec: 'Abcguildtag:secret' }, null)._tagChannelSpecs();
+    expect(s.raid).toBe('Abcguildtag:secret');
+    expect(s.raidName).toBe('Abcguildtag');
   });
 
   it('is null — not a guess — until the bot has a value', () => {
@@ -80,7 +107,7 @@ describe('the join specs come from tuning, never from source', () => {
   });
 
   it('only hands the officer channel to an officer', () => {
-    const t = { tag_channel_spec: 'Ztwolfpacktag:x', officer_channel_spec: 'Off:pw' };
+    const t = { tag_channel_spec: 'Abcguildtag:x', officer_channel_spec: 'Off:pw' };
     expect(load(t, { is_officer: true })._tagChannelSpecs().officer).toBe('Off:pw');
     expect(load(t, { is_officer: false })._tagChannelSpecs().officer).toBeNull();
     expect(load(t, null)._tagChannelSpecs().officer).toBeNull();
@@ -98,5 +125,14 @@ describe('the join specs come from tuning, never from source', () => {
     expect(clean).not.toMatch(/ztwolfpacktag:[A-Za-z0-9]/i);
     expect(clean).not.toMatch(/wolfpackofficer:[A-Za-z0-9]/i);
     expect(clean).toMatch(/zealTagJoin: _tagChannelSpecs\(\)/);
+  });
+
+  it('no user-facing source string names a Wolf Pack tag channel (agent or dashboard)', () => {
+    const html = readSource(AGENT_INDEX.replace(/index\.js$/, 'dashboard.html'));
+    expect(stripJs(src)).not.toMatch(/ztwolfpacktag/i);
+    expect(stripJs(html)).not.toMatch(/ztwolfpacktag/i);
+    // The card names the guild's channel when known, neutral text otherwise.
+    expect(html).toMatch(/raidName/);
+    expect(html).toMatch(/your guild\\'s tag channel/);
   });
 });
