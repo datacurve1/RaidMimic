@@ -19413,6 +19413,35 @@ async function _handleAgentCharacterPrefsSet(req, res) {
   return _sendPrefsResult(res, out);
 }
 
+// GET / PUT /api/agent/settings — Mimic overlay settings (Map first) per Discord account, with per-character
+// overrides. WHO: the Mimic session's own discord_id (requireAgentAuth), never a body field. utils/mimicSettings.js.
+async function _handleAgentSettings(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const discordId = String(identity.discord_id || '');
+  if (!discordId) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'no linked account' })); }
+  const mimicSettings = require('./utils/mimicSettings');
+  const sb = require('./utils/supabase');
+  let out;
+  if (req.method === 'GET') {
+    const url = new URL(req.url, 'http://x');
+    out = await mimicSettings.getSettings(sb, sb.guildId(), discordId, Object.fromEntries(url.searchParams));
+  } else {
+    const chunks = []; let total = 0;
+    for await (const chunk of req) {
+      total += chunk.length;
+      if (total > mimicSettings.MAX_BYTES + 1024) { res.writeHead(413, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'data too large' })); }
+      chunks.push(chunk);
+    }
+    let payload;
+    try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid JSON' })); }
+    out = await mimicSettings.putSettings(sb, sb.guildId(), discordId, payload);
+  }
+  res.writeHead(out.status, { 'Content-Type': 'application/json' });
+  return res.end(JSON.stringify(out.body));
+}
+
 // POST /api/agent/characters/stage — a new member's first sign-in in Mimic stages the characters they pick from
 // their logs (the guild lead, 2026-10-24: "we should check for the discord role and let them in, then prestage as a
 // new recruit main … We should be asking what characters the player would like to upload (from their logs)").
@@ -26203,6 +26232,15 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentCharacterPrefsSet(req, res); }
     catch (err) {
       console.error('[character-prefs set] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  if ((req.method === 'GET' || req.method === 'PUT') && /^\/api\/agent\/settings(\?|$)/.test(req.url)) {
+    try { return await _handleAgentSettings(req, res); }
+    catch (err) {
+      console.error('[settings] handler error:', err);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
