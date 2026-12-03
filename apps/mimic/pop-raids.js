@@ -98,20 +98,30 @@ window.POP_RAIDS = {
           pageImages: ['Nitram-Map.png'],
         },
         {
+          // Thresholds come from the server's script, not the guide (FB-109, 2026-10-28):
+          // nightmareb/Terris_Thule.lua at SecretsOTheP/quests d4625cdd (unchanged on HEAD) —
+          //   :3-4   header: "dream defilers at 79% and 69%, dispel at 50%, gargoyles at 40%"
+          //   :35-56 SpawnDefilers: one defiler per CLIENT on her hate list with damage > 0
+          //          (so pets, and players who have not hit her, add nothing); each is a
+          //          coin-flip between the small (221045) and large (221044) type
+          //   :64-70 hp events 79 and 69 both call SpawnDefilers
+          //   :72-75 50% casts Direption of Dreams (spell 3150, SPA 27 cancel magic, PB AE)
+          //   :77-98 40% turns the four statues into gargoyles (221043)
           id: 'terris-a', name: 'Terris-Thule (flag)', zone: 'Plane of Nightmare B', npcName: 'Terris Thule',
           callouts: [
             'Requires the 18-man Hedge Maze first. Clear trash to her chamber.',
-            '75%: small adds (some mez).',
+            '79% and 69%: dream defilers, one for EVERY player who has damaged her (pets do not count), so the add count grows with your DPS crowd. The big ones are immune to some spells.',
             '50%: MASS AE DISPEL — all but MT + 2 healers hide behind the wall, wait it out, return.',
-            '~35% (often delayed): 4 Gargoyles — off-tank/kite them and burn Terris.',
+            '40%: 4 Gargoyles — off-tank/kite them and burn Terris.',
             'Kill gargoyles after; hail the Projection.',
           ],
           stats: { hp: '500K (MoTM)', hits: '1100+', slow: 'slowable', ramp: null },
           abilities: [],
           tracker: [
-            { id: 'p75', label: '75% adds' },
+            { id: 'p79', label: '79% defilers' },
+            { id: 'p69', label: '69% defilers' },
             { id: 'p50', label: '50% dispel dodged' },
-            { id: 'p35', label: '35% gargoyles' },
+            { id: 'p40', label: '40% gargoyles' },
             { id: 'boss', label: 'Terris down' },
             { id: 'gargs', label: 'Gargoyles cleared' },
             { id: 'proj', label: 'Projection hailed' },
@@ -258,11 +268,11 @@ window.POP_RAIDS = {
         {
           id: 'agnarr', name: 'Agnarr the Storm Lord (3 phases)', zone: 'Bastion of Thunder', npcName: 'Agnarr the Storm Lord',
           callouts: [
-            'Need Symbol of Torden key (1 person) for the statue. Askr ports between rooms.',
+            'Symbol of Torden holder clicks the courtyard tower: the raid then has about 1 min to click up, each person clicking. Every holder click restarts that minute. Askr ports between rooms.',
             'P1: Evynd Firestorm (FIRE-IMMUNE, 500K) + kill 3 red summon portals fast → "transport".',
             'P2: Emmerik Skyfury (high cold resist, 600K; nasty AEs Meteor Storm / Storm Comet) + 3 portals → "storm".',
             'P3: tanks in FIRST (instant aggro), then healers. 5 portals (middle unkillable). Named adds ~100/75/50/25%: Jolur / Ekil (fire-immune) / Oljin (cold-immune) / Hibdin (slow-immune).',
-            'Karana → "follow the path of the fallen". Karana stays 20 min; Askr (both floors) and the Vortex no longer despawn at 55 min, they stay until his flagging window ends.',
+            'Karana → say "follow the path of the fallen" (a hail alone gives nothing). Karana stays 20 min; Askr (both floors) and the Vortex no longer despawn at 55 min, they stay until his flagging window ends.',
           ],
           stats: { hp: '1.1M', hits: '1600+', slow: null, ramp: null },
           abilities: [
@@ -332,8 +342,8 @@ window.POP_RAIDS = {
         {
           id: 'rallos-event', name: 'Rallos Zek the Warlord (event, 4 phases)', zone: 'Plane of Tactics', npcName: 'Rallos Zek the Warlord',
           callouts: [
-            'P1: kill Decorin Berik + Decorin Grunhork within 6 MIN of each other (clear both halls; don\'t kill on Tallon/Vallon spawn points).',
-            'P2: Tallon + Vallon spawn N/S halls; pull before they roam into the Fake Rallos room; split one out. Kill within ~20 min of each other. Tallon harder — lev + hide from AE; Vallon splits, kill real first.',
+            'P1: Kill both Decorins (no time limit between them; a respawned Decorin\'s kill no longer counts). Clear both halls; don\'t kill on Tallon/Vallon spawn points.',
+            'P2: Tallon + Vallon spawn N/S halls; pull before they roam into the Fake Rallos room; split one out. Kill both, any order, no window between them; each has its own 20-minute out-of-combat clock (150 minutes in a guild instance). Once a brother has reached the War Room, losing all aggro resets him: he goes back to his spot at full health with his buffs and debuffs cleared. Tallon harder — lev + hide from AE; Vallon splits, kill real first.',
             'P3 Fake Rallos: corner tank, raid in the adjacent corner; AE ramps + hall adds; despawns ~50% → real spawns in arena.',
             'P4 Rallos (arena): DPS check; corner tank; adds every 54s (kite team); melee at max range (AE ramp). Hail Projection center.',
           ],
@@ -408,7 +418,11 @@ window.POP_RAIDS = {
             '3 teams: MEZ (drop-down tunnel) · TANK (outside temple across water) · PULL.',
             'Pull mezzables 1 at a time → DPS to 5-10% → enchanters hold. Pull team roots/debuffs the 6 rootables.',
             'Earthen Vengeance (AE DoT/−atk speed/1000 DD) = REMOVE GREATER CURSE.',
-            'Don\'t let a councilman exit combat (regens). KILL ALL 12 WITHIN ~6-7 MIN → Avatar of Earth spawns.',
+            'Don\'t let a councilman exit combat (regens). Kill all 12; the Council round has no time limit → Avatar of Earth spawns.',
+            // Server patch 2026-10-28, poearthb/encounters/RatheCouncil.lua at SecretsOTheP/quests 572bc06:
+            //   :8 AVATAR_IDLE 2100 s (was 3000) · :156-158 SetAvatarCombat only pauses (the wipe refill is gone)
+            //   :74 saved runs capped at 35 min · :295-300 warnings at 900/1500/1800 s elapsed = 20/10/5 left
+            'Avatar of Earth: 35 minutes of idle time (it was 50), paused while it is fighting. It does not refill after a wipe: the clock resumes where it stopped. Warnings at 20, 10 and 5 minutes left; at zero the attempt fails and can be retried after 15 minutes.',
             'Avatar: Ashen Form drops MT aggro −95% — AGGRO DISCIPLINE. Essence of Earth → Mound of Living Stone.',
           ],
           stats: { hp: 'Avatar 550K (MoTM)', hits: 'council ~3000 · Avatar 2400+', slow: 'Avatar slowable', ramp: null },
@@ -420,7 +434,7 @@ window.POP_RAIDS = {
           tracker: [
             { id: 'mez6', label: '6 mezzables → 5-10%' },
             { id: 'root6', label: '6 rootables → 5-10%' },
-            { id: 'all12', label: 'All 12 dead (window)' },
+            { id: 'all12', label: 'All 12 dead' },
             { id: 'avatar', label: 'Avatar down' },
             { id: 'hail', label: 'Essence hailed' },
           ],
@@ -590,8 +604,10 @@ window.POP_RAIDS = {
             'Planeshift on a 7-min CD (can pre-trigger by leashing).',
           ],
           stats: { hp: '1.5M', hits: '3500+', slow: 'NO slow', ramp: 'rampages' },
+          // Plane of Time recasts are each NPC's npc_spells_entries.recast_delay (+ a random 0-4 s), not the spell defaults
+          // PQDI lists; 0 means the spell's own recast, no variance (EQMacEmu zone/mob_ai.cpp @ 9e215290, 2026-12-02).
           abilities: [
-            { name: 'Barb of Tallon', note: 'every 5s — 1 of 4 types' },
+            { name: 'Barb of Tallon', note: 'every 4–6 s — 1 of 4 types' },
             { name: 'Tallon\'s Balance', note: '−300 all resists, unresistable' },
             { name: 'Strategic Blow', note: 'stun' },
           ],
@@ -648,7 +664,7 @@ window.POP_RAIDS = {
           stats: { hp: '1.2M', hits: '1900+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
             { name: 'Quivering Nightmares', note: 'PBAE' },
-            { name: 'Phantasmal Torment', note: 'PBAE' },
+            { name: 'Phantasmal Torment', note: 'PBAE · recast 58–62 s' },
           ],
           tracker: [
             { id: 'a90', label: '~90% adds' }, { id: 'a50', label: '50% adds' },
@@ -672,8 +688,8 @@ window.POP_RAIDS = {
           ],
           stats: { hp: '1.9M', hits: '1500+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
-            { name: 'Aura of Fear', note: 'PBAE' },
-            { name: 'Call of the Faceless', note: 'silence + snare' },
+            { name: 'Aura of Fear', note: 'PBAE · recast 58–62 s' },
+            { name: 'Call of the Faceless', note: 'silence + snare · recast 88–92 s' },
             { name: 'Timeless Panic', note: 'ST tank fear' },
           ],
           tracker: [
@@ -690,8 +706,8 @@ window.POP_RAIDS = {
           ],
           stats: { hp: '1.9M', hits: '1900+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
-            { name: 'Rain of Bile', note: 'targeted AE' },
-            { name: 'Black Plague', note: 'PBAE — 18-counter disease cure' },
+            { name: 'Rain of Bile', note: 'targeted AE · recast 60 s' },
+            { name: 'Black Plague', note: 'PBAE — 18-counter disease cure · recast 58–62 s' },
           ],
           tracker: [
             { id: 'e1', label: 'Emote 1' }, { id: 'e2', label: 'Emote 2' },
@@ -704,12 +720,12 @@ window.POP_RAIDS = {
           callouts: [
             'Hits hard / fast / accurate — Defensive. Power gains: 75% AE ramp, 50% flurry, 25% increased attack.',
             'Adds at 90/75/50/25%.',
-            'DISPEL BLIND RAGE before/during engage (self-buff, 7 min).',
+            'DISPEL BLIND RAGE before/during engage. Self-buff, ~3:40; he can recast it 3:12–3:16 after the last cast, so dispel again.',
           ],
           stats: { hp: '1.9M', hits: '2600+', slow: 'NO slow', ramp: 'rampage + AE ramp + flurry' },
           abilities: [
             { name: 'Rage of Zek', note: 'PBAE curse' },
-            { name: 'Vindictive Strike', note: 'ST 3850 + stun' },
+            { name: 'Vindictive Strike', note: 'ST 3850 + stun · recast 19–23 s' },
           ],
           tracker: [
             { id: 'dispel', label: 'Blind Rage dispelled' },
@@ -728,8 +744,8 @@ window.POP_RAIDS = {
           ],
           stats: { hp: '1.9M', hits: '2200+', slow: 'NO slow', ramp: 'rampages' },
           abilities: [
-            { name: 'Barrier of Hatred', note: 'self-buff damage shield' },
-            { name: 'Seething Hatred', note: 'PBAE fear' },
+            { name: 'Barrier of Hatred', note: 'self-buff damage shield · recast 19–23 s' },
+            { name: 'Seething Hatred', note: 'PBAE fear · recast 59–63 s' },
           ],
           tracker: [
             { id: 'tank', label: 'Fear-immune tank' },

@@ -13,10 +13,30 @@
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 const { hasOfficerRole, officerRolesList } = require('../utils/roles');
 const { buildPreRaidChecklist } = require('../utils/preRaidChecklist');
+const { typicalRaidNights, candidateRaidNights, canonClass, NIGHTS_BACK } = require('../utils/typicalRaid');
 const { getOfficerChannelId, setOfficerChannelId } = require('../utils/officerChannel');
 
 const MIMIC_ACTIVE_DAYS = 7;           // uploaded at all in the last week
-const CLASS_AVG_NIGHTS  = 6;           // how far back "our average" looks
+const CLASS_AVG_NIGHTS  = NIGHTS_BACK; // how many raid nights "our average" covers
+const CLASS_AVG_DAYS    = 70;          // how far back the OpenDKP raids are read to find them
+
+// Tonight's Raid-Helper event from the rh_events mirror: the one starting closest to now, within 18 h, that the LATEST
+// sync still saw. The mirror only adds and updates, never deletes, so an event removed from Raid-Helper keeps its last
+// copy forever; the sync stops refreshing it, which is how it is told apart. (The guild lead, 2026-11-27, after the
+// Thanksgiving checklist: "we don't have a raid planned tonight where are these numbers from" — it was Thursday's
+// event, removed from Raid-Helper after 2026-11-13, with its 10 signups from that day.) Syncs run every 30 min, so
+// anything not refreshed within RH_LISTED_GRACE_MS of the newest sync is gone upstream. Pure.
+const RH_LISTED_GRACE_MS = 2 * 3600_000;
+function pickTonightsEvent(rows, latestSyncMs, now) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter(e => e.start_time && Math.abs(new Date(e.start_time).getTime() - now) < 18 * 3600_000)
+    .filter(e => latestSyncMs == null || !e.synced_at || Date.parse(e.synced_at) >= latestSyncMs - RH_LISTED_GRACE_MS)
+    .sort((a, b) => Math.abs(new Date(a.start_time) - now) - Math.abs(new Date(b.start_time) - now))[0] || null;
+}
+// No raid tonight: no live Raid-Helper event and no planned targets. Both posts stay quiet then.
+function noRaidTonight(data) {
+  return !data.event && !(data.planned && Array.isArray(data.planned.bossIds) && data.planned.bossIds.length);
+}
 
 async function gather(client) {
   delete require.cache[require.resolve('../data/bosses.json')];
@@ -33,11 +53,11 @@ async function gather(client) {
 
   // ── signups (tonight's RaidHelper event) ──────────────────────────────────
   const evRows = await supabase.select('rh_events',
-    `guild_id=eq.${encodeURIComponent(guildId)}&order=start_time.desc&limit=10&select=id,title,start_time,description`)
+    `guild_id=eq.${encodeURIComponent(guildId)}&order=start_time.desc&limit=10&select=id,title,start_time,description,synced_at`)
     .catch(() => null);
-  const soon = (Array.isArray(evRows) ? evRows : [])
-    .filter(e => e.start_time && Math.abs(new Date(e.start_time).getTime() - now) < 18 * 3600_000)
-    .sort((a, b) => Math.abs(new Date(a.start_time) - now) - Math.abs(new Date(b.start_time) - now))[0] || null;
+  const lastSync = await supabase.select('rh_events',
+    `guild_id=eq.${encodeURIComponent(guildId)}&order=synced_at.desc&limit=1&select=synced_at`).catch(() => null);
+  const soon = pickTonightsEvent(evRows, Array.isArray(lastSync) && lastSync[0] ? Date.parse(lastSync[0].synced_at) : null, now);
 
   let signupRows = [];
   if (soon) {
@@ -56,44 +76,26 @@ async function gather(client) {
 
   const tonightByClass = new Map();
   for (const r of going) {
-    const c = (r.class_name || '').trim();
+    const c = canonClass(r.class_name) || (r.class_name || '').trim();
     if (!c) continue;
     tonightByClass.set(c, (tonightByClass.get(c) || 0) + 1);
   }
 
-  // ── our own average, from raid_roster (what actually showed up) ───────────
-  const since = new Date(now - CLASS_AVG_NIGHTS * 8 * 24 * 3600_000).toISOString();
-  // Ordered on the key left once guild_id is pinned (uploader, name): `name` alone
-  // repeats once per uploading agent, and ties let a page boundary skip rows.
-  const rosterRows = await supabase.selectAllPaged('raid_roster',
-    `guild_id=eq.${encodeURIComponent(guildId)}&captured_at=gte.${encodeURIComponent(since)}` +
-    `&select=name,class,captured_at`, 'uploaded_by_discord_id,name').catch(() => null) || [];
-  // Bucket by raid NIGHT (ET date), then average the per-night class counts.
-  const perNight = new Map();
-  for (const r of rosterRows) {
-    if (!r.class || !r.captured_at) continue;
-    const night = new Date(r.captured_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-    if (!perNight.has(night)) perNight.set(night, new Map());
-    const m = perNight.get(night);
-    const key = `${r.class}|${String(r.name).toLowerCase()}`;
-    m.set(key, 1);
-  }
-  const nightCount = perNight.size || 0;
-  const avgByClass = new Map();
-  if (nightCount > 0) {
-    const totals = new Map();
-    for (const m of perNight.values()) {
-      const seen = new Map();
-      for (const k of m.keys()) {
-        const cls = k.split('|')[0];
-        seen.set(cls, (seen.get(cls) || 0) + 1);
-      }
-      for (const [cls, n] of seen) totals.set(cls, (totals.get(cls) || 0) + n);
-    }
-    for (const [cls, n] of totals) avgByClass.set(cls, n / nightCount);
-  }
-  const typicalHeadcount = nightCount > 0
-    ? [...perNight.values()].reduce((s, m) => s + m.size, 0) / nightCount : 0;
+  // ── our own average, from the OpenDKP ticks of the last real raid nights ──
+  // (utils/typicalRaid.js says why not raid_roster: it is a live view, half a day deep.)
+  // Characters are read once and shared with the lockout section below.
+  const charRows = await supabase.selectAllPaged('characters',
+    `guild_id=eq.${encodeURIComponent(guildId)}&select=name,main_name,class`, 'name').catch(() => null) || [];
+  const raidRows = await supabase.selectAllPaged('opendkp_raids',
+    `ts=gte.${encodeURIComponent(new Date(now - CLASS_AVG_DAYS * 24 * 3600_000).toISOString())}&select=raid_id,ts`,
+    'raid_id').catch(() => null) || [];
+  // A few more than needed: a night under the player floor is skipped and the next one steps in.
+  const candidates = candidateRaidNights(raidRows, now).slice(0, CLASS_AVG_NIGHTS + 4);
+  const candidateIds = candidates.flatMap(n => n.raidIds).filter(Number.isFinite);
+  const tickRows = candidateIds.length === 0 ? [] : await supabase.selectAllPaged('opendkp_ticks',
+    `raid_id=in.(${candidateIds.join(',')})&select=raid_id,tick_id,attendees`, 'tick_id').catch(() => null) || [];
+  const typical = typicalRaidNights({ nights: candidates, ticks: tickRows, characters: charRows, count: CLASS_AVG_NIGHTS });
+  const { avgByClass, typicalHeadcount, nightCount, enough: enoughHistory } = typical;
 
   // ── Mimic coverage, counted in PLAYERS (CLAUDE.md adoption rule) ──────────
   const upSince = new Date(now - MIMIC_ACTIVE_DAYS * 24 * 3600_000).toISOString();
@@ -131,8 +133,6 @@ async function gather(client) {
   const lockRows = await supabase.selectAllPaged('character_lockouts',
     `guild_id=eq.${encodeURIComponent(guildId)}&expires_at=gt.${encodeURIComponent(new Date(now).toISOString())}` +
     `&select=character,boss_key,expires_at,ours`, 'character,boss_key').catch(() => null) || [];
-  const charRows = await supabase.selectAllPaged('characters',
-    `guild_id=eq.${encodeURIComponent(guildId)}&select=name,main_name`, 'name').catch(() => null) || [];
   const kindByName = new Map();
   for (const c of charRows) {
     if (!c || !c.name) continue;
@@ -141,7 +141,7 @@ async function gather(client) {
   }
 
   return {
-    planned, nightCount, event: soon, signupRows,
+    planned, nightCount, enoughHistory, event: soon, signupRows,
     tonightByClass,
     checklist: buildPreRaidChecklist({
       signups, tonightByClass, avgByClass, typicalHeadcount, signedUpPlayers, targets,
@@ -160,7 +160,7 @@ async function gather(client) {
   };
 }
 
-function renderEmbed({ planned, nightCount, checklist: c }) {
+function renderEmbed({ planned, nightCount, enoughHistory, checklist: c }) {
   const e = new EmbedBuilder()
     .setColor(c.ok ? 0x1a7f37 : 0xf0883e)
     .setTitle('📋 Pre-raid checklist')
@@ -181,7 +181,7 @@ function renderEmbed({ planned, nightCount, checklist: c }) {
   e.addFields({
     name: '⚖️ Class coverage vs our average',
     value: c.shortages.length === 0
-      ? (nightCount ? `No class is below our ${nightCount}-night average.` : 'No history to compare against yet.')
+      ? (enoughHistory ? `No class is below our ${nightCount}-night average.` : 'Not enough history to compare against yet.')
       : c.shortages.map(s => `**${s.cls}** — ${s.have} tonight vs ~${s.avg} typical (**−${s.gap}**)`).join('\n').slice(0, 1024),
     inline: false,
   });
@@ -239,6 +239,7 @@ async function postPreRaidChecklist(client) {
     return { ok: false, reason: 'no officer channel configured — run `/preraid here:true` in the officer channel once' };
   }
   const data = await gather(client);
+  if (noRaidTonight(data)) return { ok: false, noRaid: true, reason: 'no raid tonight (no Raid-Helper event, no planned targets)' };
   const ch = await client.channels.fetch(chId).catch(() => null);
   if (!ch) return { ok: false, reason: 'officer channel not reachable' };
   await ch.send({ embeds: [renderEmbed(data)] });
@@ -294,7 +295,7 @@ async function postMiddayRaidInfo(client) {
   const chId = process.env.RAID_CHAT_CHANNEL_ID || process.env.TIMER_CHANNEL_ID;
   if (!chId) return { ok: false, reason: 'no raid channel configured' };
   const data = await gather(client);
-  if (!data.event && !data.planned) return { ok: false, reason: 'no raid event found for today' };
+  if (noRaidTonight(data)) return { ok: false, noRaid: true, reason: 'no raid event found for today' };
   const ch = await client.channels.fetch(chId).catch(() => null);
   if (!ch) return { ok: false, reason: 'raid channel not reachable' };
   await ch.send({ embeds: [renderRaidInfoEmbed(data)] });
@@ -334,4 +335,5 @@ module.exports = {
 
   gather, renderEmbed, postPreRaidChecklist,
   renderRaidInfoEmbed, postMiddayRaidInfo,
+  pickTonightsEvent, noRaidTonight,
 };

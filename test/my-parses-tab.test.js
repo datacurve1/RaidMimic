@@ -547,6 +547,20 @@ describe('the tab\'s states, captions and links', () => {
     expect(h).not.toMatch(/NaN|undefined|null/);
   });
 
+  // 2026-10-30, the guild lead: "My parses hides the majority of fights" (22 in the chart, 12 in the list).
+  it('past twelve fights, a switch lists every one, and back', () => {
+    const many = ANSWER({ total: 22, fights: Array.from({ length: 22 }, (_, i) => F(i % 90, { t: iso(1, 20, i) })) });
+    const short = html({ data: many });
+    expect(short).toContain('>Show all 22 fights</button>');
+    expect(short).toContain('onclick="wpMpAllRows()"');
+    expect((short.split('<tbody>')[1].match(/<tr>/g) || []).length).toBe(12);
+    const long = html({ data: many, allRows: true });
+    expect(long).toContain('>Show the newest 12</button>');
+    expect((long.split('<tbody>')[1].match(/<tr>/g) || []).length).toBe(22);
+    expect(html()).not.toContain('wpMpAllRows');   // twelve or fewer: no switch
+    expect(html({ data: many, day: true })).not.toContain('wpMpAllRows');   // By day already lists every fight
+  });
+
   it('says how many of the fights it is showing when the answer was cut', () => {
     const cut = ANSWER({ truncated: true, total: 523, fights: Array.from({ length: 400 }, (_, i) => F(i % 90, { t: iso(1 + (i % 4), 20, i % 60) })) });
     expect(html({ data: cut })).toContain('Showing the newest 400 of 523 fights.');
@@ -1370,8 +1384,9 @@ describe('asking: only when opened, on a change, or on ↻', () => {
 describe('the tab is wired into the dashboard', () => {
   const code = stripJs(dash);
 
-  it('has a button on the rail and a pane to show, right after Fights', () => {
-    expect(dash).toMatch(/<button data-tab="fights">[^<]*<\/button>\s*(?:<!--[\s\S]*?-->\s*)?<button data-tab="myparses">📈 My parses<\/button>/);
+  it('has a button on the rail and a pane to show, first in the Recap section', () => {
+    // The rail folds into five sections (2026-11-17); My parses opens Recap.
+    expect(dash).toMatch(/data-sec="recap">\s*<div class="wp-rail-h wp-rail-tog"[^>]*>Recap<\/div>\s*<div class="wp-rail-body">\s*(?:<!--[\s\S]*?-->\s*)?<button data-tab="myparses">📈 My parses<\/button>/);
     expect(dash).toContain('<div id="myparses" class="section"></div>');
   });
 
@@ -1467,9 +1482,11 @@ describe('Mimic: the tray item and showDashboardTab', () => {
     const re = sliceBlock(MAIN, 'const ALLOW = /', '/i;');
     // The one deliberate widening since (the guild lead, 2026-10-08): the anonymous feedback form, exactly one
     // page, with or without a # payload (test/mimic-open-external-eqmimic.test.js runs it).
-    for (const host of ['wolfpack\\.quest', 'github\\.com\\/davehess\\/QuarmBossTracker', '(www\\.)?eqprogression\\.com\\/', '(www\\.)?pqdi\\.cc\\/', '(www\\.)?youtube\\.com\\/watch', 'youtu\\.be\\/', 'eqmimic\\.quest\\/feedback(#|$)']) {
+    // 2026-11-10: the repo was renamed QuarmBossTracker -> raidmimic; links already in the app may use either name, and the
+    // repo name now ends at a path boundary (no longer a bare prefix). Same repo, so not a widening.
+    for (const host of ['wolfpack\\.quest', 'github\\.com\\/davehess\\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)', '(www\\.)?eqprogression\\.com\\/', '(www\\.)?pqdi\\.cc\\/', '(www\\.)?youtube\\.com\\/watch', 'youtu\\.be\\/', 'eqmimic\\.quest\\/feedback(#|$)']) {
       expect(re).toContain(host);
     }
-    expect(re.match(/\|/g)).toHaveLength(7);                  // six separators between the seven hosts, plus the one inside (#|$) — none else added
+    expect(re.match(/\|/g)).toHaveLength(9);                  // six between the seven hosts, one in (#|$), two in the repo's (raidmimic|old) + boundary — none else added
   });
 });

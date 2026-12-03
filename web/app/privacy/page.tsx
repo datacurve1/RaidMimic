@@ -9,6 +9,7 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { CONTACT_EMAIL, CONTACT_HREF, MIN_AGE } from '@/lib/legal';
 
 export const dynamic = 'force-static';
 
@@ -102,8 +103,9 @@ export default function PrivacyPage() {
       <header className="border-b border-border pb-4">
         <h1 className="text-2xl text-gold">🐺 Wolf Pack — Privacy, in plain words</h1>
         <p className="text-xs text-dim mt-1">
-          Last updated: 2026-10-15 · Questions? <code>#feedback</code> or{' '}
-          <Link href="/me" className="text-blue hover:underline">/me</Link>{' '}for what we have on you.
+          Last updated: 2026-10-21 · Questions? <code>#feedback</code> or{' '}
+          <Link href="/me" className="text-blue hover:underline">/me</Link>{' '}for what we have on you. Or email{' '}
+          <a href={CONTACT_HREF} className="text-blue hover:underline">{CONTACT_EMAIL}</a>.
         </p>
       </header>
 
@@ -123,7 +125,7 @@ export default function PrivacyPage() {
         <Bullets>
           <li>
             <B>Open source.</B> Every line of Mimic, the bot and this website is{' '}
-            <a href="https://github.com/davehess/QuarmBossTracker" target="_blank" rel="noreferrer" className="text-blue hover:underline">public on GitHub</a>.
+            <a href="https://github.com/davehess/raidmimic" target="_blank" rel="noreferrer" className="text-blue hover:underline">public on GitHub</a>.
             You, or a friend who codes, can check anything on this page.
           </li>
           <li>
@@ -141,6 +143,9 @@ export default function PrivacyPage() {
             <B>No selling, no ads, no third-party trackers.</B> wolfpack.quest loads no analytics,
             advertising or tracking scripts, and serves its own fonts (one diagram page is the
             exception — see <em>The website</em>).
+          </li>
+          <li>
+            <B>Never used to train AI models.</B> Nothing you upload is used to train AI models.
           </li>
           <li>
             <B>Encrypted in transit and at rest.</B> Everything travels over HTTPS. The hosted database
@@ -167,7 +172,7 @@ export default function PrivacyPage() {
             <B>Most data has no deletion date.</B> A few things expire (see <em>How long we keep it</em>);
             everything else is kept until someone asks us to remove it.
           </li>
-          <li><B>There is no self-serve download or delete.</B> You ask an officer, and it is done by hand.</li>
+          <li><B>You can download or delete your data yourself</B> on your page, under Your data (<code>/me#your-data</code>). Delete removes your own data and your sign-in; the guild&apos;s raid records (parses, attendance, loot and DKP, raid sign-ups) stay with the guild, unlinked from your Discord account. Ask an officer to remove those.</li>
           <li>
             <B>Opt-outs stop future uploads, not past ones.</B> Switching something off does not delete
             what was already collected.
@@ -217,6 +222,45 @@ export default function PrivacyPage() {
           <li>Uninstalling removes Mimic, not the changes above that you made in your EQ folder.</li>
         </Bullets>
         <p>
+          <B>What Mimic keeps on your own PC, for you (&ldquo;On this PC&rdquo;).</B> None of this is
+          uploaded, queued or relayed. Mimic&apos;s own windows read it back and nothing else does. Mimic
+          also serves a small local site at <code>/local/</code> on its dashboard address; it is served
+          from your own PC, not from wolfpack.quest, and shows you this data.
+        </p>
+        <Bullets>
+          <li>
+            <B>A recording of the raids you are in.</B> Every few seconds Mimic notes where the raid-mates{' '}
+            <em>your own client sees</em> stand and their health (from Zeal), and keeps one row per minute{' '}
+            <B>for 90 days on your PC</B>, then deletes it. It is never uploaded. A character you have
+            excluded from stats is never recorded, and nothing is recorded while one of them is the
+            character you are playing. It powers <em>My replay</em>.
+          </li>
+          <li>
+            <B>Rebuild from my logs.</B> Reads your old EverQuest log files, only when you start it, and
+            keeps your fights and bosses, raid sessions (who joined and left), zones, deaths and loot on
+            your PC. It uses the same filters as the live reader, so <B>tells, group chat, officer chat
+            and custom channels are never read into it</B>; a raid-say line is used only to know who
+            spoke, never its words. It has no age limit, only a size cap per kind, and goes when you
+            delete Mimic&apos;s <code>local</code> data folder.
+          </li>
+          <li>
+            <B>Your own fight history, and a copy of the guild&apos;s record.</B> <em>My parses</em> lists the
+            fights your PC saw. When you are signed in, Mimic may also fetch the guild&apos;s merged record
+            of the same fights, to show you the difference, and keep a copy of those fields (no Discord
+            ids, no tells, no chat) for 120 days. Characters who opted out already arrive as a class
+            label (&ldquo;Class number&rdquo;), not a name. With no sign-in, no such request is made.
+          </li>
+          <li>
+            <B>Raid codes.</B> If you join another group&apos;s raid with a code, the code is a six-hour
+            label on what your PC records meanwhile. <B>While it is active, Mimic holds back the
+            raid-wide uploads</B> (rosters, fights, kills, chat relay, trigger relay and similar), so they
+            reach no guild&apos;s server; the uploads about your own character carry on. A code export is a
+            file you save and share yourself: it holds fights, loot, deaths and position rows for the
+            last 30 days, keyed by a random per-install number, never your Discord id or a character
+            name as a key. Importing someone else&apos;s file merges it into your own local copy.
+          </li>
+        </Bullets>
+        <p>
           <B>Who Mimic talks to:</B> our guild&apos;s server; GitHub (updates for Mimic, and for Zeal and
           UI packs); public internet time servers (Microsoft, the NTP Pool and Cloudflare), so raid
           timers line up; and, only if you sign in to OpenDKP through it, Amazon&apos;s sign-in service,
@@ -225,14 +269,14 @@ export default function PrivacyPage() {
         <p className="text-sm">
           <B>Verify it yourself:</B> scan the installer on{' '}
           <a href="https://www.virustotal.com" target="_blank" rel="noreferrer" className="text-blue hover:underline">VirusTotal</a>{' '}
-          (an unsigned installer can trip one or two over-cautious scanners); read the code; open the
+          (a fresh installer can trip one or two over-cautious scanners); read the code; open the
           local dashboard, which shows how many items each stream is waiting to send. The
           pending-upload file is plain text you can open. Your live status goes out directly, so it
           never sits in that file.
         </p>
         <p className="text-sm text-dim">
-          The <B>&ldquo;unknown publisher&rdquo;</B> warning means the installer isn&apos;t code-signed.
-          That costs money we haven&apos;t spent; it says nothing about safety.
+          The installer is <B>code-signed</B> (through Microsoft), so Windows shows a verified publisher
+          rather than &ldquo;unknown publisher&rdquo;.
         </p>
         <p className="text-sm text-dim">
           The older standalone Parser (<code>Parser.bat</code>) works like Mimic, but keeps its token in a
@@ -441,6 +485,7 @@ export default function PrivacyPage() {
             from Discord and stores it; we don&apos;t use it and never email you.
           </li>
           <li><B>Sign-in records:</B> each signed-in session keeps your IP address and browser type.</li>
+          <li><B>Age:</B> not for children under {MIN_AGE}. Discord&apos;s own minimum applies too.</li>
           <li>
             <B>Page views:</B> while signed in, each page you open is logged (the page, the page you came
             from, your browser). Officers can see how often each member visits and when they were last

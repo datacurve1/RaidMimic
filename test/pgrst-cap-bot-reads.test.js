@@ -193,6 +193,8 @@ function buffQueueHandler(sb) {
     _spellFxMap: async () => new Map(),
     _buffDetailFor: () => ({}),
     _castingOnTarget: () => [],
+    _rebuffAfterDeath: () => false,
+    _rbqEtag: () => '"t"',
     _mgbTrainedSet: async () => new Set(),
     _CURSE_COUNTERS_FOR: () => 0,
     _debuffClearMarks: new Map(),
@@ -277,13 +279,14 @@ describe('the burst queue sums the whole 6 hours of damage', () => {
 // ── 2 + 6. Extended Target: the debuffs landed earlier, the roster positions ────────────────────────
 function loadExtTarget(sb) {
   return loadBotMany([
-    '_extAttributeDebuffs', '_extBindInstances', '_extDebuffInstances', '_extIdInstances', '_extMergeByAgreedId',
+    '_extAttributeDebuffs', '_extBindInstances', '_extDebuffInstances', '_extIdInstances', '_extMergeByAgreedId', '_extPosSplitOwnHp',
     '_extPlaceTags', '_extPosCluster', '_extHeadingPoint', '_mainAssistPin', '_isJunkSpellName', '_liveRaidSplit',
     '_handleAgentExtendedTarget',
   ], {
     require: realRequireWith(sb),
     mimicLink: { requireAgentAuth: async () => ({ discord_id: 'u01' }) },
     _overlayTuningMap: async () => ({}),
+    _raidHistory: () => ({ noteMobHp() {} }),   // raid history saver (utils/raidHistory.js): not under test here
     _rosterNameSet: async () => new Set(),
     _keepRaidSplit: (split) => split,
     _raidGroups: requireBot('./utils/raidGroups'),
@@ -408,6 +411,11 @@ function loadServerPanel(sb, extraInjected = {}) {
   ], {
     require: realRequireWith(sb),
     mimicLink: { requireAgentAuth: async () => ({ discord_id: 'u01' }) },
+    // These cases are about row paging: the caller owns every character and login asked for. The ownership rule
+    // itself is tested in test/caller-owns-character.test.js.
+    _callerOwnNames: async (_who, names) => names.map(n => String(n).trim()).filter(Boolean),
+    _callerMayActAs: async () => true,
+    _loginIsCallers: async () => true,
     ...extraInjected,
   }, lootCache + '\n');
 }

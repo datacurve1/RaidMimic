@@ -402,12 +402,15 @@ vi.mock('@/lib/supabase-server', () => ({
 }));
 vi.mock('@/lib/supabase', () => ({ supabaseAdmin: () => ({ from: query }) }));
 vi.mock('@/lib/officer', () => ({ isOfficer: async (id) => st.officers.has(id) }));
+// lib/member.ts reads wolfpack_members.is_member; here every signed-in id is a member except the 'outsider-' ones.
+vi.mock('@/lib/member', () => ({ isGuildMember: async (id) => !!id && !String(id).startsWith('outsider-') }));
 vi.mock('@/lib/raidScreen', async () => await import('../web/lib/raidScreen.ts'));
 vi.mock('@/lib/raidScreenServer', async () => await import('../web/lib/raidScreenServer.ts'));
 vi.mock('@/lib/spectator', async () => await import('../web/lib/spectator.ts'));
 vi.mock('@/lib/bossFilter', async () => await import('../web/lib/bossFilter.ts'));
 vi.mock('@/lib/selectAll', async () => await import('../web/lib/selectAll.ts'));
 vi.mock('@/lib/format', async () => await import('../web/lib/format.ts'));
+vi.mock('@/lib/guild', async () => await import('../web/lib/guild.ts'));
 // CI installs the root packages only, so `next/server` (web/node_modules) does not resolve there; the routes
 // only need NextResponse.json, which is a plain Response.
 vi.mock('next/server', () => ({
@@ -498,6 +501,15 @@ describe('GET /api/screen/state', () => {
   });
 });
 
+describe('GET /api/screen/state: current members only', () => {
+  it('a signed-in account that is not a current member gets 403 and the database is never read', async () => {
+    st.user = { id: 'outsider-1' };
+    const { GET } = await import('../web/app/api/screen/state/route.ts');
+    expect((await GET()).status).toBe(403);
+    expect(st.calls).toEqual([]);
+  });
+});
+
 describe('POST /api/screen/state: officers only', () => {
   beforeEach(() => { st.tables.raid_screen_slides = [slideRow(1), slideRow(2), slideRow(3)]; });
 
@@ -550,7 +562,7 @@ describe('POST /api/screen/state: officers only', () => {
     await POST(post({ mode: 'map' }));
     expect(st.tables.raid_screen_state[0].updated_by).toBe('rethlan_g');
 
-    st.user = { id: 'officer-1', user_metadata: { provider_id: '222' } };
+    st.user = { id: 'officer-1', app_metadata: { discord_id: '222' }, user_metadata: {} };
     st.tables.wolfpack_members = [{ user_id: null, discord_id: '222', nickname: 'Brackwyn', global_name: null }];
     await POST(post({ mode: 'map' }));
     expect(st.tables.raid_screen_state[0].updated_by).toBe('Brackwyn');
@@ -755,6 +767,9 @@ describe('GET /api/screen/feed', () => {
       { id: 'e6', npc_id: 101, started_at: ago(900), ended_at: ago(840), duration_sec: 60, classification: null, total_damage: 0, eqemu_npc_types: { name: 'Empty' } },   // no damage
       { id: 'e7', npc_id: 101, started_at: ago(1200), ended_at: ago(1100), duration_sec: 100, classification: null, total_damage: 8000, eqemu_npc_types: { name: 'Valbrand' } },
     ];
+    for (const e of st.tables.encounters) e.guild_id = 'wolfpack';
+    // Another guild's kill tonight never reaches this guild's screen (DECISIONS §576).
+    st.tables.encounters.push({ id: 'e8', guild_id: 'other-guild', npc_id: 100, started_at: ago(400), ended_at: ago(350), duration_sec: 50, classification: null, total_damage: 7000, eqemu_npc_types: { name: 'Foreign_Kill' } });
     st.tables.opendkp_auctions = [
       { auction_id: 1, item_name: 'Valor-Sworn Cloak', winner: 'acct_1', bid_amount: 40, end_at: ago(900) },
       { auction_id: 2, item_name: 'Old Helm', winner: 'acct_2', bid_amount: 10, end_at: ago(8 * 3600) },
@@ -993,7 +1008,7 @@ describe('the page, the nav, the embed and the migration', () => {
 
   it('the spectator board is embedded by a prop, and /spectator still mounts it with none', () => {
     const board = stripJs(read('web/app/spectator/SpectatorBoard.tsx'));
-    expect(board).toMatch(/export default function SpectatorBoard\(\{ embedded = false, shared, plan \}: \{\s*embedded\?: boolean;\s*shared\?: Pick<ScreenLive, 'feed' \| 'netErr' \| 'signedOut'>;\s*plan\?: PlanOverlay\[\];\s*\} = \{\}\)/);
+    expect(board).toMatch(/export default function SpectatorBoard\(\{ embedded = false, shared, plan, mobs \}: \{\s*embedded\?: boolean;\s*shared\?: Pick<ScreenLive, 'feed' \| 'netErr' \| 'signedOut'>;\s*plan\?: PlanOverlay\[\];\s*mobs\?: MobLayer;\s*\} = \{\}\)/);
     expect(stripJs(read('web/app/spectator/page.tsx'))).toMatch(/<SpectatorBoard \/>/);
   });
 

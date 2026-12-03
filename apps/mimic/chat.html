@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>chat</title>
+<link rel="stylesheet" href="theme.css">
 <style>
   /* Chat overlay: this PC's own chat feed (the guild lead, 2026-10-14: "move it off the screen and be able
      to show/hide different components from it, or break it into tabs"). Picked "B then A": ONE scrolling
@@ -29,16 +30,16 @@
   .title{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 24px 0 24px;
     font-size:12px;color:#7ee7c7;text-shadow:0 1px 2px #000;min-height:18px}
   .conn{font-size:11px}
-  .conn.ok{color:#56d364} .conn.bad{color:#8b949e}
+  .conn.ok{color:var(--wp-green)} .conn.bad{color:#8b949e}
   .title .sp{flex:1}
   .fbtn{font-family:inherit;font-size:10px;font-weight:bold;letter-spacing:0.5px;padding:0 6px;border-radius:3px;
-    background:rgba(14,17,22,0.6);color:#8b949e;border:1px solid #30363d;cursor:pointer;line-height:15px;white-space:nowrap}
+    background:rgba(14,17,22,0.6);color:#8b949e;border:1px solid var(--wp-border);cursor:pointer;line-height:15px;white-space:nowrap}
   .fbtn:hover{color:#7ee7c7;border-color:#2da68a}
   .fbtn.on{background:#10302a;color:#7ee7c7;border-color:#2da68a}
   /* the channel chips: lit = shown. The dot carries the channel's colour even when the chip is off. */
   #chips{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:3px}
   .chip{font-family:inherit;font-size:10px;padding:0 6px 0 5px;border-radius:3px;background:rgba(14,17,22,0.6);
-    color:#6e7681;border:1px solid #30363d;cursor:pointer;line-height:15px;white-space:nowrap;
+    color:var(--wp-dim);border:1px solid var(--wp-border);cursor:pointer;line-height:15px;white-space:nowrap;
     display:inline-flex;align-items:center;gap:4px}
   .chip i{width:7px;height:7px;border-radius:50%;background:var(--c);opacity:0.45;display:inline-block}
   .chip:hover{border-color:var(--c)}
@@ -61,11 +62,11 @@
   #ctxmenu{position:fixed;z-index:200;display:flex;flex-direction:column;gap:2px;padding:4px;border-radius:5px;
     background:rgba(14,17,22,0.95);border:1px solid rgba(88,166,255,0.4);box-shadow:0 4px 12px rgba(0,0,0,0.6)}
   #ctxmenu button{font-family:inherit;font-size:11px;text-align:left;white-space:nowrap;padding:5px 10px;border-radius:3px;
-    background:#21262d;color:#c9d1d9;border:1px solid #30363d;cursor:pointer}
-  #ctxmenu button:hover{background:#1f6feb;color:#fff}
+    background:#21262d;color:var(--wp-text);border:1px solid var(--wp-border);cursor:pointer}
+  #ctxmenu button:hover{background:var(--wp-accent);color:#fff}
   /* settings drawer behind the gear: text size and the opt-in channels */
   #spanel{display:none;flex:0 0 auto;flex-direction:column;gap:5px;padding:6px 8px;border-radius:5px;
-    background:rgb(0 0 0 / max(var(--bg-alpha), 0.6));font-size:11px;color:#c9d1d9;text-shadow:0 1px 2px #000}
+    background:rgb(0 0 0 / max(var(--bg-alpha), 0.6));font-size:11px;color:var(--wp-text);text-shadow:0 1px 2px #000}
   #spanel.open{display:flex}
   #spanel .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   #spanel .hint{font-size:10px;color:#8b949e;line-height:1.35}
@@ -88,31 +89,35 @@
   #feed::-webkit-scrollbar-track{background:transparent}
   /* one line of chat flows like EQ's own window: inline pieces, and a wrap runs back under the line (14px hanging
      indent) instead of down a narrow column beside the name (the guild lead, 2026-10-14: "some weird spacing") */
-  .ln{display:block;padding:0 0 0 19px;text-indent:-14px;border-left:3px solid var(--lc,#6e7681);
+  .ln{display:block;padding:0 0 0 19px;text-indent:-14px;border-left:3px solid var(--lc,var(--wp-dim));
     text-shadow:0 1px 2px #000;overflow-wrap:anywhere}
   .ln > *{margin-right:6px}
   .ln > .tx{margin-right:0}
   /* the timestamp is a button: click it to copy the line */
-  .ln .tm{flex:0 0 auto;color:#6e7681;font-size:0.82em;font-variant-numeric:tabular-nums;font-family:inherit;
+  .ln .tm{flex:0 0 auto;color:var(--wp-dim);font-size:0.82em;font-variant-numeric:tabular-nums;font-family:inherit;
     background:none;border:0;padding:0;margin:0 6px 0 0;cursor:copy;text-shadow:inherit;line-height:inherit;text-indent:0}
   .ln .tm:hover{color:#7ee7c7;text-decoration:underline}
-  .ln .tm.copied{color:#56d364;text-decoration:none}
-  .ln .tx{flex:1 1 auto;min-width:0;color:var(--lc,#c9d1d9)}
+  .ln .tm.copied{color:var(--wp-green);text-decoration:none}
+  .ln .tx{flex:1 1 auto;min-width:0;color:var(--lc,var(--wp-text))}
   /* a line relayed from another member's Mimic while you are out of game: a small dim mark after the text, nothing louder */
-  .ln .via{margin-left:6px;font-size:0.75em;font-style:italic;color:#6e7681;white-space:nowrap}
+  /* a /random as one line: the item the roll was for is a link to its PQDI page; ▲ marks a roll that beat every earlier one of its range */
+  .ln .tx a.itm{color:#7ee7c7;text-decoration:underline dotted;cursor:pointer}
+  .ln .tx a.itm:hover{text-decoration:underline}
+  .ln .tx .rtop{color:#e3b341;font-size:0.85em;white-space:nowrap}
+  .ln .via{margin-left:6px;font-size:0.75em;font-style:italic;color:var(--wp-dim);white-space:nowrap}
   /* the title bar's hint while that feed is live */
-  .awayhint{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#6e7681}
+  .awayhint{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--wp-dim)}
   .awayhint[hidden]{display:none}
   /* nobody with Mimic is in game, so there is nothing to relay: said once, dim, not an alarm */
-  .awaynote{flex:0 0 auto;font-size:10px;color:#6e7681;text-shadow:0 1px 2px #000;padding:0 2px}
+  .awaynote{flex:0 0 auto;font-size:10px;color:var(--wp-dim);text-shadow:0 1px 2px #000;padding:0 2px}
   .awaynote[hidden]{display:none}
-  .ln .who{flex:0 0 auto;font-weight:bold;color:var(--lc,#c9d1d9)}
+  .ln .who{flex:0 0 auto;font-weight:bold;color:var(--lc,var(--wp-text))}
   .ln .who.you{opacity:0.75}
   .ln .who.npc{font-weight:normal;font-style:italic}
-  .ln .arrow{flex:0 0 auto;color:#6e7681}
+  .ln .arrow{flex:0 0 auto;color:var(--wp-dim)}
   /* the EQ-style channel tag in front of a line: [GU] [P] [2]. Bold in the channel's own colour, fixed to its
      content so a column of them lines up on the left without a wide gutter. Right-click it for "Show only". */
-  .ln .ctag{flex:0 0 auto;font-weight:bold;color:var(--lc,#c9d1d9);font-size:0.86em;letter-spacing:0.2px;cursor:context-menu}
+  .ln .ctag{flex:0 0 auto;font-weight:bold;color:var(--lc,var(--wp-text));font-size:0.86em;letter-spacing:0.2px;cursor:context-menu}
   /* "Show only [GU]" is on: a pill above the feed says so, and its ✕ turns it off */
   #onlypill{display:none;flex:0 0 auto;align-items:center;gap:6px;align-self:flex-start;padding:0 3px 0 8px;border-radius:9px;
     background:#10302a;color:#7ee7c7;border:1px solid #2da68a;font-size:10px;line-height:15px}
@@ -122,17 +127,17 @@
   /* a zone change: dim, no speaker, so it reads as a note in the margin rather than something said */
   .ln.zone .tx{font-style:italic;opacity:0.85}
   /* which of your characters heard it: shown only where the character changes without a swap line, so it never fills the feed */
-  .ln .otag{flex:0 0 auto;color:#6e7681;font-size:0.78em;border:1px solid #30363d;border-radius:3px;padding:0 3px;line-height:1.3}
+  .ln .otag{flex:0 0 auto;color:var(--wp-dim);font-size:0.78em;border:1px solid var(--wp-border);border-radius:3px;padding:0 3px;line-height:1.3}
   /* "Swapped to X": a rule across the feed, not a line of chat. It has no timestamp button, so nothing copies from it. */
   .sep{display:flex;align-items:center;gap:6px;margin:3px 0;color:#8b949e;font-size:0.82em;text-shadow:0 1px 2px #000}
   .sep::before,.sep::after{content:"";flex:1 1 12px;border-top:1px solid rgba(139,148,158,0.4)}
   .sep span{flex:0 1 auto;text-align:center}
-  .hdiv{margin:3px 0;text-align:center;color:#6e7681;font-size:0.82em;font-style:italic;text-shadow:0 1px 2px #000}
+  .hdiv{margin:3px 0;text-align:center;color:var(--wp-dim);font-size:0.82em;font-style:italic;text-shadow:0 1px 2px #000}
   /* the search box and the history button live in the title bar; a locked overlay is click-through, so both are armed by the preload */
   #find{flex:1 1 50px;min-width:40px;max-width:130px;box-sizing:border-box;font-family:inherit;font-size:10px;padding:0 5px;
-    height:17px;border-radius:3px;background:rgba(14,17,22,0.7);color:#e6edf3;border:1px solid #30363d;user-select:text}
+    height:17px;border-radius:3px;background:rgba(14,17,22,0.7);color:#e6edf3;border:1px solid var(--wp-border);user-select:text}
   #find:focus{outline:none;border-color:#2da68a}
-  #find::placeholder{color:#6e7681}
+  #find::placeholder{color:var(--wp-dim)}
   #cpick{display:none;flex:0 0 auto;flex-wrap:wrap;gap:3px}
   #cpick.open{display:flex}
   #empty{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;
@@ -167,6 +172,20 @@
     font-size:11px;line-height:1;cursor:move;opacity:0.45;transition:opacity .12s}
   #move-btn:hover{opacity:1;color:#2da68a;border-color:#2da68a}
   body.setup #move-btn{top:30px}
+  /* new-message counts on the chips, and the bar a folded window shrinks to (the guild lead, 2026-12-02: "tabs should say how many
+     new messages have been received and also pulse", "the minimized bar should just show the last entry"). The pulse is one
+     short ring in the chip's own colour, at most once every 4 s per chip, and none at all under reduced motion. */
+  .uc{font-style:normal;font-weight:bold;font-size:9px;line-height:13px;padding:0 4px;border-radius:7px;background:rgb(0 0 0 / 0.5);
+    color:var(--wp-text);border:1px solid var(--c,var(--wp-border));font-variant-numeric:tabular-nums}
+  .chip.pulse{border-color:var(--c);color:var(--wp-text)}
+  .lastline{display:none;flex:0 0 100%;min-width:0;margin-top:2px;font-size:11px;line-height:15px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;color:var(--wp-dim);text-shadow:0 1px 2px rgb(0 0 0);border-radius:3px}
+  .lastline.pulse{color:var(--wp-text)}
+  body.wp-fold .title{flex-wrap:wrap}
+  body.wp-fold .lastline{display:block}
+  @keyframes chipPulse{from{box-shadow:0 0 0 2px var(--c)}to{box-shadow:0 0 0 0 transparent}}
+  @keyframes lastPulse{from{background:rgba(126,231,199,0.28)}to{background:transparent}}
+  @media (prefers-reduced-motion: no-preference){ .chip.pulse{animation:chipPulse 1.2s ease-out 1} .lastline.pulse{animation:lastPulse 1.2s ease-out 1} }
   @media (prefers-reduced-motion: reduce){ #hide-btn,#move-btn{transition:none} }
 </style></head>
 <body>
@@ -182,7 +201,7 @@
     <button id="exitSetupBtn">Done</button>
   </div>
   <div id="wrap">
-    <div class="title"><span id="conn" class="conn bad">○</span><span id="ttl">💬 Chat</span><span id="awayhint" class="awayhint" hidden title="You are out of game: the guild's /gu and /rs chat is coming from other members' Mimics. It stops when EverQuest starts.">away · guild feed</span><input id="find" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="character…" title="Show only one character: what they said, or what was heard on that character of yours. Enter or Esc leaves the box."><button id="fpick" class="fbtn" title="Pick one of your characters">▾</button><span class="sp"></span><button id="histbtn" class="fbtn" title="Show the chat from before this window opened, read from the game's own log files on this PC">⏱</button><button id="linkbtn" class="fbtn" aria-pressed="false" title="Link this window to the chat windows touching it, so they move together">🔗</button><button id="gear" class="fbtn" aria-pressed="false" title="Text size, and the channels that are off until you switch them on">⚙</button></div>
+    <div class="title"><span id="conn" class="conn bad">○</span><span id="ttl" data-wp-name>💬 Chat</span><span id="awayhint" class="awayhint" hidden title="You are out of game: the guild's /gu and /rs chat is coming from other members' Mimics. It stops when EverQuest starts.">away · guild feed</span><input id="find" type="text" maxlength="24" spellcheck="false" autocomplete="off" placeholder="character…" title="Show only one character: what they said, or what was heard on that character of yours. Enter or Esc leaves the box."><button id="fpick" class="fbtn" title="Pick one of your characters">▾</button><span class="sp"></span><button id="histbtn" class="fbtn" title="Show the chat from before this window opened, read from the game's own log files on this PC">⏱</button><button id="linkbtn" class="fbtn" aria-pressed="false" title="Link this window to the chat windows touching it, so they move together">🔗</button><button id="gear" class="fbtn" aria-pressed="false" title="Text size, and the channels that are off until you switch them on">⚙</button><span id="lastline" class="lastline"></span></div>
     <div id="cpick"></div>
     <div id="spanel">
       <div class="row"><span>Text size</span><button id="fsm" class="fbtn" title="Smaller">A−</button><span id="fsz">12</span><button id="fsp" class="fbtn" title="Larger">A+</button><button id="lsp" class="fbtn" title="Line spacing">compact</button></div>
@@ -281,7 +300,7 @@
   var _lines = [];             // every line we hold, oldest first (the filter decides what shows)
   var _seq = 0, _lastN = 0, _boot = '';
   var _char = '';              // the character the chip choices are remembered for
-  var _prefs = { fontSize: 12, group: false, officer: false, custom: false, tells: false, melee: false, spells: false, skills: false, loot: false, random: false, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true }, spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, off: [], offChannels: [], only: '' };
+  var _prefs = { fontSize: 12, group: false, officer: false, custom: false, tells: false, melee: false, spells: false, skills: false, loot: false, random: true, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true }, spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, off: [], offChannels: [], only: '' };
   var _chanNames = {};         // "<character>|<slot number>" -> channel name, learned from lines that carry both (Zeal's /abc shows only the number)
   var _unread = 0;
   var _out = [];               // group ids broken out into their own windows (the Chat window leaves them out)
@@ -290,12 +309,17 @@
   var feedEl = document.getElementById('feed'), chipsEl = document.getElementById('chips');
   var emptyEl = document.getElementById('empty'), newEl = document.getElementById('newchip');
   var EMPTY_TEXT = emptyEl.textContent;
+  var lastEl = document.getElementById('lastline');
+  var _unreadBy = {};          // group id -> lines that came in while nobody could see them (folded, hidden or scrolled up)
+  var _pulseGid = {}, _pulseAt = {}, _pulseT = {};
+  var _pageT0 = Date.now() - 1500;   // lines older than this window are the agent's replayed ring, not news
   var _find = '', _findQ = '';   // the search box: this window only, this session only (never saved)
   var _histLines = [];           // the last N hours read from the game's log files, oldest first (n < 0), above the live feed
   var _histHours = 0;            // 0 = off: nothing is read from disk until it is switched on
   var _histInfo = null;          // { loading } | { failed } | { truncated }
   var _histSig = '';             // the switch set the history on screen was read under
   var _histSeq = 0;
+  var _backlogGen = 0;           // the agent's count of changes to the relayed backlog it holds for the history (/api/chat -> backlog)
   var _wipedAt = 0;              // the agent's last wipe stamp seen (a change = the session was revoked: forget everything held)
   var _connectedOnce = false;    // the agent has answered at least once (so PORT is the real one)
   var _lastOn = null;            // the character the last painted line was heard on (the "heard on" tag shows on a change)
@@ -408,7 +432,7 @@
   // The line's colour: a CSS variable per category (melee misses dimmer; Spells and Skills each a shade per category
   // inside their hue), else the channel's own.
   function lineColor(l){
-    var base = (_channels[l.ch] || {}).color || '#c9d1d9';
+    var base = (_channels[l.ch] || {}).color || 'var(--wp-text)';
     if (l.ch === 'melee' && l.cat) return 'var(--c-melee-' + l.cat + (l.miss ? '-miss' : '') + ',' + base + ')';
     if ((l.ch === 'spell' || l.ch === 'skill') && l.cat) return 'var(--c-' + l.ch + '-' + l.cat + ',' + base + ')';
     return base;
@@ -419,15 +443,31 @@
     return t ? '<span class="ctag" title="' + esc(tagTitle(l)) + '">[' + esc(t) + ']</span>' : '';
   }
 
+  // A /random is one line: "<Name> rolled 692 (0–711)", then " for <item>" when the raid's loot call told the agent what
+  // that range was for, then " ▲ high" on a roll that beat every earlier one of its range (lineHtml builds it from l.roll).
+  // The agent keeps the sentence in text, so a roll heard on two characters stays one line. The item links to PQDI when the
+  // agent matched its name to an item id (the page the Mob Info overlay opens too); the click goes through openExternal.
+  feedEl.addEventListener('click', function(e){
+    var a = e.target && e.target.closest ? e.target.closest('a.itm') : null;
+    if (!a) return;
+    e.preventDefault();
+    var url = a.getAttribute('data-url') || '';
+    if (/^https:\/\/www\.pqdi\.cc\/item\/[0-9]{1,8}$/.test(url)) { try { window.mimic.openExternal(url); } catch (er) {} }
+  });
   function lineHtml(l, tag){
     // "Swapped to X": display only. No timestamp button, so there is nothing to copy; it is not a chat line.
     if (l.sep) return '<div class="sep" data-n="' + l.n + '"><span>' + esc(l.text) + '</span></div>';
     var you = !!l.self, who;
+    var tx = esc(l.text), rl = l.ch === 'random' ? l.roll : null;
+    if (rl) {
+      if (rl.item) { var rid = Math.floor(Number(rl.id)); tx += ' for ' + (rid > 0 ? '<a class="itm" href="#" data-url="https://www.pqdi.cc/item/' + rid + '" title="Open ' + esc(rl.item) + ' on PQDI">' + esc(rl.item) + '</a>' : esc(rl.item)); }
+      if (rl.top) tx += ' <span class="rtop" title="Highest roll so far for this range">▲ high</span>';
+    }
     // A tell names YOUR character on every line, both ways — "Aldenmar → Brackwyn", "Brackwyn → Aldenmar" — so a
     // conversation read across alts says which one sent or took each line (the guild lead, 2026-10-15: "know which
     // character i sent it from"). No character known (an old line) falls back to "You".
     var tellOn = l.ch === 'tell' && !l.npc && l.on ? String(l.on) : '';
-    if (l.ch === 'zone' || /^(?:melee|spell|skill|loot|random|other)$/.test(l.ch)) who = '';   // the log's own sentence: no speaker
+    if (l.ch === 'zone' || /^(?:melee|spell|skill|loot|random|other|money|emote|pet|who|death|bcast|zeal)$/.test(l.ch)) who = '';   // the log's own sentence: no speaker
     else if (l.npc) who = '<span class="who npc">' + esc(l.who) + '</span>';
     else if (you && tellOn) who = '<span class="who you" title="sent from ' + esc(tellOn) + '">' + esc(tellOn) + '</span>';
     else if (you) who = '<span class="who you">You</span>';
@@ -437,7 +477,7 @@
     var copied = l.n === _copiedN;
     var viaMark = l.via === 'guild' ? '<span class="via" title="Relayed from another member\'s Mimic while you are out of game">via guild</span>' : '';
     var otag = tag && l.on && !tellOn ? '<span class="otag" title="heard on ' + esc(l.on) + '">' + esc(l.on) + '</span>' : '';
-    return '<div class="ln' + (l.ch === 'zone' ? ' zone' : '') + '" style="--lc:' + esc(lineColor(l)) + '" data-n="' + l.n + '"><button type="button" class="tm' + (copied ? ' copied' : '') + '" title="Click to copy this line">' + (copied ? 'copied' : hhmm(l.t)) + '</button>' + tagHtml(l) + otag + who + '<span class="tx">' + (l.ch === 'zone' ? '→ ' : '') + esc(l.text) + '</span>' + viaMark + '</div>';
+    return '<div class="ln' + (l.ch === 'zone' ? ' zone' : '') + '" style="--lc:' + esc(lineColor(l)) + '" data-n="' + l.n + '"><button type="button" class="tm' + (copied ? ' copied' : '') + '" title="Click to copy this line">' + (copied ? 'copied' : hhmm(l.t)) + '</button>' + tagHtml(l) + otag + who + '<span class="tx">' + (l.ch === 'zone' ? '→ ' : '') + tx + '</span>' + viaMark + '</div>';
   }
   // One row, with the "heard on" tag where the character changed from the row before it (a swap line resets
   // it: that line already says so). Rows the filter hides do not count, so a one-speaker search tags the
@@ -470,7 +510,7 @@
   function copyLineText(l){
     // a zone change copies as the plain log line, not as something a character said
     if (l.ch === 'zone') return (hhmm(l.t) ? '[' + hhmm(l.t) + '] ' : '') + 'You have entered ' + l.text + '.';
-    if (/^(?:melee|spell|skill|loot|random|other)$/.test(l.ch)) return (hhmm(l.t) ? '[' + hhmm(l.t) + '] ' : '') + l.text;
+    if (/^(?:melee|spell|skill|loot|random|other|money|emote|pet|who|death|bcast|zeal)$/.test(l.ch)) return (hhmm(l.t) ? '[' + hhmm(l.t) + '] ' : '') + l.text + (l.roll ? (l.roll.item ? ' for ' + l.roll.item : '') + (l.roll.top ? ' ▲ high' : '') : '');
     var tellOn = l.ch === 'tell' && !l.npc && l.on ? String(l.on) : '';
     var who = l.npc ? l.who : (l.self ? (tellOn || 'You') : l.who);
     if (l.to) who += ' → ' + l.to;
@@ -509,7 +549,7 @@
     });
   });
   function pinned(){ return feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 28; }
-  function toBottom(){ feedEl.scrollTop = feedEl.scrollHeight; _unread = 0; paintNew(); }
+  function toBottom(){ feedEl.scrollTop = feedEl.scrollHeight; _unread = 0; paintNew(); markSeen(); }
   function paintNew(){
     newEl.textContent = _unread > 0 ? '↓ ' + _unread + ' new' : '↓ new';
     newEl.classList.toggle('show', _unread > 0);
@@ -541,19 +581,22 @@
     return t ? '<div class="hdiv">— ' + esc(t) + ' —</div>' : '';
   }
   function repaint(){
-    var f = makeFilter(shownGroupIds()), h = '', i;
+    var f = makeFilter(shownGroupIds()), h = '', i, histShown = [];
     _lastOn = null;
     if (_histHours) {
       var have = {}, hh = '', shownH = 0;
       for (i = 0; i < _lines.length; i++) if (!_lines[i].sep) have[chatKey(_lines[i])] = true;
+      var localH = shownCopies(_histLines);   // the agent drops a relayed twin by exact key; this also covers a second of clock skew
       for (i = 0; i < _histLines.length; i++) {
         var hl = _histLines[i];
+        if (hl.via && (!_prefs.away || heardLocally(hl, localH))) continue;   // relayed history: only with Away on, and a local copy wins
         if (!hl.sep && have[chatKey(hl)]) continue;
-        if (lineVisible(f, hl)) { hh += rowHtml(hl); if (!hl.sep) shownH++; }
+        if (lineVisible(f, hl)) { hh += rowHtml(hl); if (!hl.sep) { shownH++; histShown.push(hl); } }
       }
       h += hh + histDividerHtml(shownH);
     }
-    for (i = 0; i < _lines.length; i++) if (lineVisible(f, _lines[i]) && !(_histHours && _lines[i].via && heardLocally(_lines[i], _histLines))) h += rowHtml(_lines[i]);
+    var liveShown = shownCopies(_lines);   // a relayed line is hidden only behind a local copy that is on screen too
+    for (i = 0; i < _lines.length; i++) if (lineVisible(f, _lines[i]) && !(_lines[i].via && (heardLocally(_lines[i], liveShown) || (_histHours && heardLocally(_lines[i], histShown))))) h += rowHtml(_lines[i]);
     var stick = pinned();
     feedEl.innerHTML = h;
     if (stick) toBottom();
@@ -561,16 +604,25 @@
   }
   // FB-91: a relayed ("via guild") line whose own copy is in this PC's log is the same line. The local copy wins and keeps
   // its label, whichever arrived first and whatever the capitalisation or spacing (v = the relayed line, l = a local one).
-  function normText(s){ return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function normText(s){ var lower = String(s == null ? '' : s).toLowerCase(); return lower.replace(/[^a-z0-9]+/g, ' ').trim() || lower.replace(/\s+/g, ' ').trim(); }
   function sameSaid(v, l){
     if (!l || l.via || l.sep || v.ch !== l.ch || Math.abs(v.t - l.t) > 5000 || normText(v.text) !== normText(l.text)) return false;
     var w = String(v.who == null ? '' : v.who).toLowerCase();
     return String(l.who == null ? '' : l.who).toLowerCase() === w || (!!l.self && String(l.on == null ? '' : l.on).toLowerCase() === w);
   }
   function heardLocally(v, pool){ for (var i = 0; i < pool.length; i++) if (sameSaid(v, pool[i])) return true; return false; }
+  // Only a local copy this window actually SHOWS stands in for a relayed one: a copy hidden by a character search, a
+  // channel switched off, or a group held by another window must not take the relayed line down with it (the guild
+  // lead, 2026-10-20: "my messages should always be displayed"). History counts only while it is on.
+  function shownCopies(pool){
+    var f = makeFilter(shownGroupIds()), out = [];
+    for (var i = 0; i < pool.length; i++) if (!pool[i].via && !pool[i].sep && lineVisible(f, pool[i])) out.push(pool[i]);
+    return out;
+  }
   function addLines(fresh){
-    var gone = false, pool = fresh.concat(_lines, _histLines), k;
-    for (k = _lines.length - 1; k >= 0; k--) if (_lines[k].via && heardLocally(_lines[k], fresh)) { _lines.splice(k, 1); gone = true; }
+    var gone = false, pool = shownCopies(fresh.concat(_lines, _histHours ? _histLines : [])), k;
+    var freshShown = shownCopies(fresh);
+    for (k = _lines.length - 1; k >= 0; k--) if (_lines[k].via && heardLocally(_lines[k], freshShown)) { _lines.splice(k, 1); gone = true; }
     fresh = fresh.filter(function(l){ return !(l.via && heardLocally(l, pool)); });
     if (!fresh.length) { if (gone) repaint(); return; }
     // A first sight of a channel, or of a slot's name, changes what the ⚙ lists (and may resolve older "#n" rows).
@@ -580,6 +632,7 @@
       if (fresh[j].ch === 'custom') anyChan = true;
     }
     if (anyChan) paintChans();
+    noteUnread(fresh);   // before anything is painted, so "scrolled up" is judged on the feed as the reader left it
     if (learned || gone) { for (var q = 0; q < fresh.length; q++) _lines.push(fresh[q]); if (_lines.length > FEED_MAX) _lines.splice(0, _lines.length - FEED_MAX); repaint(); return; }
     var f = makeFilter(shownGroupIds()), h = '', shown = 0, stick = pinned();
     for (var i = 0; i < fresh.length; i++) { _lines.push(fresh[i]); if (lineVisible(f, fresh[i])) { h += rowHtml(fresh[i]); if (!fresh[i].sep) shown++; } }
@@ -593,7 +646,69 @@
     }
     paintEmpty();
   }
-  feedEl.addEventListener('scroll', function(){ if (pinned() && _unread) { _unread = 0; paintNew(); } });
+  feedEl.addEventListener('scroll', function(){ if (pinned() && _unread) { _unread = 0; paintNew(); } markSeen(); });
+
+  // ── new-message counts and the pulse (the guild lead, 2026-12-02) ─────────
+  // A line is UNREAD while nobody can see it: the window is folded or hidden, or the feed is scrolled up. It is counted on its
+  // group's chip (and on the folded bar), and cleared when the window is open, shown and at the newest line again, or when
+  // the chip is clicked. Off by one shared switch (unread / pulse in the prefs), by this window's own override
+  // (win[<id>].unread / .pulse), or for one group (quiet[]; right-click its chip).
+  function folded(){ return document.body.classList.contains('wp-fold'); }
+  function seenNow(){ return !document.hidden && !folded() && pinned(); }
+  function winSwitch(k){ var w = (_prefs.win && _prefs.win[winId()]) || {}; return typeof w[k] === 'boolean' ? w[k] : _prefs[k] !== false; }
+  function quietGroup(gid){ return (_prefs.quiet || []).indexOf(gid) !== -1; }
+  function countsFor(gid){ return winSwitch('unread') && !quietGroup(gid); }
+  function unreadOf(gid){ return countsFor(gid) ? (_unreadBy[gid] || 0) : 0; }
+  function totalUnread(){ var t = 0; for (var k in _unreadBy) t += unreadOf(k); return t; }
+  function noteUnread(fresh){
+    if (seenNow()) return;
+    var f = makeFilter(shownGroupIds()), hit = [], i;
+    for (i = 0; i < fresh.length; i++) {
+      var l = fresh[i]; if (l.sep || !(l.t >= _pageT0) || !lineVisible(f, l)) continue;
+      var g = groupOf(l.ch); if (!g || !countsFor(g.id)) continue;
+      _unreadBy[g.id] = (_unreadBy[g.id] || 0) + 1;
+      if (hit.indexOf(g.id) === -1) hit.push(g.id);
+    }
+    if (!hit.length) return;
+    paintChips(); paintLast();
+    if (winSwitch('pulse')) for (i = 0; i < hit.length; i++) pulse(hit[i]);
+  }
+  function pulse(gid){
+    var now = Date.now();
+    if (now - (_pulseAt[gid] || 0) < 4000) return;    // a busy channel must not flicker all raid
+    _pulseAt[gid] = now; _pulseGid[gid] = true; paintChips();
+    if (folded()) { lastEl.classList.remove('pulse'); void lastEl.offsetWidth; lastEl.classList.add('pulse'); }
+    clearTimeout(_pulseT[gid]);
+    _pulseT[gid] = setTimeout(function(){ _pulseGid[gid] = false; lastEl.classList.remove('pulse'); paintChips(); }, 1400);
+  }
+  function clearUnread(gid){
+    if (gid) { if (!_unreadBy[gid]) return; delete _unreadBy[gid]; } else { if (!totalAny()) return; _unreadBy = {}; }
+    paintChips(); paintLast();
+  }
+  function totalAny(){ for (var k in _unreadBy) if (_unreadBy[k]) return true; return false; }
+  function markSeen(){ if (seenNow()) clearUnread(); }
+  function toggleQuiet(gid){
+    var q = (_prefs.quiet || []).filter(function(x){ return x !== gid; });
+    if (!quietGroup(gid)) q.push(gid);
+    _prefs.quiet = q; delete _unreadBy[gid];
+    savePrefs({ quiet: q }); paintChips(); paintLast();
+  }
+  // The folded bar: the title row, and under it the newest line this window shows (with the count when there is one).
+  function lastVisible(){
+    var f = makeFilter(shownGroupIds());
+    for (var i = _lines.length - 1; i >= 0; i--) if (!_lines[i].sep && lineVisible(f, _lines[i])) return _lines[i];
+    return null;
+  }
+  function paintLast(){
+    var l = lastVisible(), n = totalUnread(), h = n ? '<b class="uc">' + (n > 99 ? '99+' : n) + '</b> ' : '';
+    if (l) {
+      var noWho = /^(?:zone|melee|spell|skill|loot|random|other|money|emote|pet|who|death|bcast|zeal)$/.test(l.ch);
+      h += '<span style="color:' + esc(lineColor(l)) + '">' + hhmm(l.t) + ' ' + (tagText(l) ? '[' + esc(tagText(l)) + '] ' : '')
+        + (noWho ? '' : esc(l.self ? 'You' : l.who) + ': ') + esc(l.text) + '</span>';
+    } else h += 'nothing yet';
+    if (lastEl.__wpHtml !== h) { lastEl.innerHTML = h; lastEl.__wpHtml = h; }
+  }
+  window.addEventListener('wp-mini-change', function(){ paintLast(); markSeen(); });   // the preload fires it when a window folds or unfolds
   newEl.addEventListener('click', toBottom);
 
   // Lines the current switches no longer allow are dropped, not just hidden: turning Officer off should
@@ -631,11 +746,13 @@
     var tip = isOut ? esc(label) + ' is in its own window: click, or right-click, to put it back'
       : _isBrk ? (solo ? esc(label) + ': right-click to move it to another window' : (on ? 'Hide ' : 'Show ') + esc(label) + ' in this window (right-click to move it to another window)')
       : (on ? 'Hide ' : 'Show ') + esc(label) + ' (right-click to break it out into its own window, or move it to one)';
-    return '<button type="button" class="chip' + (on ? ' on' : '') + (isOut ? ' out' : '') + (solo ? ' solo' : '') + '" data-g="' + esc(g.id) + '" aria-pressed="' + on + '" style="--c:' + esc(c) + '" title="' + tip + '"><i></i>' + esc(label) + (isOut ? ' <em>out</em>' : '') + '</button>';
+    var un = unreadOf(g.id), cnt = un ? ' <b class="uc" title="' + un + ' new since you last looked">' + (un > 99 ? '99+' : un) + '</b>' : '';
+    return '<button type="button" class="chip' + (on ? ' on' : '') + (isOut ? ' out' : '') + (solo ? ' solo' : '') + (_pulseGid[g.id] ? ' pulse' : '') + '" data-g="' + esc(g.id) + '" aria-pressed="' + on + '" style="--c:' + esc(c) + '" title="' + tip + '"><i></i>' + esc(label) + (isOut ? ' <em>out</em>' : '') + cnt + '</button>';
   }
   // "More ▾" / "More (3) ▾": the count is the chips inside that are ON, shown while it is closed so nothing is on out of sight.
-  function moreHtml(nOn){
+  function moreHtml(nOn, nUn){
     var cnt = !_moreOpen && nOn ? ' (' + nOn + ')' : '';
+    if (!_moreOpen && nUn) cnt += ' <b class="uc">' + (nUn > 99 ? '99+' : nUn) + '</b>';
     return '<button type="button" class="chip more' + (nOn ? ' on' : '') + '" data-more="1" aria-expanded="' + _moreOpen + '" style="--c:#8b949e" title="' + (_moreOpen ? 'Fold the other channels away' : 'Show the other channels') + (nOn ? ' (' + nOn + ' of them on)' : '') + '">More' + cnt + (_moreOpen ? ' ▴' : ' ▾') + '</button>';
   }
   function paintChips(){
@@ -650,7 +767,7 @@
         if (MAIN_CHIPS.indexOf(g.id) !== -1) main[g.id] = g; else { rest.push(g); if (chipIsOn(g)) nOn++; }
       }
       for (k = 0; k < MAIN_CHIPS.length; k++) if (main[MAIN_CHIPS[k]]) h += chipHtml(main[MAIN_CHIPS[k]]);
-      if (rest.length) h += moreHtml(nOn);
+      if (rest.length) { var nUn = 0; for (k = 0; k < rest.length; k++) nUn += unreadOf(rest[k].id); h += moreHtml(nOn, nUn); }
       if (_moreOpen) for (k = 0; k < rest.length; k++) h += chipHtml(rest[k]);
     }
     if (chipsEl.__wpHtml !== h) { chipsEl.innerHTML = h; chipsEl.__wpHtml = h; }
@@ -660,6 +777,7 @@
     if (!b) return;
     if (b.hasAttribute('data-more')) { setMore(!_moreOpen); return; }
     var id = b.getAttribute('data-g');
+    clearUnread(id);
     if (_isBrk) {
       // A breakout's chips hide and show a group in THIS window only; a window of one group has nothing to switch.
       if (_only.length < 2) return;
@@ -726,6 +844,18 @@
   var HIST_CHOICES = [0, 1, 2, 3, 6, 12, 24];
   function histKey(){ return 'wpChatHistH:' + winId(); }
   try { var _hv = Number(localStorage.getItem(histKey())); if (HIST_CHOICES.indexOf(_hv) > 0) _histHours = _hv; } catch (e) {}
+  // A window opened by "break out" is new: it has no pick of its own, so it used to start with history OFF and show only what
+  // arrived after it opened (the guild lead, 2026-10-23: "sometimes when popping out a window we don't get the full history
+  // from that session or timeframe"). It starts with the Chat window's pick instead. A pick this window made itself
+  // (even "History off") is stored under its own id and wins. Every Chat window shares this page's storage.
+  if (!_histHours && _isBrk) {
+    try {
+      if (localStorage.getItem(histKey()) === null) {
+        var _mv = Number(localStorage.getItem('wpChatHistH:main'));
+        if (HIST_CHOICES.indexOf(_mv) > 0) _histHours = _mv;
+      }
+    } catch (e) {}
+  }
   var histBtn = document.getElementById('histbtn');
   function paintHistBtn(){
     histBtn.textContent = _histHours ? '⏱ ' + _histHours + 'h' : '⏱';
@@ -733,12 +863,19 @@
   }
   function histQuery(){
     return 'hours=' + _histHours + '&tells=' + (_prefs.tells ? 1 : 0) + '&group=' + (_prefs.group ? 1 : 0) +
-      '&officer=' + (_prefs.officer ? 1 : 0) + '&custom=' + (_prefs.custom ? 1 : 0);
+      '&officer=' + (_prefs.officer ? 1 : 0) + '&custom=' + (_prefs.custom ? 1 : 0) + '&random=' + (_prefs.random ? 1 : 0) +
+      '&away=' + (_prefs.away ? 1 : 0) +   // with Away on, the guild/raid lines relayed while you were out of game join the history
+      // a breakout asks only for the groups it holds, so the agent's line cap counts those and not every channel's
+      (_isBrk && _only.length ? '&groups=' + encodeURIComponent(_only.join(',')) : '');
   }
-  async function loadHistory(){
+  // quiet = a re-read because the agent took in more relayed lines: the history on screen stays until the new answer is in
+  // (no "loading" flash, no empty gap) and a failed re-read keeps what is shown.
+  async function loadHistory(quiet){
     var mine = ++_histSeq;
     if (!_histHours) { _histLines = []; _histInfo = null; _histSig = ''; repaint(); return; }
-    _histInfo = { loading: true }; _histSig = histQuery(); repaint();
+    var keep = quiet === true && _histInfo && !_histInfo.loading && !_histInfo.failed;
+    _histSig = histQuery();
+    if (!keep) { _histInfo = { loading: true }; repaint(); }
     var s = null;
     try {
       var r = await fetch('http://127.0.0.1:' + PORT + '/api/chat/history?' + _histSig, { cache: 'no-store' });
@@ -749,7 +886,7 @@
       _histLines = s.lines.filter(function(l){ return l && typeof l.text === 'string'; });
       for (var i = 0; i < _histLines.length; i++) { _histLines[i].n = -(i + 1); learnChannel(_histLines[i]); }
       _histInfo = { truncated: !!s.truncated };
-    } else { _histLines = []; _histInfo = { failed: true }; }
+    } else if (!keep) { _histLines = []; _histInfo = { failed: true }; }
     repaint(); paintPick(); paintChans();
   }
   function setHist(h){
@@ -798,6 +935,8 @@
     _wins = wins; _out = flat;
     if (_isBrk && mine) _only = mine.groups.slice();
     paintChips(); repaint(); paintBrkTitle(); paintSettings();
+    // a group moved into this window has history of its own to read (the request names the groups the window holds)
+    if (_histHours && _connectedOnce && histQuery() !== _histSig) loadHistory();
   }
   // What the groups are called on a chip: Party for the group group, else the agent's label.
   function groupLabel(id){
@@ -863,6 +1002,7 @@
     } else if (canNew) {
       items.push({ label: 'Break out into its own window', run: function(){ moveGroup(id, 'new'); } });
     }
+    items.push({ label: (quietGroup(id) ? 'Count new messages for ' : 'Mute new-message counts for ') + groupLabel(id), run: function(){ toggleQuiet(id); } });
     return items;
   }
   // A breakout's title bar: right-click puts the groups back (the ✕ does the same). The window is named for what it holds.
@@ -891,6 +1031,8 @@
   // A fourth field of 1 puts the switch under "More settings" instead of on the drawer itself.
   var OPTINS = [
     ['away',    'Guild and raid chat from the guild while I\'m out of game', 'When EverQuest is not running, show the guild\'s /gu and /rs chat relayed from other members\' Mimics. It stops when the game starts and is never sent anywhere. Needs a linked Wolf Pack account.'],
+    ['unread',  'New-message counts on the chips', 'A number on a chip for lines that came in while the window was folded, hidden or scrolled up. This is the switch for every Chat window; the checkboxes below it are per window, and a chip\'s right-click mutes one group.'],
+    ['pulse',   'Pulse a chip on a new message', 'One short ring around the chip (the folded bar lights too), at most every few seconds per chip. Off for every Chat window; each window can override it below.'],
     ['group',   'Group chat',     'Your group\'s private chat'],
     ['officer', 'Officer chat',   'The officer channel'],
     ['custom',  'Custom channels','Other chat channels you have joined'],
@@ -898,8 +1040,8 @@
     ['spells',  'Spells',         'Your casts, spells landing on you and others, spell damage, resists, fizzles and fades. Right-click the Spells chip to give it a window of its own.', 1],
     ['skills',  'Skills',         'Skill-ups, what your skills did (taunt, forage, mend, feign death, hide...), tradeskill combines and disciplines. Right-click the Skills chip to give it a window of its own.', 1],
     ['loot',    'Loot',           'Your own "You have looted ..." lines. Right-click the Loot chip to give it a window of its own.', 1],
-    ['random',  'Random',         'Everyone\'s /random rolls heard in the zone: who rolled, and the range and number that turned up.', 1],
-    ['other',   'Other',          'Game and system messages no other chip claims (experience, faction, bandolier and the like). Never chat, tells or any channel you have switched off.', 1]
+    ['random',  'Random',         'Everyone\'s /random rolls heard in the zone, one line each: who rolled, the number and the range, with what the roll was for (a link to the item) when the raid called it. On unless you switch it off.', 1],
+    ['other',   'Other',          'Game and system messages, split into their own chips by the channel Zeal says they came on: Money, Emotes, Pets, Who, Deaths, Broadcast and Zeal (item speech, /mystats, Bandolier), with Other keeping what has no channel (experience, faction and the like). Without Zeal, Deaths, Broadcast, the /who list and Bandolier are still found from the log; the rest wait for Zeal. Never chat, tells or any channel you have switched off.', 1]
   ];
   // ── this window's text settings ──────────────────────────────────────────
   // Every Chat window (the main one, and each breakout) keeps its own: win[<id>] in the prefs, id being 'main' or
@@ -924,7 +1066,9 @@
     document.getElementById('fsz').textContent = String(c.fontSize);
     document.getElementById('lsp').textContent = c.lineGap === 'compact' ? 'spacing: compact' : 'spacing: normal';
     var h = '<label><input type="checkbox" data-win="times"' + (c.times ? ' checked' : '') + '>Timestamps</label>' +
-            '<label><input type="checkbox" data-win="tags"' + (c.tags ? ' checked' : '') + '>Channel tags</label>';
+            '<label><input type="checkbox" data-win="tags"' + (c.tags ? ' checked' : '') + '>Channel tags</label>' +
+            '<label title="This window only: overrides the shared switch"><input type="checkbox" data-win="unread"' + (winSwitch('unread') ? ' checked' : '') + '>New counts</label>' +
+            '<label title="This window only: overrides the shared switch"><input type="checkbox" data-win="pulse"' + (winSwitch('pulse') ? ' checked' : '') + '>Pulse</label>';
     var te = document.getElementById('textopts');
     if (te.__wpHtml !== h) { te.innerHTML = h; te.__wpHtml = h; }
     document.getElementById('wintxt').textContent = _isBrk ? 'These text settings are for this window only.' : 'These text settings are for this window only; each extra window has its own.';
@@ -1027,7 +1171,7 @@
     var oe = document.getElementById('optins'), me = document.getElementById('moreoptins');
     if (oe.__wpHtml !== h) { oe.innerHTML = h; oe.__wpHtml = h; }
     if (me.__wpHtml !== hm) { me.innerHTML = hm; me.__wpHtml = hm; }
-    applyWin(); paintChans(); paintOnly(); paintMeleeOpts(); paintShowOpts(); paintMoreSet();
+    applyWin(); paintChans(); paintOnly(); paintMeleeOpts(); paintShowOpts(); paintMoreSet(); paintLast();
     document.getElementById('tellhint').textContent = _prefs.tells
       ? 'Tells are showing: Settings has Tells on Local or Synced.'
       : 'Tells are off. Choose Local or Synced under Settings → Tells to show them here.';
@@ -1069,7 +1213,7 @@
   });
   document.getElementById('textopts').addEventListener('change', function(e){
     var k = e.target && e.target.getAttribute ? e.target.getAttribute('data-win') : null;
-    if (k !== 'times' && k !== 'tags') return;
+    if (k !== 'times' && k !== 'tags' && k !== 'unread' && k !== 'pulse') return;
     var patch = {}; patch[k] = !!e.target.checked;
     saveWin(patch);
   });
@@ -1175,14 +1319,16 @@
     var meleeWas = _prefs.melee, spellsWas = _prefs.spells, skillsWas = _prefs.skills, extraWas = [_prefs.loot, _prefs.random, _prefs.other, _prefs.away].join(), showWas = JSON.stringify([_prefs.meleeShow, _prefs.spellShow, _prefs.skillShow]);
     _prefs = {
       fontSize: p.fontSize || 12, group: !!p.group, officer: !!p.officer, custom: !!p.custom,
-      tells: !!p.tells, melee: !!p.melee, spells: !!p.spells, skills: !!p.skills, loot: !!p.loot, random: !!p.random, other: !!p.other, away: p.away !== false,
+      tells: !!p.tells, melee: !!p.melee, spells: !!p.spells, skills: !!p.skills, loot: !!p.loot, random: p.random !== false, other: !!p.other, away: p.away !== false,
       meleeShow: { mine: !p.meleeShow || p.meleeShow.mine !== false, on_me: !p.meleeShow || p.meleeShow.on_me !== false, others: !p.meleeShow || p.meleeShow.others !== false, misses: !p.meleeShow || p.meleeShow.misses !== false },
       spellShow: { mine: !p.spellShow || p.spellShow.mine !== false, on_me: !p.spellShow || p.spellShow.on_me !== false, others: !p.spellShow || p.spellShow.others !== false },
       skillShow: { mine: !p.skillShow || p.skillShow.mine !== false, others: !p.skillShow || p.skillShow.others !== false },
       off: Array.isArray(p.off) ? p.off.slice() : [],
       offChannels: Array.isArray(p.offChannels) ? p.offChannels.slice() : [],
       only: typeof p.only === 'string' ? p.only : '',
-      win: (p.win && typeof p.win === 'object') ? p.win : {}
+      win: (p.win && typeof p.win === 'object') ? p.win : {},
+      unread: p.unread !== false, pulse: p.pulse !== false,
+      quiet: Array.isArray(p.quiet) ? p.quiet.slice() : []
     };
     paintSettings();
     if (tellsWas !== _prefs.tells || meleeWas !== _prefs.melee || spellsWas !== _prefs.spells || skillsWas !== _prefs.skills || extraWas !== [_prefs.loot, _prefs.random, _prefs.other, _prefs.away].join() || showWas !== JSON.stringify([_prefs.meleeShow, _prefs.spellShow, _prefs.skillShow])) { purgeGated(); paintChips(); repaint(); }
@@ -1261,11 +1407,16 @@
       // The agent emptied its chat cache and rings (the session was revoked): drop the history read back from the logs too.
       if (s.wiped && s.wiped !== _wipedAt) { _wipedAt = s.wiped; _histLines = []; _histInfo = null; _histSig = ''; repaint(); }
       // First good answer from the agent: the port and the groups are known, so a remembered history window can be read now.
-      if (!_connectedOnce) { _connectedOnce = true; if (_histHours) loadHistory(); }
+      // The agent keeps the relayed lines that were old on arrival (the bot's last hour, after a camp-out or a restart) for the
+      // history, not the live feed: `backlog` moves when they change, so the history is read again to pick them up.
+      var bk = Number(s.backlog) || 0;
+      if (!_connectedOnce) { _connectedOnce = true; _backlogGen = bk; if (_histHours) loadHistory(); }
+      else if (bk !== _backlogGen) { _backlogGen = bk; if (_histHours && _prefs.away) loadHistory(true); }
       // Only lines newer than the last one taken: a replayed body (the agent serves its last good one if a
       // poll fails to build) must not put a purged line back.
       var fresh = (s.lines || []).filter(function(l){ return l && l.n > _lastN; });
       if (fresh.length) { _lastN = fresh[fresh.length - 1].n; addLines(fresh); } else paintEmpty();
+      paintLast(); markSeen();   // (the poll also notices a window that has just been shown again)
     } catch (e) {
       var c2 = document.getElementById('conn'); c2.className = 'conn bad'; c2.textContent = '○';
       paintAway(null);

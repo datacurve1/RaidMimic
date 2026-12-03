@@ -7,7 +7,10 @@
 // Run: npx vitest run test/spell-sources.test.js
 
 import { describe, it, expect } from 'vitest';
-import { groupSources, shoppingList, vendorSpots, spotCommand } from '../web/lib/spellSources.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { groupSources, shoppingList, vendorSpots, spotCommand, redactHolders, holderText } from '../web/lib/spellSources.ts';
+import { stripJs } from './_source-slice.js';
 
 const row = (item_id, kind, npc_id, npc_name, zone_short, zone_long) =>
   ({ item_id, kind, npc_id, npc_name, zone_short, zone_long });
@@ -101,5 +104,52 @@ describe('vendor spots', () => {
     const sources = groupSources([row(1, 'merchant', 10, 'Seer_Vendor', 'twilight', 'The Twilight Sea')]);
     const { zones } = shoppingList([{ spell_name: 'S', scroll_item_id: 1, scribe_level: 1, pop: false, held_by: [] }], sources);
     expect(zones[0].spells[0].vendors).toEqual([{ npcId: 10, name: 'Seer Vendor' }]);
+  });
+});
+
+// Scroll holders by name are for officers (the guild lead, 2026-12-02): they name alts and bank mules. Anyone else
+// sees their own characters by name and the rest as a count. The invented names below are nobody.
+describe('scroll holders: names for officers, a count for everyone else', () => {
+  const missing = { spell_name: 'S', scroll_item_id: 1, scribe_level: 1, pop: false, held_by: ['Aldenmar', 'Brackwyn', 'Corvale'] };
+
+  it('keeps only the viewer\'s own characters by name (any case) and counts the rest', () => {
+    const r = redactHolders(missing, new Set(['brackwyn']));
+    expect(r.held_by).toEqual(['Brackwyn']);
+    expect(r.held_others).toBe(2);
+    expect(missing.held_by).toHaveLength(3);   // the input row is not mutated
+  });
+
+  it('a viewer with none of the holders sees no names at all', () => {
+    const r = redactHolders(missing, new Set());
+    expect(r.held_by).toEqual([]);
+    expect(r.held_others).toBe(3);
+  });
+
+  it('holderText: names, names +N, or a bare count', () => {
+    expect(holderText(['Aldenmar', 'Corvale'], 0)).toBe('Aldenmar, Corvale');
+    expect(holderText(['Aldenmar'], 2)).toBe('Aldenmar +2');
+    expect(holderText([], 1)).toBe('1 guildmate');
+    expect(holderText([], 3)).toBe('3 guildmates');
+  });
+
+  it('the shopping list carries the hidden count, never the hidden names', () => {
+    const sources = groupSources([row(1, 'merchant', 10, 'Seer_Vendor', 'twilight', 'The Twilight Sea')]);
+    const { zones } = shoppingList([redactHolders(missing, new Set())], sources);
+    expect(zones[0].spells[0].heldBy).toEqual([]);
+    expect(zones[0].spells[0].heldOthers).toBe(3);
+  });
+
+  it('the spells page redacts for non-officers on the server, before the client component', () => {
+    const page = stripJs(fs.readFileSync(path.join(__dirname, '..', 'web', 'app', 'character', '[name]', 'spells', 'page.tsx'), 'utf8'));
+    const redact = page.indexOf('missing.map(m => redactHolders(m, visible))');
+    expect(redact).toBeGreaterThan(0);
+    expect(page).toMatch(/if \(!officer && missing\.some\(m => m\.held_by\.length > 0\)\)/);
+    expect(redact).toBeLessThan(page.indexOf('<MissingSpellsView'));
+  });
+
+  it('a holder shows by name to a non-officer only when its owner shares that character\'s inventory', () => {
+    const page = stripJs(fs.readFileSync(path.join(__dirname, '..', 'web', 'app', 'character', '[name]', 'spells', 'page.tsx'), 'utf8'));
+    expect(page).toMatch(/from\('characters'\)\.select\('name'\)\.eq\('guild_id', GUILD_TAG\)\.in\('name', names\)\.eq\('show_inventory_publicly', true\)/);
+    expect(page).toContain('const visible = new Set([...mine, ...((shared ?? []) as { name: string }[])].map(c => c.name.toLowerCase()));');
   });
 });

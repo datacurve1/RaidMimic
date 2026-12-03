@@ -23,15 +23,22 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { isOfficer } from '@/lib/officer';
 import { classBit, normalizeClass } from '@/lib/class-titles';
-import { groupSources, vendorSpots, type ItemSources, type VendorSpots } from '@/lib/spellSources';
+import { groupSources, redactHolders, vendorSpots, type ItemSources, type VendorSpots } from '@/lib/spellSources';
+import { ownedCharacters } from '@/lib/ownedCharacters';
 import { fetchScrollSources } from '@/lib/capSafeReads';
 import MissingSpellsView from './MissingSpellsView';
+import ClassSetter from './ClassSetter';
+import { topSighting } from '@/lib/characterClass';
 import { poolTierByName, type PoolRow } from '@/lib/popSpells';
 import { GUILD_TAG } from '@/lib/guild';
+import UploadFreshness from '@/components/UploadFreshness';
+import { loadUploadStampRow, uploadStampsFor } from '@/lib/uploadFreshnessServer';
 
 import type { Metadata } from 'next';
+import MoreInfo from '@/components/MoreInfo';
 import { characterMeta } from '@/lib/pageMeta';
 
 export async function generateMetadata({ params }: { params: Promise<{ name: string }> }): Promise<Metadata> {
@@ -48,6 +55,7 @@ type MissingSpell = {
   spell_id: number | null;
   scribe_level: number | null;
   held_by: string[];
+  held_others?: number;
   buyable: boolean;
   // PoP = only obtainable from Planes of Power sources (sold only in PoK or
   // dropped in a PoP zone) or scribe level 61+. Called out separately because
@@ -62,16 +70,17 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
 
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect(`/auth/signin?next=/character/${encodeURIComponent(name)}/spells`);
+  await requireMember(user.id);
 
   const sb = supabaseAdmin();
   const { data: charRows } = await sb
     .from('characters')
-    .select('name, class, discord_id, show_inventory_publicly')
+    .select('name, class, race, discord_id, show_inventory_publicly')
     .eq('guild_id', GUILD_TAG)
     .ilike('name', decoded)
     .limit(1);
   const char = (charRows && charRows[0]) as
-    | { name: string; class: string | null; discord_id: string | null; show_inventory_publicly: boolean }
+    | { name: string; class: string | null; race: string | null; discord_id: string | null; show_inventory_publicly: boolean }
     | undefined;
   if (!char) notFound();
 
@@ -101,6 +110,19 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
   const bit = classBit(char.class);
   const baseClass = normalizeClass(char.class);
 
+  // Officers only: what /who has seen this character as (non-anonymous sightings), to pre-select the class.
+  let sighting: { cls: string; count: number } | null = null;
+  if (officer) {
+    const { data: seen } = await sb.from('who_observations')
+      .select('class')
+      .eq('guild_id', GUILD_TAG)
+      .ilike('character', char.name)
+      .eq('anonymous', false)
+      .not('class', 'is', null)
+      .limit(1000);
+    sighting = topSighting(((seen ?? []) as { class: string | null }[]).map(r => r.class));
+  }
+
   // Quest-script parchment pools for this class (pop_parchment_pools view) —
   // drives the "PoP · <parchment>" badges from what the trainer actually
   // awards, not from spell levels (Lacunanight, 2026-08-25).
@@ -125,8 +147,28 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
     if (error) rpcError = error.message;
     else missing = (data ?? []) as MissingSpell[];
   }
+  // Holders by name: officers see all. Anyone else sees their own characters, plus any whose owner shares that
+  // character's inventory (the /me "show inventory publicly" switch the inventory page honours); the rest are a count
+  // (redactHolders). Done here because MissingSpellsView is a client component: its props reach the browser.
+  if (!officer && missing.some(m => m.held_by.length > 0)) {
+    const names = [...new Set(missing.flatMap(m => m.held_by))];
+    const [mine, { data: shared }] = await Promise.all([
+      ownedCharacters(user.id),
+      sb.from('characters').select('name').eq('guild_id', GUILD_TAG).in('name', names).eq('show_inventory_publicly', true),
+    ]);
+    const visible = new Set([...mine, ...((shared ?? []) as { name: string }[])].map(c => c.name.toLowerCase()));
+    missing = missing.map(m => redactHolders(m, visible));
+  }
 
   const hasBook = (scribedCount ?? 0) > 0;
+
+  // When each upload last arrived (past the visibility gate above, so inventory and spells are both the viewer's to see).
+  const stampRow = await loadUploadStampRow(decoded);
+  const [gearStamps, invStamps, spellStamps] = await Promise.all([
+    uploadStampsFor('gear', decoded, stampRow),
+    uploadStampsFor('inventory', decoded, stampRow),
+    uploadStampsFor('spells', decoded, stampRow),
+  ]);
 
   // Where-from sources for every missing scroll, one RPC. Failure here only
   // costs the dropdown detail — the list itself must still render.
@@ -162,7 +204,7 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
     }
   }
 
-  const heldCount = missing.filter(m => m.held_by.length > 0).length;
+  const heldCount = missing.filter(m => m.held_by.length + (m.held_others ?? 0) > 0).length;
   const buyableCount = missing.filter(m => m.buyable).length;
   const otherCount = missing.length - buyableCount;
   const popCount = missing.filter(m => m.pop).length;
@@ -179,10 +221,12 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
           📖 {decoded} — Missing spells
           <span className="text-[10px] tracking-widest font-bold px-2 py-0.5 rounded bg-orange/20 border border-orange/60 text-orange uppercase">Beta</span>
         </h2>
-        <p className="text-sm text-dim leading-6">
+        <div className="text-sm text-dim leading-6">
           Every {baseClass ?? 'class'} spell {decoded} hasn&apos;t scribed yet —
           both vendor-buyable ones and the quest/drop/planar spells you have to
-          go get. <span className="text-orange">🛒</span> = sold by a vendor;{' '}
+          go get.
+          <MoreInfo>
+          <span className="text-orange">🛒</span> = sold by a vendor;{' '}
           <span className="text-purple">⚔</span> = not sold, acquire it in the world.
           <b> Click any spell</b> to see exactly who sells or drops it and where —
           or flip to <b>🛒 Shopping list</b> to plan zone by zone.{' '}
@@ -192,9 +236,16 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
           = Planes of Power (level 61+, or only sold in PoK / dropped in a PoP
           zone). Levels come from guild spellbooks, so a few may be blank until
           someone uploads.
-        </p>
+          </MoreInfo>
+        </div>
+        <UploadFreshness gear={gearStamps} inventory={invStamps} spells={spellStamps} />
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-dim">
-          <span>Class: <span className="text-text">{baseClass ?? '—'}</span></span>
+          <span>Class: <span className="text-text">{baseClass ?? '—'}</span>
+            {officer && bit > 0 && (
+              <> <ClassSetter character={char.name} currentClass={baseClass} currentRace={char.race}
+                unknown={false} suggestion={sighting} /></>
+            )}
+          </span>
           <span>Scribed: <span className="text-text">{scribedCount ?? 0}</span></span>
           <span>Missing: <span className="text-text">{missing.length}</span></span>
           <span>🛒 Buyable: <span className="text-orange">{buyableCount}</span></span>
@@ -215,6 +266,13 @@ export default async function CharacterSpellsPage({ params }: { params: Promise<
             ⚠ {decoded} has no recognized caster class on record
             ({char.class ?? 'unknown'}), so there&apos;s no spell list to diff.
           </p>
+        )}
+        {bit === 0 && officer && (
+          <div className="mt-3 text-xs text-text">
+            <span className="text-orange mr-2">Officer: set the class</span>
+            <ClassSetter character={char.name} currentClass={baseClass} currentRace={char.race}
+              unknown suggestion={sighting} />
+          </div>
         )}
         {rpcError && <p className="text-xs text-red mt-3">⚠ {rpcError}</p>}
       </section>

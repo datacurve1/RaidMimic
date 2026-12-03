@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Mimic Models</title>
+<link rel="stylesheet" href="theme.css">
+<!--
+  Models: every playable race and gender in the game's old and new looks, so a raider can see both and say which they
+  play with (people have a preference, and the recreations should draw what each person sees).
+
+  The models are built on this PC from the player's own EverQuest folder (modelLibrary.js) and drawn here with three.js
+  (vendor/three, 0.169.0, the version the website's 3D replay uses). Nothing is uploaded and no game art is in the repo.
+
+  Old models play their own animations. The new models come out of the archives with none, so their arms are posed
+  down here instead of standing in a T.
+-->
+<style>
+  html,body{height:100%}
+  body{margin:0;background:var(--wp-bg);color:var(--wp-text);font-family:var(--wp-font-ui, system-ui, sans-serif);font-size:13px;display:flex;overflow:hidden}
+  #side{width:236px;flex:none;padding:14px 14px 10px;border-right:1px solid var(--wp-border);display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+  h1{color:var(--wp-gold);font-size:15px;font-weight:normal;margin:0;display:flex;align-items:center;gap:9px}
+  .lbl{color:var(--wp-dim);font-size:11px;margin-bottom:5px}
+  .seg{display:flex;border:1px solid var(--wp-border);border-radius:6px;overflow:hidden}
+  .seg button{flex:1;background:transparent;border:0;color:var(--wp-text);padding:5px 0;font:inherit;cursor:pointer}
+  .seg button+button{border-left:1px solid var(--wp-border)}
+  .seg button[aria-pressed="true"]{background:var(--wp-accent);color:var(--wp-bg)}
+  #races{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+  #races button{background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 4px;border-radius:5px;font:inherit;cursor:pointer;text-align:left}
+  #races button[aria-pressed="true"]{border-color:var(--wp-accent);color:var(--wp-accent)}
+  #races button:disabled{opacity:.4;cursor:default}
+  .wide{width:100%;margin-top:6px;background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 4px;border-radius:5px;font:inherit;cursor:pointer}
+  .wide:disabled{opacity:.5;cursor:default}
+  select{width:100%;background:var(--wp-panel);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:5px;padding:4px;font:inherit}
+  #status{color:var(--wp-dim);font-size:11px;line-height:1.5;min-height:2.6em}
+  #status.err{color:var(--wp-red)}
+  .foot{color:var(--wp-dim);font-size:11px;line-height:1.5;margin-top:auto}
+  .foot button{background:transparent;border:0;color:var(--wp-dim);padding:0;font:inherit;text-decoration:underline;cursor:pointer}
+  #stage{flex:1;position:relative;min-width:0}
+  #stage canvas{display:block;width:100%;height:100%}
+  #caption{position:absolute;left:14px;bottom:10px;color:var(--wp-dim);font-size:11px;pointer-events:none}
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+</head>
+<body>
+  <div id="side">
+    <h1><img src="assets/icon-256.png" alt="" style="width:26px;height:26px;border-radius:6px"><span>Models</span></h1>
+    <div>
+      <div class="lbl">Look</div>
+      <div class="seg" id="setSeg">
+        <button type="button" data-set="old" aria-pressed="true">Old</button>
+        <button type="button" data-set="new" aria-pressed="false">New</button>
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Gender</div>
+      <div class="seg" id="genderSeg">
+        <button type="button" data-gender="male" aria-pressed="true">Male</button>
+        <button type="button" data-gender="female" aria-pressed="false">Female</button>
+      </div>
+    </div>
+    <div>
+      <div class="lbl">Race</div>
+      <div id="races"></div>
+    </div>
+    <div id="animRow">
+      <div class="lbl">Animation</div>
+      <select id="anim"></select>
+    </div>
+    <div>
+      <div class="lbl">My replay shows raiders as</div>
+      <div class="seg" id="replaySeg">
+        <button type="button" data-replay="old" aria-pressed="true">Old</button>
+        <button type="button" data-replay="new" aria-pressed="false">New</button>
+      </div>
+      <button type="button" id="buildAll" class="wide">Build all 28 for My replay</button>
+    </div>
+    <div id="status">loading…</div>
+    <div class="foot">
+      Built on this PC from your EverQuest folder. Nothing is uploaded.<br>
+      Drag to turn, scroll to zoom. <button type="button" id="rebuild">Rebuild models</button>
+    </div>
+  </div>
+  <div id="stage"><div id="caption"></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
+
+const api = window.mimic || {};
+const $ = (id) => document.getElementById(id);
+const state = { set: 'old', gender: 'male', race: 1, races: [] };
+const ANIM_NAMES = { p01: 'Standing', l01: 'Walking', l02: 'Running' };
+
+// ---------- scene ----------
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio || 1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x161b22);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 1000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 2.2));
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3, 5, 4); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffffff, 0.8); rim.position.set(-3, 2, -4); scene.add(rim);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x0e1116 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+let current = null, mixer = null, clips = [];
+const clock = new THREE.Clock();
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  if (mixer) mixer.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+// The new (Luclin) models arrive in a T-pose with no animations: swing each upper arm down to just off the body.
+function poseArmsDown(root) {
+  root.updateMatrixWorld(true);
+  for (const side of ['l', 'r']) {
+    const up = root.getObjectByName('bibicep' + side), lo = root.getObjectByName('foforearm' + side);
+    if (!up || !lo || !up.parent) continue;
+    const h = up.getWorldPosition(new THREE.Vector3()), t = lo.getWorldPosition(new THREE.Vector3());
+    const dir = t.sub(h).normalize();
+    const horiz = new THREE.Vector3(dir.x, 0, dir.z).normalize();
+    const a = THREE.MathUtils.degToRad(20);
+    const target = new THREE.Vector3(0, -1, 0).multiplyScalar(Math.cos(a)).add(horiz.multiplyScalar(Math.sin(a))).normalize();
+    const rot = new THREE.Quaternion().setFromUnitVectors(dir, target);
+    const worldQ = up.getWorldQuaternion(new THREE.Quaternion());
+    const parentQ = up.parent.getWorldQuaternion(new THREE.Quaternion());
+    up.quaternion.copy(parentQ.invert().multiply(rot.multiply(worldQ)));
+    root.updateMatrixWorld(true);
+  }
+}
+
+// A few new models (the human male) carry hand triangles weighted to the wrong bones, which stretch into strips from
+// the hands to the hips once posed. Drop any triangle with an edge longer than a fifth of the model's height.
+function dropStretched(root) {
+  root.updateMatrixWorld(true);
+  const height = new THREE.Box3().setFromObject(root, true).getSize(new THREE.Vector3()).y || 1;
+  const limit = height * 0.2;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.geometry) return;
+    const g = o.geometry;
+    const count = g.index ? g.index.count : g.attributes.position.count;
+    const at = (i) => (g.index ? g.index.getX(i) : i);
+    // Rebuild the index group by group, so each material keeps its own range.
+    const groups = g.groups.length ? g.groups.slice() : [{ start: 0, count, materialIndex: 0 }];
+    const out = [], ranges = [];
+    for (const grp of groups) {
+      const start = out.length;
+      for (let i = grp.start; i + 2 < grp.start + grp.count; i += 3) {
+        const ia = at(i), ib = at(i + 1), ic = at(i + 2);
+        o.getVertexPosition(ia, a).applyMatrix4(o.matrixWorld);
+        o.getVertexPosition(ib, b).applyMatrix4(o.matrixWorld);
+        o.getVertexPosition(ic, c).applyMatrix4(o.matrixWorld);
+        if (a.distanceTo(b) > limit || b.distanceTo(c) > limit || a.distanceTo(c) > limit) continue;
+        out.push(ia, ib, ic);
+      }
+      ranges.push({ start, count: out.length - start, materialIndex: grp.materialIndex });
+    }
+    if (out.length === count) return;
+    g.setIndex(out);
+    g.clearGroups();
+    if (g.groups !== undefined && Array.isArray(o.material)) for (const r of ranges) g.addGroup(r.start, r.count, r.materialIndex);
+  });
+}
+
+function frame(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root, true);
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  root.position.x -= center.x; root.position.z -= center.z; root.position.y -= box.min.y;
+  const h = size.y || 1;
+  floor.scale.setScalar(Math.max(size.x, size.z, h * 0.35));
+  const dist = (h * 0.62) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const ang = THREE.MathUtils.degToRad(35);
+  camera.position.set(Math.sin(ang) * dist, h * 0.62, Math.cos(ang) * dist);
+  controls.target.set(0, h * 0.5, 0);
+  camera.near = dist / 100; camera.far = dist * 100; camera.updateProjectionMatrix();
+  controls.update();
+}
+
+function setStatus(text, err) { const s = $('status'); s.textContent = text || ''; s.className = err ? 'err' : ''; }
+
+function fillAnimations() {
+  const sel = $('anim');
+  sel.innerHTML = '';
+  $('animRow').style.display = clips.length ? '' : 'none';
+  const sorted = clips.slice().sort((a, b) => (ANIM_NAMES[b.name] ? 1 : 0) - (ANIM_NAMES[a.name] ? 1 : 0) || a.name.localeCompare(b.name));
+  for (const c of sorted) {
+    const o = document.createElement('option');
+    o.value = c.name; o.textContent = ANIM_NAMES[c.name] ? ANIM_NAMES[c.name] + ' (' + c.name + ')' : c.name;
+    sel.appendChild(o);
+  }
+  if (clips.some((c) => c.name === 'p01')) sel.value = 'p01';
+}
+
+function play(name) {
+  if (!mixer) return;
+  mixer.stopAllAction();
+  const clip = clips.find((c) => c.name === name);
+  if (clip) mixer.clipAction(clip).reset().play();
+}
+
+let seq = 0;
+async function show() {
+  const my = ++seq;
+  const race = state.races.find((r) => r.id === state.race);
+  const label = (race ? race.name : '') + ', ' + state.gender + ', ' + state.set + ' look';
+  setStatus('Loading ' + label + '…');
+  const res = api.modelsLoad ? await api.modelsLoad({ race: state.race, gender: state.gender, set: state.set }) : { ok: false, error: 'Open this from Mimic.' };
+  if (my !== seq) return;
+  if (!res || !res.ok) { setStatus((res && res.error) || 'Could not load that model.', true); return; }
+  const buf = res.glb.buffer.slice(res.glb.byteOffset, res.glb.byteOffset + res.glb.byteLength);
+  new GLTFLoader().parse(buf, '', (gltf) => {
+    if (my !== seq) return;
+    if (current) { scene.remove(current); current.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    const holder = new THREE.Group();
+    holder.add(gltf.scene);
+    // New models face +X in the export, old ones +Z; turn both to face the camera side.
+    if (res.set === 'new') gltf.scene.rotation.y = -Math.PI / 2;
+    gltf.scene.traverse((o) => {
+      if (o.isMesh) {
+        const m = o.material;
+        if (m) { m.metalness = 0; m.roughness = 1; if (m.transparent) { m.alphaTest = 0.5; m.transparent = false; } }
+        o.frustumCulled = false;
+      }
+    });
+    current = holder; scene.add(holder);
+    clips = gltf.animations || [];
+    mixer = clips.length ? new THREE.AnimationMixer(gltf.scene) : null;
+    fillAnimations();
+    if (clips.length) { play($('anim').value); mixer.update(0); } else { poseArmsDown(gltf.scene); dropStretched(gltf.scene); }
+    frame(holder);
+    $('caption').textContent = label;
+    setStatus(clips.length ? clips.length + ' animations' : 'No animations in this model (arms posed).');
+  }, (e) => setStatus('Could not read that model: ' + (e && e.message), true));
+}
+
+function pressed(segId, attr, value) {
+  for (const b of $(segId).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset[attr] === value));
+}
+function renderRaces() {
+  const box = $('races'); box.innerHTML = '';
+  for (const r of state.races) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = r.name;
+    const gi = state.gender === 'female' ? 1 : 0;
+    b.disabled = !(r[state.set] && r[state.set][gi]);
+    b.setAttribute('aria-pressed', String(r.id === state.race));
+    b.addEventListener('click', () => { state.race = r.id; renderRaces(); show(); });
+    box.appendChild(b);
+  }
+}
+
+$('setSeg').addEventListener('click', (e) => { const v = e.target.dataset && e.target.dataset.set; if (!v) return; state.set = v; pressed('setSeg', 'set', v); renderRaces(); show(); });
+$('genderSeg').addEventListener('click', (e) => { const v = e.target.dataset && e.target.dataset.gender; if (!v) return; state.gender = v; pressed('genderSeg', 'gender', v); renderRaces(); show(); });
+$('anim').addEventListener('change', (e) => play(e.target.value));
+$('rebuild').addEventListener('click', async () => { if (api.modelsClearCache) await api.modelsClearCache(); show(); });
+if (api.onModelsProgress) api.onModelsProgress((text) => setStatus(text));
+
+// My replay (On this PC) draws each raider as their race and gender in the look picked here. The agent reads the pick
+// from the models folder; "Build all" converts every race and gender in that look, so nobody is left a dot.
+let replaySet = 'old';
+$('replaySeg').addEventListener('click', async (e) => {
+  const v = e.target.dataset && e.target.dataset.replay;
+  if (!v || !api.modelsPrefsSet) return;
+  const p = await api.modelsPrefsSet({ replay: v });
+  replaySet = (p && p.replay) || v;
+  pressed('replaySeg', 'replay', replaySet);
+  setStatus('My replay now shows the ' + replaySet + ' look. Reload the replay to see it.');
+});
+$('buildAll').addEventListener('click', async () => {
+  if (!api.modelsBuildAll) return;
+  const btn = $('buildAll');
+  btn.disabled = true;
+  try {
+    const r = await api.modelsBuildAll(replaySet);
+    setStatus(r && r.ok ? 'All ' + r.built + ' ' + replaySet + ' models are built. My replay can draw everyone.'
+      : 'Built ' + ((r && r.built) || 0) + '. Not built: ' + ((r && r.failed) || []).join('; '), !(r && r.ok));
+  } finally { btn.disabled = false; }
+});
+
+(async () => {
+  try {
+    const p = api.modelsPrefsGet ? await api.modelsPrefsGet() : null;
+    replaySet = (p && p.replay) || 'old';
+    pressed('replaySeg', 'replay', replaySet);
+  } catch { /* the pick stays Old; the window still works */ }
+  const st = api.modelsStatus ? await api.modelsStatus() : null;
+  if (!st) { setStatus('Open this window from Mimic.', true); return; }
+  if (!st.supported) { setStatus('Models work on Windows only for now.', true); return; }
+  if (!st.eqDir) { setStatus('No EverQuest folder with model files was found. Set your EverQuest folder in Settings.', true); return; }
+  state.races = st.races;
+  renderRaces();
+  show();
+})();
+</script>
+</body></html>

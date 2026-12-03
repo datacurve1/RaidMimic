@@ -166,7 +166,7 @@ describe('a Ring arc piece draws its arc as the ring does', () => {
   });
   it('a Ring arc is a way to draw any piece (kinds: gauge, countdown, value, list), with a default arc when it has none', () => {
     for (const k of ['gauge', 'countdown', 'value', 'list']) expect(W.MODES[k].map(m => m[0]), k).toContain('seg');
-    for (const d of W.PARTS) {
+    for (const d of W.PARTS.filter(p => p.kind !== 'weave')) {   // the Weaving timer is a canvas of its own, not a value on an arc
       const s = typeof d.sample === 'function' ? d.sample(1_000_000) : d.sample;
       const html = W.render(d, 'seg', s, 1_000_000, { uid: 'x' + d.id });
       expect(html, d.id).toMatch(/^<div class="pt pt-seg"><svg viewBox="[-\d. ]+"/);
@@ -326,10 +326,10 @@ describe('the canvas paints and edits a Ring arc', () => {
     ];
     const els = Object.fromEntries(panels.map(p => [p.id, { root: { classList: { toggle() {} } }, body: {} }]));
     const run = new Function('WpParts', 'panels', 'els',
-      'var window = { WpParts: WpParts }; var _layout = { panels: panels }; var _els = els; var _edit = true;\n'
+      'var window = { WpParts: WpParts }; var _layout = { panels: panels }; var _els = els; var _edit = true; var _one = null; function isEd(id) { return _edit || (_one != null && _one === id); }\n'
       + 'function partDef(p) { return WpParts.byId[p.part] || null; } function viewFor() { return null; }\n'
       + 'function sampleFor(d, now) { return typeof d.sample === "function" ? d.sample(now) : d.sample; }\n'
-      + 'function setBody(e, html) { e.html = html; }\n'
+      + 'function setBody(e, html) { e.html = html; } function isMin() { return false; } function minMode(a, m) { return m; }\n'
       + slice('  function paintParts(onlySrc) {') + '\npaintParts();');
     run(W, panels, els);
     expect(els.q1.html).toContain('viewBox="' + W.segBox(arcOf('me.hp')).join(' ') + '"');

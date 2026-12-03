@@ -1,21 +1,36 @@
 // Admin landing — officer-only. Auth + officer gating handled by parent layout.
 import Link from 'next/link';
+import { FoldText } from '@/components/MoreInfo';
+import AdminCards from './AdminCards';
+import DepartedMemberNotice from '@/components/DepartedMemberNotice';
+import { shellOn } from './shellOn';
 
 export const metadata = {
   title: 'Officer tools · Admin',
   description: 'The officer tools: attendance, sign-ups, triggers, feedback, members and more.',
 };
 
+// The pop-up for members who left the Discord and still have access (2026-11-01); the layout has already gated officers.
 export default function AdminPage() {
+  return (
+    <>
+      <DepartedMemberNotice />
+      <AdminTools />
+    </>
+  );
+}
+
+function AdminTools() {
+  // The sidebar preview (?v=b, DECISIONS §493): the same pages as grouped cards. No cookie → the grid below, as it was.
+  if (shellOn()) return <AdminCards />;
   return (
     <div className="space-y-6">
       <section className="bg-panel border border-border rounded-lg p-6">
         <h2 className="text-xl text-gold mb-3">🛡️ Officer Tools</h2>
-        <p className="text-sm text-dim">
-          You're seeing this because you have the Officer or Pack Leader role on
-          Discord. Tools here are for raid lead / loot council / parse review
-          work that shouldn't be exposed to the general guild membership.
-        </p>
+        <FoldText
+          className="text-sm text-dim"
+          text="You're seeing this because you have the Officer or Pack Leader role on Discord. Tools here are for raid lead / loot council / parse review work that shouldn't be exposed to the general guild membership."
+        />
       </section>
 
       <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -110,6 +125,11 @@ export default function AdminPage() {
           href="/admin/loot"
         />
         <Card
+          title="⭐ Soft Reserve"
+          body="[beta] Per raid: which bosses members can reserve drops from, how many picks each, who sees the names, and when picks lock."
+          href="/admin/soft-reserve"
+        />
+        <Card
           title="📜 Audit log"
           body="Searchable mirror of the audit trail thread — filter by actor, action, boss name, date range. Bot v2.5.35+ mirrors every kill/unkill/updatetimer."
           href="/admin/audit"
@@ -170,6 +190,11 @@ export default function AdminPage() {
           href="/admin/pronunciations"
         />
         <Card
+          title="🎨 Guild theme"
+          body="[beta] The guild's colours, font, logo and Discord card colour, with a live preview. Green, red, gold and orange stay fixed because they carry meaning."
+          href="/admin/theme"
+        />
+        <Card
           title="🗣️ Voice reports"
           body="[beta] Lines Mimic said wrong, reported by raiders with an optional better spelling. Hear them again, then mark them fixed or dismiss them."
           href="/admin/voice-reports"
@@ -201,9 +226,13 @@ export default function AdminPage() {
 
 function Card({ title, body, href }: { title: string; body: string; href: string }) {
   return (
-    <Link href={href} className="block bg-panel border border-border rounded-lg p-4 hover:border-blue transition-colors no-underline">
-      <h3 className="text-base text-orange mb-1">{title}</h3>
-      <p className="text-xs text-dim leading-5">{body}</p>
-    </Link>
+    // The title link is stretched over the whole card (the ::after); the fold sits above it (z-10) so
+    // opening it does not follow the link.
+    <div className="relative bg-panel border border-border rounded-lg p-4 hover:border-blue transition-colors">
+      <h3 className="text-base text-orange mb-1">
+        <Link href={href} className="text-orange no-underline after:absolute after:inset-0">{title}</Link>
+      </h3>
+      <FoldText text={body} className="text-xs text-dim leading-5" moreClassName="relative z-10 mt-1" />
+    </div>
   );
 }

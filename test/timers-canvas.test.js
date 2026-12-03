@@ -97,7 +97,7 @@ describe('layout: always one callouts panel and one catch-all', () => {
     const s = r.sanitize({ panels: [{ id: 'x', kind: 'timers', groups: ['charm', 'nonsense'], x: 7, y: -3, w: 5, h: 99999, scale: 9 }] });
     const p = s.panels.find(q => q.id === 'x');
     expect(p.groups).toEqual(['charm']);
-    expect([p.x, p.y, p.w, p.h, p.scale]).toEqual([1, 0, 120, 3000, 2.5]);
+    expect([p.x, p.y, p.w, p.h, p.scale]).toEqual([1, -3, 120, 3000, 2.5]);   // y may now be negative (a box hanging off the top), down to POS_MIN
   });
 
   it('a garbage file is no layout at all, not a crash', () => {
@@ -187,7 +187,7 @@ describe('Mimic wiring (the overlay checklist)', () => {
   it('stays click-through while unlocked, and back to click-through on hover-out', () => {
     const inter = sliceBlock(m, 'function applyOverlayInteractivity() {', '\n}');
     expect(inter).toMatch(/if \(_coversScreen\(key\)\) \{\s*win\.setIgnoreMouseEvents\(true, \{ forward: true \}\);\s*\} else if \(locked\)/);   // the Canvas, and the Map in Full mode
-    expect(m).toMatch(/if \(win === canvasWindow \|\| \(win === mapWindow && _mapFull\)\) \{ win\.setIgnoreMouseEvents\(true, \{ forward: true \}\); return true; \}/);
+    expect(m).toMatch(/if \(win === canvasWindow \|\| \(win === mapWindow && _mapFull\)\) \{ win\.setIgnoreMouseEvents\(true, \{ forward: true \}\); return(?: true)?; \}/);   // _restoreClickThrough (2026-11-03)
   });
   it('is never parked or packed as a rect', () => {
     expect(sliceBlock(m, 'function _rescueOverlays() {', '\n}')).toMatch(/if \(_coversScreen\(key\)\) continue;/);
@@ -221,12 +221,12 @@ describe('Mimic wiring (the overlay checklist)', () => {
     const c = stripJs(canvas);
     expect(c).toMatch(/mv\.className = 'mvbtn';\s*mv\.textContent = '✥';\s*mv\.setAttribute\('data-wp-interact', ''\);/);
     expect(c).toMatch(/if \(ev\.target === mv\) \{ startDrag\(ev, p\.id, 'move', true\); return; \}/);
-    expect(c).toMatch(/if \(\(!_edit && !anyTime\) \|\| ev\.button !== 0\) return;/);
-    expect(c).toMatch(/if \(_edit\) e\.root\.setAttribute\('data-wp-interact', ''\); else e\.root\.removeAttribute\('data-wp-interact'\);/);
+    expect(c).toMatch(/if \(\(!isEd\(id\) && !anyTime && !\(playCorner && isCorner\(panelById\(id\)\)\)\) \|\| ev\.button !== 0\) return;/);
+    expect(c).toMatch(/if \(isEd\(p\.id\)\) e\.root\.setAttribute\('data-wp-interact', ''\); else e\.root\.removeAttribute\('data-wp-interact'\);/);
     expect(c).toMatch(/\.mvbtn\{position:absolute;/);
     expect(c).toContain('.tab,.grip{display:none}');
     expect(c).toContain('body.edit .mvbtn{display:none}');
-    expect(c).toMatch(/if \(_edit \|\| ev\.target === mv\) openMenu\(p\.id, ev\.target === mv \? mv : root\);/);
+    expect(c).toMatch(/if \(isEd\(p\.id\) \|\| ev\.target === mv\) openMenu\(p\.id, ev\.target === mv \? mv : root\);/);
     expect(c).toMatch(/menuEl\.addEventListener\('mouseleave', function \(\) \{ if \(!_edit\) closeMenu\(\); \}\);/);
   });
   it('the canvas page counts as an overlay for the hover handshake', () => {
@@ -260,9 +260,9 @@ describe('🧪 test rows, and a settings view that stays on screen', () => {
 
   it('the button turns one panel\'s samples on, locked or not, for 30 seconds; a callouts panel shows one callout', () => {
     const c = stripJs(canvas);
-    expect(c).toContain("if (w && typeof w.wpPartSample === 'function') w.wpPartSample(sampleOn(p, _edit, _isTesting(p.id)));");
+    expect(c).toContain("if (w && typeof w.wpPartSample === 'function') w.wpPartSample(sampleOn(p, isEd(p.id), _isTesting(p.id)));");
     expect(c).toContain('var TEST_MS = 30000;');
-    expect(c).toMatch(/setTesting\(p\.id, toggleSample\(p, _edit, _isTesting\(p\.id\)\)\);/);
+    expect(c).toMatch(/setTesting\(p\.id, toggleSample\(p, isEd\(p\.id\), _isTesting\(p\.id\)\)\);/);
     expect(c).toMatch(/cw\.wpPartFlash\('TEST — Death Touch on the main tank'\)/);
     expect(c).toContain("window.wpCanvasPanelNames = function (id) { var p = panelById(id); return p ? p.names.slice() : []; };");
   });
@@ -311,7 +311,7 @@ describe('🧪 test rows, and a settings view that stays on screen', () => {
 
     it('the label follows sampleOn, so it is Hide whenever rows are showing', () => {
       const c = stripJs(canvas);
-      expect(c).toContain("(sampleOn(p, _edit, _isTesting(p.id)) ? '🧪 Hide test rows' : '🧪 Show test rows')");
+      expect(c).toContain("(sampleOn(p, isEd(p.id), _isTesting(p.id)) ? '🧪 Hide test rows' : '🧪 Show test rows')");
     });
 
     it('the choice survives a reload: sanitize keeps noSample on a timers panel, and writes nothing when unset', () => {
@@ -331,7 +331,7 @@ describe('🧪 test rows, and a settings view that stays on screen', () => {
 
     it('pressing the button saves the layout', () => {
       const c = stripJs(canvas);
-      expect(c).toMatch(/setTesting\(p\.id, toggleSample\(p, _edit, _isTesting\(p\.id\)\)\);\s*save\(\); render\(\);/);
+      expect(c).toMatch(/setTesting\(p\.id, toggleSample\(p, isEd\(p\.id\), _isTesting\(p\.id\)\)\);\s*save\(\); render\(\);/);
     });
   });
 
@@ -390,7 +390,7 @@ describe('tray ↔ dashboard parity', () => {
   it('the tray has the switch and Arrange; the dashboard has the row and Arrange, on the same internals', () => {
     const m = stripJs(main);
     expect(m).toMatch(/label: 'Canvas \(callouts, timers, pieces and any overlay, placed anywhere\)'[\s\S]{0,200}_toggleOverlay\('canvas'\);/);
-    expect(m).toMatch(/'  ↳ Arrange the canvas…'[\s\S]{0,160}_setCanvasArrange\(!_canvasArrange\);/);
+    expect(m).toMatch(/'  ↳ Arrange the canvas…'[\s\S]{0,160}_arrangeCanvasAsked\(!_canvasArrange\);/);
     // The dashboard calls it "Canvas" (the guild lead, 2026-09-29: "change the name of the Timer
     // Canvas to Canvas"); its Arrange is the Overlays tab's "✏ Arrange on screen", which toggles like
     // the tray item (a second press is Done).

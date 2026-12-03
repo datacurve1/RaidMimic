@@ -23,9 +23,11 @@
 //      would NOT fire the reset path then (user_id no longer wp_invited), and
 //      refuses loudly instead of silently making a second identity.
 
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { headers } from 'next/headers';
+import { isRaidmimicHost } from '@/lib/raidmimicHost';
 import { supabaseAdmin } from '@/lib/supabase';
-import { isLockedOut } from '@/lib/lockout';
+import { isLockedOut, verifiedDiscord } from '@/lib/lockout';
 
 export const metadata = {
   title: 'Site access invite',
@@ -76,7 +78,7 @@ async function claimInvite(formData: FormData) {
 
   // Member lockout (the guild lead, 2026-10-13): a paused member cannot mint or reset a password account
   // either. This flow never opens a session, so there is nothing to sign out; just refuse.
-  if (await isLockedOut({ id: member!.user_id ?? undefined, user_metadata: { discord_id: member!.discord_id } })) {
+  if (await isLockedOut(verifiedDiscord(member!.user_id, member!.discord_id))) {
     redirect('/auth/paused');
   }
 
@@ -105,6 +107,7 @@ async function claimInvite(formData: FormData) {
       email,
       password,
       email_confirm: true,
+      app_metadata: { discord_id: String(member!.discord_id) },
     });
     if (updErr) redirect(`${back}&error=create_failed`);
   } else {
@@ -113,6 +116,8 @@ async function claimInvite(formData: FormData) {
       password,
       email_confirm: true,
       user_metadata: { wp_invited: true, discord_id: member!.discord_id },
+      // The id the site trusts. app_metadata is server-only; user_metadata above is the account owner's to edit.
+      app_metadata: { discord_id: String(member!.discord_id) },
     });
     if (createErr || !created?.user) {
       // Most likely: username taken (email collision). Surface as that.
@@ -151,6 +156,9 @@ export default async function ClaimPage({
 }: {
   searchParams: { token?: string; error?: string };
 }) {
+  // A site-access invite is Wolf Pack's own (an officer issues it for a member of that guild's site). It is not a Raid Mimic
+  // page, and nothing on raidmimic.com may speak for the Wolf Pack site (the guild lead, 2026-11-02): a 404 there, first.
+  if (isRaidmimicHost(headers().get('host'))) notFound();
   const token = String(searchParams.token || '');
   const { invite, reason } = await loadInvite(token);
 
@@ -176,7 +184,7 @@ export default async function ClaimPage({
     .select('nickname, global_name, user_id')
     .eq('discord_id', invite.member_discord_id)
     .maybeSingle();
-  if (await isLockedOut({ id: member?.user_id ?? undefined, user_metadata: { discord_id: invite.member_discord_id } })) {
+  if (await isLockedOut(verifiedDiscord(member?.user_id, invite.member_discord_id))) {
     redirect('/auth/paused');
   }
   const displayName = member?.nickname || member?.global_name || 'you';

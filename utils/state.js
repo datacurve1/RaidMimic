@@ -6,6 +6,7 @@ const fs   = require('fs');
 const path = require('path');
 const { normalizeClass } = require('./classTitles');
 const slowMode = require('./slowMode');
+const potime = require('./potimeCycle');
 const STATE_FILE = path.join(__dirname, '../data/state.json');
 
 function _empty() {
@@ -131,10 +132,10 @@ function saveState(state) {
 }
 
 // ── Boss kills ──────────────────────────────────────────────────────────────────────────────
-function recordKill(bossId, timerHours, killedBy, killedAtOverride) {
+function recordKill(bossId, timerHours, killedBy, killedAtOverride, nextSpawnOverride) {
   const state     = loadState();
   const killedAt  = killedAtOverride || Date.now();
-  const nextSpawn = killedAt + timerHours * 3600000;
+  const nextSpawn = nextSpawnOverride || killedAt + timerHours * 3600000;
   state.bosses[bossId] = { killedAt, nextSpawn, killedBy };
   state.dailyKills.push({ bossId, killedAt, killedBy });
   saveState(state);
@@ -151,7 +152,13 @@ function onKillRecorded(fn) { _killListeners.push(fn); }
 // the kill's own timestamp. utils/slowMode.js has the rule and the officer switch.
 function recordKillNotifying(bossId, timerHours, killedBy, killedAtOverride) {
   const killedAt = killedAtOverride || Date.now();
-  const entry = recordKill(bossId, slowMode.timerHoursForKill(bossId, timerHours, killedAt), killedBy, killedAt);
+  // The Plane of Time's Quarm is on a fixed 162 h cycle from the guild's first entry, which a kill does not
+  // extend and slow mode does not shorten (utils/potimeCycle.js, §369/§383): his timer is the cycle END.
+  // endForKill is null for every other boss.
+  const cycleEnd = potime.endForKill(bossId, killedAt);
+  const entry = cycleEnd
+    ? recordKill(bossId, timerHours, killedBy, killedAt, cycleEnd)
+    : recordKill(bossId, slowMode.timerHoursForKill(bossId, timerHours, killedAt), killedBy, killedAt);
   for (const fn of _killListeners) {
     try { Promise.resolve(fn({ bossId, killedAt: entry.killedAt, killedBy })).catch(() => {}); } catch { /* a listener never fails a kill */ }
   }
@@ -366,13 +373,15 @@ function updateAnnounceEasterEgg(msgId, level) {
 
 // ── PVP kills ────────────────────────────────────────────────────────────────────────────────
 function pvpMobKey(name) { return name.toLowerCase().replace(/[^a-z0-9]+/g, '_'); }
-function recordPvpKill(name, timerHours, killedBy, bossId = null, timerUnknown = false, killedAt = null) {
+// `expansion` (the boss's data/bosses.json field) picks the window: open-world raid targets through Luclin
+// respawn 7 to 11 days after the kill (Quarm patch 2026-10-28); PoP and an unknown expansion keep base +/-20%.
+function recordPvpKill(name, timerHours, killedBy, bossId = null, timerUnknown = false, killedAt = null, expansion = null) {
   const s = loadState();
   const key = bossId || pvpMobKey(name);
   killedAt            = killedAt || Date.now();
-  const baseMs        = timerHours * 3600000;
-  const nextSpawn     = timerUnknown ? null : (killedAt + baseMs * 0.8);
-  const nextSpawnLatest = timerUnknown ? null : (killedAt + baseMs * 1.2);
+  const win           = require('./timer').openWorldSpawnWindow(timerHours, expansion);
+  const nextSpawn     = timerUnknown ? null : (killedAt + win.earliestMs);
+  const nextSpawnLatest = timerUnknown ? null : (killedAt + win.latestMs);
   const entry = { name, killedAt, nextSpawn, nextSpawnLatest, timerHours, killedBy, bossId: key, threadMessageId: null };
   if (timerUnknown) entry.timerUnknown = true;
   s.pvpKills[key] = entry;

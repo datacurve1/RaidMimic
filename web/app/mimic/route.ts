@@ -1,8 +1,9 @@
-// /mimic — stable redirect to whatever the latest Wolf Pack Mimic release is.
+// /mimic — stable redirect to whatever the latest Raid Mimic release is.
 //
 // Queries GitHub's releases API and 302s to the most recent NON-PRERELEASE
 // Mimic release. Mimic releases are identified channel-agnostically by their
-// installer asset name (Wolf-Pack-Mimic-Setup-*.exe). For the beta channel
+// installer asset name (Raid-Mimic-Setup-*.exe; every release before the
+// 2026-10-21 rename is Wolf-Pack-Mimic-Setup-*.exe, and both count). For the beta channel
 // (prereleases like v1.0.58-beta.1), use /mimic/beta — same shape, different
 // filter. Splitting the two URLs keeps the public "install Mimic" link on
 // stable even when a beta is sitting at the top of the releases list.
@@ -20,7 +21,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 export const dynamic = 'force-dynamic';
 export const revalidate = 300;
 
-const REPO_RELEASES = 'https://api.github.com/repos/davehess/QuarmBossTracker/releases?per_page=20';
+const REPO_RELEASES = 'https://api.github.com/repos/davehess/raidmimic/releases?per_page=20';
 
 type Asset    = { name: string; browser_download_url: string };
 type Release  = {
@@ -32,9 +33,9 @@ type Release  = {
   assets: Asset[];
 };
 
-// Fallback URL if the GitHub API call fails — points at the repo's releases
-// page so the user can still find an installer to grab.
-const FALLBACK = 'https://github.com/davehess/QuarmBossTracker/releases';
+// Fallback URL if the GitHub API call fails — points at the latest stable
+// release (the plain list opens on betas) so the user can still grab an installer.
+const FALLBACK = 'https://github.com/davehess/raidmimic/releases/latest';
 
 export async function GET(req: NextRequest) {
   const direct = req.nextUrl.searchParams.get('direct') === '1';
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
       const mimicReleases = releases
         .filter(r => !r.draft
                   && !r.prerelease
-                  && r.assets.some(a => /^wolf-pack-mimic-setup-.*\.exe$/i.test(a.name)))
+                  && r.assets.some(a => /^(?:raid|wolf-pack)-mimic-setup-.*\.exe$/i.test(a.name)))
         .sort((a, b) => (b.published_at || '').localeCompare(a.published_at || ''));
 
       const latest = mimicReleases[0];

@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>UI Studio</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  html,body{margin:0;height:100%;background:#0d1117;color:#e6edf3;
+  html,body{margin:0;height:100%;background:var(--wp-bg);color:#e6edf3;
     font-family:ui-sans-serif,system-ui,sans-serif;user-select:none;overflow:hidden}
   /* Page is a flex column: toolbar takes its NATURAL height (it wraps to 2+
      rows when there are many buttons) and #content fills the rest. This is why
@@ -11,42 +12,42 @@
   body{display:flex;flex-direction:column}
   #content{flex:1 1 auto;display:flex;min-height:0}
   /* Top toolbar — resolution pickers, character selector, save/load. */
-  #bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#161b22;
-    border-bottom:1px solid #30363d;flex-wrap:wrap}
+  #bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--wp-panel);
+    border-bottom:1px solid var(--wp-border);flex-wrap:wrap}
   #bar h1{font-size:13px;margin:0;color:#7ee7c7;letter-spacing:0.5px;font-weight:600;margin-right:6px}
   #bar label{font-size:11px;color:#8b949e;display:flex;align-items:center;gap:4px}
-  #bar select,#bar input,#bar button{background:#0d1117;color:#e6edf3;border:1px solid #30363d;
+  #bar select,#bar input,#bar button{background:var(--wp-bg);color:#e6edf3;border:1px solid var(--wp-border);
     border-radius:4px;padding:4px 8px;font-size:11px;font-family:inherit}
-  #bar select:hover,#bar input:hover{border-color:#58a6ff}
-  #bar button{cursor:pointer;background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}
+  #bar select:hover,#bar input:hover{border-color:var(--wp-blue)}
+  #bar button{cursor:pointer;background:var(--wp-accent);border-color:var(--wp-accent);color:#fff;font-weight:600}
   #bar button:hover{background:#388bfd}
-  #bar button.secondary{background:#21262d;border-color:#30363d;color:#c9d1d9;font-weight:500}
-  #bar button.secondary:hover{background:#30363d}
+  #bar button.secondary{background:#21262d;border-color:var(--wp-border);color:var(--wp-text);font-weight:500}
+  #bar button.secondary:hover{background:var(--wp-border)}
   #bar button[disabled]{opacity:0.4;cursor:not-allowed}
-  #bar .sep{width:1px;height:18px;background:#30363d;margin:0 2px}
+  #bar .sep{width:1px;height:18px;background:var(--wp-border);margin:0 2px}
   #status{margin-left:auto;font-size:10px;color:#8b949e}
-  #status.ok{color:#56d364} #status.err{color:#f87171}
+  #status.ok{color:var(--wp-green)} #status.err{color:#f87171}
   /* Named-layout row: same look as the toolbar, one line under it. */
   #layoutBar{flex:0 0 auto;align-items:center;gap:8px;padding:6px 12px;background:#131820;
-    border-bottom:1px solid #30363d;flex-wrap:wrap;font-size:11px;color:#8b949e}
+    border-bottom:1px solid var(--wp-border);flex-wrap:wrap;font-size:11px;color:#8b949e}
   #layoutBar strong{color:#7ee7c7;font-weight:600}
-  #layoutBar select,#layoutBar input,#layoutBar button{background:#0d1117;color:#e6edf3;border:1px solid #30363d;
+  #layoutBar select,#layoutBar input,#layoutBar button{background:var(--wp-bg);color:#e6edf3;border:1px solid var(--wp-border);
     border-radius:4px;padding:4px 8px;font-size:11px;font-family:inherit}
   #layoutBar select{min-width:260px;max-width:420px}
   #layoutBar input{width:200px;user-select:text}
-  #layoutBar button{cursor:pointer;background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}
+  #layoutBar button{cursor:pointer;background:var(--wp-accent);border-color:var(--wp-accent);color:#fff;font-weight:600}
   #layoutBar button:hover{background:#388bfd}
-  #layoutBar button.secondary{background:#21262d;border-color:#30363d;color:#c9d1d9;font-weight:500}
-  #layoutBar button.secondary:hover{background:#30363d}
+  #layoutBar button.secondary{background:#21262d;border-color:var(--wp-border);color:var(--wp-text);font-weight:500}
+  #layoutBar button.secondary:hover{background:var(--wp-border)}
   #layoutBar button[disabled]{opacity:0.4;cursor:not-allowed}
-  #layoutBar .sep{width:1px;height:18px;background:#30363d}
+  #layoutBar .sep{width:1px;height:18px;background:var(--wp-border)}
   #layoutMsg{margin-left:auto;font-size:10px}
-  #layoutMsg.ok{color:#56d364} #layoutMsg.err{color:#f87171}
+  #layoutMsg.ok{color:var(--wp-green)} #layoutMsg.err{color:#f87171}
   /* Canvas — proportional to target resolution, scaled to fit. Black bg
      represents the EQ screen. Window rectangles overlay. */
   #stageWrap{display:flex;justify-content:center;align-items:center;flex:1 1 auto;min-width:0;
     padding:14px;background:#0a0c10;overflow:auto}
-  #stage{position:relative;background:#000;border:1px solid #58a6ff;
+  #stage{position:relative;background:#000;border:1px solid var(--wp-blue);
     box-shadow:0 0 12px rgba(88,166,255,0.18)}
   /* Each window rectangle is absolutely positioned inside #stage. Color-coded
      by kind so a glance at the canvas tells you what's a chat window vs a
@@ -54,6 +55,8 @@
   .win{position:absolute;background:rgba(31,111,235,0.18);
     border:1px solid rgba(88,166,255,0.7);border-radius:2px;cursor:move;
     overflow:hidden;transition:box-shadow .12s}
+  /* A window that hangs off the screen: a dashed red edge, whatever its kind. */
+  .win.off{border:1px dashed var(--wp-red);box-shadow:0 0 0 1px color-mix(in srgb, var(--wp-red) 55%, transparent)}
   .win.kind-chat     {background:rgba(126,231,199,0.18);border-color:rgba(126,231,199,0.7)}
   .win.kind-buffs    {background:rgba(212,153,255,0.18);border-color:rgba(212,153,255,0.7)}
   .win.kind-songs    {background:rgba(255,176,217,0.18);border-color:rgba(255,176,217,0.7)}
@@ -67,6 +70,18 @@
   .win.kind-pet      {background:rgba(192,154,255,0.15);border-color:rgba(192,154,255,0.6)}
   .win.kind-compass,.win.kind-map{background:rgba(110,155,214,0.15);border-color:rgba(110,155,214,0.6)}
   .win.kind-zeal     {background:rgba(129,140,248,0.18);border-color:rgba(129,140,248,0.7)}
+  .look-toggle{display:block;margin:0 0 8px;cursor:pointer}
+  .win.real{background-color:transparent;background-repeat:no-repeat;background-size:100% 100%;border-color:rgba(255,255,255,0.12)}
+  .win.real .lbl,.win.real .sz{opacity:0}
+  .win.real:hover .lbl,.win.real:hover .sz,.win.real.selected .lbl,.win.real.selected .sz{opacity:1}
+  .win.real.selected{outline:2px solid var(--wp-accent);outline-offset:-2px}
+  .win .rb-cells{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+  .win .rb-cell{position:absolute}
+  .win .rb-name{white-space:nowrap;overflow:hidden;font-family:Arial,sans-serif;text-shadow:1px 1px 0 rgba(0,0,0,0.9)}
+  .win .rb-label{color:var(--wp-text)}
+  .win .rb-empty{color:var(--wp-dim)}
+  .win .rb-bar{background:rgba(0,0,0,0.6)}
+  .win .rb-bar i{display:block;height:100%;background:var(--wp-red)}
   .win:hover{filter:brightness(1.4);box-shadow:0 0 6px rgba(88,166,255,0.5)}
   .win.selected{border-color:#7ee7c7;background:rgba(126,231,199,0.32);
     box-shadow:0 0 10px rgba(126,231,199,0.8)}
@@ -78,58 +93,73 @@
   .win .grip{position:absolute;width:8px;height:8px;background:#7ee7c7;
     border:1px solid #000;border-radius:1px;z-index:5}
   .win .grip.se{right:-4px;bottom:-4px;cursor:nwse-resize}
+  /* Drag any edge or corner (the guild lead, 2026-11-25: "resize UI in UI studio by drag/pull"): every resizable window
+     carries all eight grips; they show while the pointer is over the window or it is selected. Edges are thin bars. */
+  .win .grip{display:none}
+  .win:hover .grip,.win.selected .grip{display:block}
+  .win .grip.nw{left:-4px;top:-4px;cursor:nwse-resize}
+  .win .grip.ne{right:-4px;top:-4px;cursor:nesw-resize}
+  .win .grip.sw{left:-4px;bottom:-4px;cursor:nesw-resize}
+  .win .grip.n,.win .grip.s{left:calc(50% - 10px);width:20px;height:6px}
+  .win .grip.e,.win .grip.w{top:calc(50% - 10px);width:6px;height:20px}
+  .win .grip.n{top:-3px;cursor:ns-resize}
+  .win .grip.s{bottom:-3px;cursor:ns-resize}
+  .win .grip.e{right:-3px;cursor:ew-resize}
+  .win .grip.w{left:-3px;cursor:ew-resize}
   /* Chat window ↔ Inspector link: the selected chat window's rectangle and routing
      card share one highlight; while a chip is dragged, valid rectangles light up. */
   .win.kind-chat.selected{outline:2px solid #7ee7c7;outline-offset:-2px}
   .chatCard.chatSel{outline:2px solid #7ee7c7;outline-offset:1px}
   .chatCard.chatFlash{animation:chatFlash .9s ease-out}
   @keyframes chatFlash{0%{box-shadow:0 0 0 4px rgba(126,231,199,.8)}100%{box-shadow:0 0 0 0 rgba(126,231,199,0)}}
-  #stage.chipDragging .win.chat-drop{outline:2px dashed #58a6ff;outline-offset:-2px}
+  #stage.chipDragging .win.chat-drop{outline:2px dashed var(--wp-blue);outline-offset:-2px}
   #stage.chipDragging .win:not(.chat-drop){opacity:.35}
-  .win.chat-drop-hover{outline:2px solid #58a6ff !important;background:rgba(88,166,255,.38) !important}
+  .win.chat-drop-hover{outline:2px solid var(--wp-blue) !important;background:rgba(88,166,255,.38) !important}
   /* Side panel for the selected window's properties. Flex item (not fixed) so
      it sits beside the canvas under the natural-height toolbar. */
-  #side{flex:0 0 240px;box-sizing:border-box;background:#161b22;
-    border-left:1px solid #30363d;padding:10px;font-size:11px;overflow-y:auto;
+  #side{flex:0 0 240px;box-sizing:border-box;background:var(--wp-panel);
+    border-left:1px solid var(--wp-border);padding:10px;font-size:11px;overflow-y:auto;
     display:none}
   #side.on{display:block}
   #side h3{margin:0 0 8px 0;color:#7ee7c7;font-size:12px}
   #side .field{margin-bottom:6px}
   #side .field label{display:block;color:#8b949e;font-size:10px;margin-bottom:2px}
-  #side .field input{width:100%;box-sizing:border-box;background:#0d1117;
-    color:#e6edf3;border:1px solid #30363d;border-radius:3px;padding:3px 6px;font-size:11px}
+  #side .field input{width:100%;box-sizing:border-box;background:var(--wp-bg);
+    color:#e6edf3;border:1px solid var(--wp-border);border-radius:3px;padding:3px 6px;font-size:11px}
   #side .row{display:flex;gap:6px}
   #side .row .field{flex:1}
-  #side .meta{color:#6e7681;font-size:9px;margin-top:8px}
+  #side .meta{color:var(--wp-dim);font-size:9px;margin-top:8px}
+  #side .meta button{background:#21262d;color:var(--wp-text);border:1px solid var(--wp-border);border-radius:4px;padding:2px 10px;font-size:11px;cursor:pointer}
+  #side .meta button:hover{background:var(--wp-border)}
   /* The Hotbar Pages editor is docked beside the canvas (a flex item of #content), so the canvas gives up
      width instead of being covered; the window-properties panel steps aside while it is open. */
   body.inspecting #side{display:none !important}
   /* "Discard changes to hotbar pages?" */
   .chatRenameIn{user-select:text}
   #discardAsk{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:90;display:flex;align-items:center;justify-content:center}
-  #discardAsk .box{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;width:min(380px,90vw);color:#c9d1d9;font-size:12px}
+  #discardAsk .box{background:var(--wp-panel);border:1px solid var(--wp-border);border-radius:8px;padding:16px;width:min(380px,90vw);color:var(--wp-text);font-size:12px}
   #discardAsk h3{margin:0 0 6px;color:#7ee7c7;font-size:14px}
   #discardAsk p{margin:0 0 12px;color:#9aa4ad;line-height:1.4}
   #discardAsk .btns{display:flex;gap:8px;justify-content:flex-end}
-  #discardAsk button{background:#f85149;border:1px solid #f85149;color:#fff;border-radius:4px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
-  #discardAsk button.secondary{background:#1f6feb;border-color:#1f6feb}
+  #discardAsk button{background:var(--wp-red);border:1px solid var(--wp-red);color:#fff;border-radius:4px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+  #discardAsk button.secondary{background:var(--wp-accent);border-color:var(--wp-accent)}
   /* Left filter panel — category toggles so the canvas isn't an unreadable
      pile of all 130 windows at once. Flex item beside the canvas. View-only
      (Save still writes every window). */
   #filterPanel{flex:0 0 186px;box-sizing:border-box;
-    background:#161b22;border-right:1px solid #30363d;padding:10px;font-size:11px;
+    background:var(--wp-panel);border-right:1px solid var(--wp-border);padding:10px;font-size:11px;
     overflow-y:auto}
   #filterPanel h3{margin:0 0 6px;color:#7ee7c7;font-size:12px}
-  #filterPanel .hint{color:#6e7681;font-size:9px;margin:0 0 8px;line-height:1.4}
+  #filterPanel .hint{color:var(--wp-dim);font-size:9px;margin:0 0 8px;line-height:1.4}
   #filterPanel .fbtns{display:flex;gap:6px;margin-bottom:8px}
   #filterPanel .fbtns button{flex:1;font-size:10px;padding:3px 0;background:#21262d;
-    border:1px solid #30363d;color:#c9d1d9;border-radius:4px;cursor:pointer;font-family:inherit}
-  #filterPanel .fbtns button:hover{background:#30363d;border-color:#58a6ff}
+    border:1px solid var(--wp-border);color:var(--wp-text);border-radius:4px;cursor:pointer;font-family:inherit}
+  #filterPanel .fbtns button:hover{background:var(--wp-border);border-color:var(--wp-blue)}
   #filterPanel label{display:flex;align-items:center;gap:6px;padding:3px 3px;cursor:pointer;
-    color:#c9d1d9;border-radius:3px;user-select:none}
-  #filterPanel label:hover{background:#0d1117}
+    color:var(--wp-text);border-radius:3px;user-select:none}
+  #filterPanel label:hover{background:var(--wp-bg)}
   #filterPanel label input{margin:0}
-  #filterPanel label .cnt{margin-left:auto;color:#6e7681;font-size:10px}
+  #filterPanel label .cnt{margin-left:auto;color:var(--wp-dim);font-size:10px}
   #filterPanel label.empty{opacity:0.4;cursor:default}
   /* Snap edge highlight when dragging — visual feedback when a window
      edge aligns with another window edge. */
@@ -141,10 +171,13 @@
 <body>
   <div id="bar">
     <h1>🎨 UI Studio</h1>
+    <!-- The guild lead, 2026-11-11: restoring a backup has to be clear here, not only in Settings. The card is the
+         shared one (bring-setup.js), listing every character in the account, on this PC or not. -->
+    <button id="bringBtn" title="Bring in a backup from your account (or a version kept on this computer)" style="background:var(--wp-accent);color:var(--wp-text);border:0;font-weight:600">📦 Bring in / restore a backup</button>
     <label>Character
       <select id="charSelect"><option value="">— pick —</option></select>
     </label>
-    <span id="eqDirLabel" style="font-size:10px;color:#6e7681;max-width:240px;overflow:hidden;
+    <span id="eqDirLabel" style="font-size:10px;color:var(--wp-dim);max-width:240px;overflow:hidden;
       text-overflow:ellipsis;white-space:nowrap" title=""></span>
     <span class="sep"></span>
     <!-- Source/Target use a preset <select> + freeform W×H inputs. The
@@ -193,6 +226,8 @@
     <button id="captureBtn"        class="secondary" title="Scan your saved hotkeys/socials for a PvP layout draft you can review and share (writes a file into your EQ folder)">Capture PvP draft</button>
     <button id="cloudBackupBtn"    class="secondary" title="Upload encrypted backup of your UI ini files to the bot (existing capture flow)">☁ Backup</button>
     <button id="cloudRestoreBtn"   class="secondary" title="Pull a cloud backup into the editor — rescale it to this machine's monitor, then Save. Use this to deploy your layout on a new computer.">📥 Restore</button>
+    <button id="changesBtn"        class="secondary" title="Every change in this character's EverQuest and Zeal files since the previous version Mimic kept — the game's own changes too, not only the ones made here">🔍 Changes…</button>
+    <button id="reloadStaleBtn" class="secondary" style="display:none" title="The files changed on disk while this canvas has unsaved changes. Asks before it throws them away.">Reload…</button>
     <span id="status"></span>
   </div>
   <!-- Named layouts for the picked character (uiLayouts.js): alternative screens ("Raid (full chat)",
@@ -214,17 +249,31 @@
   </div>
   <!-- Deferred-save banner — shown while a save is scheduled to apply when the
        character logs out. -->
+  <!-- A layout made for another screen size (files copied over by hand): how many windows have no place for this
+       screen, and a button that fits the other screen's layout to this one. -->
+  <div id="fitBanner" style="display:none;align-items:center;gap:10px;padding:6px 12px;
+       background:color-mix(in srgb, var(--wp-red) 14%, var(--wp-panel));border-bottom:1px solid var(--wp-red);color:var(--wp-text);font-size:11px">
+    <span class="txt"></span>
+    <span class="btns" style="margin-left:auto;display:flex;gap:6px"></span>
+  </div>
+  <!-- Windows that hang off the Target screen: how many, and one button that moves only those back on. -->
+  <div id="offBanner" style="display:none;align-items:center;gap:10px;padding:6px 12px;
+       background:color-mix(in srgb, var(--wp-red) 14%, var(--wp-panel));border-bottom:1px solid var(--wp-red);color:var(--wp-text);font-size:11px">
+    <span class="txt"></span>
+    <button id="offFix" style="margin-left:auto;background:var(--wp-bg);color:var(--wp-text);
+       border:1px solid var(--wp-border);border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">Bring them on screen</button>
+  </div>
   <div id="deferBanner" style="display:none;align-items:center;gap:10px;padding:6px 12px;
        background:#1c2330;border-bottom:1px solid #d6a922;color:#f0d264;font-size:11px">
     <span class="txt"></span>
-    <button id="deferCancel" style="margin-left:auto;background:#21262d;color:#c9d1d9;
-       border:1px solid #30363d;border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">Cancel</button>
+    <button id="deferCancel" style="margin-left:auto;background:#21262d;color:var(--wp-text);
+       border:1px solid var(--wp-border);border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">Cancel</button>
   </div>
   <!-- PvP-set prompt — slides in from the top when the loaded character's
        class matches a bundled template. User can dismiss or open the
        details panel to preview + import. -->
-  <div id="pvpPrompt" style="display:none;background:#1c2330;border-bottom:1px solid #58a6ff;
-       padding:10px 16px;color:#c9d1d9;font-size:12px;display:none">
+  <div id="pvpPrompt" style="display:none;background:#1c2330;border-bottom:1px solid var(--wp-blue);
+       padding:10px 16px;color:var(--wp-text);font-size:12px;display:none">
     <strong style="color:#7ee7c7" id="pvpPromptTitle">PvP set available</strong>
     <span id="pvpPromptCredit" style="color:#8b949e;margin-left:6px"></span>
     <p id="pvpPromptDesc" style="margin:4px 0;color:#9aa4ad;font-size:11px"></p>
@@ -232,20 +281,39 @@
     <button id="pvpImportBtn">Import to EQ folder</button>
     <button id="pvpDismissBtn"  class="secondary" style="margin-left:4px">Dismiss</button>
   </div>
+  <!-- Changes since a previous version (the guild lead, 2026-11-11): the versions Mimic keeps of the character's files
+       (newest 10, localVersions.js) against the files now, every key, labelled by who changed it. -->
+  <div id="chModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:80">
+    <div style="position:absolute;top:5%;left:50%;transform:translateX(-50%);width:min(760px,94vw);max-height:90%;display:flex;flex-direction:column;
+         background:var(--wp-panel);border:1px solid var(--wp-border);border-radius:8px;padding:16px;color:var(--wp-text);font-size:12px">
+      <button id="chClose" style="position:absolute;top:8px;right:10px;background:none;border:none;color:var(--wp-dim);cursor:pointer;font-size:16px">✕</button>
+      <h3 style="margin:0 0 4px">🔍 Changes since a previous version</h3>
+      <p id="chLine" style="margin:0 0 8px;color:var(--wp-dim);font-size:10px">Mimic keeps the last 10 copies of this character's files: after every camp, and before anything Mimic writes.</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+        <label>Compare the files now with
+          <select id="chVersion" style="margin-left:4px;max-width:360px;background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:4px;padding:3px"></select>
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="chHideMine"> Hide UI Studio's own changes</label>
+      </div>
+      <div id="chSummary" style="margin-bottom:8px;color:var(--wp-text);font-weight:600"></div>
+      <div id="chBody" style="overflow-y:auto;min-height:60px;user-select:text"></div>
+    </div>
+  </div>
+
   <!-- #187 Spell Sets bulk-swap — replace one song/spell with another across
        every named set in <Char>_spellsets.ini. Surgical id-value replace
        (CRLF-preserving); Save writes with a .bak backup. -->
   <div id="ssModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:80">
     <div style="position:absolute;top:8%;left:50%;transform:translateX(-50%);width:440px;max-height:80%;overflow-y:auto;
-         background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px;color:#c9d1d9;font-size:12px">
+         background:var(--wp-panel);border:1px solid var(--wp-border);border-radius:8px;padding:16px;color:var(--wp-text);font-size:12px">
       <button id="ssClose" style="float:right;background:none;border:none;color:#8b949e;cursor:pointer;font-size:16px">✕</button>
       <h3 style="margin:0 0 4px">🎵 Swap a song/spell across all spell sets</h3>
       <p id="ssFileLine" style="margin:0 0 10px;color:#8b949e;font-size:10px"></p>
       <label style="display:block;margin-bottom:8px">Replace this spell (currently in your sets):
-        <select id="ssOld" style="width:100%;margin-top:3px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px"></select>
+        <select id="ssOld" style="width:100%;margin-top:3px;background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:4px;padding:4px"></select>
       </label>
       <label style="display:block;margin-bottom:8px">With this one (type a spell name, or a spell id):
-        <input id="ssNew" list="ssCatalog" placeholder="e.g. Chorus of Marr — or 1234" autocomplete="off" style="width:100%;margin-top:3px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px">
+        <input id="ssNew" list="ssCatalog" placeholder="e.g. Chorus of Marr — or 1234" autocomplete="off" style="width:100%;margin-top:3px;background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:4px;padding:4px">
         <datalist id="ssCatalog"></datalist>
       </label>
       <div id="ssPreview" style="margin:8px 0;color:#7ee7c7;min-height:16px"></div>
@@ -260,8 +328,8 @@
        Renders phases, spell sets, clickies, potions for the active
        template. Sits on top of the canvas as an overlay. -->
   <div id="pvpPreview" style="display:none;position:fixed;top:50px;right:0;bottom:0;width:380px;
-       background:#161b22;border-left:1px solid #30363d;z-index:50;overflow-y:auto;
-       padding:14px;font-size:12px;color:#c9d1d9">
+       background:var(--wp-panel);border-left:1px solid var(--wp-border);z-index:50;overflow-y:auto;
+       padding:14px;font-size:12px;color:var(--wp-text)">
     <button id="pvpPreviewClose" style="float:right;background:none;border:none;color:#8b949e;
        cursor:pointer;font-size:18px">×</button>
     <h2 id="pvpPreviewName" style="margin:0 0 4px;color:#7ee7c7;font-size:15px"></h2>
@@ -272,6 +340,9 @@
     <aside id="filterPanel">
       <h3>👁 Show</h3>
       <p class="hint">Toggle window groups. View-only — Save still writes every window.</p>
+      <label class="look-toggle" title="Draw each window from your UI skin's own XML and textures, at its in-game size"><input type="checkbox" id="realLook"> 🎨 Real look</label>
+      <label class="look-toggle" title="How the raid bars preview lays out a full raid. View only: Zeal's own setting is /raidbars groupsort">🐺 Raid bars
+        <select id="raidBarsView"><option value="">as zeal.ini</option><option value="class">by class</option><option value="group">by group</option></select></label>
       <div class="fbtns">
         <button id="filterAll">All</button>
         <button id="filterNone">None</button>
@@ -292,6 +363,15 @@
       <div class="meta" id="sideMeta"></div>
     </aside>
   </div>
+<div id="bringPane" hidden style="position:fixed;inset:0;background:color-mix(in srgb, black 65%, transparent);z-index:50;overflow:auto;padding:40px 16px">
+  <div style="max-width:720px;margin:0 auto;background:var(--wp-panel);border:1px solid var(--wp-border);border-radius:8px;padding:12px 16px">
+    <div style="display:flex;justify-content:flex-end"><button id="bringClose" class="secondary" aria-label="Close">✕ Close</button></div>
+    <div id="bringCard"></div>
+  </div>
+</div>
+<script src="uiFit.js"></script>
+<script src="bring-setup.js"></script>
+<script src="sidlRender.js"></script>
 <script>
   // ── State ────────────────────────────────────────────────────────────────
   // bundle: { file → contents } loaded from disk. We mutate per-window
@@ -332,16 +412,143 @@
     try {
       var chars = await window.mimic.uiStudioListCharacters();
       var sel = document.getElementById('charSelect');
+      // The signed-in account's characters first, the rest of this PC's under one group (the guild lead,
+      // 2026-11-11). With no answer from the bot the list stays as it was.
+      var mine = {}, hasMine = false;
+      try {
+        var acct = await window.mimic.uiAccountCharacters();
+        if (acct && acct.ok) (acct.characters || []).forEach(function(a){ mine[a.character.toLowerCase()] = 1; hasMine = true; });
+      } catch (e2) {}
+      var other = document.createElement('optgroup');
       for (var i = 0; i < chars.length; i++) {
         var c = chars[i];
         var opt = document.createElement('option');
         opt.value = c.character + '|' + c.eqDir;
         opt.textContent = c.character + (c.ini_count ? ' (' + c.ini_count + ' ini files)' : ' (no inis)');
-        sel.appendChild(opt);
+        (hasMine && !mine[c.character.toLowerCase()] ? other : sel).appendChild(opt);
       }
+      if (other.children.length) { other.label = 'Other characters on this computer (' + other.children.length + ')'; sel.appendChild(other); }
     } catch (e) { setStatus('IPC unavailable — open via tray', 'err'); }
   }
-  bootstrap();
+  var _bootDone = bootstrap();
+  // "Sort your chat channels" on the bring-in card (a member, 2026-11-11, FB-125): open on that character and show the
+  // chat routing inspector (drag chips between windows, + New chat window). Only an entry point; the routing UI is
+  // the one in the Hotbar Pages inspector. The character may be new to this PC (brought in a moment ago), so it is
+  // added to the list when the bootstrap list does not have it yet.
+  if (window.mimic && window.mimic.onUiStudioGoto) window.mimic.onUiStudioGoto(function(goto){
+    Promise.resolve(_bootDone).then(async function(){
+      if (!goto || !goto.character) return;
+      var sel = document.getElementById('charSelect');
+      var want = String(goto.character).toLowerCase(), found = null;
+      // Opening a character re-reads its files (or switches the canvas): the same unsaved-changes question as a
+      // reload after a bring-in. A no keeps the work; for the same character the chat routing still opens on it.
+      var keepCanvas = false;
+      if (_hasUnsavedEdits()) {
+        if (window.confirm('This canvas has changes that are not saved. Opening ' + goto.character + ' re-reads the files and throws them away.\n\n' +
+          'OK = open it anyway · Cancel = keep the changes (press Save first, then open it)')) keepCanvas = false;
+        else if (STATE.character && String(STATE.character).toLowerCase() === want) keepCanvas = true;
+        else { setStatus('kept your unsaved changes · Save them, then open ' + goto.character, 'err'); return; }
+      }
+      for (var i = 0; i < sel.options.length; i++) if (String(sel.options[i].value).split('|')[0].toLowerCase() === want) { found = sel.options[i]; break; }
+      if (!found) {
+        found = document.createElement('option');
+        found.value = goto.character + '|' + (goto.eqDir || '');
+        found.textContent = goto.character;
+        sel.appendChild(found);
+      }
+      if (!keepCanvas) { sel.value = found.value; await loadAndRescale(true); }
+      if (goto.chat) {
+        document.getElementById('inspectSocialsBtn').click();
+        var tries = 0, t = setInterval(function(){
+          var b = document.getElementById('chatRoutingBlock');
+          if (b) { clearInterval(t); b.scrollIntoView({ block: 'start' }); }
+          else if (++tries > 40) clearInterval(t);
+        }, 150);
+      }
+    }).catch(function(e){ setStatus('could not open ' + (goto && goto.character) + ': ' + (e && e.message), 'err'); });
+  });
+  // 📦 Bring in / restore a backup: the shared card with every character in the account. Nothing is ticked for a
+  // character that is already on this PC, so a restore is always a choice.
+  document.getElementById('bringBtn').addEventListener('click', function(){
+    var pane = document.getElementById('bringPane');
+    pane.hidden = false;
+    // No onDone here: the main process tells this window when a restore is WRITTEN (onUiStudioRestored below), for this
+    // card and for every other surface alike, so a queued bring-in reloads when it lands and not when it was queued.
+    window.wpBringSetup.mount(document.getElementById('bringCard'), { all: true, fresh: true });
+  });
+  if (window.mimic && window.mimic.onUiStudioRestored) window.mimic.onUiStudioRestored(function(info){
+    if (!info || !info.character) return;
+    _reloadAfterBringIn(true, [{ character: info.character, eqDir: info.eqDir, kind: 'done',
+      files: (info.files || []).map(function(n){ return { name: n }; }) }]);
+  });
+  document.getElementById('bringClose').addEventListener('click', function(){ document.getElementById('bringPane').hidden = true; });
+  // A bring-in writes the character's files behind this window. Without a reload the canvas kept showing the files
+  // as they were BEFORE it, and the next Save wrote those old places back over what had just been brought in.
+  // Runs when the main process says a restore was WRITTEN (onUiStudioRestored: immediately, or after the camp / EverQuest
+  // closing that a queued one waited for), so closing the card never discards edits made here and a queued bring-in
+  // never reloads early. Only when it wrote files in THIS EverQuest folder for the character on this canvas (rows: one
+  // per character, with the file names written); a bring-in for another character changes nothing here unless it
+  // rewrote a shared file this canvas has loaded. Anything not saved here (moves, a fitted or cloud-backup preview)
+  // is kept, with a note and a reload button that asks first, never thrown away.
+  function _sameDir(a, b){
+    var n = function(s){ return String(s || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); };
+    return n(a) === n(b);
+  }
+  // Is there anything on this canvas that a Save would write and a reload would throw away? A moved or resized window,
+  // or a layout that is not the file as saved (a Fit / Load + Rescale preview, a cloud backup): Save writes every
+  // window for those (_writeAllReason), though no single window then counts as changed.
+  function _hasUnsavedEdits(){
+    if (!STATE.windows || !STATE.windows.length) return false;
+    return STATE.windows.some(_windowChanged) || !!_writeAllReason(STATE.tgtW + 'x' + STATE.tgtH);
+  }
+  function _reloadAfterBringIn(ok, rows){
+    if (!STATE.character || !STATE.eqDir) return;
+    var me = String(STATE.character).toLowerCase();
+    var done = Array.isArray(rows) ? rows.filter(function(r){
+      return r && r.kind === 'done' && r.files && r.files.length && (!r.eqDir || _sameDir(r.eqDir, STATE.eqDir));
+    }) : null;
+    var mineRows = done ? done.filter(function(r){ return String(r.character).toLowerCase() === me; }) : [];
+    var mine = !done || mineRows.length > 0;
+    // It also changes this canvas when it wrote, for ANOTHER character, a file that is loaded here: the shared
+    // zeal.ini / eqclient.ini hold Zeal's bars, which the canvas draws.
+    var loaded = {};
+    Object.keys(STATE.bundle || {}).forEach(function(n){ loaded[String(n).toLowerCase()] = 1; });
+    var wrote = mine || done.some(function(r){
+      return r.files.some(function(f){ return f && loaded[String(f.name).toLowerCase()]; });
+    });
+    if (!wrote) return;
+    if (_hasUnsavedEdits()) {
+      // A window whose layout file the bring-in wrote now has a place at this screen size, so the place this canvas
+      // only guessed for it must not be written by the next Save. Only those: a file that was not written (a
+      // bring-in with just Socials, say) gave its windows nothing.
+      var wf = {};
+      mineRows.forEach(function(r){ r.files.forEach(function(f){ if (f && f.name) wf[String(f.name).toLowerCase()] = 1; }); });
+      for (var bi = 0; bi < STATE.windows.length; bi++) if (wf[String(STATE.windows[bi].file).toLowerCase()]) STATE.windows[bi].noBlock = false;
+      _staleNotice(mine);
+      return;
+    }
+    loadAndRescale(true).catch(function(e){ setStatus('could not re-read the files: ' + (e && e.message), 'err'); });
+  }
+  // The files changed behind a canvas that has unsaved work: say what is true, and never advise a Load that would
+  // drop the work. Save writes only what was changed here (into this character's own file); to see the new files,
+  // save first and reload, or reload at once on an explicit yes (the button).
+  function _staleNotice(mine){
+    setStatus((mine ? 'the bring-in changed ' + STATE.character + '\'s files. ' : 'another character\'s bring-in changed files this canvas shows (Zeal\'s shared options). ') +
+      'This canvas has changes that are not saved · Save your moves first, then reload',
+      'err');
+    var b = document.getElementById('reloadStaleBtn');
+    if (b) b.style.display = '';
+  }
+  function _staleHide(){
+    var b = document.getElementById('reloadStaleBtn');
+    if (b) b.style.display = 'none';
+  }
+  document.getElementById('reloadStaleBtn').addEventListener('click', function(){
+    if (_hasUnsavedEdits() && !window.confirm('Reload ' + STATE.character + ' from disk?\n\n' +
+      'Everything on the canvas that is not saved yet (moved windows, a fitted layout, a cloud-backup preview) is thrown away.\n\n' +
+      'Cancel keeps it: press Save first, then reload.')) return;
+    loadAndRescale(true).catch(function(e){ setStatus('could not re-read the files: ' + (e && e.message), 'err'); });
+  });
 
   // Show the active EQ folder for the picked character — so a multi-folder user
   // can see which install they're editing (the dropdown only shows the name).
@@ -460,7 +667,17 @@
     var x = props['XPos' + suffix], y = props['YPos' + suffix], used = suffix;
     if (x == null || y == null) {
       var alt = null;
+      // An optional third argument: the file's other screen sizes, fullest first. The fallback takes the first of
+      // those this window has, so every window falls back to the SAME layout (the one the file was really used
+      // at) instead of whichever block happens to come first in its own section.
+      var prefer = arguments[2];
+      if (prefer && prefer.length) {
+        for (var pi = 0; pi < prefer.length && !alt; pi++) {
+          if (props['XPos' + prefer[pi]] != null && props['YPos' + prefer[pi]] != null) alt = prefer[pi];
+        }
+      }
       for (var k in props) {
+        if (alt) break;
         var mm = k.match(/^XPos(\d+x\d+)$/i);
         if (mm && props['YPos' + mm[1]] != null) { alt = mm[1]; break; }
       }
@@ -480,12 +697,91 @@
   // pixels. The raid bars' box can be sized here (Right/Bottom); the assist bar
   // cannot (its size is its text), so it is shown at an estimate. main.js's
   // _zealBarRects reads them the same way for auto-arrange.
+  // Zeal's bitmap fonts, measured the way BitmapFontBase::measure_string does (Zeal raid_bars.cpp / assist_target.cpp,
+  // CoastalRedwood/Zeal): [width of "Fakenametotest", its height, line spacing, width of "ToT: Fakenametotest"]. Read from
+  // the .spritefont files Zeal ships in uifiles/zeal/fonts (and the embedded "Default"), 2026-11-05.
+  var ZEAL_FONT_METRICS = {
+    'default':[76,11,12,100], arial_08:[76,11,12,100], arial_09:[91,12,14,118], arial_10:[95,13,15,124],
+    arial_12:[115,15,18,150], arial_14:[139,18,21,184], arial_16:[154,19,25,202], arial_20:[200,26,31,263],
+    arial_24:[231,29,37,304], arial_28:[269,34,43,356], arial_32:[317,39,49,417], arial_bold_20:[213,25,31,284],
+    arial_bold_24:[250,30,37,328], arial_bold_28:[292,35,43,384], arial_bold_32:[333,40,49,439],
+    arial_bold_36:[375,45,55,494], arial_bold_40:[408,49,61,536], copperplate_gothic_24:[304,29,36,389],
+    old_english_24:[211,36,39,296], segoeui_bold_24:[243,36,43,319], showcard_gothic_24:[287,34,40,367],
+    animematrix_24:[416,39,38,527], calibri_bold_24:[221,30,39,286], calibri_bold_28:[257,36,46,331],
+    dq4_24:[449,28,32,609], felix_24:[295,30,37,373], hightower_24:[215,29,37,292], secretofmana_24:[294,27,36,399],
+    stencil_24:[284,29,38,360], wingdings_bold_24:[426,35,36,574]
+  };
+  var RAID_FAKE_MEMBERS = 71;   // a full 72-person raid; Zeal's raid bars skip you
+  function _zealFont(name){
+    var k = String(name || 'default').trim().toLowerCase();
+    return { m: ZEAL_FONT_METRICS[k] || ZEAL_FONT_METRICS['default'], known: !!ZEAL_FONT_METRICS[k] };
+  }
+  // The raid bars' cells, laid out exactly as RaidBars::QueueByClass does: one cell per member, top to bottom, then the
+  // next column, stopping when a column would run past the box. Cell size = LoadBitmapFont's grid_width / grid_height.
+  function _raidBarsGrid(boxW, boxH, props){
+    var p = props || {};
+    var f = _zealFont(p.Font).m, tx = f[0], ty = f[1], ls = f[2];
+    var bw = parseInt(p.BarWidth, 10);  if (!(bw > 0)) bw = Math.round(tx * 0.9);
+    var bh = parseInt(p.BarHeight, 10); if (!(bh > 0)) bh = Math.round(ty * 0.7);
+    bw = Math.max(10, Math.min(150, bw)); bh = Math.max(4, Math.min(50, bh));
+    var gw = Math.max(tx + 0.25, bw + 5);
+    var gh = Math.max(ty + Math.max(0, ls - ty) + 1 + bh + 0.25, bh + 2);
+    var cells = [], x = 0, y = 0, full = false;
+    // One grid slot: the next row, or the top of the next column; false once a column would run past the box.
+    function slot(c){
+      if (full) return false;
+      if (y + gh > boxH) { y = 0; x += gw; }
+      if (x + gw > boxW) { full = true; return false; }
+      c.x = x; c.y = y; cells.push(c); y += gh;
+      return true;
+    }
+    var members = 0, total;
+    if (_raidBarsByGroup(props)) {
+      // RaidBars::QueueByGroup: groups 1-12 then Ungrouped, each with its label row, up to 6 a group, leader first; you are
+      // included here (QueueByClass skips you). ShowAll pads a short group with "Empty" rows (never Ungrouped).
+      total = 72;
+      var showAll = /^(true|1)$/i.test(String(p.ShowAll == null ? '' : p.ShowAll).trim());
+      for (var gi = 0; gi < RAID_FAKE_GROUPS.length && !full; gi++) {
+        var n = RAID_FAKE_GROUPS[gi], ungrouped = gi === 12;
+        if (!n) continue;
+        if (!slot({ type: 'label', text: ungrouped ? 'Ungrouped:' : 'Group ' + (gi + 1) + ': ', labelDy: gh - ls - 2 })) break;
+        for (var mi = 0; mi < n; mi++) {
+          if (!slot({ type: 'member', n: members + 1, leader: !ungrouped && mi === 0 })) break;
+          members++;
+        }
+        if (showAll && !ungrouped) for (var ei = n; ei < 6; ei++) if (!slot({ type: 'empty' })) break;
+      }
+    } else {
+      total = RAID_FAKE_MEMBERS;
+      for (var i = 0; i < RAID_FAKE_MEMBERS; i++) { if (!slot({ type: 'member', n: i + 1 })) break; members++; }
+    }
+    return { gw: gw, gh: gh, bw: bw, bh: bh, nameH: ty, lineGap: Math.max(ty, ls), cells: cells, fit: members, total: total };
+  }
+  // A 72-person raid as Zeal's group view would show it: groups 1-11 full, group 12 short, and a few ungrouped, so all 13
+  // headings appear (the guild lead, 2026-11-06: "raid groups for raidbars, where it adds in up to 13 subgroupings").
+  var RAID_FAKE_GROUPS = [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 3, 3];
+  // By group when zeal.ini says GroupSort (Zeal's /raidbars groupsort), unless the Show panel's preview switch overrides it.
+  function _raidBarsByGroup(props){
+    var view = (typeof STATE !== 'undefined' && STATE) ? STATE.raidBarsView : null;
+    if (view === 'group') return true;
+    if (view === 'class') return false;
+    return /^(true|1)$/i.test(String((props && props.GroupSort) == null ? '' : props.GroupSort).trim());
+  }
   function _zealBarWindows(parsed, srcW, srcH, fxX, fxY){
     var out = [];
+    var sawAssist = false;
     var num = function(v, d){ var n = parseInt(v, 10); return isFinite(n) ? n : d; };
     var on = function(v){ return /^(true|1)$/i.test(String(v == null ? '' : v).trim()); };
     function mk(s, bar, label, x, y, w, h, extra, contents){
-      var X = Math.round(x * fxX), Y = Math.round(y * fxY);
+      // The same fit as every window (uiFit.js): a bar keeps its place in the free space, so it stays on the new
+      // screen. A raid-bar box that runs to the screen edge keeps its start in proportion and runs to the NEW
+      // screen's edge (it used to keep the old screen's width and hang off).
+      var tw = Math.round(srcW * fxX), th = Math.round(srcH * fxY);
+      var toR = !!(extra && extra.toEdgeR), toB = !!(extra && extra.toEdgeB);
+      var f = UiFit.fitRect({ x: x, y: y, w: w, h: h }, { w: srcW, h: srcH }, { w: tw, h: th });
+      var X = toR ? Math.round(x * fxX) : f.x, Y = toB ? Math.round(y * fxY) : f.y;
+      if (toR) w = Math.max(16, tw - X);
+      if (toB) h = Math.max(16, th - Y);
       var o = { section: s.name, label: label, kind: 'zeal', category: 'zeal', zealBar: bar,
         contents: contents, props: s.props, hasWH: false, srcSuffix: '', chatMeta: null, xmlMax: null,
         x: X, y: Y, w: w, h: h, origX: X, origY: Y, origW: w, origH: h };
@@ -497,21 +793,71 @@
       if (/^raidbars$/i.test(s.name)) {
         var L = num(p.Left, 5), T = num(p.Top, 5), R = num(p.Right, 0), B = num(p.Bottom, 0);
         var toR = !(R > L), toB = !(B > T);
+        var font = _zealFont(p.Font);
         out.push(mk(s, 'raidbars', '🐺 Raid bars (/raidbars)' + (on(p.Enabled) ? '' : ' · off'),
           L, T, Math.max(16, (toR ? srcW : R) - L), Math.max(16, (toB ? srcH : B) - T),
           { toEdgeR: toR, toEdgeB: toB },
           [{ label: 'Kept in', value: 'zeal.ini [RaidBars]' },
-           { label: 'Box', value: (toR || toB) ? 'runs to the screen edge until you size it here' : 'set by /raidbars position' }]));
+           { label: 'Box', value: (toR || toB) ? 'runs to the screen edge until you size it here' : 'set by /raidbars position' },
+           { label: 'Layout', value: /^(true|1)$/i.test(String(p.GroupSort == null ? '' : p.GroupSort).trim())
+               ? 'by group (GroupSort on): Group 1-12 and Ungrouped headings, up to 6 a group, you included'
+               : 'by class (GroupSort off; /raidbars groupsort on switches it)' },
+           { label: 'Rows', value: 'drawn as a full raid of ' + RAID_FAKE_MEMBERS + ' (Zeal leaves you out), sized from font '
+               + (p.Font || 'Default') + (font.known ? '' : ' (not one Zeal ships — sized as Default)')
+               + (p.BarWidth || p.BarHeight ? ', bar ' + (p.BarWidth || 'auto') + '×' + (p.BarHeight || 'auto') : '') }]));
       } else if (/^assistbar$/i.test(s.name)) {
-        var fs = num(p.FontSize, 16);
-        out.push(mk(s, 'assistbar', '🐺 Assist bar (/assistbar)' + (on(p.Enabled) ? '' : ' · off'),
-          num(p.Left, 5), num(p.Top, 30), Math.round(fs * 11), Math.round(fs * 2) + 4,
-          { fixedSize: true },
-          [{ label: 'Kept in', value: 'zeal.ini [AssistBar]' },
-           { label: 'Size', value: 'follows its font size (' + fs + ') — shown here as an estimate' }]));
+        sawAssist = true;
+        out.push(_assistBar(mk, s, p, num, on(p.Enabled) ? '' : ' · off'));
       }
     }
+    // Zeal draws the assist bar at 5,30 once it is turned on, whether or not zeal.ini has the section yet (the guild lead,
+    // FB-120: "we should see assistbar too"). Show it where it would appear; moving it here writes a new [AssistBar].
+    if (!sawAssist) {
+      out.push(_assistBar(mk, { name: 'AssistBar', props: {} }, {}, num, ' · not set up'));
+    }
     return out;
+  }
+  // The assist bar: "ToT: <name>" over a health bar in arial_<FontSize> (Zeal falls back to arial_08 for a size it does not
+  // ship). Width and height from the same font metrics as the raid bars.
+  function _assistBar(mk, s, p, num, suffix){
+    var fs = num(p.FontSize, 16);
+    if ([8, 9, 10, 12, 14, 16, 20, 24, 28, 32].indexOf(fs) < 0) fs = 8;
+    var f = _zealFont('arial_' + (fs < 10 ? '0' : '') + fs).m;
+    var bw = Math.max(10, Math.min(150, Math.round(f[0] * 0.9))), bh = Math.max(4, Math.min(50, Math.round(f[1] * 0.7)));
+    var w = Math.ceil(Math.max(f[3] + 0.25, bw + 5));
+    var h = Math.ceil(Math.max(f[1] + Math.max(0, f[2] - f[1]) + 1 + bh + 0.25, bh + 2));
+    return mk(s, 'assistbar', '🐺 Assist bar (/assistbar)' + suffix,
+      num(p.Left, 5), num(p.Top, 30), w, h,
+      { fixedSize: true },
+      [{ label: 'Kept in', value: 'zeal.ini [AssistBar]' },
+       { label: 'Size', value: 'arial_' + fs + ': "ToT: <name>" over a health bar' }]);
+  }
+  // A full raid of fake members inside the raid bars' box, so you can see how many fit before the raid does (FB-120).
+  // Each cell: a name line, then the health bar (Zeal's own layout); fills vary so the bars read as bars.
+  function _raidBarsCellsHtml(w, scale){
+    var g = _raidBarsGrid(w.w, w.h, w.props);
+    var fs = Math.max(5, Math.round(g.nameH * scale));
+    var out = '<div class="rb-cells">';
+    for (var i = 0; i < g.cells.length; i++) {
+      var c = g.cells[i];
+      var pos = 'left:' + (c.x * scale).toFixed(1) + 'px;top:' + (c.y * scale).toFixed(1) + 'px;width:' + (g.gw * scale).toFixed(1) + 'px';
+      var nameStyle = 'font-size:' + fs + 'px;line-height:' + (g.lineGap * scale).toFixed(1) + 'px;';
+      if (c.type === 'label') {   // "Group N:" / "Ungrouped:" in white, at the bottom of its row as Zeal pads it
+        out += '<div class="rb-cell" style="' + pos + ';padding-top:' + Math.max(0, c.labelDy * scale).toFixed(1) + 'px">'
+            + '<div class="rb-name rb-label" style="' + nameStyle + '">' + escapeHtml(c.text) + '</div></div>';
+        continue;
+      }
+      if (c.type === 'empty') {
+        out += '<div class="rb-cell" style="' + pos + '"><div class="rb-name rb-empty" style="' + nameStyle + '">Empty</div></div>';
+        continue;
+      }
+      var n = c.n, hp = 100 - ((n * 37) % 70);
+      out += '<div class="rb-cell" style="' + pos + '">'
+          + '<div class="rb-name" style="' + nameStyle + 'color:hsl(' + ((n * 47) % 360) + ',70%,75%)">Raider' + (n < 10 ? '0' : '') + n + '</div>'
+          + '<div class="rb-bar" style="width:' + (g.bw * scale).toFixed(1) + 'px;height:' + Math.max(1, g.bh * scale).toFixed(1)
+          + 'px;margin-top:' + (scale).toFixed(1) + 'px"><i style="width:' + hp + '%"></i></div></div>';
+    }
+    return out + '</div>';
   }
   // What Save writes back for a Zeal bar: Left/Top always; the raid bars' box
   // edge only where it had one or was sized here (0 keeps "to the edge").
@@ -522,6 +868,35 @@
       if (!w.toEdgeB || w.sizeEdited) e.Bottom = w.y + w.h;
     }
     return e;
+  }
+  // The chat command that puts a Zeal bar where it is on the stage now, in the target resolution's pixels (the same numbers
+  // Save writes, _zealBarEdits). Zeal moves the bar at once and keeps it; a zeal.ini written while EverQuest runs is only
+  // read at the next start, which is why the command is offered at all. Never a command Zeal would refuse: it rejects a
+  // negative left/top, and a right/bottom that is not 0 (0 = run to the screen edge) but sits before left/top.
+  //   /assistbar position <left> <top>
+  //   /raidbars position <left> <top>                    (the box still runs to both edges)
+  //   /raidbars position <left> <top> <right> <bottom>   (0 for an edge that still runs to the screen edge)
+  function _zealBarCommand(w){
+    if (!w || (w.zealBar !== 'raidbars' && w.zealBar !== 'assistbar')) return '';
+    var e = _zealBarEdits(w);
+    var px = function(v){ v = Math.round(Number(v)); return isFinite(v) ? v : 0; };
+    var L = Math.max(0, px(e.Left)), T = Math.max(0, px(e.Top));
+    if (w.zealBar === 'assistbar') return '/assistbar position ' + L + ' ' + T;
+    if (e.Right == null && e.Bottom == null) return '/raidbars position ' + L + ' ' + T;
+    var R = e.Right == null ? 0 : Math.max(px(e.Right), L + 16);
+    var B = e.Bottom == null ? 0 : Math.max(px(e.Bottom), T + 16);
+    return '/raidbars position ' + L + ' ' + T + ' ' + R + ' ' + B;
+  }
+  // Copy text to the clipboard: navigator.clipboard, then a hidden textarea (the same two steps as the overlays' copy chips).
+  function _copyText(text, btn){
+    function fallback(){
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (err) { /* nothing more to try */ } finally { ta.remove(); }
+    }
+    try { navigator.clipboard.writeText(text).catch(fallback); } catch (err) { fallback(); }
+    if (btn) { var was = btn.textContent; btn.textContent = 'Copied'; setTimeout(function(){ btn.textContent = was; }, 1200); }
   }
 
   // ── Load + rescale ───────────────────────────────────────────────────────
@@ -644,21 +1019,21 @@
     var dlg = document.createElement('div');
     dlg.id = 'displayPicker';
     dlg.style.cssText = 'position:fixed;top:50px;left:50%;transform:translateX(-50%);' +
-      'background:#161b22;border:1px solid #58a6ff;border-radius:6px;z-index:100;' +
-      'padding:10px;font-size:12px;color:#c9d1d9;min-width:280px;box-shadow:0 4px 16px rgba(0,0,0,0.5)';
+      'background:var(--wp-panel);border:1px solid var(--wp-blue);border-radius:6px;z-index:100;' +
+      'padding:10px;font-size:12px;color:var(--wp-text);min-width:280px;box-shadow:0 4px 16px rgba(0,0,0,0.5)';
     var html = '<div style="color:#7ee7c7;font-weight:600;margin-bottom:6px">Pick a display for Target</div>' +
       '<div style="color:#8b949e;font-size:10px;margin-bottom:8px">EQ runs fullscreen at the monitor\'s full pixel size — pick the screen you play on.</div>';
     for (var i = 0; i < displays.length; i++) {
       var d = displays[i];
       html += '<button data-w="' + d.w + '" data-h="' + d.h + '" ' +
-        'style="display:block;width:100%;text-align:left;background:#0d1117;color:#e6edf3;' +
-        'border:1px solid #30363d;border-radius:4px;padding:6px 8px;margin-bottom:4px;' +
+        'style="display:block;width:100%;text-align:left;background:var(--wp-bg);color:#e6edf3;' +
+        'border:1px solid var(--wp-border);border-radius:4px;padding:6px 8px;margin-bottom:4px;' +
         'cursor:pointer;font-size:11px;font-family:inherit">' + escapeHtml(d.label) +
         (d.scaleFactor !== 1 ? ' <span style="color:#8b949e">@ ' + d.scaleFactor + 'x DPI</span>' : '') +
         '</button>';
     }
     html += '<div style="margin-top:6px;text-align:right">' +
-      '<button id="displayPickerCancel" style="background:transparent;color:#8b949e;border:1px solid #30363d;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px">Cancel</button>' +
+      '<button id="displayPickerCancel" style="background:transparent;color:#8b949e;border:1px solid var(--wp-border);border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px">Cancel</button>' +
       '</div>';
     dlg.innerHTML = html;
     document.body.appendChild(dlg);
@@ -765,6 +1140,7 @@
       STATE.tgtW = tW; STATE.tgtH = tH;
     }
     setStatus('loading ' + STATE.character + '…');
+    _staleHide();
     // Always a fresh read of the files on disk — nothing from an earlier load or a saved layout.
     try {
       STATE.bundle = await window.mimic.uiStudioReadBundle(STATE.character, STATE.eqDir);
@@ -801,16 +1177,14 @@
     _renderLoadedBundle();
   }
 
-  // Resolution-mismatch warning for the apply UI (#146). When the snapshot was
-  // captured at a different resolution than the target we're applying to,
-  // positions get remapped but window SIZES are preserved verbatim (EQ sizes
-  // are absolute pixels) — say so plainly so an adapted layout reads as
-  // intended rather than looking broken. Returns '' when the resolutions match.
+  // What a rescale does, in plain words, for the status line. Returns '' when the two screen sizes match.
+  // (Since uiFit.js: windows are fitted onto the new screen and chat windows are resized in proportion; every
+  // other window keeps its size, which is why a busy layout can still overlap on a smaller screen.)
   function _resMismatchWarning(srcW, srcH, tgtW, tgtH){
     if (!srcW || !srcH || !tgtW || !tgtH) return '';
     if (srcW === tgtW && srcH === tgtH) return '';
-    return '⚠ captured at ' + srcW + '×' + srcH + " — you're at " + tgtW + '×' + tgtH +
-      '; window positions will be adapted, sizes preserved';
+    return 'made for a ' + srcW + '×' + srcH + ' screen, fitted to ' + tgtW + '×' + tgtH +
+      ': every window is placed on this screen, chat windows are resized to match, other windows keep their size';
   }
 
   // ── One window, one row ───────────────────────────────────────────────────
@@ -863,6 +1237,60 @@
     return { kept: kept, shadowed: shadowed.length, shadowFiles: shadowFiles };
   }
 
+  // ── What the last rescale did to chat window sizes ────────────────────────
+  // Kept per EQ folder + character in this PC's storage: { from, to, sizes: { "file|section": [oldW, oldH, newW, newH] } }.
+  // Written when a rescale is saved. Read by the next rescale between the same two screen sizes: a chat window
+  // whose size in the file is still the size that rescale wrote is fitted from the size it had before, so running
+  // Load + Rescale again gives the same layout instead of a smaller one each time.
+  var FIT_MEMO_KEY = 'uiStudio.fitMemo';
+  function _fitMemoAll(){ try { return JSON.parse(localStorage.getItem(FIT_MEMO_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function _fitMemoId(){ return String(STATE.eqDir || '').toLowerCase() + '|' + String(STATE.character || '').toLowerCase(); }
+  function _fitMemoFor(file, section, fromRes, w, h){
+    var m = _fitMemoAll()[_fitMemoId()];
+    if (!m || m.from !== fromRes.w + 'x' + fromRes.h || m.to !== STATE.tgtW + 'x' + STATE.tgtH) return null;
+    var s = m.sizes && m.sizes[file + '|' + section];
+    return (s && s[2] === w && s[3] === h) ? { w: s[0], h: s[1] } : null;
+  }
+  function _fitMemoSave(wins, fromSuffix, toSuffix){
+    var sizes = {}, n = 0;
+    for (var i = 0; i < wins.length; i++) {
+      var w = wins[i];
+      if (w.fitFrom) { sizes[w.file + '|' + w.section] = [w.fitFrom.w, w.fitFrom.h, w.w, w.h]; n++; }
+    }
+    if (!n) return;
+    var all = _fitMemoAll();
+    all[_fitMemoId()] = { from: fromSuffix, to: toSuffix, sizes: sizes };
+    try { localStorage.setItem(FIT_MEMO_KEY, JSON.stringify(all)); } catch (e) { /* storage blocked: a second rescale would resize again */ }
+  }
+
+  // A window that hangs off the Target screen. One whose size is only the stand-in counts when less than 80 px of
+  // it could be on screen, so a small window near an edge is not called off-screen on a guess.
+  function _isOffScreen(w){
+    // Windows the game never shows in play (the "Not in-game / popups" group) are left out: the game itself parks
+    // some of them just past the corner of the screen, and "bringing them back" would be moving the game's own parking.
+    if (w.category === 'offscreen') return false;
+    var scr = { w: STATE.tgtW, h: STATE.tgtH };
+    if (w.sizeKnown || w.zealBar) return UiFit.isOffScreen(w, scr);
+    return w.x < -UiFit.TUCK || w.y < -UiFit.TUCK || w.x > scr.w - 80 || w.y > scr.h - 80;
+  }
+  function _offScreenCount(){
+    var n = 0;
+    for (var i = 0; i < STATE.windows.length; i++) if (_isOffScreen(STATE.windows[i])) n++;
+    return n;
+  }
+  // Move every window that hangs off the screen just far enough to be on it. Nothing else moves.
+  function _bringOnScreen(){
+    var scr = { w: STATE.tgtW, h: STATE.tgtH }, n = 0;
+    for (var i = 0; i < STATE.windows.length; i++) {
+      var w = STATE.windows[i];
+      if (!_isOffScreen(w)) continue;
+      if (w.sizeKnown || w.zealBar) { var f = UiFit.fitRect(w, scr, scr); w.x = f.x; w.y = f.y; }
+      else { w.x = Math.max(0, Math.min(scr.w - 80, w.x)); w.y = Math.max(0, Math.min(scr.h - 80, w.y)); }
+      n++;
+    }
+    return n;
+  }
+
   // Parse + rescale + render whatever is currently in STATE.bundle. Shared by
   // the local "Load + Rescale" path and the cloud "Restore from backup" path —
   // both end up with a { filename → text } bundle, so the only difference is
@@ -893,6 +1321,18 @@
     STATE.srcSuffix = srcSuffix;
     var fxX = STATE.tgtW / STATE.srcW;
     var fxY = STATE.tgtH / STATE.srcH;
+    var tgtRes = { w: STATE.tgtW, h: STATE.tgtH };
+    var tgtSuffix = STATE.tgtW + 'x' + STATE.tgtH;
+    var rescaling = srcSuffix !== tgtSuffix;   // Load + Rescale to another screen size (not "show what is saved")
+    // The file's other screen sizes, fullest first (a tie goes to the larger screen): where a window with no place
+    // at the Source size is read from, and what the "made for another screen" banner offers.
+    var otherBlocks = Object.keys(resCounts).filter(function(k){ return k !== srcSuffix; }).sort(function(a, b){
+      if (resCounts[b] !== resCounts[a]) return resCounts[b] - resCounts[a];
+      var pa = UiFit.parseRes(a), pb = UiFit.parseRes(b);
+      return (pb ? pb.w * pb.h : 0) - (pa ? pa.w * pa.h : 0);
+    });
+    STATE.blockCounts = resCounts;
+    STATE.otherBlocks = otherBlocks;
     var seq = 0;
     var fnames = Object.keys(STATE.bundle).filter(function(k){ return k.indexOf('__parsed') < 0; });
     for (var fi = 0; fi < fnames.length; fi++) {
@@ -902,7 +1342,7 @@
       var chatMeta = _buildChatMeta(parsed);   // per-file chat-window routing
       for (var i = 0; i < parsed.sections.length; i++) {
         var s = parsed.sections[i];
-        var pos = _readPos(s.props, srcSuffix);
+        var pos = _readPos(s.props, srcSuffix, otherBlocks);
         if (pos.x == null || pos.y == null) continue;
         var x = parseInt(pos.x, 10), y = parseInt(pos.y, 10);
         if (isNaN(x) || isNaN(y)) continue;
@@ -918,17 +1358,8 @@
         var h = hasWH ? parseInt(rawH, 10) : 100;
         if (isNaN(w)) { w = 200; hasWH = false; }
         if (isNaN(h)) { h = 100; hasWH = false; }
-        // Remap POSITIONS to the target resolution — a window at 2000px on a
-        // 2560-wide screen belongs near 1500px on a 1920-wide one. SIZES are
-        // NOT rescaled: EQ window dimensions are absolute pixels (a 400px-wide
-        // window is 400px at every resolution), so multiplying Width/Height by
-        // the resolution ratio SHRINKS them wrongly. That was the field bug
-        // (#146, 2026-07): a 2560×1440 → 1920×1080 apply multiplied every
-        // window's Width/Height by 0.75, driving the non-resizable Merchant/
-        // Social/Loot/Trade windows into their minimum-size clamp with no way to
-        // drag them back. Positions adapt; sizes are copied verbatim.
-        x = Math.round(x * fxX);
-        y = Math.round(y * fxY);
+        // The position is fitted to the Target screen further down, once the window's size is known
+        // (uiFit.js): where a window belongs on another screen depends on how big it is.
         // Classify the window type + extract contents-of-interest for the
         // side panel. Most windows are self-describing by section name;
         // chat windows are the interesting one — they carry tab + channel
@@ -982,6 +1413,25 @@
           // a verbatim 125-wide MerchantWnd vs a 0.75×-scaled 94 cap → 94).
           w = xmlMax.cx; h = xmlMax.cy;
         }
+        // Fit to the Target screen with the one rule the bring-in uses too (uiFit.js): a window keeps its place
+        // in the free space, so one docked to the right edge stays docked and nothing that fits is left hanging
+        // off the screen; a chat window is resized in proportion; every other window keeps its size (#146).
+        // The numbers were read at `pos.used`'s screen size: the Source block, or, for a window with no block
+        // there, whichever block it does have. Each is fitted from ITS OWN screen size, so a window that only has
+        // a 2560×1440 block is not drawn at raw 1440p numbers on a 1080 canvas, and is never scaled twice.
+        var usedRes = (pos.used === srcSuffix) ? { w: STATE.srcW, h: STATE.srcH } : UiFit.parseRes(pos.used);
+        var sizeKnown = hasWH || !!(xmlMax && xmlMax.cx > 0 && xmlMax.cy > 0);
+        var fitFrom = null;
+        if (usedRes && (usedRes.w !== STATE.tgtW || usedRes.h !== STATE.tgtH)) {
+          var chatFit = rescaling && hasWH && UiFit.isChatSection(s.name);
+          // A chat window's size is one value shared by every screen size, so a second rescale after a Save would
+          // shrink it again. The size this rescale wrote last time is remembered; when the file still holds it,
+          // the fit starts from the size it had before.
+          var memo = chatFit ? _fitMemoFor(fname, s.name, usedRes, w, h) : null;
+          var fit = UiFit.fitRect({ x: x, y: y, w: memo ? memo.w : w, h: memo ? memo.h : h }, usedRes, tgtRes, { resize: chatFit });
+          if (fit.resized) fitFrom = { w: memo ? memo.w : w, h: memo ? memo.h : h };
+          x = fit.x; y = fit.y; w = fit.w; h = fit.h;
+        }
         STATE.windows.push({
           id:     'w' + (seq++),
           file:   fname,
@@ -995,6 +1445,9 @@
           srcSuffix: pos.used,
           chatMeta: cMeta,
           xmlMax:   xmlMax,    // { cx, cy, file } at the skin's design resolution
+          sizeKnown: sizeKnown,   // false = the 200×100 stand-in (no size in the ini, none in the skin)
+          noBlock:  pos.used !== tgtSuffix,   // the file has no place for this window at the Target screen size yet
+          fitFrom:  fitFrom,      // a chat window resized by this rescale: the size it had before
           x: x, y: y, w: w, h: h,
           origX: x, origY: y, origW: w, origH: h,
         });
@@ -1040,11 +1493,12 @@
       } else if (STATE.nativeLoad) {
         msg = 'showing ' + STATE.windows.length + ' windows as saved in the UI file now · ' + STATE.srcW + '×' + STATE.srcH;
         if (STATE.otherRes && STATE.otherRes.length) msg += ' (the file also holds ' + STATE.otherRes.join(', ') + ')';
-        msg += ' · to move them to another screen size, set Target and click Load + Rescale';
+        msg += ' · to refit a layout made for another screen size, pick that size as Source and click Load + Rescale';
       } else {
         msg = 'loaded ' + STATE.windows.length + ' windows · ' +
           STATE.srcW + '×' + STATE.srcH + ' → ' + STATE.tgtW + '×' + STATE.tgtH +
-          ' · Save writes a ' + STATE.tgtW + '×' + STATE.tgtH + ' block (keeps your original)';
+          ' · Save stores this as the ' + STATE.tgtW + '×' + STATE.tgtH + ' layout; the ' + STATE.srcW + '×' + STATE.srcH +
+          ' places stay in the file';
         if (STATE.autoSwitched) {
           msg = 'file is saved at ' + STATE.srcW + '×' + STATE.srcH + ' — ' + msg;
         }
@@ -1100,7 +1554,10 @@
     { key:'raid',    label:'⚔️ Raid',          on:true,  test:function(n){ return /^raid/i.test(n); } },
     { key:'player',  label:'❤️ Player / Pet',  on:true,  test:function(n){ return /^player|^pet/i.test(n); } },
     { key:'target',  label:'🎯 Target',        on:true,  test:function(n){ return /target/i.test(n); } },
-    { key:'hotbars', label:'🔥 Hotbar / Cast', on:true,  test:function(n){ return /hotbutton|hotbar|^actions|castspell|gemsgame|spellgem|casting/i.test(n); } },
+    // GemsGameWnd is the Gems puzzle minigame, not spell gems (the guild lead, FB-120: "move GemsGameWnd to its own thing").
+    // Its own toggle, off by default, ahead of `hotbars` so first-match-wins keeps it out of the casting bucket.
+    { key:'gemsgame', label:'🎲 Gems game',   on:false, test:function(n){ return /^gemsgame/i.test(n); } },
+    { key:'hotbars', label:'🔥 Hotbar / Cast', on:true,  test:function(n){ return /hotbutton|hotbar|^actions|castspell|spellgem|casting/i.test(n); } },
     { key:'buffs',   label:'✨ Buffs / Songs',  on:true,  test:function(n){ return /buff|song|melody|shortduration/i.test(n); } },
     { key:'nav',     label:'🧭 Map / Compass',  on:true,  test:function(n){ return /map|compass|tracking/i.test(n); } },
     { key:'spells',  label:'📖 Spells / Skills',on:false, test:function(n){ return /spellbook|^skills|aawindow/i.test(n); } },
@@ -1284,7 +1741,7 @@
     // up front so the user knows BEFORE scrolling that optional sections
     // are skippable.
     if (raw.availability_note) {
-      html += '<div style="background:#1f2a3d;border-left:3px solid #f0d264;padding:6px 8px;margin-bottom:10px;color:#c9d1d9;font-size:11px;line-height:1.5">'
+      html += '<div style="background:#1f2a3d;border-left:3px solid #f0d264;padding:6px 8px;margin-bottom:10px;color:var(--wp-text);font-size:11px;line-height:1.5">'
             + '<strong style="color:#f0d264">Bring what you have on the truck.</strong> '
             + escapeHtml(raw.availability_note)
             + '</div>';
@@ -1295,7 +1752,7 @@
     if (Array.isArray(raw.phases)) {
       for (var i = 0; i < raw.phases.length; i++) {
         var ph = raw.phases[i];
-        html += '<div style="background:#0d1117;border:1px solid #30363d;border-radius:5px;padding:8px;margin-bottom:8px">'
+        html += '<div style="background:var(--wp-bg);border:1px solid var(--wp-border);border-radius:5px;padding:8px;margin-bottom:8px">'
               + '<div style="color:#7ee7c7;font-weight:600;margin-bottom:4px">' + escapeHtml(ph.name)
               + (ph.page_label ? ' <span style="color:#8b949e;font-weight:400">— ' + escapeHtml(ph.page_label) + '</span>' : '')
               + '</div>';
@@ -1320,12 +1777,12 @@
       for (var c = 0; c < raw.clickies.length; c++) {
         var ck = raw.clickies[c];
         var tierBadge = ck.tier
-          ? '<span style="background:#21262d;color:#a371f7;border:1px solid #30363d;border-radius:3px;padding:0 4px;font-size:9px;margin-left:4px">' + escapeHtml(ck.tier) + '</span>'
+          ? '<span style="background:#21262d;color:var(--wp-purple);border:1px solid var(--wp-border);border-radius:3px;padding:0 4px;font-size:9px;margin-left:4px">' + escapeHtml(ck.tier) + '</span>'
           : '';
         var reqBadge = ck.required
           ? '<span style="background:#3d1d1d;color:#ff7b72;border-radius:3px;padding:0 4px;font-size:9px;margin-left:4px">REQUIRED</span>'
-          : '<span style="background:#21262d;color:#8b949e;border:1px solid #30363d;border-radius:3px;padding:0 4px;font-size:9px;margin-left:4px">optional</span>';
-        html += '<div style="margin-bottom:8px;padding:6px;background:#0d1117;border:1px solid #21262d;border-radius:4px">'
+          : '<span style="background:#21262d;color:#8b949e;border:1px solid var(--wp-border);border-radius:3px;padding:0 4px;font-size:9px;margin-left:4px">optional</span>';
+        html += '<div style="margin-bottom:8px;padding:6px;background:var(--wp-bg);border:1px solid #21262d;border-radius:4px">'
               + '<div><b>' + escapeHtml(ck.slot) + '</b>: ' + escapeHtml(ck.item || '') + tierBadge + reqBadge + '</div>';
         if (ck.provides) {
           html += '<div style="color:#7ee787;font-size:10px;margin-top:3px">Provides: ' + escapeHtml(ck.provides) + '</div>';
@@ -1403,6 +1860,10 @@
         var idx  = w.chatMeta.index;
         lbl = disp + (idx != null ? ' (Chat ' + idx + ')' : '');
       }
+      if (w.zealBar === 'raidbars') {
+        var rbG = _raidBarsGrid(w.w, w.h, w.props);
+        lbl += ' · ' + (_raidBarsByGroup(w.props) ? 'by group · ' : '') + rbG.fit + ' of ' + rbG.total + ' fit';
+      }
       items.push({ i: i, sx: sx, sy: sy, sw: sw, sh: sh, lbl: lbl, chars: lbl.length });
     }
     var dys = _labelDy(items);
@@ -1415,19 +1876,198 @@
       // window (those route by sender — same rule as the cards).
       var cwin = _chatWinOfRect(STATE.windows, i);
       var dropCls = (cwin != null && w.chatMeta.defaultChannel !== 3) ? ' chat-drop' : '';
-      html += '<div class="win' + sel + kindCls + dropCls + '" data-i="' + i + '"'
+      var look = _lookUrl(w);
+      html += '<div class="win' + sel + kindCls + dropCls + (look ? ' real' : '') + (_isOffScreen(w) ? ' off' : '') + '" data-i="' + i + '"'
             + (cwin != null ? ' data-chat-win="' + cwin + '"' : '') + ' '
-            + 'style="left:' + it.sx + 'px;top:' + it.sy + 'px;width:' + it.sw + 'px;height:' + it.sh + 'px;">'
+            + 'style="left:' + it.sx + 'px;top:' + it.sy + 'px;width:' + it.sw + 'px;height:' + it.sh + 'px;'
+            + (look ? 'background-image:url(' + look + ');' : '') + '">'
+            + (w.zealBar === 'raidbars' ? _raidBarsCellsHtml(w, STATE.sliceScale) : '')
             + '<span class="lbl"' + (dys[k] ? ' style="top:' + (2 + dys[k]) + 'px"' : '') + '>' + escapeHtml(it.lbl) + '</span>'
             + '<span class="sz">' + w.w + '×' + w.h + '</span>'
-            + (STATE.selected === i && !w.fixedSize ? '<div class="grip se" data-grip="se"></div>' : '')
+            + (!w.fixedSize ? UiFit.RESIZE_DIRS.map(function (d) { return '<div class="grip ' + d + '" data-grip="' + d + '"></div>'; }).join('') : '')
             + '</div>';
     }
     stage.innerHTML = html;
+    _offBanner();
     updateSidePanel();
     _syncChatCardSelection();
+    _lookSchedule();
   }
   window.addEventListener('resize', function(){ if (STATE.windows.length) renderStage(); });
+
+  // The off-screen banner counts every window off the screen, hidden groups too (Save writes them all), except the
+  // group the game never shows in play (_isOffScreen).
+  // How many of the game's own windows the file has no place for at the Target screen size. `many` is a fifth of
+  // them or more (and at least three): the file is a layout made for another screen, not one with a few windows
+  // that were simply never opened at this size.
+  // The windows the game only creates when they are opened (bags, bank, merchant / loot / trade, Zeal's item and
+  // button windows) and the ones it never shows in play have no place in a layout that is in use, however long it has
+  // been played at this size. They say nothing about whether the file was made for another screen, and a place
+  // guessed for one must not be written over the game's own after a camp (a layout in use on the guild lead's PC
+  // showed 34 of 120 "without a place", all of them these).
+  function _unplacedUntilOpened(w){
+    if (w.category === 'bags' || w.category === 'bank' || w.category === 'vendor' || w.category === 'offscreen' || w.category === 'tells') return true;
+    return /^zeal(itemdisplay|buttonwnd)/i.test(String(w.section || ''));
+  }
+  function _noPlaceCount(){
+    var missing = 0, total = 0;
+    for (var i = 0; i < STATE.windows.length; i++) {
+      if (STATE.windows[i].zealBar || _unplacedUntilOpened(STATE.windows[i])) continue;
+      total++;
+      if (STATE.windows[i].noBlock) missing++;
+    }
+    return { missing: missing, total: total, many: missing >= Math.max(3, Math.ceil(total * 0.2)) };
+  }
+  // A layout made for another screen. Files copied from another PC hold a full layout for THAT screen size and little
+  // or nothing for this one; the game then puts every window with no place wherever it likes (chat windows stacked
+  // bottom-centre). Shown when the file is being viewed as saved, MANY windows have no place for this screen size,
+  // and the file holds a fuller layout for another one. The button is Load + Rescale from that size.
+  // Not shown for a few missing windows: a member who changed screen size and has played at the new one since
+  // has a layout in use here, and the button would lay the old screen's layout over it.
+  function _fitCandidates(){
+    var tgt = STATE.tgtW + 'x' + STATE.tgtH;
+    if (!STATE.nativeLoad || STATE.fromCloud || STATE.srcSuffix !== tgt) return null;
+    var np = _noPlaceCount(), missing = np.missing, total = np.total;
+    var counts = STATE.blockCounts || {}, have = counts[tgt] || 0;
+    var fuller = (STATE.otherBlocks || []).filter(function(k){ return counts[k] > have; });
+    if (!np.many || !fuller.length) return null;
+    // the fullest, and any other just as full (the game run one pixel narrower leaves both 2559x1440 and 2560x1440)
+    var best = counts[fuller[0]];
+    return { missing: missing, total: total, sizes: fuller.filter(function(k){ return counts[k] === best; }).slice(0, 3) };
+  }
+  function _fitBanner(){
+    var b = document.getElementById('fitBanner');
+    if (!b) return;
+    var c = _fitCandidates();
+    b.style.display = c ? 'flex' : 'none';
+    if (!c) return;
+    var x = function(s){ return s.replace('x', '×'); };
+    b.querySelector('.txt').textContent = '⚠ ' + c.missing + ' of ' + c.total + ' windows have no saved place for this ' +
+      STATE.tgtW + '×' + STATE.tgtH + ' screen, and the file also holds a fuller layout for a ' + c.sizes.map(x).join(' or ') +
+      ' screen (files copied from another PC look like this). The game puts a window with no place wherever it likes. ' +
+      'Fitting replaces what you see here with that layout, fitted to this screen; nothing is written until you press Save.' +
+      (c.sizes.length > 1 ? ' Pick the size the game ran at on the other PC; if it looks wrong, pick the other.' : '');
+    b.querySelector('.btns').innerHTML = c.sizes.map(function(s){
+      return '<button data-fit="' + s + '" style="background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);' +
+        'border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer">Fit the ' + x(s) + ' layout to this screen</button>';
+    }).join('');
+  }
+  document.getElementById('fitBanner').addEventListener('click', function(e){
+    var t = e.target && e.target.closest ? e.target.closest('button[data-fit]') : null;
+    var r = t ? UiFit.parseRes(t.getAttribute('data-fit')) : null;
+    if (!r) return;
+    document.getElementById('srcW').value = r.w;
+    document.getElementById('srcH').value = r.h;
+    _syncPresetFromInputs('src');
+    loadAndRescale().then(function(){
+      if (STATE.windows.length) setStatus('fitted the ' + r.w + '×' + r.h + ' layout to this ' + STATE.tgtW + '×' + STATE.tgtH +
+        ' screen: every window is on it and chat windows are resized to match · look it over, then Save', 'ok');
+    }).catch(function(err){ setStatus('could not fit: ' + (err && err.message), 'err'); });
+  });
+
+  function _offBanner(){
+    _fitBanner();
+    var b = document.getElementById('offBanner');
+    if (!b) return;
+    var n = _offScreenCount();
+    b.style.display = n ? 'flex' : 'none';
+    if (n) b.querySelector('.txt').textContent = '⚠ ' + n + ' window' + (n === 1 ? ' hangs' : 's hang') +
+      ' off the ' + STATE.tgtW + '×' + STATE.tgtH + ' screen (red dashed edge).';
+  }
+  document.getElementById('offFix').addEventListener('click', function(){
+    var n = _bringOnScreen();
+    renderStage();
+    setStatus('moved ' + n + ' window' + (n === 1 ? '' : 's') + ' back on screen · nothing else moved · Save to keep it', 'ok');
+  });
+
+  // ── Real look ────────────────────────────────────────────────────────────
+  // Each window drawn from the active skin's EQUI_*.xml and textures at its in-game size (sidlRender.js; the skin is read
+  // by main, apps/mimic/sidlSkin.js). Rendered off the stage, cached as an image per screen and size, and painted as the
+  // rectangle's background, so dragging and Save work exactly as before. Zeal's bars and anything the skin does not define
+  // stay as boxes. The guild lead, 2026-11-05: "load in the UI assets so we display what it actually looks like".
+  var LOOK_KEY = 'uiStudio.realLook';
+  STATE.look = false;
+  try { STATE.look = localStorage.getItem(LOOK_KEY) === '1'; } catch (e) { /* storage blocked: off */ }
+  STATE.lookModel = null; STATE.lookModelDir = null; STATE.lookTex = {}; STATE.lookCache = {};
+  // The skin's screen for a window: the same name rules as the size scan (exact, +Window, +Wnd, base name of a numbered
+  // window), and every chat window is the one ChatWindow screen.
+  function _lookScreen(w){
+    var m = STATE.lookModel, sc = m && m.screens;
+    if (!sc || w.zealBar) return null;
+    var n = String(w.section || '').trim();
+    if (w.kind === 'chat' || /^(mainchat|chat\s*\d+|chatwindow)$/i.test(n)) return sc.ChatWindow ? 'ChatWindow' : null;
+    var tries = [n, n + 'Window', n + 'Wnd'];
+    var base = n.match(/^(.+?)[_]?(\d+)$/);
+    if (base) tries.push(base[1], base[1] + 'Window', base[1] + 'Wnd');
+    for (var i = 0; i < tries.length; i++) if (sc[tries[i]]) return tries[i];
+    return null;
+  }
+  function _lookKey(screen, w){ return screen + '|' + Math.round(w.w) + 'x' + Math.round(w.h); }
+  function _lookUrl(w){
+    if (!STATE.look) return null;
+    var s = _lookScreen(w);
+    return s ? (STATE.lookCache[_lookKey(s, w)] || null) : null;
+  }
+  var _lookTimer = null;
+  function _lookSchedule(){
+    if (!STATE.look || !STATE.windows.length) return;
+    clearTimeout(_lookTimer);
+    _lookTimer = setTimeout(function(){ _lookRun().catch(function(e){ setStatus('Real look failed: ' + (e && e.message), 'err'); }); }, 150);
+  }
+  async function _lookRun(){
+    if (!STATE.look || !window.SidlRender || !STATE.eqDir) return;
+    if (!STATE.lookModel || STATE.lookModelDir !== STATE.eqDir) {
+      var model = await window.mimic.uiStudioSkinModel(STATE.eqDir);
+      if (!model || !model.ok) { setStatus('Real look: could not read the UI skin (' + ((model && model.error) || 'unknown') + ')', 'err'); return; }
+      STATE.lookModel = model; STATE.lookModelDir = STATE.eqDir; STATE.lookTex = {}; STATE.lookCache = {};
+    }
+    var m = STATE.lookModel, todo = [], need = {};
+    STATE.windows.forEach(function(w){
+      if (!_catVisible(w.category)) return;
+      var sn = _lookScreen(w);
+      if (!sn) return;
+      var k = _lookKey(sn, w);
+      if (STATE.lookCache[k] !== undefined || todo.some(function(t){ return t.k === k; })) return;
+      todo.push({ sn: sn, w: Math.round(w.w), h: Math.round(w.h), k: k });
+      window.SidlRender.neededTextures(m, sn, Math.round(w.w), Math.round(w.h)).forEach(function(f){
+        if (STATE.lookTex[f] === undefined) need[f] = 1;
+      });
+    });
+    if (!todo.length) return;
+    var files = Object.keys(need);
+    if (files.length) {
+      var got = await window.mimic.uiStudioSkinTextures(STATE.eqDir, m.skin, files);
+      files.forEach(function(f){ STATE.lookTex[f] = (got && got[f]) || null; });
+    }
+    var tex = {};
+    Object.keys(STATE.lookTex).forEach(function(f){ if (STATE.lookTex[f]) tex[f] = STATE.lookTex[f]; });
+    todo.forEach(function(t){
+      try { STATE.lookCache[t.k] = window.SidlRender.renderScreen(m, tex, t.sn, t.w, t.h, {}).toDataURL('image/png'); }
+      catch (e) { STATE.lookCache[t.k] = null; }   // a screen that will not draw stays a box
+    });
+    if (STATE.look) renderStage();
+  }
+  // Raid bars preview: by class, by group, or as zeal.ini's GroupSort says (view only; never written).
+  (function(){
+    var sel = document.getElementById('raidBarsView');
+    STATE.raidBarsView = '';
+    try { STATE.raidBarsView = localStorage.getItem('uiStudio.raidBarsView') || ''; } catch (e) { /* storage blocked */ }
+    sel.value = STATE.raidBarsView;
+    sel.addEventListener('change', function(){
+      STATE.raidBarsView = sel.value;
+      try { localStorage.setItem('uiStudio.raidBarsView', sel.value); } catch (e) { /* not remembered */ }
+      if (STATE.windows.length) renderStage();
+    });
+  })();
+  (function(){
+    var box = document.getElementById('realLook');
+    box.checked = STATE.look;
+    box.addEventListener('change', function(){
+      STATE.look = box.checked;
+      try { localStorage.setItem(LOOK_KEY, STATE.look ? '1' : '0'); } catch (e) { /* not remembered */ }
+      if (STATE.windows.length) renderStage();
+    });
+  })();
 
   function escapeHtml(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 
@@ -1508,19 +2148,19 @@
     if (DRAG.mode === 'move') {
       w.x = Math.round(DRAG.origX + dx);
       w.y = Math.round(DRAG.origY + dy);
-    } else if (DRAG.mode === 'resize-se') {
-      w.w = Math.max(16, Math.round(DRAG.origW + dx));
-      w.h = Math.max(16, Math.round(DRAG.origH + dy));
+    } else if (DRAG.mode.indexOf('resize-') === 0) {
+      // Any edge or corner (UiFit.resizeRect): the far edge stays put, at least 16 each way, and it stops at the screen
+      // edge rather than pushing the window along.
+      var r = UiFit.resizeRect({ x: DRAG.origX, y: DRAG.origY, w: DRAG.origW, h: DRAG.origH }, DRAG.mode.slice(7), dx, dy, 16, STATE.tgtW, STATE.tgtH);
+      w.x = r.x; w.y = r.y; w.w = r.w; w.h = r.h;
       w.sizeEdited = true;
     }
     // Snap-to-edges of other windows + screen edges (10px tolerance in
     // world coords). Only on move, not resize.
     if (STATE.snapOn && DRAG.mode === 'move') applySnap(w);
-    // Clamp to screen bounds.
-    if (w.x < 0) w.x = 0;
-    if (w.y < 0) w.y = 0;
-    if (w.x + w.w > STATE.tgtW) w.x = STATE.tgtW - w.w;
-    if (w.y + w.h > STATE.tgtH) w.y = STATE.tgtH - w.h;
+    // Clamp to screen bounds: a window larger than the screen sits at 0 rather than at a negative place.
+    w.x = Math.max(0, Math.min(w.x, STATE.tgtW - w.w));
+    w.y = Math.max(0, Math.min(w.y, STATE.tgtH - w.h));
     renderStage();
   });
 
@@ -1574,11 +2214,11 @@
              + '<br>Section: <b>' + escapeHtml(w.section) + '</b>'
              + '<br>Read from: <b>' + escapeHtml(w.zealBar ? 'Left/Top (Zeal screen pixels)' : (w.srcSuffix ? w.srcSuffix + ' block' : 'bare XPos/YPos')) + '</b>'
              + (w.hasWH ? '' : (w.sizeEdited
-                  ? '<br><span style="color:#56d364">size pinned — Save writes Width/Height</span>'
+                  ? '<br><span style="color:var(--wp-green)">size pinned — Save writes Width/Height</span>'
                   : '<br><span style="color:#8b949e">auto-size (no Width/Height in the ini) — resize it here to pin one</span>'))
              + '<br>Original: ' + w.origX + ',' + w.origY + ' ' + w.origW + '×' + w.origH;
     if (w.contents && w.contents.length > 0) {
-      meta += '<hr style="border:none;border-top:1px solid #30363d;margin:8px 0">'
+      meta += '<hr style="border:none;border-top:1px solid var(--wp-border);margin:8px 0">'
             + '<div style="color:#7ee7c7;font-size:11px;margin-bottom:4px">Contains</div>';
       for (var ci = 0; ci < w.contents.length; ci++) {
         var c = w.contents[ci];
@@ -1586,7 +2226,17 @@
               + '<span style="color:#e6edf3;word-break:break-all">' + escapeHtml(c.value) + '</span></div>';
       }
     }
+    var zcmd = _zealBarCommand(w);
+    if (zcmd) {
+      meta += '<hr style="border:none;border-top:1px solid var(--wp-border);margin:8px 0">'
+            + '<div style="color:#7ee7c7;font-size:11px;margin-bottom:4px">Move it in game</div>'
+            + '<code id="zealCmdText" style="display:block;background:var(--wp-bg);border:1px solid var(--wp-border);border-radius:4px;padding:4px 6px;color:#e6edf3;font-size:11px;word-break:break-all;user-select:all">' + escapeHtml(zcmd) + '</code>'
+            + '<button id="zealCmdCopy" type="button" style="margin-top:4px">Copy</button>'
+            + '<div style="margin-top:4px">Paste this in EverQuest chat: Zeal moves it now and remembers it. Saving here instead takes effect next time EverQuest starts.</div>';
+    }
     document.getElementById('sideMeta').innerHTML = meta;
+    var zcb = document.getElementById('zealCmdCopy');
+    if (zcb) zcb.addEventListener('click', function(){ _copyText(zcmd, zcb); });
   }
   ['fX','fY','fW','fH'].forEach(function(id){
     document.getElementById(id).addEventListener('input', function(){
@@ -1651,6 +2301,7 @@
       var w = wins[i];
       if (w.sizeEdited) { if (w.zealBar === 'raidbars') { w.toEdgeR = false; w.toEdgeB = false; } else if (!w.zealBar) w.hasWH = true; }
       w.sizeEdited = false;
+      w.noBlock = false;        // Save gave it a place at this screen size
       w.origX = w.x; w.origY = w.y; w.origW = w.w; w.origH = w.h;
     }
   }
@@ -1662,7 +2313,11 @@
     var edits = [], files = {}, nWin = 0;
     for (var i = 0; i < STATE.windows.length; i++) {
       var w = STATE.windows[i];
-      if (!all && !_windowChanged(w)) continue;
+      // A window the file has no place for at this screen size is written too, where the canvas shows it. Left
+      // out, the game puts it wherever it likes (chat windows stacked bottom-centre), and re-saving changed
+      // nothing (the guild lead, 2026-11-14: "they end up looking like this even after resaving in UI studio").
+      if (!all && !_windowChanged(w) && !(w.noBlock && !w.zealBar)) continue;
+      var guess = !all && !_windowChanged(w);   // written only because the file had no place for it (_queueDefer)
       var kv;
       if (w.zealBar) kv = _zealBarEdits(w);
       else {
@@ -1679,7 +2334,11 @@
         // that was merely moved keeps whatever size EQ has for it now.
         if (all ? (w.hasWH || w.sizeEdited) : _sizeChanged(w)) { kv.Width = w.w; kv.Height = w.h; }
       }
-      for (var k in kv) edits.push({ file: w.file, section: w.section, key: k, value: kv[k] });
+      for (var k in kv) {
+        var ed = { file: w.file, section: w.section, key: k, value: kv[k] };
+        if (guess) { ed.guess = true; if (_unplacedUntilOpened(w)) ed.untilOpened = true; }
+        edits.push(ed);
+      }
       files[w.file] = true;
       nWin++;
     }
@@ -1700,16 +2359,27 @@
   async function _writeEdits(built, opts){
     var deferred = opts && opts.deferred;
     var tgtSuffix = built.tgtSuffix;
-    var res = await window.mimic.uiStudioWriteEdits(STATE.eqDir, built.edits, deferred ? { backupTag: 'eq' } : null);
+    var res = await window.mimic.uiStudioWriteEdits(STATE.eqDir, built.edits, { character: STATE.character, backupTag: deferred ? 'eq' : null });
     if (!res || !res.ok) { setStatus('save failed: ' + (res && res.error ? res.error : 'unknown'), 'err'); return false; }
+    if (built.all === 'rescale') {
+      // Remember the chat sizes this rescale wrote (so doing it again does not shrink them again), and from here on
+      // the canvas IS the saved Target layout: Source follows Target, so the next Save writes only what changes
+      // and another Load + Rescale changes nothing.
+      _fitMemoSave(STATE.windows, STATE.srcSuffix || (STATE.srcW + 'x' + STATE.srcH), tgtSuffix);
+      STATE.srcW = STATE.tgtW; STATE.srcH = STATE.tgtH; STATE.srcSuffix = tgtSuffix; STATE.nativeLoad = true;
+      document.getElementById('srcW').value = STATE.srcW;
+      document.getElementById('srcH').value = STATE.srcH;
+      _syncPresetFromInputs('src');
+      for (var fi = 0; fi < STATE.windows.length; fi++) { STATE.windows[fi].noBlock = false; STATE.windows[fi].fitFrom = null; }
+    }
     _rebaselineWindows(STATE.windows);
     if (INSPECTOR_SAVED) INSPECTOR_SAVED(built.edits);
     var resWarn = '';
     try {
       var disp = await window.mimic.uiStudioListDisplays();
       if (disp && disp.primary && (disp.primary.w !== STATE.tgtW || disp.primary.h !== STATE.tgtH)) {
-        resWarn = ' · ⚠ your monitor is ' + disp.primary.w + '×' + disp.primary.h +
-          ' — set Target to that (🖥 Detect) or EQ reads a different block';
+        resWarn = ' · ⚠ this PC\'s main screen is ' + disp.primary.w + '×' + disp.primary.h +
+          ': if EverQuest runs at that size, set Target to it (🖥 Detect) and save again, or the game will not use this layout';
       }
     } catch (e2) {}
     // A file that is gone from the EQ folder is skipped, never re-created.
@@ -1720,8 +2390,8 @@
       setStatus('✅ applied ' + nFiles + ' file(s) now that ' + STATE.character +
         ' logged out — EQ\'s last copy backed up as .bak-eq. Log back in to see it.' + gone + resWarn, bad ? 'err' : 'ok');
     } else {
-      setStatus('saved ' + nFiles + ' file(s) · ' + built.windows + ' window(s) · wrote ' + tgtSuffix +
-        ' block · log the character in to apply (EQ reads positions at login)' + gone + resWarn, bad ? 'err' : 'ok');
+      setStatus('saved ' + nFiles + ' file(s) · ' + built.windows + ' window(s) as the ' + tgtSuffix.replace('x', '×') +
+        ' layout · log the character in to see it (EverQuest reads window places at login)' + gone + resWarn, bad ? 'err' : 'ok');
     }
     return true;
   }
@@ -1744,11 +2414,49 @@
     if (STATE.character && STATE.eqDir) return { character: STATE.character, eqDir: STATE.eqDir };
     return _selectedCharEqDir();
   }
+  // The same edits without the places that were only guessed (the file had none, and the window was not moved here).
+  function _withoutGuesses(built){
+    var edits = built.edits.filter(function(e){ return !e.guess; });
+    var files = {}, wins = {};
+    edits.forEach(function(e){ files[e.file] = true; wins[e.file + '\n' + e.section] = true; });
+    return { edits: edits, tgtSuffix: built.tgtSuffix, files: Object.keys(files), windows: Object.keys(wins).length, all: built.all };
+  }
+  // Is a bring-in for the character on this canvas still waiting to be written (queued for the camp or for EverQuest
+  // to close)? Until it lands, this canvas shows the files from BEFORE it, so a place only guessed here would be
+  // written over the brought-in one when it does.
+  async function _restoreQueuedHere(){
+    try {
+      var list = await window.mimic.uiStudioPendingList();
+      return (list || []).some(function(e){
+        return e.kind === 'restore' && String(e.character).toLowerCase() === String(STATE.character).toLowerCase() && _sameDir(e.eqDir, STATE.eqDir);
+      });
+    } catch (e) { return false; }
+  }
+  // A Save that writes EVERY window (a fitted / rescaled layout, a cloud backup) is not just the moves: with a
+  // bring-in waiting for the camp it would be written first and then replaced by the bring-in. Ask before that.
+  function _confirmSaveOverQueued(built, waiting){
+    if (!waiting || !built || !built.all) return true;
+    return window.confirm('A bring-in for ' + STATE.character + ' is waiting to be written when you camp / close EverQuest.\n\n' +
+      'Saving now writes this layout and the bring-in will then replace it.\n\nSave anyway?');
+  }
   async function _queueDefer(built){
     // The queue holds the KEY EDITS, not file texts: they are merged into the
     // file as EQ leaves it on logout, so EQ's own save is never overwritten.
+    // The game writes a place for every window when the character camps. So a window this canvas only GUESSED a
+    // place for (the file had none, and it was not moved here) is left to the game: the edit would land after the
+    // camp and put the guess over where the window really was. The exception is a layout made for another screen
+    // (many windows with no place, _noPlaceCount): there the fitted places are what is being saved.
+    // A window the game only creates when it is opened (bags, bank...) is never written as a guess, even then.
+    var edits = built.edits;
+    if (!_noPlaceCount().many) edits = edits.filter(function(e){ return !e.guess; });
+    else edits = edits.filter(function(e){ return !e.untilOpened; });
+    if (!edits.length) {
+      setStatus('nothing to schedule: no window was moved here · the game saves a place for the windows that have none when ' +
+        STATE.character + ' camps', 'ok');
+      return;
+    }
     var res = await window.mimic.uiStudioDeferSave({
-      character: STATE.character, eqDir: STATE.eqDir, edits: built.edits, tgtSuffix: built.tgtSuffix,
+      character: STATE.character, eqDir: STATE.eqDir, edits: edits, tgtSuffix: built.tgtSuffix,
     }).catch(function(e){ return { ok: false, error: e && e.message }; });
     if (!res || !res.ok) { setStatus('could not schedule: ' + (res && res.error ? res.error : 'unknown'), 'err'); return; }
     _showDeferBanner();
@@ -1889,7 +2597,7 @@
       setStatus('spell sets updated', 'ok');
     } else {
       STATE.bundle[_ssKey]=text;   // revert in-memory on save failure
-      st.style.color='#f85149'; st.textContent='Save failed: '+(res && res.error ? res.error : 'unknown');
+      st.style.color='var(--wp-red)'; st.textContent='Save failed: '+(res && res.error ? res.error : 'unknown');
     }
   }
   (function(){
@@ -1899,6 +2607,94 @@
     var ap=document.getElementById('ssApply'); if (ap) ap.addEventListener('click', _ssApply);
     var oo=document.getElementById('ssOld'); if (oo) oo.addEventListener('change', _ssRefreshPreview);
     var nn=document.getElementById('ssNew'); if (nn) nn.addEventListener('input', _ssRefreshPreview);
+  })();
+
+  // ── Changes since a previous version (the guild lead, 2026-11-11) ──────────
+  // Lists EVERY changed key between a kept version and the files now (main.js 'ui-studio-diff' → iniDiff.js), each
+  // labelled with where it came from. "Hide UI Studio's own changes" leaves the game's, so those can be read alone.
+  var CH = { diff: null };
+  var CH_ORIGIN = {
+    'ui-studio': ['UI Studio', 'var(--wp-blue)'], 'restore': ['UI Studio restore', 'var(--wp-blue)'],
+    'layout': ['UI Studio layout', 'var(--wp-blue)'], 'game': ['in game / elsewhere', 'var(--wp-orange)'],
+    'unknown': ['unknown', 'var(--wp-dim)']
+  };
+  function _chMine(o){ return o === 'ui-studio' || o === 'restore' || o === 'layout'; }
+  function _chSrc(s){
+    return s === 'game' ? 'after a camp' : s === 'ui-studio' ? 'before a UI Studio save' : s === 'restore' ? 'before a restore'
+      : s === 'layout' ? 'before a layout switch' : 'older copy';
+  }
+  function _chVal(v){ return v == null ? '' : (String(v) === '' ? '(empty)' : String(v)); }
+  function _chRow(c){
+    var o = CH_ORIGIN[c.origin] || CH_ORIGIN.unknown;
+    var chip = '<span style="color:' + o[1] + ';font-size:9px;margin-left:8px;white-space:nowrap">' + escapeHtml(o[0]) + '</span>';
+    var val = c.kind === 'added' ? '<span style="color:var(--wp-green)">+ ' + escapeHtml(_chVal(c.new)) + '</span>'
+      : c.kind === 'removed' ? '<span style="color:var(--wp-red)">− ' + escapeHtml(_chVal(c.old)) + ' (removed)</span>'
+      : '<span style="color:var(--wp-dim)">' + escapeHtml(_chVal(c.old)) + '</span> → <span>' + escapeHtml(_chVal(c.new)) + '</span>';
+    return '<div style="padding:1px 0 1px 12px;font-family:var(--wp-font-mono);font-size:11px;word-break:break-all">'
+      + escapeHtml(c.key) + ' &nbsp;' + val + chip + '</div>';
+  }
+  function _chRender(){
+    var d = CH.diff, sum = document.getElementById('chSummary'), body = document.getElementById('chBody');
+    if (!d || !d.ok) { sum.textContent = ''; body.textContent = d && d.error ? d.error : ''; return; }
+    var hide = document.getElementById('chHideMine').checked;
+    var shown = 0, mine = 0, game = 0, unk = 0, html = '', nFiles = 0;
+    d.files.forEach(function(f){
+      var secHtml = '', n = 0;
+      f.sections.forEach(function(s){
+        var rows = s.changes.filter(function(c){ return !(hide && _chMine(c.origin)); });
+        if (!rows.length) return;
+        n += rows.length;
+        secHtml += '<div style="margin:6px 0 2px 8px;color:var(--wp-purple)">[' + escapeHtml(s.section) + ']</div>' + rows.map(_chRow).join('');
+      });
+      f.sections.forEach(function(s){ s.changes.forEach(function(c){
+        if (hide && _chMine(c.origin)) return;
+        if (_chMine(c.origin)) mine++; else if (c.origin === 'game') game++; else unk++;
+      }); });
+      if (!n) return;
+      nFiles++; shown += n;
+      var tag = f.status === 'added' ? ' (new file)' : f.status === 'removed' ? ' (file gone)' : '';
+      html += '<details ' + (n <= 60 ? 'open' : '') + ' style="margin-bottom:8px"><summary style="cursor:pointer;font-weight:600">'
+        + escapeHtml(f.file) + escapeHtml(tag) + ' <span style="color:var(--wp-dim);font-weight:400">— ' + n + ' change' + (n === 1 ? '' : 's') + '</span></summary>'
+        + secHtml + '</details>';
+    });
+    var parts = [];
+    if (game) parts.push(game + ' in game / elsewhere');
+    if (mine) parts.push(mine + ' from UI Studio');
+    if (unk) parts.push(unk + ' unknown');
+    sum.textContent = shown ? shown + ' change' + (shown === 1 ? '' : 's') + ' in ' + nFiles + ' file' + (nFiles === 1 ? '' : 's') + ': ' + parts.join(', ')
+      : (d.total ? 'Only UI Studio\'s own changes — untick "Hide" to see them.' : 'No differences — the files are the same as that version.');
+    body.innerHTML = html;
+    document.getElementById('chLine').textContent = (d.complete ? '' : 'This version is older than the change records, so changes nobody can vouch for are marked "unknown". ')
+      + 'Passwords and chat channels are never shown.';
+  }
+  async function _chLoad(id){
+    var body = document.getElementById('chBody'); body.textContent = 'Reading…';
+    CH.diff = await window.mimic.uiStudioDiff(STATE.character, STATE.eqDir, id).catch(function(e){ return { ok: false, error: String(e) }; });
+    _chRender();
+  }
+  async function _chOpen(){
+    if (!STATE.character || !STATE.eqDir) { setStatus('pick a character first', 'err'); return; }
+    var modal = document.getElementById('chModal'), sel = document.getElementById('chVersion');
+    modal.style.display = 'block';
+    sel.innerHTML = ''; document.getElementById('chSummary').textContent = ''; document.getElementById('chBody').textContent = 'Reading…';
+    var r = await window.mimic.uiStudioVersions(STATE.character, STATE.eqDir).catch(function(e){ return { ok: false, error: String(e) }; });
+    if (!r || !r.ok) { CH.diff = r; _chRender(); return; }
+    r.versions.forEach(function(v){
+      var o = document.createElement('option'); o.value = v.id;
+      o.textContent = new Date(v.at).toLocaleString() + ' — ' + _chSrc(v.source) + (v.same ? ' (same as now)' : '');
+      o.disabled = !!v.same; sel.appendChild(o);
+    });
+    var first = r.versions.filter(function(v){ return !v.same; })[0];
+    if (!first) { CH.diff = null; document.getElementById('chBody').textContent = 'No earlier version differs from the files now yet. A copy is kept after every camp and before anything Mimic writes.'; return; }
+    sel.value = first.id;
+    _chLoad(first.id);
+  }
+  (function(){
+    var b = document.getElementById('changesBtn'); if (b) b.addEventListener('click', _chOpen);
+    var c = document.getElementById('chClose'); if (c) c.addEventListener('click', function(){ document.getElementById('chModal').style.display = 'none'; });
+    var m = document.getElementById('chModal'); if (m) m.addEventListener('click', function(ev){ if (ev.target === m) m.style.display = 'none'; });
+    var s = document.getElementById('chVersion'); if (s) s.addEventListener('change', function(){ _chLoad(s.value); });
+    var h = document.getElementById('chHideMine'); if (h) h.addEventListener('change', _chRender);
   })();
 
   // A cloud backup loaded into the editor (📥 Restore) is a deliberate restore, often onto a new PC
@@ -1930,8 +2726,17 @@
   document.getElementById('saveBtn').addEventListener('click', async function(){
     if (!STATE.character || !STATE.eqDir) { setStatus('nothing to save', 'err'); return; }
     var built = _buildSaveEdits();
+    var waiting = await _restoreQueuedHere();
+    if (!_confirmSaveOverQueued(built, waiting)) { setStatus('not saved: a bring-in for ' + STATE.character + ' is waiting to be written, and this layout would be replaced by it', 'err'); return; }
     if (STATE.fromCloud) { try { await _saveCloudRestore(built); } catch (e) { setStatus('restore failed: ' + e.message, 'err'); } return; }
-    if (!built.edits.length) { setStatus('nothing to save — no window was moved or resized since Load', 'ok'); return; }
+    if (waiting) {
+      built = _withoutGuesses(built);
+      if (!built.edits.length) {
+        setStatus('nothing to save yet: a bring-in for ' + STATE.character + ' is still waiting to be written, and the places this canvas only guessed are not saved over it', 'ok');
+        return;
+      }
+    }
+    if (!built.edits.length) { setStatus('nothing to save: no window was moved or resized since Load, and every window already has a place for this screen size', 'ok'); return; }
     // Is the character logged in right now? If so, a plain Save won't apply
     // (EQ keeps the layout in memory, ignores it on a skin reload, and
     // overwrites the file on the next camp/zone/quit). Offer to schedule.
@@ -2093,18 +2898,18 @@
     _layMsg('');
     var old = _layEl('layoutImportPicker'); if (old) old.remove();
     var dlg = document.createElement('div'); dlg.id = 'layoutImportPicker';
-    dlg.style.cssText = 'position:fixed;top:90px;left:50%;transform:translateX(-50%);background:#161b22;border:1px solid #58a6ff;' +
-      'border-radius:6px;z-index:100;padding:10px;font-size:12px;color:#c9d1d9;min-width:340px;max-width:480px;max-height:70vh;overflow-y:auto';
+    dlg.style.cssText = 'position:fixed;top:90px;left:50%;transform:translateX(-50%);background:var(--wp-panel);border:1px solid var(--wp-blue);' +
+      'border-radius:6px;z-index:100;padding:10px;font-size:12px;color:var(--wp-text);min-width:340px;max-width:480px;max-height:70vh;overflow-y:auto';
     var html = '<div style="color:#7ee7c7;font-weight:600;margin-bottom:4px">Bring back a layout for ' + escapeHtml(who.character) + '</div>' +
       '<div style="color:#8b949e;font-size:10px;margin-bottom:8px">Adds it to this computer\'s layouts. Nothing in your EQ folder changes until you Switch to it.</div>';
     snaps.forEach(function(s, i){
-      html += '<button data-i="' + i + '" style="display:block;width:100%;text-align:left;background:#0d1117;color:#e6edf3;border:1px solid #30363d;' +
+      html += '<button data-i="' + i + '" style="display:block;width:100%;text-align:left;background:var(--wp-bg);color:#e6edf3;border:1px solid var(--wp-border);' +
         'border-radius:4px;padding:6px 8px;margin-bottom:4px;cursor:pointer;font-size:11px;font-family:inherit">' +
         '<div style="font-weight:600">' + escapeHtml(String(s.label).slice(LAY_PREFIX.length)) + '</div>' +
         '<div style="color:#8b949e;font-size:10px">' + escapeHtml(s.created_at ? new Date(s.created_at).toLocaleString() : '') +
         ' · 💻 ' + escapeHtml(s.machine_name || 'unknown machine') + '</div></button>';
     });
-    html += '<div style="text-align:right"><button id="layoutImportCancel" style="background:transparent;color:#8b949e;border:1px solid #30363d;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px">Cancel</button></div>';
+    html += '<div style="text-align:right"><button id="layoutImportCancel" style="background:transparent;color:#8b949e;border:1px solid var(--wp-border);border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px">Cancel</button></div>';
     dlg.innerHTML = html; document.body.appendChild(dlg);
     _layEl('layoutImportCancel').addEventListener('click', function(){ dlg.remove(); });
     dlg.querySelectorAll('button[data-i]').forEach(function(btn){
@@ -2174,8 +2979,8 @@
     var dlg = document.createElement('div');
     dlg.id = 'snapPicker';
     dlg.style.cssText = 'position:fixed;top:50px;left:50%;transform:translateX(-50%);' +
-      'background:#161b22;border:1px solid #58a6ff;border-radius:6px;z-index:100;' +
-      'padding:10px;font-size:12px;color:#c9d1d9;min-width:340px;max-width:480px;' +
+      'background:var(--wp-panel);border:1px solid var(--wp-blue);border-radius:6px;z-index:100;' +
+      'padding:10px;font-size:12px;color:var(--wp-text);min-width:340px;max-width:480px;' +
       'max-height:70vh;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.5)';
     var html = '<div style="color:#7ee7c7;font-weight:600;margin-bottom:4px">Restore a backup for ' +
       escapeHtml(who.character) + '</div>' +
@@ -2193,19 +2998,19 @@
                     String(s.machine_name).toLowerCase() === THIS_MACHINE.toLowerCase();
       html += '<button data-id="' + escapeHtml(s.id) + '" ' +
         'data-w="' + (s.source_width || '') + '" data-h="' + (s.source_height || '') + '" ' +
-        'style="display:block;width:100%;text-align:left;background:#0d1117;color:#e6edf3;' +
-        'border:1px solid #30363d;border-radius:4px;padding:6px 8px;margin-bottom:4px;' +
+        'style="display:block;width:100%;text-align:left;background:var(--wp-bg);color:#e6edf3;' +
+        'border:1px solid var(--wp-border);border-radius:4px;padding:6px 8px;margin-bottom:4px;' +
         'cursor:pointer;font-size:11px;font-family:inherit">' +
         '<div style="color:#e6edf3;font-weight:600">' + escapeHtml(label) + '</div>' +
         '<div style="color:#8b949e;font-size:10px">' + escapeHtml(when) + ' · ' + escapeHtml(srcRes) +
         ' · ' + (s.file_count || '?') + ' file(s)</div>' +
-        '<div style="font-size:10px;margin-top:1px;color:' + (s.machine_name ? '#7ee7c7' : '#6e7681') + '">' +
+        '<div style="font-size:10px;margin-top:1px;color:' + (s.machine_name ? '#7ee7c7' : 'var(--wp-dim)') + '">' +
         '💻 ' + escapeHtml(machine) +
         (isThis ? '<span style="color:#8b949e"> · this computer</span>' : '') + '</div>' +
         '</button>';
     }
     html += '<div style="margin-top:6px;text-align:right">' +
-      '<button id="snapPickerCancel" style="background:transparent;color:#8b949e;border:1px solid #30363d;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px">Cancel</button>' +
+      '<button id="snapPickerCancel" style="background:transparent;color:#8b949e;border:1px solid var(--wp-border);border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px">Cancel</button>' +
       '</div>';
     dlg.innerHTML = html;
     document.body.appendChild(dlg);
@@ -2391,7 +3196,7 @@
   // already read "Ch N", so they get no second copy.
   function _chatChipInner(n, joined) {
     var inf = _chatChannelInfo(n, joined);
-    return escapeHtml(inf.text) + (inf.known ? ' <span class="chId" style="color:#6e7681;font-size:9px">' + n + '</span>' : '');
+    return escapeHtml(inf.text) + (inf.known ? ' <span class="chId" style="color:var(--wp-dim);font-size:9px">' + n + '</span>' : '');
   }
   // The "default:" pill. ChatWindow<N>_DefaultChannel is a different list from
   // ChannelMap; only 3 = Tell is sourced (Zeal creates its tell windows with
@@ -2827,8 +3632,8 @@
       // hotbar pages"): the editor is a flex item of #content, so the layout canvas gives up its width
       // instead of being covered, and #side hides while it is open (body.inspecting).
       dlg.style.cssText = 'position:relative;flex:0 0 auto;min-width:0;box-sizing:border-box;width:' + savedW + 'px;max-width:70vw;' +
-        'background:#161b22;border-left:1px solid #30363d;overflow-y:auto;' +
-        'padding:14px 14px 14px 22px;font-size:11px;color:#c9d1d9;font-family:ui-monospace,Menlo,Consolas,monospace';
+        'background:var(--wp-panel);border-left:1px solid var(--wp-border);overflow-y:auto;' +
+        'padding:14px 14px 14px 22px;font-size:11px;color:var(--wp-text);font-family:ui-monospace,Menlo,Consolas,monospace';
       document.getElementById('content').appendChild(dlg);
       document.body.classList.add('inspecting');
       // Resize handle pinned to the left edge — drag to resize between 320px
@@ -2866,7 +3671,7 @@
       '<button id="uiInspectorClose" title="Close the inspector (asks first if there are unsaved changes)" ' +
       'style="float:right;background:none;border:none;color:#8b949e;cursor:pointer;font-size:18px;line-height:1;padding:0 0 0 6px">×</button>' +
       '<button id="uiInspectorSave" disabled ' +
-      'style="float:right;background:#21262d;border:1px solid #30363d;color:#6e7681;border-radius:4px;' +
+      'style="float:right;background:#21262d;border:1px solid var(--wp-border);color:var(--wp-dim);border-radius:4px;' +
       'padding:3px 10px;font-family:sans-serif;font-size:11px;cursor:not-allowed;margin-right:8px">Save changes</button>' +
       '<h2 style="margin:0 0 8px;color:#7ee7c7;font-size:13px;font-family:sans-serif">📖 UI Inspector</h2>' +
       '<p style="color:#8b949e;font-size:10px;margin:0 0 10px;font-family:sans-serif">' +
@@ -2905,7 +3710,7 @@
         escapeHtml(chat.file) + ' · ' + view.num + ' windows)</span></span>' +
         '<button id="chatAddBtn" title="Add a chat window: it starts empty, with Main Chat\'s font and settings, ready for channel chips"' +
         (view.num >= CHAT_WINDOWS_MAX ? ' disabled' : '') +
-        ' style="margin-left:auto;background:#1f6feb;border:1px solid #1f6feb;color:#fff;border-radius:4px;padding:2px 9px;font-size:10px;cursor:pointer;font-family:sans-serif">+ New chat window</button></div>' +
+        ' style="margin-left:auto;background:var(--wp-accent);border:1px solid var(--wp-accent);color:#fff;border-radius:4px;padding:2px 9px;font-size:10px;cursor:pointer;font-family:sans-serif">+ New chat window</button></div>' +
         '<p style="color:#8b949e;font-size:10px;margin:0 0 6px;font-family:sans-serif">' +
         'Drag a channel chip from one window to another to reroute. Click <b>★</b> on a window ' +
         'to make it the <b>Always chat here</b> target (highlights + bolds). <b>✎</b> renames, <b>🗑</b> deletes ' +
@@ -2924,9 +3729,9 @@
         var isAlways = alwaysIdx === cwn.index;
         var headerStyle = isAlways
           ? 'color:#f6c365;font-weight:700;letter-spacing:0.5px'
-          : 'color:#c9d1d9;font-weight:600';
+          : 'color:var(--wp-text);font-weight:600';
         var cardBorder = isAlways ? '#f0b429' : '#21262d';
-        var cardBg     = isAlways ? 'rgba(240,180,41,0.06)' : '#0d1117';
+        var cardBg     = isAlways ? 'rgba(240,180,41,0.06)' : 'var(--wp-bg)';
         html += '<div class="chatCard" data-win="' + cwn.index + '" data-is-tell="' + (isTell?'1':'0') + '"' +
           ' style="background:' + cardBg + ';border:1px solid ' + cardBorder + ';border-radius:5px;padding:6px 8px">';
         // Header — name (Chat #) + ✎ + default channel + font + ★ + 🗑
@@ -2939,20 +3744,20 @@
           '<button class="chatRenameBtn" data-win="' + cwn.index + '" title="Rename this chat window (up to ' + CHAT_NAME_MAX + ' characters)" ' +
             'style="background:none;border:none;color:#8b949e;cursor:pointer;font-size:12px;line-height:1;padding:0 2px">✎</button>' +
           '<span style="color:#8b949e;font-size:10px;font-family:sans-serif">default:</span>' +
-          '<span title="' + escapeHtml(_defaultChannelInfo(cwn.default_channel).title) + '" style="background:#161b22;border:1px solid #30363d;border-radius:3px;padding:1px 6px;font-size:10px;color:#79c0ff">' +
+          '<span title="' + escapeHtml(_defaultChannelInfo(cwn.default_channel).title) + '" style="background:var(--wp-panel);border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;font-size:10px;color:#79c0ff">' +
             escapeHtml(_defaultChannelInfo(cwn.default_channel).text) + '</span>' +
           '<label title="Chat font style: an index 0 to ' + CHAT_FONT_MAX + ' (ChatWindow' + cwn.index + '_FontStyle). The point size each index draws at is not confirmed, so this shows the index." ' +
             'style="display:inline-flex;align-items:center;gap:3px;color:#8b949e;font-size:10px;font-family:sans-serif">font ' +
-            '<select class="chatFontSel" data-win="' + cwn.index + '" style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:3px;font-size:10px;padding:0 2px">' +
+            '<select class="chatFontSel" data-win="' + cwn.index + '" style="background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:3px;font-size:10px;padding:0 2px">' +
               _chatFontOptions(cwn.font) + '</select></label>' +
           (isTell
             ? '<span style="margin-left:auto;color:#8b949e;font-size:9px;font-family:sans-serif">tell window · not a drop target</span>'
             : '<button class="alwaysHereBtn" data-win="' + cwn.index + '" title="Always chat here — outgoing chat goes to this window" ' +
-              'style="margin-left:auto;background:none;border:1px solid ' + (isAlways ? '#f0b429' : '#30363d') + ';color:' + (isAlways ? '#f6c365' : '#8b949e') + ';' +
+              'style="margin-left:auto;background:none;border:1px solid ' + (isAlways ? '#f0b429' : 'var(--wp-border)') + ';color:' + (isAlways ? '#f6c365' : '#8b949e') + ';' +
               'cursor:pointer;font-size:13px;line-height:1;padding:2px 8px;border-radius:3px">★</button>') +
           '<button class="chatDeleteBtn" data-win="' + cwn.index + '" title="' + (delWhy ? escapeHtml(delWhy) : 'Delete this chat window: its channels move to Main Chat (0) and later windows renumber') + '"' +
             (delWhy ? ' disabled' : '') +
-            ' style="background:none;border:1px solid #30363d;color:' + (delWhy ? '#484f58' : '#f87171') + ';cursor:' + (delWhy ? 'not-allowed' : 'pointer') + ';font-size:12px;line-height:1;padding:2px 6px;border-radius:3px">🗑</button>' +
+            ' style="background:none;border:1px solid var(--wp-border);color:' + (delWhy ? '#484f58' : '#f87171') + ';cursor:' + (delWhy ? 'not-allowed' : 'pointer') + ';font-size:12px;line-height:1;padding:2px 6px;border-radius:3px">🗑</button>' +
           '</div>';
         if (_chatWhy && _chatWhy.idx === cwn.index) {
           html += '<div class="chatCardWhy" role="alert" style="margin-top:6px;padding:4px 6px;border:1px solid #f87171;border-radius:3px;color:#f6c365;font-size:11px;font-family:sans-serif">' + escapeHtml(_chatWhy.msg) + '</div>';
@@ -2961,7 +3766,7 @@
         html += '<div class="chatChipRow" data-win="' + cwn.index + '" data-drop="' + (isTell?'0':'1') + '" ' +
           'style="margin-top:5px;display:flex;flex-wrap:wrap;gap:4px;min-height:18px">';
         if (routed.length === 0) {
-          html += '<span style="color:#6e7681;font-size:10px;font-style:italic">no routed channels</span>';
+          html += '<span style="color:var(--wp-dim);font-size:10px;font-style:italic">no routed channels</span>';
         }
         for (var rf = 0; rf < routed.length; rf++) {
           var filt = routed[rf];
@@ -2985,11 +3790,11 @@
 
     // ── Tell windows (Zeal) ───────────────────────────────────────────────
     if (tells) {
-      var onOff = function(v){ return v ? '<span style="color:#56d364">ON</span>' : '<span style="color:#8b949e">off</span>'; };
+      var onOff = function(v){ return v ? '<span style="color:var(--wp-green)">ON</span>' : '<span style="color:#8b949e">off</span>'; };
       html += '<div style="margin-bottom:14px"><div style="color:#7ee7c7;font-weight:600;margin-bottom:4px;font-family:sans-serif">' +
         '🗨 Tell windows <span style="color:#8b949e;font-weight:400;font-size:10px">(Zeal · ' + escapeHtml(tells.file) + ')</span></div>';
-      html += '<div style="background:#0d1117;border:1px solid #21262d;border-radius:4px;padding:6px 8px;font-size:11px">' +
-        '<div style="color:#c9d1d9"><b>' + escapeHtml(tells.character) + '</b>: tell windows ' + onOff(tells.enabled) +
+      html += '<div style="background:var(--wp-bg);border:1px solid #21262d;border-radius:4px;padding:6px 8px;font-size:11px">' +
+        '<div style="color:var(--wp-text)"><b>' + escapeHtml(tells.character) + '</b>: tell windows ' + onOff(tells.enabled) +
         ' · history ' + onOff(tells.history) + '</div>';
       if (tells.enabled) {
         html += '<div style="color:#9aa4ad;font-size:10px;margin-top:4px">' +
@@ -3041,7 +3846,7 @@
       return out;
     }
     if (_sugTargetFile) {
-      html += '<details id="sugBlock" style="margin-bottom:14px;background:#0d1117;border:1px solid #21262d;border-radius:5px;padding:6px 8px">' +
+      html += '<details id="sugBlock" style="margin-bottom:14px;background:var(--wp-bg);border:1px solid #21262d;border-radius:5px;padding:6px 8px">' +
         '<summary style="color:#f6c365;cursor:pointer;font-family:sans-serif;font-weight:600">📚 Suggested macros ' +
         '<span style="color:#8b949e;font-weight:400;font-size:10px">— CH chain, DA announce, clickies… queue into an empty social slot</span></summary>' +
         '<p style="color:#8b949e;font-size:10px;margin:6px 0;font-family:sans-serif">Seeded from the raid\'s real callouts (the same shapes the ' +
@@ -3051,13 +3856,13 @@
         '<div id="sugQueued" style="margin:4px 0"></div>';
       for (var sgi = 0; sgi < MACRO_SUGGESTIONS.length; sgi++) {
         var sg = MACRO_SUGGESTIONS[sgi];
-        html += '<div style="margin:5px 0;padding:5px 7px;background:#161b22;border:1px solid #21262d;border-radius:4px">' +
+        html += '<div style="margin:5px 0;padding:5px 7px;background:var(--wp-panel);border:1px solid #21262d;border-radius:4px">' +
           '<div style="display:flex;align-items:center;gap:6px">' +
-            '<b style="color:#56d364;font-size:11px;font-family:sans-serif">' + escapeHtml(sg.name) + '</b>' +
-            '<span style="color:#a371f7;font-size:9px;font-family:sans-serif">' + escapeHtml(sg.who) + '</span>' +
+            '<b style="color:var(--wp-green);font-size:11px;font-family:sans-serif">' + escapeHtml(sg.name) + '</b>' +
+            '<span style="color:var(--wp-purple);font-size:9px;font-family:sans-serif">' + escapeHtml(sg.who) + '</span>' +
             '<span style="margin-left:auto;color:#8b949e;font-size:9px;font-family:sans-serif">slot</span>' +
-            '<select class="sugSlot" data-sug="' + sg.id + '" style="background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:3px;font-size:10px;padding:1px 3px"></select>' +
-            '<button class="sugQueue" data-sug="' + sg.id + '" style="background:#1f6feb;border:none;color:#fff;border-radius:3px;padding:2px 8px;font-size:10px;cursor:pointer;font-family:sans-serif">Queue</button>' +
+            '<select class="sugSlot" data-sug="' + sg.id + '" style="background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:3px;font-size:10px;padding:1px 3px"></select>' +
+            '<button class="sugQueue" data-sug="' + sg.id + '" style="background:var(--wp-accent);border:none;color:#fff;border-radius:3px;padding:2px 8px;font-size:10px;cursor:pointer;font-family:sans-serif">Queue</button>' +
           '</div>' +
           '<div style="color:#e6edf3;font-size:10px;margin-top:3px;white-space:pre-wrap">' + escapeHtml(sg.lines.join('\n')) + '</div>' +
           '<div style="color:#8b949e;font-size:9px;margin-top:2px;font-family:sans-serif">' + escapeHtml(sg.note) + '</div>' +
@@ -3085,7 +3890,7 @@
         // them in a parent <details> (closed by default) so it reads as one row
         // until opened. Plain <details> is safe: openSocialsInspector renders
         // once per open (no poll), so no repaint resets the open-state.
-        html += '<details style="margin:4px 0 8px;background:#0d1117;border:1px solid #21262d;border-radius:4px;padding:6px 8px">' +
+        html += '<details style="margin:4px 0 8px;background:var(--wp-bg);border:1px solid #21262d;border-radius:4px;padding:6px 8px">' +
           '<summary style="color:#f6c365;cursor:pointer;font-family:sans-serif;font-weight:600">🔥 Hotbar Pages ' +
           '<span style="color:#8b949e;font-weight:400;font-size:10px">— ' + allPages.length + ' page' + (allPages.length === 1 ? '' : 's') +
           ' with data, Shift+' + (allPages[0]+1) + ' through Shift+' + (allPages[allPages.length-1]+1) + ' in-game</span></summary>';
@@ -3095,7 +3900,7 @@
           var socs = (pgs.socials || {})[P] || {};
           var hotBtns = Object.keys(hots).map(function(n){return parseInt(n,10);}).sort(function(a,b){return a-b;});
           var socBtns = Object.keys(socs).map(function(n){return parseInt(n,10);}).sort(function(a,b){return a-b;});
-          html += '<details ' + (ap === 0 ? 'open ' : '') + 'style="margin-bottom:6px;background:#0d1117;border:1px solid #21262d;border-radius:4px;padding:6px 8px">' +
+          html += '<details ' + (ap === 0 ? 'open ' : '') + 'style="margin-bottom:6px;background:var(--wp-bg);border:1px solid #21262d;border-radius:4px;padding:6px 8px">' +
             '<summary style="color:#79c0ff;cursor:pointer;font-family:sans-serif">Page ' + P +
             ' <span style="color:#8b949e;font-size:10px">(Shift+' + (P+1) + ')</span>' +
             ' <span style="color:#8b949e;font-size:10px">— ' + hotBtns.length + ' hotbutton' + (hotBtns.length===1?'':'s') +
@@ -3104,41 +3909,41 @@
           // Save handler can collect dirty fields surgically. Original value
           // is preserved on data-orig so we know what's actually changed.
           if (hotBtns.length > 0) {
-            html += '<div style="margin:6px 0 3px;color:#a371f7;font-size:10px;font-weight:600;font-family:sans-serif">HotButtons</div>';
+            html += '<div style="margin:6px 0 3px;color:var(--wp-purple);font-size:10px;font-weight:600;font-family:sans-serif">HotButtons</div>';
             for (var hb = 0; hb < hotBtns.length; hb++) {
               var B = hotBtns[hb];
               var hotVal = hots[B] == null ? '' : String(hots[B]);
               html += '<div style="padding:1px 0;color:#9aa4ad;font-size:10px;display:flex;align-items:center;gap:6px">' +
-                '<span style="color:#c9d1d9;min-width:62px">Button ' + B + '</span> = ' +
+                '<span style="color:var(--wp-text);min-width:62px">Button ' + B + '</span> = ' +
                 '<input class="uiEdit" type="text" ' +
                 ' data-file="' + escapeHtml(f.file) + '" data-section="HotButtons"' +
                 ' data-key="Page' + P + 'Button' + B + '" data-orig="' + escapeHtml(hotVal) + '"' +
                 ' value="' + escapeHtml(hotVal) + '"' +
-                ' style="flex:1;background:#0d1117;color:#f6c365;border:1px solid #21262d;border-radius:3px;padding:1px 6px;font-family:inherit;font-size:10px"></div>';
+                ' style="flex:1;background:var(--wp-bg);color:#f6c365;border:1px solid #21262d;border-radius:3px;padding:1px 6px;font-family:inherit;font-size:10px"></div>';
             }
           }
           if (socBtns.length > 0) {
-            html += '<div style="margin:8px 0 3px;color:#56d364;font-size:10px;font-weight:600;font-family:sans-serif">Socials</div>';
+            html += '<div style="margin:8px 0 3px;color:var(--wp-green);font-size:10px;font-weight:600;font-family:sans-serif">Socials</div>';
             for (var sb = 0; sb < socBtns.length; sb++) {
               var SB = socBtns[sb];
               var cell = socs[SB] || { name: null, color: null, lines: [] };
               var nameVal  = cell.name  == null ? '' : String(cell.name);
               var colorVal = cell.color == null ? '' : String(cell.color);
               var keyBase  = 'Page' + P + 'Button' + SB;
-              html += '<div style="margin:4px 0;padding:4px 6px;background:#161b22;border:1px solid #21262d;border-radius:3px">' +
+              html += '<div style="margin:4px 0;padding:4px 6px;background:var(--wp-panel);border:1px solid #21262d;border-radius:3px">' +
                 '<div style="display:flex;align-items:center;gap:6px;font-size:11px">' +
-                  '<span style="color:#c9d1d9;min-width:62px">Button ' + SB + '</span>' +
+                  '<span style="color:var(--wp-text);min-width:62px">Button ' + SB + '</span>' +
                   '<input class="uiEdit" type="text" placeholder="(unnamed)"' +
                   ' data-file="' + escapeHtml(f.file) + '" data-section="Socials"' +
                   ' data-key="' + keyBase + 'Name" data-orig="' + escapeHtml(nameVal) + '"' +
                   ' value="' + escapeHtml(nameVal) + '"' +
-                  ' style="flex:1;background:#0d1117;color:#56d364;font-weight:600;border:1px solid #21262d;border-radius:3px;padding:1px 6px;font-family:inherit;font-size:11px">' +
+                  ' style="flex:1;background:var(--wp-bg);color:var(--wp-green);font-weight:600;border:1px solid #21262d;border-radius:3px;padding:1px 6px;font-family:inherit;font-size:11px">' +
                   '<span style="color:#8b949e;font-size:9px">color</span>' +
                   '<input class="uiEdit" type="number" min="0" max="255"' +
                   ' data-file="' + escapeHtml(f.file) + '" data-section="Socials"' +
                   ' data-key="' + keyBase + 'Color" data-orig="' + escapeHtml(colorVal) + '"' +
                   ' value="' + escapeHtml(colorVal) + '"' +
-                  ' style="width:48px;background:#0d1117;color:#9aa4ad;border:1px solid #21262d;border-radius:3px;padding:1px 4px;font-family:inherit;font-size:10px;text-align:right">' +
+                  ' style="width:48px;background:var(--wp-bg);color:#9aa4ad;border:1px solid #21262d;border-radius:3px;padding:1px 4px;font-family:inherit;font-size:10px;text-align:right">' +
                 '</div>';
               for (var ln = 0; ln < 5; ln++) {
                 var lineVal = cell.lines[ln] == null ? '' : String(cell.lines[ln]);
@@ -3153,7 +3958,7 @@
                   ' data-key="' + keyBase + 'Line' + (ln+1) + '" data-orig="' + escapeHtml(lineVal) + '"' +
                   ' data-was-set="' + (hasOrig ? '1' : '0') + '"' +
                   ' value="' + escapeHtml(lineVal) + '"' +
-                  ' style="flex:1;background:#0d1117;color:#9aa4ad;border:1px solid #21262d;border-radius:3px;padding:1px 6px;font-family:inherit;font-size:10px"></div>';
+                  ' style="flex:1;background:var(--wp-bg);color:#9aa4ad;border:1px solid #21262d;border-radius:3px;padding:1px 6px;font-family:inherit;font-size:10px"></div>';
               }
               html += '</div>';
             }
@@ -3166,18 +3971,18 @@
       // the old 8-key truncation hid Quarm's flat-key HotButtons / Socials
       // sections, which is what made the inspector look "incomplete".
       var sections = f.sections || [];
-      html += '<details style="margin-top:8px;background:#0d1117;border:1px solid #21262d;border-radius:3px;padding:4px 6px">' +
+      html += '<details style="margin-top:8px;background:var(--wp-bg);border:1px solid #21262d;border-radius:3px;padding:4px 6px">' +
         '<summary style="color:#8b949e;cursor:pointer;font-family:sans-serif;font-size:10px">▸ raw section dump (' + sections.length + ' sections)</summary>';
       for (var s = 0; s < Math.min(sections.length, 60); s++) {
         var sec = sections[s];
         var propKeys = Object.keys(sec.props);
-        html += '<details style="margin:3px 0 3px 6px;background:#0d1117;border:1px solid #21262d;border-radius:3px;padding:4px 6px">' +
+        html += '<details style="margin:3px 0 3px 6px;background:var(--wp-bg);border:1px solid #21262d;border-radius:3px;padding:4px 6px">' +
           '<summary style="color:#79c0ff;cursor:pointer">[' + escapeHtml(sec.name) + '] ' +
           '<span style="color:#8b949e;font-size:10px">(' + propKeys.length + ' keys)</span></summary>';
         for (var p = 0; p < Math.min(propKeys.length, 300); p++) {
           var key = propKeys[p];
           html += '<div style="padding:1px 0;color:#9aa4ad;font-size:10px">' +
-            '<span style="color:#c9d1d9">' + escapeHtml(key) + '</span> = ' +
+            '<span style="color:var(--wp-text)">' + escapeHtml(key) + '</span> = ' +
             escapeHtml(sec.props[key]) + '</div>';
         }
         if (propKeys.length > 300) {
@@ -3244,15 +4049,15 @@
       _renderChatDirtyHint();
       if (anyDirty) {
         saveBtn.disabled = false;
-        saveBtn.style.background = '#1f6feb';
-        saveBtn.style.borderColor = '#1f6feb';
+        saveBtn.style.background = 'var(--wp-accent)';
+        saveBtn.style.borderColor = 'var(--wp-accent)';
         saveBtn.style.color = '#fff';
         saveBtn.style.cursor = 'pointer';
       } else {
         saveBtn.disabled = true;
         saveBtn.style.background = '#21262d';
-        saveBtn.style.borderColor = '#30363d';
-        saveBtn.style.color = '#6e7681';
+        saveBtn.style.borderColor = 'var(--wp-border)';
+        saveBtn.style.color = 'var(--wp-dim)';
         saveBtn.style.cursor = 'not-allowed';
       }
     }
@@ -3474,7 +4279,7 @@
       if (!title) return;
       var cur = _csGet(CHAT_MODEL.cm, 'ChatWindow' + idx + '_Name') || '';
       title.innerHTML = '<input class="chatRenameIn" maxlength="' + CHAT_NAME_MAX + '" value="' + escapeHtml(String(cur).replace(/^\s+|\s+$/g, '')) + '" ' +
-        'style="width:150px;background:#0d1117;color:#f6c365;border:1px solid #58a6ff;border-radius:3px;padding:1px 4px;font-size:12px;font-family:sans-serif">';
+        'style="width:150px;background:var(--wp-bg);color:#f6c365;border:1px solid var(--wp-blue);border-radius:3px;padding:1px 4px;font-size:12px;font-family:sans-serif">';
       var inp = title.querySelector('input'), done = false;
       inp.addEventListener('click', function(e){ e.stopPropagation(); });
       inp.addEventListener('keydown', function(e){
@@ -3503,7 +4308,7 @@
       var rows  = chatBlock.querySelectorAll('.chatChipRow');
       function _setRowHover(row, on){
         if (!row) return;
-        row.style.outline = on ? '1px dashed #58a6ff' : '';
+        row.style.outline = on ? '1px dashed var(--wp-blue)' : '';
         row.style.outlineOffset = on ? '2px' : '';
       }
       for (var ci2 = 0; ci2 < chips.length; ci2++) {
@@ -3537,7 +4342,7 @@
           // If the source row is now empty, restore its placeholder.
           var fromRow = chatBlock.querySelector('.chatChipRow[data-win="' + fromWin + '"]');
           if (fromRow && fromRow.querySelectorAll('.chatChip').length === 0) {
-            fromRow.innerHTML = '<span style="color:#6e7681;font-size:10px;font-style:italic">no routed channels</span>';
+            fromRow.innerHTML = '<span style="color:var(--wp-dim);font-size:10px;font-style:italic">no routed channels</span>';
           }
         }
       }
@@ -3582,7 +4387,7 @@
           var rowEl  = chipEl ? chipEl.parentElement : null;
           if (chipEl) chipEl.remove();
           if (rowEl && rowEl.querySelectorAll('.chatChip').length === 0) {
-            rowEl.innerHTML = '<span style="color:#6e7681;font-size:10px;font-style:italic">no routed channels</span>';
+            rowEl.innerHTML = '<span style="color:var(--wp-dim);font-size:10px;font-style:italic">no routed channels</span>';
           }
         });
       }
@@ -3604,17 +4409,17 @@
             var c = cards[k];
             var w = parseInt(c.getAttribute('data-win'), 10);
             var on = !isOff && (w === newWin);
-            c.style.background = on ? 'rgba(240,180,41,0.06)' : '#0d1117';
+            c.style.background = on ? 'rgba(240,180,41,0.06)' : 'var(--wp-bg)';
             c.style.borderColor = on ? '#f0b429' : '#21262d';
             var btn = c.querySelector('.alwaysHereBtn');
             if (btn) {
-              btn.style.borderColor = on ? '#f0b429' : '#30363d';
+              btn.style.borderColor = on ? '#f0b429' : 'var(--wp-border)';
               btn.style.color = on ? '#f6c365' : '#8b949e';
             }
             // Re-tag the header name with the ⭐ + bold.
             var nameSpan = c.querySelector('div span:first-child');
             if (nameSpan) {
-              nameSpan.style.color      = on ? '#f6c365' : '#c9d1d9';
+              nameSpan.style.color      = on ? '#f6c365' : 'var(--wp-text)';
               nameSpan.style.fontWeight = on ? '700' : '600';
               var nm = nameSpan.textContent.replace(/^⭐\s*/, '');
               nameSpan.firstChild.textContent = (on ? '⭐ ' : '') + nm;
@@ -3648,8 +4453,8 @@
       if (_sugStaged.size === 0) { qEl.innerHTML = ''; return; }
       var qh = '<div style="color:#f6c365;font-size:10px;font-family:sans-serif;margin-bottom:2px">Queued — written on Save changes:</div>';
       _sugStaged.forEach(function(v, k){
-        qh += '<div style="display:flex;align-items:center;gap:6px;font-size:10px;color:#c9d1d9;padding:1px 0">' +
-          '<span style="color:#56d364">' + escapeHtml(v.name) + '</span> → Page ' + v.page + ' · Button ' + v.btn +
+        qh += '<div style="display:flex;align-items:center;gap:6px;font-size:10px;color:var(--wp-text);padding:1px 0">' +
+          '<span style="color:var(--wp-green)">' + escapeHtml(v.name) + '</span> → Page ' + v.page + ' · Button ' + v.btn +
           ' <button class="sugRemove" data-slot="' + escapeHtml(k) + '" title="Un-queue"' +
           ' style="background:none;border:none;color:#f87171;cursor:pointer;font-size:11px;padding:0 3px;line-height:1">×</button></div>';
       });

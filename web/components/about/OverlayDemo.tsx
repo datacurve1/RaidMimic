@@ -371,6 +371,28 @@ export function ChChainDemo() {
   );
 }
 
+/* ── Melody · the Dirge board, as one more card in the carousel ─────────────────
+   The guild lead, 2026-12-01: "the about page's melody section is overlapping. it should be just another animated screen
+   there". Unlike the three above this one is not a React copy: it is /mimic/dirge, the REAL melody.html running its scripted
+   fight (scripts/build-dirge-demo.js), shown with ?embed=1 so only the overlay is drawn. Lazy, so it costs nothing until the
+   carousel is scrolled near it. The bard's name in that page is invented too (Brackwyn). */
+export function MelodyDemo() {
+  return (
+    <div className="h-full rounded-lg border border-border/60 bg-bg p-3 sm:p-4 flex flex-col">
+      <div className="text-[10px] text-dim mb-2 flex items-center gap-2">
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-green animate-pulse" />
+        the bard&apos;s view · the real overlay
+      </div>
+      <iframe src="/mimic/dirge.html?embed=1" title="The Melody overlay's Dirge board running a scripted fight" loading="lazy"
+        className="w-full flex-1 min-h-[440px] rounded-md border-0 bg-black/60" />
+      <p className="text-[11px] text-dim mt-2.5 leading-relaxed">
+        A bard&apos;s Dirge board: check off the pre-buffs, turn the Puretone key, and one button lights for every Dirge your
+        mana holds, each going dark as it is sung. <a href="/mimic/dirge" className="text-blue hover:underline">Watch it run →</a>
+      </p>
+    </div>
+  );
+}
+
 /* ── 4 · Loot auction chips — Shei's drops on the two-minute clock ────────── */
 
 const LOOT = [

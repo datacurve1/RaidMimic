@@ -1,10 +1,11 @@
+@import './tokens.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  html, body { background: #0d1117; color: #c9d1d9; }
-  a { color: #58a6ff; }
+  html, body { background: rgb(var(--wp-bg)); color: rgb(var(--wp-text)); }
+  a { color: rgb(var(--wp-blue)); }
   a:hover { text-decoration: underline; }
 }
 
@@ -55,14 +56,14 @@
     border-radius: 999px;
     background: linear-gradient(
       to right,
-      #56d364 0%, #d29922 var(--wp-pct, 100%), #30363d var(--wp-pct, 100%), #30363d 100%);
+      rgb(var(--wp-green)) 0%, rgb(var(--wp-gold)) var(--wp-pct, 100%), rgb(var(--wp-border)) var(--wp-pct, 100%), rgb(var(--wp-border)) 100%);
   }
   .wp-scrub::-moz-range-track {
     height: 4px;
     border-radius: 999px;
     background: linear-gradient(
       to right,
-      #56d364 0%, #d29922 var(--wp-pct, 100%), #30363d var(--wp-pct, 100%), #30363d 100%);
+      rgb(var(--wp-green)) 0%, rgb(var(--wp-gold)) var(--wp-pct, 100%), rgb(var(--wp-border)) var(--wp-pct, 100%), rgb(var(--wp-border)) 100%);
   }
   .wp-scrub::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -71,18 +72,18 @@
     height: 18px;
     width: 18px;
     border-radius: 999px;
-    background: #d29922;
-    border: 3px solid #0d1117;
-    box-shadow: 0 0 0 1px #d29922;
+    background: rgb(var(--wp-gold));
+    border: 3px solid rgb(var(--wp-bg));
+    box-shadow: 0 0 0 1px rgb(var(--wp-gold));
     transition: transform 160ms cubic-bezier(0.22, 0.61, 0.36, 1);
   }
   .wp-scrub::-moz-range-thumb {
     height: 18px;
     width: 18px;
     border-radius: 999px;
-    background: #d29922;
-    border: 3px solid #0d1117;
-    box-shadow: 0 0 0 1px #d29922;
+    background: rgb(var(--wp-gold));
+    border: 3px solid rgb(var(--wp-bg));
+    box-shadow: 0 0 0 1px rgb(var(--wp-gold));
     transition: transform 160ms cubic-bezier(0.22, 0.61, 0.36, 1);
   }
   .wp-scrub:active::-webkit-slider-thumb { transform: scale(1.15); }
@@ -121,7 +122,7 @@
    plate. The keyed art is bone-on-transparency: every dark LINE is a hole, so
    without this a wolf in front showed the wolf behind through its own linework
    and the overlaps read as smeared glass rather than as one body in front of
-   another. Painted #0d1117, so against the ground it is invisible and its only
+   another. Painted in --wp-bg, so against the ground it is invisible and its only
    job is to occlude. Blurred to its wolf's own distance so the occlusion edge
    matches the body it belongs to. */
 .wolf-solid {
@@ -212,14 +213,77 @@
 
 /* ── Browser surfaces ─────────────────────────────────────────────────────
    The parts we did not draw still carry the design. */
-::selection { background: rgba(210, 153, 34, .28); color: #f2ede1; }
-:root { caret-color: #d29922; accent-color: #d29922; }
-:focus-visible { outline: 2px solid #d29922; outline-offset: 2px; border-radius: 2px; }
-* { scrollbar-color: #30363d #0d1117; scrollbar-width: thin; }
+::selection { background: rgb(var(--wp-gold) / .28); color: rgb(var(--wp-bone)); }
+:root { caret-color: rgb(var(--wp-gold)); accent-color: rgb(var(--wp-gold)); color-scheme: dark; } /* dark native selects, date pickers */
+:focus-visible { outline: 2px solid rgb(var(--wp-gold)); outline-offset: 2px; border-radius: 2px; }
+* { scrollbar-color: rgb(var(--wp-border)) rgb(var(--wp-bg)); scrollbar-width: thin; }
 ::-webkit-scrollbar { width: 11px; height: 11px; }
-::-webkit-scrollbar-track { background: #0d1117; }
-::-webkit-scrollbar-thumb { background: #30363d; border: 3px solid #0d1117; border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: #4a5560; }
+::-webkit-scrollbar-track { background: rgb(var(--wp-bg)); }
+::-webkit-scrollbar-thumb { background: rgb(var(--wp-border)); border: 3px solid rgb(var(--wp-bg)); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--wp-scroll-hover)); }
 .tnum { font-variant-numeric: tabular-nums; }
 /* The head has to close as a mass before any line reads as anatomy. */
-.wolf-mass { fill: #141b25; stroke: none; }
+.wolf-mass { fill: rgb(var(--wp-mass)); stroke: none; }
+
+/* The raidmimic story stage (web/app/raidmimic/_landing/StoryStage.tsx).
+   .rm-stage is the first screen: --sh tall (a full viewport; on the Wolf Pack hosts, under the site header, 1.5rem less).
+   .rm-frame is the picture's box: 9:16 (1:1 on a wide landscape screen, the SAME query as SQUARE_QUERY in StoryVideo.tsx,
+   which picks the square files), as large as fits the stage, centred, so object-fit: contain shows the whole video and
+   never crops it. Its edges FADE into the page colour (the guild lead, 2026-11-01: "fit is the video, fade it into the
+   background color"): both axes fade over the outer 12%, so no rectangle is left. */
+@layer utilities {
+  .rm-stage { --sh: max(100svh, 26rem); height: var(--sh); }
+  .rm-stage-in-site { --sh: max(calc(100svh - 1.5rem), 26rem); }
+  .rm-frame {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: min(100%, calc(var(--sh) * 0.5625)); aspect-ratio: 9 / 16;
+    -webkit-mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent), linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent), linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+    mask-composite: intersect;
+  }
+  @media (min-width: 1024px) and (orientation: landscape) {
+    .rm-frame { width: min(100%, var(--sh)); aspect-ratio: 1 / 1; }
+  }
+}
+
+/* ── Design-system preview (2026-11-16) ───────────────────────────────────────────────────────────────────────────
+   EVERYTHING below is scoped to html[data-ds], which only the beta build ever sets (app/layout.tsx), so production
+   is untouched. The values come from tokens.css. No !important anywhere: `html[data-ds] <sel>` out-ranks a single
+   Tailwind utility class on specificity alone, and a rule that needed !important would be fighting an inline style,
+   which a preview should leave alone. (A responsive utility such as sm:text-3xl has the same single-class weight, so
+   the preview wins at every width: that is why the h1 below sets its own md size.)
+
+   Hero headings on the landing pages (the #f2ede1 / clamp() h1s) are excluded: they are the plate voice, not page titles. */
+html[data-ds] body { font-family: var(--wp-font-body); font-variant-numeric: tabular-nums; font-size: 14px; line-height: 1.55; }
+/* b swaps the voice everywhere a component pinned font-mono; code stays mono. */
+html[data-ds="b"] .font-mono:not(code):not(pre):not(kbd) { font-family: var(--wp-font-body); }
+
+/* One page title: 22px on a phone, 26px from md. */
+html[data-ds] main h1:not([class*="f2ede1"]):not([class*="clamp"]),
+html[data-ds] main h2.text-2xl,
+html[data-ds] main h2.text-xl {
+  font-family: var(--wp-font-title);
+  font-size: 22px; line-height: 1.2; font-weight: 650;
+  color: rgb(var(--wp-title));
+}
+@media (min-width: 768px) {
+  html[data-ds] main h1:not([class*="f2ede1"]):not([class*="clamp"]),
+  html[data-ds] main h2.text-2xl,
+  html[data-ds] main h2.text-xl { font-size: 26px; }
+}
+/* Colour goes back to meaning (status, damage, DKP): a section heading is text-coloured whatever hue it carried. */
+html[data-ds] main :is(h2, h3)[class*="text-orange"],
+html[data-ds] main :is(h2, h3)[class*="text-gold"],
+html[data-ds] main :is(h2, h3)[class*="text-blue"],
+html[data-ds] main :is(h2, h3)[class*="text-purple"] { color: rgb(var(--wp-text)); }
+
+/* Smallest readable text: 9/10px -> 11, 11px/xs -> 12. */
+html[data-ds] .text-\[9px\],
+html[data-ds] .text-\[10px\] { font-size: 11px; line-height: 1.35; }
+html[data-ds] .text-\[11px\],
+html[data-ds] .text-xs { font-size: 12px; line-height: 1.4; }
+
+/* One link style: accent blue, underline on hover (already the base rule; this pins it past utility colours on prose links). */
+html[data-ds] main a:not([class]) { color: rgb(var(--wp-blue)); text-decoration: none; }
+html[data-ds] main a:not([class]):hover { text-decoration: underline; }

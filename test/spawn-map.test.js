@@ -27,8 +27,9 @@ const EXPORTS = ['_mapServerXY', '_mapZoneShort', '_mapNormName', '_mapAttribute
   '_mapApplyMark', '_mapNoteDeath', '_mapNoteState', '_mapNoteLogDeath', '_mapStatePayload', '_mapSaveNow', '_mapDoc',
   '_mapZoneDoc', '_mapPrune', '_mapEnsureZone', '_mapPaths', '_zealState', '_setRaid', '_setOpts', 'MAP_ZONE_SHORT',
   '_mapTryPin', '_mapPinGet', '_mapSync', '_mapSyncStop', '_mapSyncFlush', '_mapSyncPull', '_mapApplyRemote', '_mapLocalEvent',
-  '_mapSegDist', '_mapRouteDist', '_mapCopy', '_mapCopyNoteWho', '_mapCurrentCopy', '_mapCopyInfo', 'whoData',
+  '_mapSegDist', '_mapRouteDist', '_mapCopy', '_mapCopyNoteWho', '_mapCurrentCopy', '_mapCopyInfo', '_mapCopyWhere', 'whoData',
   '_mapNoteCon', '_mapConsFor', '_mapMe', '_mapQuarmyIds', '_mapNoteLeg', '_mapNotePath', '_mapFocusTarget', '_extTargetCache', '_mapCcStates', '_buffLandingsByTarget', '_spellByNameLower',
+  '_mapSlowOnAt', '_mapSlowRefresh',
   'MAP_TRACKED_PATHS', 'MAP_CORPSE_RE', '_mapDist2', '_mapMergePath', '_mapShownPath', '_mapApplyShared', '_mobInfoByName', '_mobInfoFetches'];
 // The agent's real /consider tiers, for _mapNoteCon (they live outside the map core).
 const CON_DEFS = AGENT.slice(AGENT.indexOf('const CON_STANDINGS = ['), AGENT.indexOf('\n', AGENT.indexOf('const _CON_RX = ')));
@@ -47,6 +48,7 @@ function loadCore({ dir, opts, net }) {
     function _localOnly() { return !!(_uploadOpts && !_uploadOpts.token); }
     function _controlStandDown() { return { down: false }; }
     const AGENT_VERSION = 'test';
+    const _isGuestChar = () => false;        // the guest gate (test/guest-characters.test.js covers it)
     const _zealState = {};
     let _lastRaidPipe = null;
     const _setRaid = (v) => { _lastRaidPipe = v; };
@@ -80,17 +82,25 @@ function loadCore({ dir, opts, net }) {
 }
 
 // http / https that record every request and answer from `responder(opts) -> { status, body?, etag? }`.
-function fakeNet(responder) {
+function fakeNet(responder, slowFlag = null) {
   const calls = [];
+  const slowCalls = [];
   const mod = {
     request(o, cb) {
-      calls.push(o);
+      // The saved raid route's read (test/map-raid-route.test.js owns it) rides the first poll in a zone; it is answered
+      // "no route" here and kept out of `calls`, which these tests use to count the zone-data and guild-sync traffic.
+      // The slow-mode read (FB-114) rides the polls the same way: answered with `slowFlag` (404 when null), counted apart.
+      const routeRead = /\/raid-route/.test(o.path);
+      const slowRead = /\/slow-mode$/.test(o.path);
+      if (slowRead) slowCalls.push(o);
+      else if (!routeRead) calls.push(o);
       const req = {
         on() { return req; }, destroy() {},
         end(body) {
           o.__body = body ? Buffer.from(body).toString('utf8') : null;   // what a POST sent
           setImmediate(() => {
-            const r = responder ? responder(o) : { status: 500 };
+            const r = routeRead ? { status: 404 } : slowRead ? (slowFlag ? { status: 200, body: slowFlag } : { status: 404 })
+              : responder ? responder(o) : { status: 500 };
             const res = new EventEmitter();
             res.statusCode = r.status; res.headers = r.etag ? { etag: r.etag } : {};
             cb(res);
@@ -102,7 +112,7 @@ function fakeNet(responder) {
       return req;
     },
   };
-  return { http: mod, https: mod, calls };
+  return { http: mod, https: mod, calls, slowCalls };
 }
 const tick = () => new Promise(r => setImmediate(() => setImmediate(r)));
 // One zone-in as EverQuest writes it to dbg.txt (shape from members' real files, docs/DESIGN-mimic-2.9-spawn-map.md).
@@ -181,6 +191,19 @@ describe('the coordinate swap', () => {
     expect(p.raid).toEqual([expect.objectContaining({ name: 'Corvale', x: 40, y: 30 })]);   // Brackwyn is already in the group
     expect(p.target).toMatchObject({ name: 'a decaying skeleton', id: 77, x: 9, y: 7 });
     expect(p.target.dist).toBe(Math.round(Math.hypot(9 - 20, 7 - 10)));
+  });
+  it('a raider in another zone is not on the map: Zeal sends no position for them, which must not become (0, 0)', () => {
+    // the guild lead, 2026-10-22: a member in another zone showed on his map. Zeal's raid loop (named_pipe.cpp) sends loc only
+    // when the raider's entity is in YOUR client; the agent stores the rest as null, and Number(null) is 0.
+    const { c } = localCore();
+    c._zealState.Aldenmar = { zone: 164, updatedAt: T0, loc: { x: 10, y: 20, z: 5 }, heading: 128 };
+    c._setRaid({ at: T0, members: [
+      { name: 'Corvale', class: 'Wizard', loc_x: 30, loc_y: 40, loc_z: 1, heading: 12 },
+      { name: 'Nolocman', class: 'Cleric', loc_x: null, loc_y: null, loc_z: null, heading: null },
+      { name: 'Zeroman', loc_x: 0, loc_y: 0, loc_z: 0, heading: 0 },
+      { name: 'Halfman', loc_x: 5, loc_y: null, loc_z: null },
+    ] });
+    expect(c._mapStatePayload('', T0 + 1000).raid.map(m => m.name)).toEqual(['Corvale']);
   });
   it('knows every zone id the eqemu_zone table has, and nothing it does not', () => {
     const { c } = localCore();
@@ -541,7 +564,7 @@ describe('zone data: disk first, the bot second, local mode never', () => {
 describe('the overlay (apps/mimic/map.html)', () => {
   const helpers = sliceBlock(MAP_HTML, '// ── pure helpers', '// ── end pure helpers ──');
   // eslint-disable-next-line no-new-func
-  const H = new Function(helpers + '\nreturn { toScreen, headingVec, timerState, fmtDur, timerText, badgeGlyph, badgeWords, pointBadges, pointKind, bestName, fitView, FLASH_MS, lerpHeading, blendPos, trackAt, trackStep, trackMoving, SNAP_DIST, seenText, LEVEL_STEPS, levelLabel, inLevelRange, FIT_MODES, FIT_LABEL, nextFitMode, resolveFit, membersBounds, SMOOTH_MS, DIRECT_STALE_MS, useDirect, directMap, posAgeText, targetKey, upOn, upNpc, upLabel, mapCfgDefaults, mergeMapCfg, applyScheme, MAP_SCHEMES, CFG_SHOW, CFG_GLYPHS, CFG_COLS, hexA, totMember, aggroRadius, routeTarget, aggroKind, assistRadius, targetNpc, locText, screenToServer, speedOf, runPct, trailStep, wanderLeg, noteWanderLeg, levelCon, brewallLayer, namedNpc, trailStretch, trailSpeed, targetSpawnGroup, LEG_REACH, legArrow, LEG_ARROW_AT, classifyTrail, homeOf, homeDist, noteKills, trailShown, KILLS_FADE, TRAIL_COL, nearPack, followOffNow, labelMode, routeTwins, headingRay, toolDock, toolBox, nextFollow, spawnDistance, GATE_RANGE, inkStyle, INK_DEFAULT, aeRampageRing };')();
+  const H = new Function(helpers + '\nreturn { toScreen, headingVec, timerState, fmtDur, timerText, badgeGlyph, badgeWords, splitText, pointBadges, pointKind, bestName, fitView, FLASH_MS, lerpHeading, blendPos, trackAt, trackStep, trackMoving, SNAP_DIST, seenText, LEVEL_STEPS, levelLabel, inLevelRange, FIT_MODES, FIT_LABEL, nextFitMode, resolveFit, membersBounds, SMOOTH_MS, DIRECT_STALE_MS, useDirect, directMap, posAgeText, targetKey, upOn, upNpc, upLabel, mapCfgDefaults, mergeMapCfg, applyScheme, MAP_SCHEMES, CFG_SHOW, CFG_GLYPHS, CFG_COLS, hexA, totMember, aggroRadius, routeTarget, aggroKind, assistRadius, targetNpc, locText, screenToServer, speedOf, runPct, trailStep, wanderLeg, noteWanderLeg, levelCon, brewallLayer, namedNpc, trailStretch, trailSpeed, targetSpawnGroup, LEG_REACH, legArrow, LEG_ARROW_AT, classifyTrail, homeOf, homeDist, noteKills, trailShown, KILLS_FADE, TRAIL_COL, nearPack, followOffNow, labelMode, routeTwins, headingRay, toolDock, toolBox, nextFollow, spawnDistance, GATE_RANGE, inkStyle, INK_DEFAULT, aeRampageRing, trapHex, trapDefOf };')();
 
   it('draws north up: screen = (-x, -y), the same as the website', () => {
     expect(H.toScreen(10, 20)).toEqual({ sx: -10, sy: -20 });
@@ -580,6 +603,16 @@ describe('the overlay (apps/mimic/map.html)', () => {
     expect(H.badgeGlyph('triple_attack')).toBe('');
     expect(H.badgeWords(['summon', 'triple_attack', 'dual_wield'])).toBe('triple attack, dual wield');
     expect(H.pointBadges(POINTS[2])).toBe('👁');
+  });
+  // The bot's `splits` (utils/splitSpawns.js; the guild lead, 2026-11-01: "some of these mobs split, we should denote it").
+  it('a mob that splits gets ⑂ on its dot and says into what in the card', () => {
+    expect(H.badgeGlyph('splits')).toBe('⑂');
+    expect(H.badgeWords(['splits'])).toBe('');
+    expect(H.splitText({ into: [{ name: 'A Phoenix Gustlet', min: 3, max: 3 }] })).toBe('⑂ splits into 3× A Phoenix Gustlet');
+    expect(H.splitText({ into: [{ name: 'an incarnate', min: 0, max: 2 }, { name: 'a ward', min: 1, max: 1 }] })).toBe('⑂ splits into up to 2× an incarnate, a ward');
+    expect(H.splitText({ at: '50% HP', into: [{ name: 'Vallon Zek', min: 1, max: 1 }, { name: 'a projection', min: 2, max: null }] })).toBe('⑂ at 50% HP splits into Vallon Zek, 2+× a projection');
+    expect(H.splitText({ into: [{ name: 'a named bat', min: 0, max: 1, unique: true }] })).toBe('on death may bring up a named bat');
+    expect(H.splitText(null)).toBe('');
   });
   it('named and raid targets are told apart; the best name is the boss, not the commonest mob', () => {
     expect(H.pointKind(POINTS[0])).toEqual({ named: false, raid: false });
@@ -685,8 +718,8 @@ describe('the overlay (apps/mimic/map.html)', () => {
       const js = stripJs(MAP_HTML);
       expect(js).toMatch(/if \(as > 0 && as !== ar && as \* sc >= 4\) \{/);
       expect(js).toMatch(/ctx\.setLineDash\(\[5, 4\]\); ctx\.arc\(x, y, as \* sc/);
-      expect(js).toMatch(/if \(tnpc\) aggroRing\(tq\[0\], tq\[1\], aggroRadius\(null, tnpc\), assistRadius\(null, tnpc\), aggroKind\(null, tnpc, P\.cons, S\.facs, P\.me\), ccFor\(P\.cc, P\.target\.name, P\.target\.id, true\), now\);/);
-      expect(js).toMatch(/aggroKind\(ap, aun, S\.p && S\.p\.cons, S\.facs, S\.p && S\.p\.me\), acc, now\)/);
+      expect(js).toMatch(/if \(tnpc\) aggroRing\(tq\[0\], tq\[1\], aggroRadius\(null, tnpc\), assistRadius\(null, tnpc\), aggroKind\(null, tnpc, P\.cons, S\.facs, P\.me\), ccFor\(P\.cc, P\.target\.name, P\.target\.id, true\), now,\s*\{ target: true, hover:[^}]*\}\);/);   // FB-130: + the purple look
+      expect(js).toMatch(/aggroKind\(ap, aun, S\.p && S\.p\.cons, S\.facs, S\.p && S\.p\.me\), acc, now, ringQuiet\(ringLook\(/);   // FB-130: + the look; ⚙ → Rings: quiet rings (map-ring-quiet.test.js)
       // an unpinned target's label carries its spawn id
       expect(js).toMatch(/\+ \(P\.target\.id != null \? ' #' \+ P\.target\.id : ''\) : '';/);
     });
@@ -1176,7 +1209,7 @@ describe('pather routes', () => {
       const js = stripJs(MAP_HTML);
       expect(js).toMatch(/function kickAnim\(\)[\s\S]{0,200}?if \(anyMoving\(Date\.now\(\)\)\) raf = requestAnimationFrame\(frame\);/);
       expect(js).toMatch(/for \(var k in S\.trk\) if \(!keep\[k\]\) delete S\.trk\[k\];/);
-      expect(js).toMatch(/if \(!animating \|\| rt - lastHits >= HITS_MS\) \{ lastHits = rt; layoutHits\(SH\.dots \? vis : \[\]\); layoutCorpseHits\(corpseVis\); \}/);
+      expect(js).toMatch(/if \(!animating \|\| rt - lastHits >= HITS_MS\) \{ lastHits = rt; layoutHits\(SH\.dots \? vis : trapSpots\); layoutTrapHits\(trapHits\); layoutCorpseHits\(corpseVis\); \}/);
       expect(Number(/\bHITS_MS = (\d+)/.exec(js)[1])).toBeGreaterThanOrEqual(200);
       // Follow me rides the drawn spot of you, and the flashing ring still has its own timer
       expect(js).toMatch(/if \(S\.follow && S\.p && !S\.drag\) followTo\(followSubject\(rt\)\);/);
@@ -1245,6 +1278,74 @@ describe('pather routes', () => {
     expect(seenRow.children.map(k => k.textContent).join('|')).toMatch(/spawn #812 · by Corvale/);
   });
 
+  // Traps (the guild lead, 2026-10-23: "maps should show traps as well"). The bot marks a trap spot's point with `trap` and
+  // sends `traps` = { defs, table }; the agent passes it through.
+  it('traps: twelve colour slots round the wheel, the scheme colour for the rest, and a def only for a marked point', () => {
+    const hues = new Set();
+    for (let g = 1; g <= 12; g++) { const h = H.trapHex(g, '#000000'); expect(h, String(g)).toMatch(/^#[0-9a-f]{6}$/); hues.add(h); }
+    expect(hues.size).toBe(12);
+    expect(H.trapHex(0, '#e8a04a')).toBe('#e8a04a');
+    expect(H.trapHex(undefined, '#e8a04a')).toBe('#e8a04a');
+    expect(H.trapHex(1, '#000000')).toBe(H.trapHex(1, '#ffffff'));   // a slot never depends on the fallback
+    const traps = { defs: { 777: { title: 't' } } };
+    expect(H.trapDefOf({ trap: 777 }, traps)).toEqual({ title: 't' });
+    expect(H.trapDefOf({ trap: 778 }, traps)).toBeNull();
+    expect(H.trapDefOf({}, traps)).toBeNull();
+    expect(H.trapDefOf({ trap: 777 }, null)).toBeNull();
+    expect(H.trapDefOf(null, traps)).toBeNull();
+  });
+  it('traps: every colour scheme carries a trap colour, and the Traps switch is on by default', () => {
+    for (const [name, s] of Object.entries(H.MAP_SCHEMES)) expect(s.trap, name).toMatch(/^#[0-9a-f]{6}$/);
+    expect(H.CFG_COLS.map(c => c[0])).toContain('trap');
+    expect(H.CFG_SHOW.map(c => c[0])).toContain('traps');
+    expect(H.mapCfgDefaults().show.traps).toBe(true);
+  });
+  const trapPayload = () => ({
+    zone: 'thedeep', long_name: 'The Deep', version: 'thedeep@v', status: 'ok', now: T0, local_only: false,
+    points: POINTS.map(p => (p.id === 1 ? Object.assign({}, p, { trap: 777, npcs: [NPC('TrapMan3', { aggro: null })] }) : p)), map: ZONE_BODY.map, grids: null,
+    traps: {
+      defs: { 777: { k: 'ladder', grp: 2, ch: 'C', r: 50, title: 'Trap spot: A Tenacious Arborean → Calris Bristlebranch', text: 'Walking in spawns a mob.' } },
+      table: [{ id: 5, x: 105, y: 195, z: 0, r: 40, mz: 20, pct: 50, lv: 60, fx: 'damage', hid: true, title: 'Damage trap', text: 'Hits for 75–300. Undetectable.' }],
+    },
+    zone_id: 164, self: { x: 90, y: 190, z: 0, heading: 64, name: 'Aldenmar' }, group: [], raid: [], target: null, seen: [], timers: [], unassigned: [],
+  });
+  const lastHead = (card) => card.children.filter(c => /\bh\b/.test(c.className)).map(c => c.textContent).pop();
+  it('traps: a trap spot and a trap-table trap each get a hover button; hovering reads what they do; no kill menu on a spot', async () => {
+    const { all } = await bootOverlay({ payload: trapPayload() });
+    const spot = all.hits.children.find(h => h.attrs['data-pid'] === '1' && !h.hidden);
+    const tab = all.hits.children.find(h => h.attrs['data-tid'] === '5' && !h.hidden);
+    expect(spot, 'the spot has a button').toBeTruthy();
+    expect(tab, 'the table trap has a button').toBeTruthy();
+    expect(tab.attrs['data-wp-interact']).toBe('');
+    all.hits.listeners.mouseover.forEach(f => f({ target: spot, clientX: 0, clientY: 0 }));
+    expect(lastHead(all.card)).toBe('△ Trap spot: A Tenacious Arborean → Calris Bristlebranch');
+    all.hits.listeners.mouseover.forEach(f => f({ target: tab, clientX: 0, clientY: 0 }));
+    expect(lastHead(all.card)).toBe('△ Damage trap');
+    expect(all.card.children.map(c => c.textContent).join('|')).toMatch(/Hits for 75–300/);
+    // clicking a spot opens nothing (a trap spot has no kill to mark); an ordinary dot still does
+    all.hits.listeners.click.forEach(f => f({ target: spot, clientX: 0, clientY: 0 }));
+    expect(all.menu.children.length).toBe(0);
+    const dot = all.hits.children.find(h => h.attrs['data-pid'] === '2' && !h.hidden);
+    all.hits.listeners.click.forEach(f => f({ target: dot, clientX: 0, clientY: 0 }));
+    expect(all.menu.children.length).toBeGreaterThan(0);
+  });
+  it('traps: switched off in the settings, the spot is an ordinary dot again and the table traps have no buttons', async () => {
+    const store = { 'wp-map-cfg': JSON.stringify({ show: { traps: false } }) };
+    const { all } = await bootOverlay({ payload: trapPayload(), store });
+    expect(all.hits.children.some(h => h.attrs['data-tid'] && !h.hidden)).toBe(false);
+    const spot = all.hits.children.find(h => h.attrs['data-pid'] === '1' && !h.hidden);
+    all.hits.listeners.click.forEach(f => f({ target: spot, clientX: 0, clientY: 0 }));
+    expect(all.menu.children.length).toBeGreaterThan(0);   // switched off, it is an ordinary spawn point with the kill menu again
+  });
+  it('traps: the spot is drawn by the traps pass (not as a dot), and Spawn points off still leaves the spots hoverable', () => {
+    const js = stripJs(MAP_HTML);
+    expect(js).toMatch(/if \(SH\.traps && trapDefOf\(p, S\.traps\)\) continue;/);
+    expect(js).toMatch(/layoutHits\(SH\.dots \? vis : trapSpots\)/);
+    expect(js).toMatch(/S\.traps = p\.traps \|\| null;/);
+    // the agent hands the bot's traps to the overlay with the points, on the same version gate
+    expect(stripJs(CORE)).toMatch(/out\.spawngroups = rec\.body\.spawngroups \|\| null;[^\n]*\n\s*out\.traps = rec\.body\.traps \|\| null;/);
+  });
+
   it('the Fit button cycles Fit zone -> Fit group -> Fit raid, turns Follow off, keeps the choice, and says when it fell back', async () => {
     const { S, all, store } = await bootOverlay();
     const click = () => all.fitBtn.listeners.click.forEach(f => f.call(all.fitBtn));
@@ -1282,10 +1383,12 @@ describe('pather routes', () => {
     base.all.cfgBtn.listeners.click.forEach(f => f());
     expect(base.all.cfg.hidden).toBe(false);
     expect(base.all.cfgBtn.classList.contains('on')).toBe(true);
-    const showRows = base.all.cfgShow.children, glyphRows = base.all.cfgGlyphs.children, colRows = base.all.cfgCols.children;
-    expect(showRows).toHaveLength(30);                                         // 25 + Kite coach + Guild kite loops (2026-10-15) + AE rampage ring + Rampage ring + Guild corpses
+    const subs = [...base.all.cfgShow.children];                               // Show folds by kind (map-ring-quiet.test.js)
+    expect(subs.map(d => d.tag)).toEqual(Array(6).fill('details'));
+    const showRows = subs.flatMap(d => [...d.children].slice(1)), glyphRows = base.all.cfgGlyphs.children, colRows = base.all.cfgCols.children;
+    expect(showRows).toHaveLength(36);                                         // (+ Remembered mobs, 2026-12-01) (FB-130: + Scripted-mob spawn points) 25 +Kite coach + Guild kite loops (2026-10-15) + AE rampage ring + Rampage ring + Guild corpses + Saved raid route + Traps (2026-10-23) + Sol Ro warders (2026-11-04) + Planned route (2026-11-06) (Facing is a choice above the list, not a tick box: test/map-facing-wedges.test.js)
     expect(glyphRows).toHaveLength(9);
-    expect(colRows).toHaveLength(30);                                          // ...and the Corpses colour
+    expect(colRows).toHaveLength(33);                                          // ...and the Corpses, Saved raid route and Traps colours (+ Untargetable rings, 2026-12-02)
     const walls = showRows[0].children[0];                                     // Walls
     walls.checked = false; walls.listeners.change.forEach(f => f());
     const eye = glyphRows[0].children[0];                                      // 👁
@@ -1305,6 +1408,33 @@ describe('pather routes', () => {
     expect(again.S.cfg.col.route).toBe('#39c5cf');
     again.all.cfgClose.listeners.click.forEach(f => f());
     expect(again.all.cfg.hidden).toBe(true);
+  });
+  it('⚙ → Facing is Arrow by default, a choice of Arrow / Slice / Off is saved and survives a restart, and Reset puts the arrow back', async () => {
+    const base = await bootOverlay();
+    expect(base.S.cfg.facing).toBe('arrow');
+    base.all.cfgBtn.listeners.click.forEach(f => f());                         // the select is filled from the saved choice when ⚙ opens
+    expect(base.all.cfgFacing.value).toBe('arrow');
+    base.all.cfgFacing.listeners.change.forEach(f => f({ target: { value: 'slice' } }));
+    expect(JSON.parse(base.store['wp-map-cfg']).facing).toBe('slice');
+    const again = await bootOverlay({ store: base.store });
+    expect(again.S.cfg.facing).toBe('slice');
+    again.all.cfgFacing.listeners.change.forEach(f => f({ target: { value: 'sideways' } }));   // a junk value falls back to the default
+    expect(again.S.cfg.facing).toBe('arrow');
+    again.all.cfgFacing.listeners.change.forEach(f => f({ target: { value: 'off' } }));
+    expect(again.S.cfg.facing).toBe('off');
+    again.all.cfgReset.listeners.click.forEach(f => f());
+    expect(again.S.cfg.facing).toBe('arrow');
+  });
+  it('a raider the agent could not place (another zone) is not on the map: not drawn, not fitted to, not tracked', async () => {
+    const { payload } = await bootOverlay();
+    const given = Object.assign({}, payload, {
+      group: [{ name: 'Brackwyn', x: 100, y: 180, z: 0 }, { name: 'Nolocman', x: null, y: null, z: null }],
+      raid: [{ name: 'Corvale', x: 40, y: 30, z: 1, heading: 12 }, { name: 'Faraway', x: 0, y: 0, z: 0, heading: 0 }, { name: 'Nopos', x: null, y: undefined }],
+    });
+    const { S } = await bootOverlay({ payload: given });
+    expect(S.p.group.map(m => m.name)).toEqual(['Brackwyn']);
+    expect(S.p.raid.map(m => m.name)).toEqual(['Corvale']);
+    expect(Object.keys(S.trk).filter(k => /^[gr]:/.test(k)).sort()).toEqual(['g:Brackwyn', 'r:Corvale']);
   });
   it('◯ on the toolbar turns the aggro rings on and off, saved, the same switch as ⚙ → Aggro rings', async () => {
     const base = await bootOverlay();
@@ -1331,8 +1461,8 @@ describe('pather routes', () => {
     expect(again.all.dotsBtn.classList.contains('on')).toBe(false);
     again.all.dotsBtn.listeners.click.forEach(f => f());
     expect(again.S.cfg.show.dots).toBe(true);
-    const tools = sliceBlock(MAP_HTML, '<div id="tools">', '</div>');
-    expect(tools.indexOf('id="dotsBtn"')).toBeLessThan(tools.indexOf('id="aggroBtn"'));   // next to ◯
+    const col = sliceBlock(MAP_HTML, '<div id="btnCol">', '</div>');   // the fixed left column since 2026-11-17 (§628)
+    expect(col.indexOf('id="dotsBtn"')).toBeLessThan(col.indexOf('id="aggroBtn"'));   // next to ◯
   });
   it('Raiders on the toolbar hides and shows the raid and group name labels in one click, saved; dots and mob names stay (2026-10-14)', async () => {
     // the guild lead: "map should have a quick hide raiders labels too"
@@ -1549,8 +1679,8 @@ describe('pather routes', () => {
     expect(H.toolDock(400, 590, 800, 600)).toBe('bottom');
     expect(H.toolDock(790, 300, 800, 600)).toBe('right');
     expect(H.toolDock(400, 5, 800, 600)).toBe('top');
-    expect(H.toolBox('top', 0, 300, 24, 800, 600, 6)).toEqual({ left: 30, top: 6 });   // where it always sat
-    expect(H.toolBox('left', 0, 40, 200, 800, 600, 6)).toEqual({ left: 6, top: 30 });  // clear of the ✥
+    expect(H.toolBox('top', 0, 300, 24, 800, 600, 6)).toEqual({ left: 74, top: 6 });   // right of the fixed button column (§628)
+    expect(H.toolBox('left', 0, 40, 200, 800, 600, 6)).toEqual({ left: 74, top: 30 });  // clear of the ✥ and the column
     expect(H.toolBox('right', 1, 40, 200, 800, 600, 6)).toEqual({ left: 754, top: 394 });
     expect(H.toolBox('bottom', 0.5, 300, 24, 800, 600, 6)).toEqual({ left: 250, top: 570 });
     // "if we're using something like Solidarity of Vision could we have a 'Follow Target' mode"; "give me the distance
@@ -1598,14 +1728,14 @@ describe('pather routes', () => {
     expect(H.brewallLayer([0], 0, 5)).toBeNull();
     expect(H.namedNpc({ npcs: [{ name: 'a_rat', chance: 90 }, { name: 'Boss', named: true, chance: 10 }] }).name).toBe('Boss');
     const js = stripJs(MAP_HTML);
-    expect(js).toMatch(/if \(!inLevelRange\(p0\.z, sz, srange\) && String\(p0\.id\) !== tgtPid\) continue;/);
+    expect(js).toMatch(/if \(!inLevelRange\(p0\.z, sz, srange\) && String\(p0\.id\) !== tgtPid && !\(S\.pulse && S\.pulse\.ids\[String\(p0\.id\)\]\)\) continue;/);   // (and a spot being pulsed, FB-100)
     expect(js).toMatch(/col: conCol\(un\) \|\| CO\.upLabel/);
     expect(js).toMatch(/var layerCol = C\.wallMode === 'layers' \? brewallLayer\(S\.prep\.bands, b, sz\) : null;/);
   });
   it('the Levels and Spawn height sliders live in the settings panel; Labels stays a toolbar button', () => {
     const tools = sliceBlock(MAP_HTML, '<div id="tools">', '</div>');
     expect(tools).toMatch(/id="labelsBtn"/);
-    expect(tools).toMatch(/id="cfgBtn"/);
+    expect(sliceBlock(MAP_HTML, '<div id="btnCol">', '</div>')).toMatch(/id="cfgBtn"/);   // ⚙ is in the fixed left column
     expect(tools).not.toMatch(/id="levels"|id="spawnLevels"/);
     const panel = sliceBlock(MAP_HTML, '<div id="cfg" hidden data-wp-interact>', '<div class="foot">');
     expect(panel).toMatch(/id="levels"/);
@@ -1811,7 +1941,7 @@ describe('pinning a live target to its spawn point, and the guild sync', () => {
       expect(c._mapPinGet('thedeep', 9)).toMatchObject({ point_id: 1 });
       watch(c, s);
       const p = c._mapStatePayload('', N + 1000);
-      expect(p.seen).toEqual([{ point_id: 1, spawn_id: 9, name: 'a decaying skeleton', at: N, by: null, hp_pct: 100 }]);   // hp_pct: your own target, pinned to that point (FB-87)
+      expect(p.seen).toEqual([{ point_id: 1, spawn_id: 9, name: 'a decaying skeleton', at: N, by: null, hp_pct: 100, hp_at: N + 1000, hp_live: true, pos: { x: 105, y: 202, z: 0, at: N + 1000 } }]);   // hp_pct: your own target, pinned to that point (FB-87); read this poll; pos: where it stands now (the Map's aggro ring rides it once pulled)
       expect(p.target.point_id).toBe(1);
     });
     it('an ambiguous spot pins nothing: no pin, no seen, no target.point_id, nothing queued', () => {
@@ -2046,7 +2176,8 @@ describe('pinning a live target to its spawn point, and the guild sync', () => {
       expect(net.calls).toHaveLength(1);
       c._mapStatePayload('', N + 600001);
       expect(net.calls).toHaveLength(2);
-      // a push: the first POST learns it, the next events are dropped quietly for the same ten minutes
+      // a push: the first POST learns it and nothing more is sent for the same ten minutes - but the events are HELD
+      // (the outbox, test/map-sync-outbox.test.js), not dropped, and go out once the wait is over
       const { c: k, net: n2 } = liveCore(() => ({ status: 404 }));
       const zd = k._mapZoneDoc('thedeep');
       k._mapLocalEvent('thedeep', zd, 'Aldenmar', { point_id: 1, kind: 'empty', at: N }, N);
@@ -2055,7 +2186,9 @@ describe('pinning a live target to its spawn point, and the guild sync', () => {
       k._mapLocalEvent('thedeep', zd, 'Aldenmar', { point_id: 1, kind: 'empty', at: N + 1 }, N + 1);
       expect(k._mapSyncFlush(N + 1000)).toBe(false);
       expect(n2.calls).toHaveLength(1);
-      expect(k._mapSync.q).toEqual([]);
+      expect(k._mapSync.q.map(x => x.ev.at)).toEqual([N, N + 1]);
+      expect(k._mapSyncFlush(N + 600001)).toBe(true);
+      expect(JSON.parse(n2.calls[1].__body).events.map(e => e.at)).toEqual([N, N + 1]);
     });
     it('an error or a bad answer is ignored (the next poll asks again after the gate)', async () => {
       const { c, net } = liveCore(() => ({ status: 200, body: 'not json {' })); const N = Date.now();
@@ -2223,11 +2356,41 @@ describe('pinning a live target to its spawn point, and the guild sync', () => {
       expect(c._mapSync.q.map(k => k.ev.inst)).toEqual([H + ':7312']);
       c._mapSyncStop();
     });
-    it('the overlay shows the port and the /who verdict beside the zone name', () => {
+    it('the port band says live or instance; a port outside both bands says neither', () => {
+      // Measured on the fleet's synced events 2026-10-13..22: one 7xxx port per zone, its extra copies at 10001+.
+      expect(c._mapCopyWhere(7214)).toBe('live');       // the open Emerald Jungle copy the guild lead stood in
+      expect(c._mapCopyWhere(7315)).toBe('live');
+      expect(c._mapCopyWhere(10135)).toBe('instance');
+      expect(c._mapCopyWhere(11785)).toBe('instance');
+      expect(c._mapCopyWhere(8800)).toBeNull();          // between the bands: no claim
+      expect(c._mapCopyWhere(0)).toBeNull();
+      fs.writeFileSync(file(), dbgZoneIn('Mon Oct 12 16:00:00 2026', 7214, 'emeraldjungle'));
+      expect(c._mapCopyInfo('emeraldjungle', at('16:05:00'))).toMatchObject({ port: 7214, where: 'live', kind: null });
+      fs.appendFileSync(file(), dbgZoneIn('Mon Oct 12 16:10:00 2026', 10135, 'fearplane'));
+      expect(c._mapCopyInfo('fearplane', at('16:12:00'))).toMatchObject({ port: 10135, where: 'instance' });
+    });
+    it('a quiet live zone is never labelled guild + raid only: only-us in /who is worded as what /who saw', () => {
+      const label = new Function(sliceBlock(MAP_HTML, '  function copyLabel(c, now) {', '  // ── side list ──') + '\nreturn copyLabel;')();
+      const T = 1000000;
+      // the reported case: the open Emerald Jungle, a /who that listed only our guild
+      const live = label({ port: 7214, where: 'live', kind: 'closed', outsiders: 0, who_at: T - 120000 }, T);
+      expect(live.text).toBe(':7214 live zone');
+      expect(live.title).toMatch(/listed only our guild and raid; a quiet live zone looks the same/);
+      expect(live.title).toMatch(/2 min ago/);
+      expect(label({ port: 10135, where: 'instance', kind: 'closed', outsiders: 0, who_at: T }, T).text).toBe(':10135 instance');
+      // unknown band: only what /who saw, never an assertion about the copy
+      expect(label({ port: 8800, where: null, kind: 'closed', outsiders: 0, who_at: T }, T).text).toBe(':8800 only us in /who');
+      expect(label({ port: 8800, where: null, kind: 'open', outsiders: 2, who_at: T }, T).text).toBe(':8800 others in /who');
+      expect(label({ port: 8800, where: null, kind: null, outsiders: 0, who_at: null }, T).text).toBe(':8800 /who to check');
+      for (const c2 of [{ where: 'live', kind: 'closed' }, { where: null, kind: 'closed' }, { where: 'instance', kind: 'closed' }]) {
+        expect(label({ port: 7214, outsiders: 0, who_at: T, ...c2 }, T).text).not.toMatch(/guild \+ raid only/);
+      }
+    });
+    it('the overlay shows the port and the live / instance verdict beside the zone name', () => {
       const js = stripJs(MAP_HTML);
-      expect(js).toMatch(/function copyLabel\(c\)/);
-      expect(js).toMatch(/cp = copyLabel\(P && P\.copy\)/);
-      expect(js).toMatch(/c\.kind === 'open' \? 'live \/ PvP'/);
+      expect(js).toMatch(/function copyLabel\(c, now\)/);
+      expect(js).toMatch(/cp = copyLabel\(P && P\.copy, Date\.now\(\)\)/);
+      expect(js).toMatch(/c\.where === 'instance' \? 'instance' : c\.where === 'live' \? 'live zone'/);
       // and the agent's /who footer feeds the check
       expect(stripJs(AGENT)).toMatch(/if \(zone\) \{ try \{ _mapCopyNoteWho\(_whoRun, Date\.now\(\)\); \} catch/);
     });
@@ -3030,5 +3193,62 @@ describe('the target\'s regular Rampage ring (agent 3.7.184)', () => {
       // not the AE ring's colour in any scheme, so the two never read as one
       for (const s of Object.values(H.MAP_SCHEMES)) expect(s.ramp).not.toBe(s.aeRamp);
     });
+  });
+});
+
+// FB-114 (the guild lead, 2026-11-01: "We're in slowmode right now and these spawns should be more like 18 hours not 20
+// minutes"): a Planes of Power point (the bot's `slow_zone`) killed inside the bot's slow-mode window respawns 18 hours
+// after death, judged by the kill's own time; the 🐢 marks it on the overlay.
+describe('slow mode on the Map (FB-114)', () => {
+  const H18 = 18 * 3600 * 1000;
+  const NOW = Date.now();
+  const FLAG = { on: true, set_at: new Date(NOW - 3600e3).toISOString(), auto_off_at: new Date(NOW + 7 * 3600e3).toISOString(), off_at: null };
+  const PT = { id: 77, x: 0, y: 0, z: 0, respawn_s: 1200, variance_s: 60, npcs: [NPC('a_tactics_soldier')] };
+  const live = (flag) => {
+    const net = fakeNet(() => ({ status: 404 }), flag);
+    return { c: loadCore({ dir, opts: { botUrl: 'http://127.0.0.1:9/api/agent/encounter', token: 'tok' }, net }), net };
+  };
+
+  it('the window: from set_at to the earlier of auto-off and an officer\'s off', () => {
+    const c = loadCore({ dir, opts: { botUrl: 'http://127.0.0.1:9/api/agent/encounter', token: '' }, net: fakeNet() });
+    expect(c._mapSlowOnAt(NOW, FLAG)).toBe(true);
+    expect(c._mapSlowOnAt(NOW - 2 * 3600e3, FLAG)).toBe(false);                     // before it was switched on
+    expect(c._mapSlowOnAt(NOW + 8 * 3600e3, FLAG)).toBe(false);                     // after the auto-off
+    const off = { ...FLAG, on: false, off_at: new Date(NOW - 60e3).toISOString() };
+    expect(c._mapSlowOnAt(NOW - 120e3, off)).toBe(true);                            // a kill before the off keeps it
+    expect(c._mapSlowOnAt(NOW, off)).toBe(false);
+    expect(c._mapSlowOnAt(NOW, null)).toBe(false);
+  });
+
+  it('a Planes of Power kill inside the window gets 18 hours and the turtle; any other zone keeps its own', async () => {
+    const { c, net } = live(FLAG);
+    c._mapSlowRefresh(NOW); await tick();
+    expect(net.slowCalls).toHaveLength(1);
+    expect(net.slowCalls[0].headers.Authorization).toBe('Bearer tok');
+    const t = c._mapMakeTimer({ ...PT, slow_zone: true }, NOW - 1000, 'seen', 'x');
+    expect(t).toMatchObject({ slow: true, earliest: NOW - 1000 + H18, latest: NOW - 1000 + H18 });
+    const plain = c._mapMakeTimer(PT, NOW - 1000, 'seen', 'x');
+    expect(plain.slow).toBeUndefined();
+    expect(plain.latest - plain.died_at).toBe(1260e3);
+    c._mapSlowRefresh(NOW + 60e3); await tick();
+    expect(net.slowCalls).toHaveLength(1);                                           // asked at most every 2 minutes
+  });
+
+  it('an older bot (404) leaves timers as they were', async () => {
+    const { c } = live(null);
+    c._mapSlowRefresh(NOW); await tick();
+    expect(c._mapMakeTimer({ ...PT, slow_zone: true }, NOW, 'seen', 'x').slow).toBeUndefined();
+  });
+
+  it('after a restart, before the window is known again, an 18-hour timer is not cut back', () => {
+    const { c } = live(null);
+    const t = { point_id: 77, name: 'x', died_at: NOW - 3600e3, earliest: NOW - 3600e3 + H18, latest: NOW - 3600e3 + H18, source: 'seen', slow: true };
+    const zdoc = { timers: { 77: { ...t } }, unassigned: [], sightings: {} };
+    c._mapPrune(zdoc, [{ ...PT, slow_zone: true }], NOW);
+    expect(zdoc.timers[77]).toMatchObject({ slow: true, latest: t.latest });
+  });
+
+  it('the overlay marks it', () => {
+    expect(MAP_HTML).toMatch(/turtle = t\.slow \? '🐢 ' : ''/);
   });
 });

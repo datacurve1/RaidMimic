@@ -87,7 +87,7 @@ const path = require('path');
 // Pin/canary by pointing AGENT_RELEASE_REF at a tag or branch; the manifest
 // stays internally consistent because everything is fetched from that one ref.
 const AGENT_RELEASE_REF = process.env.AGENT_RELEASE_REF || 'main';
-const _AGENT_RAW_BASE   = `https://raw.githubusercontent.com/davehess/QuarmBossTracker/${AGENT_RELEASE_REF}/packages/wolfpack-logsync`;
+const _AGENT_RAW_BASE   = `https://raw.githubusercontent.com/davehess/raidmimic/${AGENT_RELEASE_REF}/packages/wolfpack-logsync`;
 const _AGENT_INDEX_URL  = `${_AGENT_RAW_BASE}/index.js`;
 const AGENT_MANIFEST_REFRESH_MS = 3 * 60 * 1000;
 
@@ -113,6 +113,9 @@ let _agentManifestFetching = false;
 // flips true on SIGTERM so we refuse NEW HTTP work and drain in-flight handlers.
 let _botReady = false;
 let _shuttingDown = false;
+// Only the holder of this lease logs in to Discord (utils/botLease.js, DECISIONS §562). A new deploy waits as a standby
+// until the old bot lets go at shutdown, so the two never post side by side.
+const _botLease = require('./utils/botLease').defaultLease();
 
 // Node 20 exits the process on an unhandled promise rejection, so one stray `await` in a handler took the whole bot
 // (and every agent's uploads) down (the guild lead, 2026-10-17). Log it and keep serving. uncaughtException is left alone.
@@ -214,7 +217,7 @@ async function _refreshAgentManifestBeta() {
   _agentManifestFetchingBeta = true;
   try {
     const ref    = await _betaReleaseRef();
-    const base   = `https://raw.githubusercontent.com/davehess/QuarmBossTracker/${ref}/packages/wolfpack-logsync`;
+    const base   = `https://raw.githubusercontent.com/davehess/raidmimic/${ref}/packages/wolfpack-logsync`;
     const idxUrl = `${base}/index.js`;
     const [pkgBuf, idxBuf] = await Promise.all([
       _fetchBufferRaw(`${base}/package.json`),
@@ -298,6 +301,9 @@ const {
 } = require('./utils/killops');
 const { hasAllowedRole, allowedRolesList, hasOfficerRole, officerRolesList, isGuildMember, MEMBERS_ONLY } = require('./utils/roles');
 const mimicLink = require('./utils/mimicLink');
+const guildScoped = require('./utils/guildScoped');
+const pipeV1 = require('./utils/pipeV1');
+const wornSets = require('./utils/wornSets');
 const { clientIp } = require('./utils/clientIp');
 const { createIpLimiter } = require('./utils/ipLimiter');
 const { charmSpellName, charmRanFull } = require('./utils/charmSession');
@@ -310,13 +316,14 @@ const _raidGroups = require('./utils/raidGroups');
 const _groupScope = require('./utils/groupScope');
 const _zoneTimersMod = require('./utils/zoneTimers');
 const _raidTargetsMod = require('./utils/raidTargets');
+const _raidHistoryMod = require('./utils/raidHistory');
+const _mgbBoardMod = require('./utils/mgbBoard');
 const _mainAssist = require('./utils/mainAssist');
 const _mainAssistStore = _mainAssist.createStore();
 const { discordAbsoluteTime, discordRelativeTime, isShortTimerBoss } = require('./utils/timer');
 
 function getBosses() {
-  delete require.cache[require.resolve('./data/bosses.json')];
-  return require('./data/bosses.json');
+  return require('./utils/readJsonFresh')(path.join(__dirname, 'data', 'bosses.json'));
 }
 
 // ── Client ─────────────────────────────────────────────────────────────────
@@ -330,7 +337,10 @@ function getBosses() {
 // SUNO-mover ships inert until both switches are flipped.
 const _intents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates];
 if (process.env.MESSAGE_CONTENT_INTENT === '1') _intents.push(GatewayIntentBits.MessageContent);
-const client = new Client({ intents: _intents });
+// Default mention policy: never resolve @everyone/@here from message text. User and role mentions
+// keep working (the many intentional role/user pings rely on them); a send that wants none passes
+// its own allowedMentions, which overrides this default.
+const client = new Client({ intents: _intents, allowedMentions: { parse: ['users', 'roles'] } });
 
 // ── SUNO-link mover (the guild lead, 2026-07-19) ──────────────────────────────────────
 // Suno links from configured members belong in #the-slop: repost there with
@@ -417,13 +427,26 @@ client.once(Events.ClientReady, async (readyClient) => {
   // loaded (the beta ref resolver awaits the tuning map — unsafe at module top).
   _refreshAgentManifestBeta().catch(() => {});
   try { setInterval(_refreshAgentManifestBeta, AGENT_MANIFEST_REFRESH_MS).unref(); } catch (_) { /* non-fatal */ }
+  // An event's rolled-loot card refreshes only on new rolls; refresh it once at boot so a deploy during (or just
+  // after) an event corrects the card in the thread instead of leaving it stale (2026-10-27). No event: a no-op.
+  try { _scheduleEventRollCard(); } catch { /* presentation only */ }
   // Slow mode (utils/slowMode.js) before any kill is recorded or reconciled: it decides the timer length.
   await require('./utils/slowMode').loadSlowMode();
+  // Plane of Time cycle ledger (utils/potimeCycle.js): Quarm's timer is the cycle end, so load it before the same reconcile.
+  await require('./utils/potimeCycle').loadPotimeCycle();
   // Member lockout (utils/memberLockout.js): load the set before interactions and agent calls are judged by it.
   require('./utils/memberLockout').start();
   await registerCommands();
   startSpawnChecker(readyClient);
   scheduleMidnightSummary(readyClient);
+  // Stalled Raid Mimic guilds -> DM the site owner(s), at most hourly, once per guild (utils/platformStalls.js). Silent when
+  // SITE_OWNER_DISCORD_IDS is unset.
+  try {
+    const _stalls = require('./utils/platformStalls');
+    const _stallPass = () => { if (_stalls.ownerIds().length) _stalls.runStallCheck({ supabase: require('./utils/supabase'), client: readyClient }).catch(() => {}); };
+    setTimeout(_stallPass, 2 * 60_000).unref?.();
+    setInterval(_stallPass, 60 * 60_000).unref?.();
+  } catch { /* optional */ }
   const { startWolfpackMembersSync } = require('./utils/wolfpackMembers');
   startWolfpackMembersSync(readyClient);
   startOpenDkpSync();
@@ -453,6 +476,7 @@ client.once(Events.ClientReady, async (readyClient) => {
           boss_id:     entry.bossId || key,
           boss_name:   entry.name,
           zone:        meta?.zone || null,
+          expansion:   meta?.expansion || null,
           timer_hours: entry.timerHours,
           killed_at:   new Date(entry.killedAt).toISOString(),
           recorded_by: typeof entry.killedBy === 'string' && /^\d{17,20}$/.test(entry.killedBy) ? entry.killedBy : null,
@@ -536,6 +560,9 @@ client.once(Events.ClientReady, async (readyClient) => {
   // The weekly anonymous-feedback count (counts only): checked hourly, posts on Monday after 13:00 UTC.
   setTimeout(() => _afbWeeklyDigest(readyClient).catch(err => console.warn('[afb] digest:', err?.message)), 5 * 60_000);
   setInterval(() => _afbWeeklyDigest(readyClient).catch(err => console.warn('[afb] digest:', err?.message)), 60 * 60_000);
+  // New raidmimic.com guild registrations -> one card each in the officers' #feedback thread, every 10 minutes.
+  setTimeout(() => _guildInterestNotice(readyClient).catch(() => {}), 150_000);
+  setInterval(() => _guildInterestNotice(readyClient).catch(() => {}), 10 * 60_000);
   // Quarm patch notes mirror (it never throws): a minute after boot, then every 6 hours.
   setTimeout(() => _syncQuarmPatchNotes(), 60_000);
   setInterval(() => _syncQuarmPatchNotes(), 6 * 60 * 60_000);
@@ -1078,6 +1105,7 @@ function startChatClockSkewFlush() {
 // deploy (there is no volume), so an in-process latch would re-alarm on every
 // redeploy — the same trap that posted eleven copies of one raid review.
 const _RH_FRESH_KEY = 'rh_freshness_alarm';
+const _RH_FRESH_REPEAT_MS = 24 * 3600_000;   // the same warning is not repeated within a day, recovery or not
 async function _checkRaidHelperFreshness() {
   const rh = require('./utils/raidhelperApi');
   const supabase = require('./utils/supabase');
@@ -1099,17 +1127,22 @@ async function _checkRaidHelperFreshness() {
   // but neither repeats every 30 minutes.
   const key = verdict.level === 'ok' ? null
             : verdict.level + ':' + (verdict.event?.id || verdict.reason);
+  // A recovery keeps what was last said and when (lastKey / lastAt), so a problem that flaps back within a day
+  // is not announced again: a single healthy check used to clear the latch and the next blip re-posted.
   if (verdict.level === 'ok') {
     if (prev.key) {
       console.log('[raidhelper-freshness] recovered');
       try {
-        await supabase.upsert('bot_kv', [{ guild_id: guildId, key: _RH_FRESH_KEY, value: {},
+        await supabase.upsert('bot_kv', [{ guild_id: guildId, key: _RH_FRESH_KEY,
+          value: { lastKey: prev.key, lastAt: prev.at || null },
           updated_at: new Date().toISOString() }], 'guild_id,key');
       } catch (e) { console.warn('[raidhelper-freshness] state clear failed:', e?.message); }
     }
     return;
   }
   if (prev.key === key) return;                       // already shouted about this one
+  const lastAtMs = Date.parse(prev.lastAt || prev.at || '');
+  if (prev.lastKey === key && Number.isFinite(lastAtMs) && Date.now() - lastAtMs < _RH_FRESH_REPEAT_MS) return;
 
   const msg = verdict.level === 'stale'
     ? (verdict.reason === 'never'
@@ -2087,8 +2120,7 @@ async function handlePvpSpawnAlert(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const bossId = interaction.customId.replace('pvp_spawn_alert:', '');
-  delete require.cache[require.resolve('./data/bosses.json')];
-  const bosses = require('./data/bosses.json');
+  const bosses = getBosses();
   const boss   = bosses.find(b => b.id === bossId);
 
   const name = boss?.name || bossId;
@@ -3211,6 +3243,41 @@ async function _sweepThreatSnapshots(supabase, cutoffIso, {
   return { deleted, batches, stop };
 }
 
+// Build the per-fight threat graphs in small batches. The graph watermark
+// (threat_graph_built_through) is the start of the OLDEST fight still lacking a graph, and
+// the sweep may delete nothing at or after it, so one fight whose graph never gets built
+// pins the whole sweep. A single 5000-fight call overran the client's 10s abort and left
+// the same oldest fight pending night after night. Stops when a call builds fewer than a
+// batch ('done'), the time budget is spent ('budget'), or a call fails ('error'). Never throws.
+async function _buildThreatGraphs(supabase, {
+  batch = 25, budgetMs = 60000, now = Date.now,   // 5 fights measured 0.4 s (2026-11-10): 25 stays well inside the 10 s abort
+} = {}) {
+  const startedAt = now();
+  let built = 0, calls = 0, stop = 'budget';
+  try {
+    while (now() - startedAt < budgetMs) {
+      const n = await supabase.rpc('build_encounter_threat_graphs', { p_limit: batch });
+      calls++;
+      if (typeof n !== 'number') { stop = 'error'; break; }
+      built += n;
+      if (n < batch) { stop = 'done'; break; }
+    }
+  } catch (err) {
+    stop = 'error';
+  }
+  return { built, calls, stop };
+}
+
+// Leave the last sweep's outcome where an officer can read it (bot_kv, not state.json — that
+// does not survive a deploy). Never throws.
+async function _recordThreatSweep(supabase, guildId, record) {
+  try {
+    await supabase.upsert('bot_kv',
+      [{ guild_id: guildId, key: 'threat_sweep_status', value: record, updated_at: new Date().toISOString() }],
+      'guild_id,key');
+  } catch (_) { /* visibility only */ }
+}
+
 // ── Midnight tasks ─────────────────────────────────────────────────────────
 function scheduleMidnightSummary(readyClient) {
   const historyThreadId = process.env.HISTORIC_KILLS_THREAD_ID;
@@ -3346,8 +3413,14 @@ function scheduleMidnightSummary(readyClient) {
       try {
         const supabase = require('./utils/supabase');
         if (supabase.isEnabled()) {
-          const n = await supabase.rpc('rollup_threat_ranks', { p_since_hours: 48 });
-          console.log('[midnight] rolled up threat ranks:', JSON.stringify(n));
+          // Fight files mode 2 writes no snapshot rows: each fight's ranks were upserted when its file was
+          // written (utils/fightFiles.js rankRows), so there is nothing here to read.
+          if (await _snapshotStoreMode() >= 2) {
+            console.log('[midnight] threat ranks come from the fight files (snapshot_store 2) — rollup skipped');
+          } else {
+            const n = await supabase.rpc('rollup_threat_ranks', { p_since_hours: 48 });
+            console.log('[midnight] rolled up threat ranks:', JSON.stringify(n));
+          }
         }
       } catch (err) {
         console.warn('[midnight] threat rank rollup failed:', err?.message);
@@ -3407,7 +3480,7 @@ function scheduleMidnightSummary(readyClient) {
         let graphThrough = null;
         if (supabase.isEnabled()) {
           try {
-            const built = await supabase.rpc('build_encounter_threat_graphs', { p_limit: 5000 });
+            const built = (await _buildThreatGraphs(supabase)).built;
             if (built) console.log(`[midnight] stored ${built} fight threat graph(s)`);
             const through = await supabase.rpc('threat_graph_built_through', {});
             const t = through ? Date.parse(through) : NaN;
@@ -3420,9 +3493,10 @@ function scheduleMidnightSummary(readyClient) {
           const cutoffDate = _threatDeleteCutoff({ archivedThrough, graphThrough,
             retentionCutoff: new Date(Date.now() - keep * 24 * 60 * 60 * 1000) });
           if (!cutoffDate) {
-            console.warn('[midnight] threat sweep SKIPPED — '
-              + (!archivedThrough ? 'no on-prem archive watermark (bot_kv archive_watermark_threat_snapshots)'
-                                  : 'no threat-graph watermark')
+            const why = !archivedThrough ? 'no on-prem archive watermark (bot_kv archive_watermark_threat_snapshots)'
+                                         : 'no threat-graph watermark';
+            await _recordThreatSweep(supabase, guildId, { at: new Date().toISOString(), cutoff: null, deleted: 0, stop: 'skipped', reason: why });
+            console.log('[midnight] threat sweep SKIPPED — ' + why
               + '. Nothing deleted; the table will grow until both report in. Deliberate: see the header above.');
           } else {
             const cutoff = cutoffDate.toISOString();
@@ -3433,6 +3507,12 @@ function scheduleMidnightSummary(readyClient) {
             const batch = parseInt(process.env.THREAT_SWEEP_BATCH, 10) || 2000;
             const budgetSec = parseInt(process.env.THREAT_SWEEP_BUDGET_SEC, 10) || 120;
             const swept = await _sweepThreatSnapshots(supabase, cutoff, { batch, budgetMs: budgetSec * 1000 });
+            const limits = { retention: Date.now() - keep * 24 * 60 * 60 * 1000,
+                             archive: archivedThrough.getTime(), graphs: graphThrough.getTime() };
+            await _recordThreatSweep(supabase, guildId, {
+              at: new Date().toISOString(), cutoff, deleted: swept.deleted, batches: swept.batches,
+              stop: swept.stop, limited_by: Object.keys(limits).sort((a, b) => limits[a] - limits[b])[0],
+            });
             console.log(`[midnight] swept ${swept.deleted} encounter_threat_snapshots older than ${cutoff} `
               + `in ${swept.batches} batch(es), stopped: ${swept.stop} `
               + `(retention ${keep}d; archived through ${archivedThrough.toISOString()}; `
@@ -3530,6 +3610,61 @@ function scheduleMidnightSummary(readyClient) {
         }
       } catch (err) {
         console.warn('[midnight] buff_casts retention skipped:', err?.message);
+      }
+
+      // Invite-code guess log (hub_invite_attempts, web invite limiter): only the last 10 minutes are ever read, so
+      // anything older than a day is dropped, address hash included.
+      try {
+        const supabase = require('./utils/supabase');
+        if (supabase.isEnabled()) {
+          const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+          await supabase.del('hub_invite_attempts', `at=lt.${encodeURIComponent(cutoff)}`);
+          console.log('[midnight] swept hub_invite_attempts older than 1 day');
+        }
+      } catch (err) {
+        console.warn('[midnight] hub_invite_attempts retention skipped:', err?.message);
+      }
+
+      // Import log (hub_import_attempts, the "My characters" hourly cap): only the last hour is ever read.
+      try {
+        const supabase = require('./utils/supabase');
+        if (supabase.isEnabled()) {
+          const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+          await supabase.del('hub_import_attempts', `at=lt.${encodeURIComponent(cutoff)}`);
+          console.log('[midnight] swept hub_import_attempts older than 1 day');
+        }
+      } catch (err) {
+        console.warn('[midnight] hub_import_attempts retention skipped:', err?.message);
+      }
+
+      // Forget list (self_delete_forget, DECISIONS §593): the archive merge needs a deleted person's ids only until it
+      // has run; 30 days matches the nightly backups' life, so a missed night still catches up.
+      try {
+        const supabase = require('./utils/supabase');
+        if (supabase.isEnabled()) {
+          const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+          await supabase.del('self_delete_forget', `forgotten_at=lt.${encodeURIComponent(cutoff)}`);
+          console.log('[midnight] swept self_delete_forget older than 30 days');
+        }
+      } catch (err) {
+        console.log('[midnight] self_delete_forget retention skipped:', err?.message);
+      }
+
+      // ── Retention sweep: raid history (utils/raidHistory.js) ──────────────
+      // The six saved streams (mob sightings, mob HP, casts, zone changes, pet owners, trigger fires) keep 60 days in
+      // Supabase (the guild lead, 2026-10-29); the Tower archive keeps them longer. Each table's time column leads its
+      // index, and pruneAll deletes in time slices from the oldest row, so no one DELETE can outrun the 10 s client
+      // timeout. A sweep that did not finish resumes tomorrow. RAID_HISTORY_RETENTION_DAYS overrides (0 disables).
+      try {
+        const supabase = require('./utils/supabase');
+        const d = parseInt(process.env.RAID_HISTORY_RETENTION_DAYS, 10);
+        const keep = Number.isFinite(d) ? d : _raidHistoryMod.RETENTION_DAYS;
+        if (supabase.isEnabled() && keep > 0) {
+          const swept = await _raidHistory().pruneAll({ keepDays: keep });
+          console.log(`[midnight] swept raid history older than ${keep} days (delete passes: ${JSON.stringify(swept.deleted)}; stopped: ${JSON.stringify(swept.stopped)})`);
+        }
+      } catch (err) {
+        console.warn('[midnight] raid history retention skipped:', err?.message);
       }
 
       // ── Retention sweep: raid_roster ──────────────────────────────────────
@@ -3674,8 +3809,7 @@ async function archivePassedAnnounceThreads(readyClient) {
         const targetNames = (data.targets || [])
           .filter(t => !t.startsWith('_'))
           .map(tid => {
-            delete require.cache[require.resolve('./data/bosses.json')];
-            const b = require('./data/bosses.json').find(b => b.id === tid);
+            const b = getBosses().find(b => b.id === tid);
             return b ? `${b.emoji || '⚔️'} ${b.name}` : tid;
           });
 
@@ -3806,7 +3940,9 @@ async function checkQuakeAlert(readyClient) {
 // ── Nightly parse consolidation ────────────────────────────────────────────────
 async function consolidateNightlyParses(client) {
   const { loadParses, saveParses, logParseToDiscord } = require('./commands/parse');
-  const { groupKillsBySession, mergeKillGroup }        = require('./commands/parsestats');
+  // The two helpers live in commands/parse.js; commands/parsestats.js only imports them, and requiring them from there
+  // gave undefined, so the midnight consolidation threw every night ("groupKillsBySession is not a function").
+  const { groupKillsBySession, mergeKillGroup }        = require('./commands/parse');
 
   const allParses = loadParses();
   const now       = Date.now();
@@ -4059,6 +4195,12 @@ function _recordWitness(key, speaker, uploaderId, source) {
   if (source) w.sources.add(source);
   return slot;
 }
+// Hot-path character reads (DECISIONS §538: ~110/min against `characters` in the 2026-11-04 gateway logs). A chat
+// upload asks for the uploader's linked characters; a pvp_assists upload asks for the whole guild roster. Both change
+// only when a member links a character or the sync adds one, so a few minutes of staleness is harmless.
+const { createHotReadCache: _createHotReadCache, wishlistPriorities: _wishlistPriorities } = require('./utils/hotReadCache');
+const _uploaderCharsCache = _createHotReadCache({ ttlMs: 5 * 60 * 1000, max: 500 });   // discord_id → rows
+const _assistRosterCache = _createHotReadCache({ ttlMs: 5 * 60 * 1000, max: 8 });      // guild id → rows
 // Roster cache (lowercased WP character names), refreshed lazily.
 let _rosterNames = new Set();
 let _rosterNamesAt = 0;
@@ -4075,6 +4217,47 @@ async function _rosterNameSet() {
   } catch { /* offline → keep last good set (or empty: safeguard just no-ops) */ }
   return _rosterNames;
 }
+// Raid chat is OUR raid's chat (the guild lead, 2026-10-30: "raid chat from a non-wolfpack raid is leaking into raid
+// chat"). A member who joins another group's raid relays that raid's /rs like ours. The uploader's own latest
+// raid_roster capture says whose raid it is: ours when at least half of it is guild characters. → true / false, or
+// null when it cannot tell (no recent roster from this uploader, or the guild roster is not loaded).
+const RAID_CHAT_OURS_MIN_SHARE = 0.5;
+async function _uploaderRaidIsOurs(uploaderId, rosterSet) {
+  if (!uploaderId || !rosterSet || !rosterSet.size) return null;
+  const guildId = require('./utils/supabase').guildId();
+  const windowMs = 15 * 60 * 1000;
+  let rows;
+  try {
+    const mem = require('./utils/liveMemory').rosterRowsSince(guildId, windowMs, null);
+    rows = mem
+      ? mem.filter(r => r.uploaded_by_discord_id === uploaderId)
+      : await require('./utils/supabase').select('raid_roster',
+        `guild_id=eq.${encodeURIComponent(guildId)}&uploaded_by_discord_id=eq.${encodeURIComponent(uploaderId)}` +
+        `&captured_at=gte.${encodeURIComponent(new Date(Date.now() - windowMs).toISOString())}&select=name,captured_at`);
+  } catch { return null; }
+  return _raidRosterIsOurs(rows, rosterSet);
+}
+// Pure half of the above. Rows linger per (uploader, name) after someone leaves, so only the newest capture counts
+// (rows within a minute of the newest one).
+function _raidRosterIsOurs(rows, rosterSet) {
+  if (!Array.isArray(rows) || !rows.length || !rosterSet || !rosterSet.size) return null;
+  const newest = Math.max(...rows.map(r => Date.parse(r.captured_at) || 0));
+  const names = new Set(rows.filter(r => (Date.parse(r.captured_at) || 0) >= newest - 60_000)
+    .map(r => String(r.name || '').toLowerCase()).filter(Boolean));
+  if (names.size < 2) return null;
+  let ours = 0;
+  for (const n of names) if (rosterSet.has(n)) ours++;
+  return ours / names.size >= RAID_CHAT_OURS_MIN_SHARE;
+}
+// One raid line: relay when the raid is ours; drop when it is not; when it is unknown, only a guild character's words.
+function _raidChatLineAllowed(raidIsOurs, speaker, rosterSet, uploaderCharacters) {
+  if (raidIsOurs === true) return true;
+  if (raidIsOurs === false) return false;
+  if (!rosterSet || !rosterSet.size) return true;   // roster not loaded: keep today's behaviour rather than go silent
+  const lc = String(speaker || '').toLowerCase();
+  return rosterSet.has(lc) || (!!uploaderCharacters && uploaderCharacters.has(lc));
+}
+let _foreignRaidChatLoggedAt = 0;
 // Returns the speaker to use. Relabels a distrusted stray-log name to a trusted
 // alternative witnessed on the same line; otherwise returns the input unchanged.
 function _safeguardSpeaker(slot, incomingSpeaker, uploaderId, rosterSet, uploaderCharacters) {
@@ -4630,6 +4813,31 @@ setInterval(() => {
   }
 }, 10_000);
 
+// Relayed raid chat posts into the night's raid thread (the guild lead, 2026-10-30, on the stream filling #raid-chat:
+// "i'd rather it be in a thread"), so the channel keeps the announcements and the thread holds the chatter.
+// Outside a raid or event window there is no thread, and NOTHING posts (the guild lead, 2026-10-30, after a two-person
+// raid's chat and six copies of one kill landed in #raid-chat in the morning: "just restrict those to main raid times
+// and events in threads"). Returns null then; the caller skips the send. RAID_CHAT_IN_THREAD=0 keeps the old
+// behaviour (always the channel). `rn` is injectable for tests; the default is utils/raidNight.js, the same resolver
+// the parse cards use.
+async function _raidChatDestination(client, fallbackId, rn) {
+  if (process.env.RAID_CHAT_IN_THREAD === '0') return client.channels.fetch(fallbackId).catch(() => null);
+  const mod = rn || require('./utils/raidNight');
+  const t = await mod.getRaidNightTarget(client, Date.now()).catch(() => null);
+  return (t && t.thread) || null;
+}
+// One kill announcement per boss kill: every raider's client that saw the server's kill message relays it, and each
+// used to post its own copy (six for one Lord of Ire, 2026-10-30). Ten minutes covers the relays of one kill.
+const _killAnnounced = new Map();   // boss name (lower) → ms posted
+function _killAnnounceOnce(name, now = Date.now()) {
+  const k = String(name || '').toLowerCase();
+  const at = _killAnnounced.get(k);
+  if (at && now - at < 10 * 60 * 1000) return false;
+  _killAnnounced.set(k, now);
+  if (_killAnnounced.size > 500) { for (const [kk, t] of _killAnnounced) if (now - t > 10 * 60 * 1000) _killAnnounced.delete(kk); }
+  return true;
+}
+
 // ── Era boundaries for chat thread routing ─────────────────────────────────
 // Each chat message is routed to the era thread matching its timestamp.
 // Set <CHANNEL>_CHAT_<ERA>_THREAD_ID env vars to enable era threading;
@@ -4745,6 +4953,19 @@ const _manaReportLast = new Map();   // speakerLower → last write ms (rate lim
 
 // Session-sticky speaker tags for the chat relay — speakerLower → { tag, at }.
 const _chatTagCache = new Map();
+// One row per key, the last copy winning. An upsert (ON CONFLICT DO UPDATE) whose batch holds the same
+// key twice is refused whole by Postgres (21000 "cannot affect row a second time"); the same line in one
+// second from two uploaders, or a repeated line in a backfill, did exactly that.
+function _dedupeRows(rows, keyOf) {
+  const byKey = new Map();
+  for (const r of rows) byKey.set(keyOf(r), r);
+  return [...byKey.values()];
+}
+// chat_messages' conflict key. ts is compared as an instant (Postgres does), so "…:05Z" and "…:05.000Z" collide.
+function _chatRowKey(r) {
+  const t = Date.parse(r.ts);
+  return JSON.stringify([r.guild_id, Number.isNaN(t) ? r.ts : t, r.channel, r.speaker, r.text]);
+}
 async function _handleAgentChat(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
@@ -4799,13 +5020,15 @@ async function _handleAgentChat(req, res) {
   // per upload for the former; the roster is cached ~10min.
   let uploaderCharacters = new Set();
   try {
-    const rows = await supabase.select(
+    const rows = await _uploaderCharsCache.get(identity.discord_id, () => supabase.select(
       'characters',
       `select=name&guild_id=eq.${encodeURIComponent(process.env.SUPABASE_GUILD_ID || 'wolfpack')}&discord_id=eq.${encodeURIComponent(identity.discord_id)}`,
-    );
+    ));
     for (const r of (Array.isArray(rows) ? rows : [])) if (r?.name) uploaderCharacters.add(String(r.name).toLowerCase());
   } catch { /* offline: safeguard degrades to roster + corroboration only */ }
   const rosterSet = await _rosterNameSet();
+  // Whose raid is this uploader in? Asked once per batch, only when the batch carries raid chat.
+  const raidIsOurs = messages.some(m => m && m.channel === 'raid') ? await _uploaderRaidIsOurs(identity.discord_id, rosterSet) : null;
   // Mirror every relayed chat line into chat_messages so the historical
   // record builds up live, not just via the agent's --since backfill.
   // Same dedup as the Discord-side path (speaker + text + 5s window) but
@@ -4826,7 +5049,9 @@ async function _handleAgentChat(req, res) {
   //   - Truncate to 400 chars — EQ chat is typically <100 chars; 400 is generous
   function sanitizeChatText(raw) {
     return String(raw || '')
-      .replace(/@(everyone|here)\b/gi, '[@$1]')        // neutralise mass pings
+      // A zero-width space after the @: "[@here]" still rendered as a live @here and pinged the channel
+      // (2026-10-30). The sends below also pass allowedMentions { parse: [] }, which is the real guard.
+      .replace(/@(everyone|here)\b/gi, '@​$1')     // neutralise mass pings
       .replace(/<@[!&]?\d+>/g, '[mention]')             // neutralise user/role pings
       .replace(/<#\d+>/g, '[channel]')                  // neutralise channel links
       .replace(/`/g, 'ˋ')                          // replace backtick with modifier letter grave
@@ -4908,6 +5133,16 @@ async function _handleAgentChat(req, res) {
     // chat only ever fills chat_messages, never Discord).
     const channelId = channel === 'guild' ? guildChId : channel === 'raid' ? raidChId : null;
     if (!channelId) continue; // channel not configured — silently skip
+    // Another group's raid: not relayed, not stored (it is their chat, not ours). Logged once a minute at most.
+    if (channel === 'raid' && !_raidChatLineAllowed(raidIsOurs, speaker, rosterSet, uploaderCharacters)) {
+      if (Date.now() - _foreignRaidChatLoggedAt > 60_000) {
+        _foreignRaidChatLoggedAt = Date.now();
+        console.log(`[chat] raid chat from a raid that is not ours dropped (uploader roster ${raidIsOurs === false ? 'mostly outside the guild' : 'unknown, speaker not a guild character'})`);
+      }
+      continue;
+    }
+    // Guild chat is NOT roster-gated (2026-11-01): measured over 14 days, 29 of 194 real /gu speakers (7% of lines)
+    // were guildmates on characters the roster did not list yet, and the gate would have dropped them.
 
     // Dedup: same speaker + text = multiple parsers saw the same line.
     // CRITICAL: normalize the text in the key, because the same in-game line
@@ -5168,7 +5403,7 @@ async function _handleAgentChat(req, res) {
         const bestSpeaker = healable ? safeSpeaker : (relayEntry.speaker || safeSpeaker);
         const bestText    = textHealable ? safeText : (relayEntry.text || safeText);
         try {
-          await relayEntry.msg.edit(`${tsPrefix}**${bestSpeaker}**${whoTag}: ${bestText}`);
+          await relayEntry.msg.edit({ content: `${tsPrefix}**${bestSpeaker}**${whoTag}: ${bestText}`, allowedMentions: { parse: [] } });
           if (healable) {
             relayEntry.speaker = effectiveSpeaker;
             relayEntry.source  = 'line';
@@ -5189,9 +5424,11 @@ async function _handleAgentChat(req, res) {
     }
 
     try {
-      const ch = await client.channels.fetch(channelId).catch(() => null);
+      const ch = channel === 'raid'
+        ? await _raidChatDestination(client, channelId)
+        : await client.channels.fetch(channelId).catch(() => null);
       if (!ch) return;
-      const sent = await ch.send(`${tsPrefix}**${safeSpeaker}**${whoTag}: ${safeText}`);
+      const sent = await ch.send({ content: `${tsPrefix}**${safeSpeaker}**${whoTag}: ${safeText}`, allowedMentions: { parse: [] } });
       relayEntry.at = Date.now();
       relayEntry.speaker = effectiveSpeaker;
       relayEntry.source = speakerSource;
@@ -5226,7 +5463,7 @@ async function _handleAgentChat(req, res) {
     try {
       const supabase = require('./utils/supabase');
       if (supabase.isEnabled()) {
-        await supabase.upsert('chat_messages', supabaseChatRows, 'guild_id,ts,channel,speaker,text')
+        await supabase.upsert('chat_messages', _dedupeRows(supabaseChatRows, _chatRowKey), 'guild_id,ts,channel,speaker,text')
           .catch(err => console.warn('[chat-relay] supabase upsert failed:', err?.message));
         // Passive loot detection — scan each chat row for EQ item-link IDs (the
         // 7-digit zero-padded form). For any IDs found, look up the most recent
@@ -5644,8 +5881,7 @@ async function _handleAgentPvp(req, res) {
       // happened, not when the relay landed. A Glory line's victim is always a player, never a boss.
       if (killType === 'pvp' && !victimGuild && victim && !isGlory) {
         try {
-          delete require.cache[require.resolve('./data/bosses.json')];
-          const bosses = require('./data/bosses.json');
+          const bosses = getBosses();
           const needle = String(victim).trim().toLowerCase();
           const candidates = bosses.filter(b =>
             b.name.toLowerCase() === needle ||
@@ -5662,6 +5898,7 @@ async function _handleAgentPvp(req, res) {
               boss_id:         boss.id,
               boss_name:       boss.name,
               zone:            boss.zone || null,
+              expansion:       boss.expansion || null,
               timer_hours:     boss.timerHours,
               killed_at:       new Date(killedAtMs).toISOString(),
               killed_by:       killer || null,
@@ -5688,8 +5925,9 @@ async function _handleAgentPvp(req, res) {
               // it to the ledger, which is all backfill is meant to do.
               if (!alreadyActive && !b?.backfill) {
                 const killedByLabel = `auto:${killer || '?'}${killerGuild ? '/' + killerGuild : ''}`;
-                recordPvpKill(boss.name, boss.timerHours, killedByLabel, boss.id, false, killedAtMs);
-                content += `\n_⏱️ Auto-tracked — respawns in ~${boss.timerHours}h (±20%) · see /timers_`;
+                recordPvpKill(boss.name, boss.timerHours, killedByLabel, boss.id, false, killedAtMs, boss.expansion);
+                const _owWindow = require('./utils/timer').openWorldSpawnWindow(boss.timerHours, boss.expansion);
+                content += `\n_⏱️ Auto-tracked — respawns in ${_owWindow.label} · see /timers_`;
 
                 const killsThreadId = process.env.PVP_KILLS_THREAD_ID;
                 if (killsThreadId) {
@@ -5703,7 +5941,7 @@ async function _handleAgentPvp(req, res) {
                       .addFields(
                         { name: 'Zone',       value: boss.zone, inline: true },
                         { name: 'Killed by',  value: `${killer || '?'}${killerGuild ? ' of <' + killerGuild + '>' : ''}`, inline: true },
-                        { name: 'Base Timer', value: `${boss.timerHours}h (±20%)`, inline: true },
+                        { name: 'Base Timer', value: _owWindow.label, inline: true },
                         { name: '⏰ Earliest Spawn',
                           value: `${discordAbsoluteTime(entry.nextSpawn)} (${discordRelativeTime(entry.nextSpawn)})`,
                           inline: false },
@@ -5765,9 +6003,9 @@ async function _handleAgentPvp(req, res) {
         // content + Howl flag; the send runs off the agent's clock below.
         const _ch = ch, _content = content, _howl = isWpKill || isWpDeath;
         discordJobs.push(async () => {
-          const sent = await _ch.send({ content: _content });
+          const sent = await _ch.send({ content: _content, allowedMentions: { parse: [] } });
           // Attach Howl button only when Wolf Pack is involved (either side).
-          if (_howl) await sent.edit({ content: _content, components: [buildHowlRow(sent.id)] });
+          if (_howl) await sent.edit({ content: _content, components: [buildHowlRow(sent.id)], allowedMentions: { parse: [] } });
         });
         posted++;
       }
@@ -5924,10 +6162,10 @@ async function _handleAgentPvpAssists(req, res) {
   // drop it. (Defense-in-depth: the bot's auth token already gates upload
   // access, but the upload could plausibly carry junk if the agent is
   // misconfigured or a test rig pointed at production.)
-  const rosterRows = await supabase.select(
+  const rosterRows = await _assistRosterCache.get(guildId, () => supabase.select(
     'characters',
     `select=name&guild_id=eq.${encodeURIComponent(guildId)}&limit=10000`,
-  ).catch(() => []);
+  )).catch(() => []);
   const rosterLower = new Set(
     (Array.isArray(rosterRows) ? rosterRows : []).map(r => String(r.name || '').toLowerCase())
   );
@@ -6338,6 +6576,7 @@ async function _handleAgentBossKill(req, res) {
   for (const kill of kills) {
     const { character, guild, boss: bossName, zone, ts } = kill || {};
     if (!bossName) continue;
+    if (!_relayTsInBounds(ts)) { _logRelayTsDropped('bosskill'); continue; }
 
     // Dead → off the Extended Target board, before anything else can `continue`
     // past it. Deliberately ABOVE the PoP lock check below: that gate is about
@@ -6349,8 +6588,7 @@ async function _handleAgentBossKill(req, res) {
     // forget — timers below don't depend on it).
     _promoteLockoutBoss(bossName, require('./utils/supabase'));
 
-    delete require.cache[require.resolve('./data/bosses.json')];
-    const bosses = require('./data/bosses.json');
+    const bosses = getBosses();
     const nameLower = bossName.toLowerCase();
     const boss = bosses.find(b =>
       b.name.toLowerCase() === nameLower ||
@@ -6380,14 +6618,15 @@ async function _handleAgentBossKill(req, res) {
           console.warn('[bosskill] postKillUpdate error:', e?.message));
       }
       // Announce in raid channel with next-spawn time (deferred post-ack).
-      if (raidChId) {
+      if (raidChId && _killAnnounceOnce(boss.name)) {
         discordJobs.push(async () => {
-          const ch = await client.channels.fetch(raidChId).catch(() => null);
+          const ch = await _raidChatDestination(client, raidChId);   // the raid / event thread, or nothing
           if (ch) {
-            await ch.send(
-              `⚔️ **${character}** of <${guild}> killed **${boss.name}** in ${zone} — ` +
-              `next spawn ${discordRelativeTime(nextSpawn)} ✅`
-            );
+            await ch.send({
+              content: `⚔️ **${character}** of <${guild}> killed **${boss.name}** in ${zone} — ` +
+                `next spawn ${discordRelativeTime(nextSpawn)} ✅`,
+              allowedMentions: { parse: [] },
+            });
           }
         });
         // The one-time Vex Thal celebration rides the same kill, right after.
@@ -6398,19 +6637,22 @@ async function _handleAgentBossKill(req, res) {
       // Boss not on the board: the kill listener never sees it, so a hail boss (Mithaniel Marr, Solusek Ro,
       // the Keeper, the Behemoth, the Arbitor) opens its hail window here, by name.
       _hailKill({ bossName, killedAtMs: killedAt });
+      // Any kill in the Plane of Time is first-entry evidence for the cycle ledger (utils/potimeCycle.js).
+      if (/plane of time/i.test(String(zone || ''))) require('./utils/potimeCycle').noteActivity(killedAt, 'kill');
       // Boss not in database — still post to raid channel as FYI (deferred).
       // A boss taken off the board on purpose says so, instead of inviting an
       // officer to /addboss it back (§132).
       const offBoard = _OFF_BOARD_NO_LOCKOUT.has(nameLower);
-      if (raidChId) {
+      if (raidChId && _killAnnounceOnce(bossName)) {
         discordJobs.push(async () => {
-          const ch = await client.channels.fetch(raidChId).catch(() => null);
+          const ch = await _raidChatDestination(client, raidChId);   // the raid / event thread, or nothing
           if (ch) {
-            await ch.send(
-              `⚔️ **${character}** of <${guild}> killed **${bossName}** in ${zone} ` +
-              (offBoard ? `*(no lockout — not on the timer board)*`
-                        : `*(not in timer database — use \`/addboss\` to add it)*`)
-            );
+            await ch.send({
+              content: `⚔️ **${character}** of <${guild}> killed **${bossName}** in ${zone} ` +
+                (offBoard ? `*(no lockout — not on the timer board)*`
+                          : `*(not in timer database — use \`/addboss\` to add it)*`),
+              allowedMentions: { parse: [] },
+            });
           }
         });
       }
@@ -6648,7 +6890,8 @@ async function _indexSnapshotSocials({ character, ownerDiscord, snapshotId, file
   const pick =
     names.find(n => n.toLowerCase() === `${lc}_pq.proj.ini`) ||
     names.find(n => /^(sock|socials)_/i.test(n) && n.toLowerCase().includes(lc)) ||
-    names.find(n => new RegExp('^' + lc + '_.*\\.ini$', 'i').test(n));
+    // Plain string tests, not a pattern built from the uploaded name: a name is data, never part of a regex.
+    names.find(n => { const l = n.toLowerCase(); return l.startsWith(lc + '_') && l.endsWith('.ini'); });
   if (!pick) return;
   const socials = _extractSocialsFromIniText(files[pick]);
   try {
@@ -6819,6 +7062,117 @@ async function _householdRootDiscordId(discordId) {
       `discord_id=eq.${encodeURIComponent(id)}&select=discord_id,merged_into_discord_id&limit=1`);
     return String((Array.isArray(me) && me[0]?.merged_into_discord_id) || id);
   } catch { return id; }
+}
+
+// ── Acting as a character ───────────────────────────────────────────────────────────────────────────────────
+// Rule: a request that writes for, or reads the private data of, a named character is for the caller's OWN
+// characters only. The caller may act as a character when
+//   (a) the character's owner (characters.discord_id, else its main's owner via main_name) is in the caller's
+//       household (_householdDiscordIds), or
+//   (b) the character has NO owner linked yet and the caller's own Mimic has uploaded as it (agent_upload_stats,
+//       or an upload still waiting in the one-minute stat buffer) — an unlinked alt a raider really plays.
+// Fails closed: a name that is not letters only, or a lookup that fails, is "no". Officers get no bypass.
+const _CHAR_NAME_RX = /^[A-Za-z]{2,24}$/;
+const _charOwnerCache = new Map();    // lowercase name → { at, owner }   (owner: discord id string, or null = unlinked)
+const _uploadedAsCache = new Map();   // `${callerId}|${lowercase name}` → at   (positive answers only)
+const _ACT_AS_CACHE_MS = 60 * 1000;
+async function _characterOwnerDiscordId(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!_CHAR_NAME_RX.test(key)) return undefined;
+  const hit = _charOwnerCache.get(key);
+  if (hit && Date.now() - hit.at < _ACT_AS_CACHE_MS) return hit.owner;
+  const supabase = require('./utils/supabase');
+  const guild = encodeURIComponent(supabase.guildId());
+  const rows = await supabase.select('characters',
+    `name=ilike.${key}&select=name,main_name,discord_id&guild_id=eq.${guild}&limit=1`).catch(() => null);
+  if (!Array.isArray(rows)) return undefined;   // the read failed: not cached, not "unlinked"
+  let owner = rows[0]?.discord_id || null;
+  if (!owner && rows[0]?.main_name && _CHAR_NAME_RX.test(String(rows[0].main_name))) {
+    const root = await supabase.select('characters',
+      `name=ilike.${String(rows[0].main_name).toLowerCase()}&select=discord_id&guild_id=eq.${guild}&limit=1`).catch(() => null);
+    if (!Array.isArray(root)) return undefined;
+    owner = root[0]?.discord_id || null;
+  }
+  const value = owner ? String(owner) : null;
+  if (_charOwnerCache.size > 5000) _charOwnerCache.clear();
+  _charOwnerCache.set(key, { at: Date.now(), owner: value });
+  return value;
+}
+async function _householdUploadedAs(household, name) {
+  const lc = String(name).toLowerCase();
+  for (const r of _uploadStatBuf.values()) {
+    if (r.uploaded_by && household.has(String(r.uploaded_by)) && String(r.character || '').toLowerCase() === lc) return true;
+  }
+  const supabase = require('./utils/supabase');
+  const guild = encodeURIComponent(supabase.guildId());
+  const ids = [...household].map(encodeURIComponent).join(',');
+  const rows = await supabase.select('agent_upload_stats',
+    `guild_id=eq.${guild}&character=ilike.${lc}&uploaded_by_discord_id=in.(${ids})&select=character&limit=1`).catch(() => null);
+  return Array.isArray(rows) && rows.length > 0;
+}
+async function _callerMayActAs(identity, characterName) {
+  const callerId = identity && identity.discord_id ? String(identity.discord_id) : '';
+  const name = String(characterName || '').trim();
+  if (!callerId || !_CHAR_NAME_RX.test(name)) return false;
+  const memoKey = callerId + '|' + name.toLowerCase();
+  const seen = _uploadedAsCache.get(memoKey);
+  const owner = await _characterOwnerDiscordId(name);
+  if (owner === undefined) return false;
+  const household = await _householdDiscordIds(callerId);
+  if (owner) return household.has(owner);
+  if (seen && Date.now() - seen < _ACT_AS_CACHE_MS) return true;
+  if (!(await _householdUploadedAs(household, name))) return false;
+  if (_uploadedAsCache.size > 5000) _uploadedAsCache.clear();
+  _uploadedAsCache.set(memoKey, Date.now());
+  return true;
+}
+// True only when the character is linked to a Discord account OUTSIDE the caller's household. The fight upload uses
+// this instead of _callerMayActAs: an unlinked or brand-new alt, and a failed lookup, must still upload as before.
+async function _characterBelongsToAnotherMember(identity, characterName) {
+  const callerId = identity && identity.discord_id ? String(identity.discord_id) : '';
+  const name = String(characterName || '').trim();
+  if (!callerId || !_CHAR_NAME_RX.test(name)) return false;
+  const owner = await _characterOwnerDiscordId(name);
+  if (!owner) return false;
+  return !(await _householdDiscordIds(callerId)).has(owner);
+}
+// A kill relay's client clock must sit between 48 h ago and 5 min ahead; no ts means "now" (as before). 48 h, not 6:
+// Mimic's durable upload queue holds a kill through a bot outage, and a raid's kills must survive a long one.
+// The window is the agent's live tail: it sends a kill within seconds, and a queued retry outlives an outage by hours.
+function _relayTsInBounds(ts, now = Date.now()) {
+  if (ts === undefined || ts === null || ts === '') return true;
+  const ms = typeof ts === 'number' ? ts : Date.parse(ts);
+  return Number.isFinite(ms) && ms >= now - 48 * 3600000 && ms <= now + 5 * 60000;
+}
+let _relayTsDropLogAt = 0;
+function _logRelayTsDropped(kind) {
+  if (Date.now() - _relayTsDropLogAt < 10 * 60000) return;   // once per 10 min, stdout only
+  _relayTsDropLogAt = Date.now();
+  console.log(`[${kind}] dropped relay entry with an out-of-range time`);
+}
+// The names in `names` the caller may act as (case-preserving, de-duplicated, order kept).
+async function _callerOwnNames(identity, names) {
+  const out = []; const seen = new Set();
+  for (const n of names) {
+    const k = String(n || '').trim().toLowerCase();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    if (await _callerMayActAs(identity, n)) out.push(String(n).trim());
+  }
+  return out;
+}
+// An OpenDKP login is the caller's own when a bid under it was placed as one of the caller's characters. The bot
+// stores no login per member, so the mirror's bid rows (user_login + character_name) are the only link; no match
+// means the login is ignored and only the caller's characters scope the answer.
+async function _loginIsCallers(login, ownNames) {
+  if (!/^[A-Za-z0-9._@+-]{1,64}$/.test(login) || !ownNames.length) return false;
+  const supabase = require('./utils/supabase');
+  const names = ownNames.filter(n => _CHAR_NAME_RX.test(n)).slice(0, 26)
+    .map(n => `character_name.ilike.${n.toLowerCase()}`).join(',');
+  if (!names) return false;
+  const rows = await supabase.select('opendkp_auction_bids',
+    `user_login=ilike.${encodeURIComponent(login)}&or=(${names})&select=auction_id&limit=1`).catch(() => null);
+  return Array.isArray(rows) && rows.length > 0;
 }
 
 // Assemble pending web-staged UI (socials/hotbutton) edits for a character list.
@@ -7196,9 +7550,9 @@ function _pickAccountDkpFromModels(models, main, familyNames) {
 }
 
 // ── Panel standings cache (#… agent third-party removal, 2026-08-27) ────────
-// Moncs: "Do you purposefully call /dkp once a minute? Looking back over the
-// past 60 minutes, it looks like theres about 54 calls from <ip> calling it".
-// That ip was a MEMBER'S PC. Every open Mimic asked OpenDKP for the full 472-
+// The upstream maintainer asked whether we purposefully call /dkp once a minute:
+// about 54 calls an hour from one address.
+// That address was a MEMBER'S PC. Every open Mimic asked OpenDKP for the full 472-
 // character standings array once a minute, directly, to render one number.
 //
 // The standings now live here — one fetch for the whole guild, through
@@ -7846,11 +8200,11 @@ async function _handleAgentServerPanel(req, res) {
           // PostgREST 400 from filtering on a missing column floods the logs.
           // Drop the guild_id clause; character_name is unique enough here.
           void guildId;
-          const wlRows = await supabase.select(
+          const wlRows = await _wishlistPriorities.get(String(character).toLowerCase(), () => supabase.select(
             'wishlists',
             `select=item_id,priority` +
             `&character_name=ilike.${encodeURIComponent(character)}`
-          );
+          ));
           for (const r of (wlRows || [])) wishById.set(r.item_id, { priority: r.priority });
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -7878,7 +8232,7 @@ async function _handleAgentServerPanel(req, res) {
     }
     if (key === 'account-dkp') {
       // The authoritative pooled account balance, from OpenDKP's own standings.
-      // Replaces the per-member DIRECT call that Moncs caught on 2026-08-27 —
+      // Replaces the per-member DIRECT call that the upstream maintainer caught on 2026-08-27 —
       // see _panelStandings above. One upstream fetch serves the whole guild,
       // gated on an auction being open (or a raid window), and it is counted,
       // governed and haltable like every other call this bot makes.
@@ -7887,8 +8241,10 @@ async function _handleAgentServerPanel(req, res) {
       // panel already knows how to render (it falls back to the mirror "est."
       // number). A stale figure is returned WITH its age so the panel can say
       // how old it is rather than quietly present it as live.
-      const main  = (url.searchParams.get('main') || character || '').trim();
-      const chars = (url.searchParams.get('characters') || '').split(',').map(x => x.trim()).filter(Boolean);
+      // Only the caller's own characters scope the answer; any other name is dropped without a word.
+      const main  = (await _callerOwnNames(identity, [(url.searchParams.get('main') || character || '').trim()]))[0] || '';
+      const chars = await _callerOwnNames(identity,
+        (url.searchParams.get('characters') || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 40));
       const family = chars.length ? chars : (main ? [main] : []);
       let out = { ok: false, reason: 'unavailable' };
       try {
@@ -7933,6 +8289,11 @@ async function _handleAgentServerPanel(req, res) {
       // the caller's characters (roster cached 1h). ZERO extra upstream calls
       // beyond the shared _panelAuctions cache.
       if (!character) { res.writeHead(400); return res.end(JSON.stringify({ error: 'character required' })); }
+      // Bids shown are the caller's own: another character's name answers with an empty list.
+      if (!(await _callerMayActAs(identity, character))) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ key, character, scope: 'currently-open auctions', updated_at: new Date().toISOString(), bids: [] }));
+      }
       try {
         const chars = await _panelCharacters().catch(() => []);
         const myCharIds = new Set(
@@ -8057,8 +8418,14 @@ async function _handleAgentServerPanel(req, res) {
       // their own rows, and the family csv is what scopes it, the same way
       // bid-history below is scoped.
       const famRaw = (url.searchParams.get('characters') || character || '').trim();
-      const fam = famRaw.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
-      if (fam.length === 0) { res.writeHead(400); return res.end(JSON.stringify({ error: 'characters required' })); }
+      const famAsked = famRaw.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
+      if (famAsked.length === 0) { res.writeHead(400); return res.end(JSON.stringify({ error: 'characters required' })); }
+      // Only the caller's own characters; the rest are dropped without a word.
+      const fam = await _callerOwnNames(identity, famAsked);
+      if (fam.length === 0) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ key, characters: [], prefs: [], updated_at: new Date().toISOString() }));
+      }
       const inList = fam.map(n => `"${n.replace(/"/g, '')}"`).join(',');
       const rows = await supabase.select('character_bid_prefs',
         `guild_id=eq.${encodeURIComponent(guildId)}&character=in.(${encodeURIComponent(inList)})`
@@ -8073,10 +8440,18 @@ async function _handleAgentServerPanel(req, res) {
       // ?login=<opendkp username> additionally scopes bid-history items (that
       // mirror records the account that placed each bid).
       const famRaw = (url.searchParams.get('characters') || character || '').trim();
-      const login  = (url.searchParams.get('login') || '').trim();
-      const family = famRaw.split(',').map(s => s.trim()).filter(Boolean);
-      if (!family.length && !login) { res.writeHead(400); return res.end(JSON.stringify({ error: 'characters or login required' })); }
-      const ck = 'bid-history:' + login.toLowerCase() + '|' + family.map(s => s.toLowerCase()).sort().join(',');
+      const loginAsked  = (url.searchParams.get('login') || '').trim();
+      const familyAsked = famRaw.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
+      if (!familyAsked.length && !loginAsked) { res.writeHead(400); return res.end(JSON.stringify({ error: 'characters or login required' })); }
+      // Scoped to the caller: their own characters, and a login only when it is theirs (_loginIsCallers).
+      const family = await _callerOwnNames(identity, familyAsked);
+      const login  = loginAsked && await _loginIsCallers(loginAsked, family) ? loginAsked : '';
+      if (!family.length && !login) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ key, characters: [], login: null, scope: 'your loot history', updated_at: new Date().toISOString(),
+          wins: [], wishlist: [], misses: [], dkp: null, suggested_family: [] }));
+      }
+      const ck = 'bid-history:' + String(identity.discord_id) + '|' + login.toLowerCase() + '|' + family.map(s => s.toLowerCase()).sort().join(',');
       const cached = _lootCacheGet(ck);
       if (cached) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(cached); }
       const famClause = _ilikeAnyClause('character_name', family);
@@ -8557,8 +8932,16 @@ async function _handleAgentThreatSnapshot(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, written: 0, note: 'unchanged' }));
   }
-  await supabase.upsert('encounter_threat_snapshots', [row], 'guild_id,uploader,boss_name,snapshot_at')
-    .catch(err => console.warn('[threat-snap] upsert failed:', err?.message));
+  // `snapshot_store` (tuning map number, utils/fightFiles.js): 0 = rows only, as always (the default when unset);
+  // 1 = rows AND the fight buffer in memory that becomes one gzipped file in Storage when the fight ends;
+  // 2 = the buffer and the file only, no row written. The /live-damage reader and the nightly threat-rank
+  // rollup follow the same switch. See docs/STATUS.md (fight files).
+  const _snapMode = await _snapshotStoreMode();
+  if (_snapMode >= 1) require('./utils/fightFiles').getStore().add(row);
+  if (_snapMode < 2) {
+    await supabase.upsert('encounter_threat_snapshots', [row], 'guild_id,uploader,boss_name,snapshot_at')
+      .catch(err => console.warn('[threat-snap] upsert failed:', err?.message));
+  }
   _trackUpload({ endpoint: 'threat_snapshot', character: row.uploader, agentVersion: payload?.agent_version, payloadBytes: total, agentState: payload?.agent_state || null, uploadedBy: identity.discord_id });
   res.writeHead(200, { 'Content-Type': 'application/json' });
   return res.end(JSON.stringify({ ok: true, written: 1 }));
@@ -8736,9 +9119,19 @@ async function _handleAgentLootPost(req, res) {
                  || await client.channels.fetch(threadId);
       if (ch && ch.send) {
         const { opendkpAuctionsUrl } = require('./utils/loot');
-        const lines = matched.map(m => `• **${m.name}**${m.quantity > 1 ? ` ×${m.quantity}` : ''}`).join('\n');
+        // Soft Reserve (DECISIONS §448): the same "⭐ Soft Reserve" line the /loot card carries. Additive, fail-open.
+        const _sr = require('./utils/softReserve');
+        const _srData = await _sr.loadSoftReserve(_t.event, require('./utils/supabase')).catch(() => null);
+        if (_srData) {
+          _sr.applyReservers(matched, _srData);
+          await _sr.lockOnFirstLoot(_srData, require('./utils/supabase'));
+        }
+        const lines = matched.map(m => {
+          const srLine = _sr.reserverLine(m.reservers, m.srShown || 'names');
+          return `• **${m.name}**${m.quantity > 1 ? ` ×${m.quantity}` : ''}${srLine ? `\n   ${srLine}` : ''}`;
+        }).join('\n');
         const foot = unmatched.length ? `\n\n⚠ Not found in the item catalog (not auctioned): ${unmatched.map(u => u.name).join(', ')}` : '';
-        await ch.send({ content: `💰 **Bidding open (closed bids · ${duration}m)** — posted by ${identity.display_name || 'an officer'}\n${lines}\nBid on OpenDKP → ${opendkpAuctionsUrl()}${foot}` });
+        await ch.send({ content: `💰 **Bidding open (closed bids · ${duration}m)** — posted by ${identity.display_name || 'an officer'}\n${lines}\nBid on OpenDKP → ${opendkpAuctionsUrl()}${foot}`, allowedMentions: { parse: [] } });
       }
     } catch (e) { console.warn('[loot-post] thread announce failed:', e?.message); }
 
@@ -8801,7 +9194,9 @@ async function _handleAgentUiLayoutUpload(req, res) {
   // with several machines backing up the same character, the timestamp alone
   // can't tell you which box a snapshot came from).
   const machineName   = (payload?.machine_name || null) && String(payload.machine_name).trim().slice(0, 64);
-  if (!character || !files) {
+  // A character name is letters only. Checked here because the name goes on to an ilike match and a file-name
+  // test: anything else in it (wildcards, pattern syntax, look-alike letters) is refused before either.
+  if (!character || !files || !/^[A-Za-z]{2,24}$/.test(character)) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'character + files required' }));
   }
@@ -8826,6 +9221,12 @@ async function _handleAgentUiLayoutUpload(req, res) {
       `name=ilike.${encodeURIComponent(charRow.main_name)}&select=discord_id&guild_id=eq.${encodeURIComponent(process.env.SUPABASE_GUILD_ID || 'wolfpack')}&limit=1`,
     ).catch(() => []);
     ownerDiscord = Array.isArray(rootRows) && rootRows[0]?.discord_id || null;
+  }
+
+  // A linked character's snapshot is stored only by that character's own household (same rule as list/download).
+  if (ownerDiscord && !(await _householdDiscordIds(identity.discord_id)).has(String(ownerDiscord))) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'you can only back up your own characters' }));
   }
 
   // Unlinked toon: instead of rejecting (which loses the backup), attribute it
@@ -8897,8 +9298,26 @@ async function _handleAgentUiLayoutUpload(req, res) {
   // plaintext (the stored payload is encrypted — the web can't read it).
   _indexSnapshotSocials({ character, ownerDiscord, snapshotId: written[0].id, files })
     .catch(err => console.warn('[ui_layout] socials index failed:', err?.message));
+  // Mimic's "Keep in sync" backs up after every camp (label 'Auto: after camp', apps/mimic/uiSync.js). Keep the
+  // newest few of those per character and computer, so they never push the hand-made backups out of the 50 the
+  // list shows. Hand-made backups are never pruned here.
+  if (label === _UI_AUTO_LABEL) {
+    _pruneAutoUiSnapshots(ownerDiscord, character, machineName)
+      .catch(err => console.warn('[ui_layout] auto-backup prune failed:', err?.message));
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   return res.end(JSON.stringify({ ok: true, id: written[0].id, pending_link: pendingLink }));
+}
+
+const _UI_AUTO_LABEL = 'Auto: after camp';
+const _UI_AUTO_KEEP = 5;
+async function _pruneAutoUiSnapshots(ownerDiscord, character, machineName) {
+  const supabase = require('./utils/supabase');
+  const base = `owner_discord_id=eq.${encodeURIComponent(ownerDiscord)}&character_name=ilike.${encodeURIComponent(character)}` +
+    `&label=eq.${encodeURIComponent(_UI_AUTO_LABEL)}&machine_name=${machineName ? 'eq.' + encodeURIComponent(machineName) : 'is.null'}`;
+  const rows = await supabase.select('ui_snapshots', `${base}&select=id&order=created_at.desc&limit=50`);
+  const old = (Array.isArray(rows) ? rows : []).slice(_UI_AUTO_KEEP).map(r => r.id).filter(id => /^[0-9a-f-]{36}$/i.test(id));
+  if (old.length) await supabase.del('ui_snapshots', `${base}&id=in.(${old.join(',')})`);
 }
 
 async function _handleAgentUiLayoutList(req, res) {
@@ -8909,7 +9328,7 @@ async function _handleAgentUiLayoutList(req, res) {
   // since that drives the picker UI. The character determines the owner.
   const url = new URL(req.url, 'http://x');
   const character = (url.searchParams.get('character') || '').trim();
-  if (!character) {
+  if (!character || !/^[A-Za-z]{2,24}$/.test(character)) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'character query required' }));
   }
@@ -8947,6 +9366,61 @@ async function _handleAgentUiLayoutList(req, res) {
   return res.end(JSON.stringify({ snapshots: Array.isArray(rows) ? rows : [] }));
 }
 
+// One row per character that has backups, newest first. `latestFull` is the newest WHOLE bundle (no label, or the
+// automatic after-camp one): a named layout holds only the UI file, so it must not stand in for "my setup".
+function _shapeUiAccountCharacters(rows) {
+  const pick = (r) => ({
+    id: r.id, created_at: r.created_at, label: r.label || null,
+    source_width: r.source_width ?? null, source_height: r.source_height ?? null,
+    file_count: r.file_count ?? null, machine_name: r.machine_name || null,
+  });
+  const by = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || !r.character_name) continue;
+    const k = String(r.character_name).toLowerCase();
+    let e = by.get(k);
+    if (!e) { e = { character: r.character_name, backups: 0, latest: null, latestFull: null, machines: [], _m: new Map() }; by.set(k, e); }
+    e.backups++;
+    if (!e.latest || String(r.created_at) > String(e.latest.created_at)) e.latest = pick(r);
+    if (!r.label || r.label === _UI_AUTO_LABEL) {
+      if (!e.latestFull || String(r.created_at) > String(e.latestFull.created_at)) e.latestFull = pick(r);
+      // The newest whole bundle per computer: a person who plays on two PCs picks which one's setup to bring over.
+      const mk = r.machine_name || '';
+      const cur = e._m.get(mk);
+      if (!cur || String(r.created_at) > String(cur.latestFull.created_at)) e._m.set(mk, { machine_name: r.machine_name || null, latestFull: pick(r), full_backups: (cur ? cur.full_backups : 0) + 1 });
+      else cur.full_backups++;
+    }
+  }
+  for (const e of by.values()) {
+    e.machines = [...e._m.values()].sort((a, b) => String(b.latestFull.created_at).localeCompare(String(a.latestFull.created_at)));
+    delete e._m;
+  }
+  return [...by.values()]
+    .sort((a, b) => String(b.latest.created_at).localeCompare(String(a.latest.created_at)))
+    .slice(0, 40);
+}
+
+// Every character of the signed-in person's household that has backups. Mimic uses it to offer a person their own
+// setup on a computer that has none of their files (the guild lead, 2026-11-10: a member signed in on another
+// member's PC and could not see his own backups, because the list above needs a character name taken from disk).
+// No payload column is read. ui_snapshots has no guild column; the owner id is the scope.
+async function _handleAgentUiLayoutCharacters(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) { res.writeHead(503).end(); return; }
+  const ids = [...(await _householdDiscordIds(identity.discord_id))].filter(i => /^\d+$/.test(i));
+  let rows = [];
+  if (ids.length) {
+    rows = await supabase.select(
+      'ui_snapshots',
+      `owner_discord_id=in.(${ids.join(',')})&character_name=not.is.null&select=id,character_name,label,source_width,source_height,file_count,machine_name,created_at&order=created_at.desc&limit=500`,
+    ).catch(() => []);
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  return res.end(JSON.stringify({ characters: _shapeUiAccountCharacters(rows) }));
+}
+
 async function _handleAgentUiLayoutDownload(req, res, snapshotId) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
@@ -8956,7 +9430,7 @@ async function _handleAgentUiLayoutDownload(req, res, snapshotId) {
   // request must come from someone who can prove they own the matching char.
   const url = new URL(req.url, 'http://x');
   const character = (url.searchParams.get('character') || '').trim();
-  if (!character || !/^[0-9a-f-]{36}$/i.test(snapshotId)) {
+  if (!character || !/^[A-Za-z]{2,24}$/.test(character) || !/^[0-9a-f-]{36}$/i.test(snapshotId)) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'character query + valid id required' }));
   }
@@ -9270,15 +9744,17 @@ async function _handleAgentBidPrefs(req, res) {
     item_name:   r.item_name ? String(r.item_name).slice(0, 200) : null,
     updated_at:  r.updated_at || new Date().toISOString(),
   })).filter(r => r.character && Number.isInteger(r.item_id) && r.item_id > 0);
-
-  if (clean.length === 0) {
+  // Only rows for the caller's own characters are kept; the rest are skipped one by one.
+  const ownNames = new Set((await _callerOwnNames(identity, clean.map(r => r.character))).map(n => n.toLowerCase()));
+  const allowed = clean.filter(r => ownNames.has(r.character.trim().toLowerCase()));
+  if (allowed.length === 0) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, written: 0 }));
+    return res.end(JSON.stringify({ ok: true, written: 0, skipped: clean.length }));
   }
   const supabase = require('./utils/supabase');
-  await supabase.upsert('character_bid_prefs', clean, 'guild_id,character,item_id');
+  await supabase.upsert('character_bid_prefs', allowed, 'guild_id,character,item_id');
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  return res.end(JSON.stringify({ ok: true, written: clean.length }));
+  return res.end(JSON.stringify({ ok: true, written: allowed.length, skipped: clean.length - allowed.length }));
 }
 
 async function _handleAgentPlaceBid(req, res) {
@@ -9301,6 +9777,11 @@ async function _handleAgentPlaceBid(req, res) {
   if (!character || !auctionId || !Number.isFinite(value) || value <= 0) {
     res.writeHead(400);
     return res.end(JSON.stringify({ error: 'character, auction_id, and positive value are required' }));
+  }
+  // Bids are placed only for the caller's own characters.
+  if (!(await _callerMayActAs(identity, character))) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'you can only bid with your own characters' }));
   }
 
   const opendkp = require('./utils/opendkp');
@@ -9764,9 +10245,34 @@ const POP_FLAG_BY_BOSS = {
 // A catalog name ("#Xegony_the_Queen_of_Air") and a log name ("Xegony the Queen of Air") are the same
 // boss: drop the leading #, read _ as a space, lowercase.
 const _popBossKey = (b) => (b ? String(b).trim().replace(/^#/, '').replace(/_/g, ' ').toLowerCase() : '');
+// The `pop` stream of the poll (utils/popStatus.js): a member's OWN characters' PoP flag status, for the Flags mode of
+// Mimic's PoP overlay. Created on the first ask; a pop_flags upsert below drops the characters it touched from its cache.
+let _popStatusInst = null;
+const _popStatus = () => _popStatusInst || (_popStatusInst = require('./utils/popStatus').create({
+  supabase: require('./utils/supabase'),
+  guildId: require('./utils/supabase').guildId,
+}));
+// GET /api/agent/pop-zone-flags?zone=<gate key>&names=a,b,c -> { zone, members: { <lower name>: 'flagged'|'missing'|'unknown' } }
+// The Command Center's "in the raid but not flagged for this zone" (utils/popZoneFlags.js). One gate, up to 80 names.
+let _popZoneFlagsInst = null;
+const _popZoneFlags = () => _popZoneFlagsInst || (_popZoneFlagsInst = require('./utils/popZoneFlags').create({
+  supabase: require('./utils/supabase'),
+  guildId: require('./utils/supabase').guildId,
+  status: _popStatus(),
+}));
+async function _handleAgentPopZoneFlags(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const q = new URL(req.url, 'http://x').searchParams;
+  const out = await _popZoneFlags().answer({ zone: q.get('zone'), names: String(q.get('names') || '').split(',') });
+  res.writeHead(out ? 200 : 400, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(out || { error: 'not a gated zone' }));
+}
 async function _handleAgentPopFlags(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
+  // A session linked to another guild, or a player with no guild (2026-11-02, §526): the free flag-sync tier. It never touches Wolf Pack's tables.
+  if (identity.hub_guild || identity.scope === 'player') return require('./utils/hubSync').handleRequest(req, res, identity, { supabase: require('./utils/supabase'), popFlagStages, bossFlagMap: POP_FLAG_BY_BOSS, bossKey: _popBossKey });
   const chunks = []; let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
@@ -9801,8 +10307,14 @@ async function _handleAgentPopFlags(req, res) {
       ...extra,
     });
   };
+  // Flag grants are stored only for the caller's own characters; a witnessed hail is evidence about someone else
+  // by design and is exempt.
+  const ownFlagNames = new Set((await _callerOwnNames(identity,
+    [...new Set(events.filter(e => e && e.character && e.source !== 'hail_witnessed').map(e => String(e.character)))].slice(0, 40)
+  )).map(n => n.toLowerCase()));
   for (const e of events) {
     if (!e || !e.character || !e.ts) continue;
+    if (e.source !== 'hail_witnessed' && !ownFlagNames.has(String(e.character).trim().toLowerCase())) continue;
     const ts = new Date(e.ts);
     if (isNaN(ts.getTime())) continue;
     const iso = ts.toISOString();
@@ -9810,6 +10322,18 @@ async function _handleAgentPopFlags(req, res) {
     // stored as an 'unmapped' grant with the NPC thrown away (DECISIONS §119).
     if (e.source === 'hail_witnessed') {
       push(e, iso, 'hail', { source: 'hail_witnessed', npc: e.npc ? String(e.npc).slice(0, 64) : null });
+      continue;
+    }
+    // The agent read the server's `#popflags` output off the member's own log (2026-10-26): step KEYS, not text.
+    // Only the closed vocabulary is stored, as source 'popflags', and each step carries the catalog flags it
+    // proves, like a recital. Older agents never send this; an older BOT sees kind 'recital' with no text and
+    // skips it (the line below), which is why the agent sends it as a recital.
+    if (e.source === 'popflags') {
+      for (const st of (Array.isArray(e.stages) ? e.stages.slice(0, 16) : [])) {
+        if (!popFlagStages.POPFLAGS_KEYS.has(st)) continue;
+        push(e, iso, st, { source: 'popflags', stage: st });
+        for (const k of popFlagStages.STAGE_IMPLIES[st] || []) push(e, iso, k, { source: 'popflags', stage: st });
+      }
       continue;
     }
     const bossLower = _popBossKey(e.boss);
@@ -9832,6 +10356,8 @@ async function _handleAgentPopFlags(req, res) {
   if (rows.length) {
     const r = await supabase.upsert('pop_flags', rows, 'guild_id,character,flag_key,earned_at')
       .catch(err => { console.warn('[pop-flags] upsert failed:', err?.message); return null; });
+    // The Flags mode reads these characters again: whatever it cached for them is now older than their rows.
+    if (_popStatusInst) _popStatusInst.invalidate(rows.map(x => x.character));
     if (Array.isArray(r)) {
       written = r.length;
       // A flag NPC no kill stands up (the hedge maze's Thelin) opens its hail window on the first flag it gives.
@@ -9907,6 +10433,32 @@ async function _handleAgentHailMark(req, res) {
   res.end(JSON.stringify({ ok: true, ...r.window }));
 }
 
+// Stamp the upload-arrival columns on a character row (migration 20261031120000): <x>_checked_at on EVERY accepted
+// upload, including the unchanged early-return, and <x>_synced_at beside it when the content really changed. The
+// stamp is an extra — a failure here is logged and never fails the upload.
+async function _stampCharacterUpload(supabase, guildId, charName, patch, tag) {
+  if (!charName) return;
+  await supabase
+    .update('characters', `guild_id=eq.${encodeURIComponent(guildId)}&name=eq.${encodeURIComponent(charName)}`, patch)
+    .catch(err => console.warn(`[${tag}] upload timestamp update failed:`, err?.message));
+}
+
+// Worn-set history (migration 20261031130000, utils/wornSets.js): the equipped slots of every accepted Quarmy or
+// inventory upload, so the gear page can offer a character's most-worn sets. `slots` is the normalised worn set for a
+// real write; null means the unchanged (checksum-skip) path, which counts the set the character is still wearing,
+// seeded through `loadSlots` when no history exists yet. A character who opted out of inventory or stats is recorded
+// nowhere. An extra, like the stamp: a failure is logged and never fails the upload.
+async function _recordWornSet(supabase, guildId, charRow, character, source, slots, loadSlots) {
+  if (charRow && (charRow.exclude_inventory || charRow.exclude_from_stats)) return;
+  try {
+    const name = charRow?.name || character;
+    if (slots) await wornSets.recordWornSet(supabase, { guildId, character: name, source, slots });
+    else await wornSets.countUnchangedWornSet(supabase, { guildId, character: name, source, loadSlots });
+  } catch (err) {
+    console.warn(`[${source}] worn set record failed:`, err?.message);
+  }
+}
+
 // POST /api/agent/quarmy
 //
 // Quarmy export ingest (docs/DESIGN-quarmy-gear.md, table 20260610210000).
@@ -9963,10 +10515,15 @@ async function _handleAgentQuarmy(req, res) {
   }
   const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
 
+  // Gear and AA rows are stored only for the caller's own characters.
+  if (!(await _callerMayActAs(identity, character))) {
+    res.writeHead(403); return res.end(JSON.stringify({ error: 'not your character' }));
+  }
+
   // Owner opt-out is enforced server-side too — a stale agent that missed the
   // prefs poll cannot write an excluded character's gear.
   const charRows = await supabase
-    .select('characters', `select=name,class,exclude_inventory,quarmy_checksum&guild_id=eq.${encodeURIComponent(guildId)}&name=ilike.${encodeURIComponent(character)}&limit=1`)
+    .select('characters', `select=name,class,exclude_inventory,exclude_from_stats,quarmy_checksum&guild_id=eq.${encodeURIComponent(guildId)}&name=ilike.${encodeURIComponent(character)}&limit=1`)
     .catch(() => null);
   const charRow = Array.isArray(charRows) ? charRows[0] : null;
   if (charRow && charRow.exclude_inventory) {
@@ -9974,6 +10531,9 @@ async function _handleAgentQuarmy(req, res) {
   }
   const checksum = payload.checksum != null ? String(payload.checksum).slice(0, 32) : null;
   if (checksum && charRow && charRow.quarmy_checksum === checksum) {
+    await _stampCharacterUpload(supabase, guildId, charRow.name, { quarmy_checked_at: new Date().toISOString() }, 'quarmy');
+    await _recordWornSet(supabase, guildId, charRow, character, 'quarmy', null, async () => wornSets.wornSlotsFromQuarmy(
+      await supabase.select('character_gear', `select=slot,item_id&guild_id=eq.${encodeURIComponent(guildId)}&character=eq.${encodeURIComponent(charRow.name)}&loc=eq.equipped&limit=100`)));
     res.writeHead(200); return res.end(JSON.stringify({ ok: true, skipped: 'unchanged' }));
   }
 
@@ -9997,7 +10557,7 @@ async function _handleAgentQuarmy(req, res) {
   for (const e of Array.isArray(payload.bags) ? payload.bags : []) {
     const r = cleanItem(e, 'bag'); if (r) gearRows.push(r);
   }
-  const aaRows = [];
+  let aaRows = [];
   {
     const catalog = await _aaCatalogById(supabase);
     const classId = charRow?.class ? (_AA_CLASS_BIT[String(charRow.class).toLowerCase().trim()] ?? null) : null;
@@ -10018,6 +10578,7 @@ async function _handleAgentQuarmy(req, res) {
       aaRows.push({ guild_id: guildId, character, aa_index: idx, rank, updated_at: new Date().toISOString() });
     }
     if (junk > 0) console.log(`[quarmy] ${character}: dropped ${junk} implausible AA row(s) from the export`);
+    aaRows = _dedupeRows(aaRows, r => r.aa_index);   // one export row per AA; a repeated index would 409 the batch
   }
 
   // Replace wholesale — delete-then-insert handles unequipped slots, emptied
@@ -10026,13 +10587,16 @@ async function _handleAgentQuarmy(req, res) {
   await supabase.del('character_gear', charQ).catch(() => {});
   await supabase.del('character_aas', charQ).catch(() => {});
   let written = 0;
+  let gearWritten = false;
   if (gearRows.length) {
     const r = await supabase.insert('character_gear', gearRows)
       .catch(err => { console.warn('[quarmy] gear insert failed:', err?.message); return null; });
-    if (Array.isArray(r)) written += r.length;
+    if (Array.isArray(r)) { written += r.length; gearWritten = true; }
   }
   if (aaRows.length) {
-    const r = await supabase.insert('character_aas', aaRows)
+    // Upsert, not insert: the delete above does not exclude a second upload of the same character landing
+    // between it and this write, and that 409'd on character_aas_pkey.
+    const r = await supabase.upsert('character_aas', aaRows, 'guild_id,character,aa_index')
       .catch(err => { console.warn('[quarmy] aa insert failed:', err?.message); return null; });
     if (Array.isArray(r)) written += r.length;
   }
@@ -10041,13 +10605,19 @@ async function _handleAgentQuarmy(req, res) {
   // by the roster/link flows; gear ingest shouldn't invent membership).
   // deity_id finally pins the faction page's deity-shifted base estimates.
   if (charRow) {
-    const patch = { quarmy_synced_at: new Date().toISOString() };
+    const stampedAt = new Date().toISOString();
+    const patch = { quarmy_synced_at: stampedAt, quarmy_checked_at: stampedAt };
     if (checksum) patch.quarmy_checksum = checksum;
     const deity = parseInt(payload.deity_id, 10);
     if (Number.isFinite(deity) && deity > 0) patch.deity_id = deity;
     await supabase
       .update('characters', `guild_id=eq.${encodeURIComponent(guildId)}&name=eq.${encodeURIComponent(charRow.name)}`, patch)
       .catch(err => console.warn('[quarmy] characters update failed:', err?.message));
+  }
+
+  if (gearWritten) {
+    await _recordWornSet(supabase, guildId, charRow, character, 'quarmy',
+      wornSets.wornSlotsFromQuarmy(gearRows.filter(g => g.loc === 'equipped')));
   }
 
   _trackUpload({ endpoint: 'quarmy', character, agentVersion: payload?.agent_version, payloadBytes: total, agentState: payload?.agent_state || null, uploadedBy: identity.discord_id });
@@ -10088,8 +10658,13 @@ async function _handleAgentInventory(req, res) {
   }
   const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
 
+  // Inventory rows are stored only for the caller's own characters.
+  if (!(await _callerMayActAs(identity, character))) {
+    res.writeHead(403); return res.end(JSON.stringify({ error: 'not your character' }));
+  }
+
   const charRows = await supabase
-    .select('characters', `select=name,exclude_inventory,inventory_checksum&guild_id=eq.${encodeURIComponent(guildId)}&name=ilike.${encodeURIComponent(character)}&limit=1`)
+    .select('characters', `select=name,exclude_inventory,exclude_from_stats,inventory_checksum&guild_id=eq.${encodeURIComponent(guildId)}&name=ilike.${encodeURIComponent(character)}&limit=1`)
     .catch(() => null);
   const charRow = Array.isArray(charRows) ? charRows[0] : null;
   if (charRow && charRow.exclude_inventory) {
@@ -10098,6 +10673,9 @@ async function _handleAgentInventory(req, res) {
   const canonical = charRow?.name || character;
   const checksum  = payload.checksum != null ? String(payload.checksum).slice(0, 32) : null;
   if (checksum && charRow && charRow.inventory_checksum === checksum) {
+    await _stampCharacterUpload(supabase, guildId, charRow.name, { inventory_checked_at: new Date().toISOString() }, 'inventory');
+    await _recordWornSet(supabase, guildId, charRow, character, 'inventory', null, async () => wornSets.wornSlotsFromInventory(
+      await supabase.select('character_inventory', `select=slot_label,item_id&guild_id=eq.${encodeURIComponent(guildId)}&character_name=ilike.${encodeURIComponent(canonical)}&slot_label=in.(${wornSets.INVENTORY_WORN_LABELS.map(encodeURIComponent).join(',')})&limit=100`)));
     res.writeHead(200); return res.end(JSON.stringify({ ok: true, skipped: 'unchanged' }));
   }
 
@@ -10139,12 +10717,13 @@ async function _handleAgentInventory(req, res) {
     });
     if (Array.isArray(ok)) written += ok.length;
   }
-  if (checksum && charRow?.name) {
-    await supabase
-      .update('characters', `guild_id=eq.${encodeURIComponent(guildId)}&name=eq.${encodeURIComponent(charRow.name)}`,
-        { inventory_checksum: checksum })
-      .catch(err => console.warn('[inventory] checksum update failed:', err?.message));
+  if (charRow?.name) {
+    const stampedAt = new Date().toISOString();
+    const patch = { inventory_synced_at: stampedAt, inventory_checked_at: stampedAt };
+    if (checksum) patch.inventory_checksum = checksum;
+    await _stampCharacterUpload(supabase, guildId, charRow.name, patch, 'inventory');
   }
+  if (written > 0) await _recordWornSet(supabase, guildId, charRow, character, 'inventory', wornSets.wornSlotsFromInventory(rows));
   _trackUpload({ endpoint: 'inventory', character: canonical, agentVersion: payload?.agent_version, payloadBytes: total, agentState: payload?.agent_state || null, uploadedBy: identity.discord_id });
   res.writeHead(200);
   res.end(JSON.stringify({ ok: true, written }));
@@ -10179,6 +10758,11 @@ async function _handleAgentSpellbook(req, res) {
   }
   const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
 
+  // Spellbook rows are stored only for the caller's own characters.
+  if (!(await _callerMayActAs(identity, character))) {
+    res.writeHead(403); return res.end(JSON.stringify({ error: 'not your character' }));
+  }
+
   const charRows = await supabase
     .select('characters', `select=name,exclude_inventory,spellbook_checksum&guild_id=eq.${encodeURIComponent(guildId)}&name=ilike.${encodeURIComponent(character)}&limit=1`)
     .catch(() => null);
@@ -10189,6 +10773,7 @@ async function _handleAgentSpellbook(req, res) {
   const canonical = charRow?.name || character;
   const checksum  = payload.checksum != null ? String(payload.checksum).slice(0, 32) : null;
   if (checksum && charRow && charRow.spellbook_checksum === checksum) {
+    await _stampCharacterUpload(supabase, guildId, charRow.name, { spellbook_checked_at: new Date().toISOString() }, 'spellbook');
     res.writeHead(200); return res.end(JSON.stringify({ ok: true, skipped: 'unchanged' }));
   }
 
@@ -10223,11 +10808,11 @@ async function _handleAgentSpellbook(req, res) {
     });
     if (Array.isArray(ok)) written += ok.length;
   }
-  if (checksum && charRow?.name) {
-    await supabase
-      .update('characters', `guild_id=eq.${encodeURIComponent(guildId)}&name=eq.${encodeURIComponent(charRow.name)}`,
-        { spellbook_checksum: checksum })
-      .catch(err => console.warn('[spellbook] checksum update failed:', err?.message));
+  if (charRow?.name) {
+    const stampedAt = new Date().toISOString();
+    const patch = { spellbook_synced_at: stampedAt, spellbook_checked_at: stampedAt };
+    if (checksum) patch.spellbook_checksum = checksum;
+    await _stampCharacterUpload(supabase, guildId, charRow.name, patch, 'spellbook');
   }
   _trackUpload({ endpoint: 'spellbook', character: canonical, agentVersion: payload?.agent_version, payloadBytes: total, agentState: payload?.agent_state || null, uploadedBy: identity.discord_id });
   res.writeHead(200);
@@ -10375,6 +10960,9 @@ async function _handleAgentBuffCasts(req, res) {
       // case and means UNPROVEN, never "a different mob" — see _idScopeKeep.
       target_id:    Number.isFinite(Number(c.target_id)) ? Math.trunc(Number(c.target_id)) : null,
       is_charm_spell: !!c.is_charm_spell,
+      // The uploader's own cast line resolved to this landing (the agent's _selfCast), so `observer` cast it.
+      // Every agent since resolveSelfCastLanding has sent it; the column is what lets target-buffs say so.
+      self_cast:    c._selfCast === true,
       uploaded_by_discord_id: identity.discord_id,
     };
     (sid !== 0 ? resolved : ambiguous).push(row);
@@ -10417,6 +11005,8 @@ async function _handleAgentBuffCasts(req, res) {
   // agent-synthesized per-observer facts, not the shared zone stream we dedup.
   _recordBuffCoverage(guildId, identity.discord_id,
     [...resolved, ...ambiguous].filter(r => !r.is_charm_spell));
+  // In memory only: the MGB board's detector (utils/mgbBoard.js). Guarded: a detector fault must never fail the upload.
+  try { _mgbService().noteLandings(resolved); } catch (err) { console.log('[mgb-board] detector skipped:', err && err.message); }
   _trackUpload({ endpoint: 'buff_cast', character: payload?.character, agentVersion: payload?.agent_version, payloadBytes: total, agentState: payload?.agent_state || null, uploadedBy: identity.discord_id });
   res.writeHead(200);
   res.end(JSON.stringify({ ok: true, written }));
@@ -10518,7 +11108,7 @@ async function _handleAgentHistoricalChat(req, res) {
       });
       // upsert with on_conflict so re-runs of the same backfill don't double-count.
       // The chat_messages table needs a UNIQUE (guild_id, ts, channel, speaker, text) index.
-      await supabase.upsert('chat_messages', rows, 'guild_id,ts,channel,speaker,text')
+      await supabase.upsert('chat_messages', _dedupeRows(rows, _chatRowKey), 'guild_id,ts,channel,speaker,text')
         .catch(err => console.warn('[historical-chat] supabase upsert failed:', err?.message));
     }
   } catch (err) {
@@ -10561,6 +11151,9 @@ async function _handleAgentLockout(req, res) {
   for (const entry of entries) {
     const { bossName, remainingMs, character } = entry || {};
     if (!bossName || typeof remainingMs !== 'number') continue;
+    // The entry has no clock of its own, only a remaining time: it must be positive and no longer than the longest
+    // boss timer (162 h on the board) with a day of slack.
+    if (!Number.isFinite(remainingMs) || remainingMs < 0 || remainingMs > 8 * 24 * 3600000) { _logRelayTsDropped('lockout'); continue; }
 
     // /sll names a mob → the server gives loot lockouts for it → card-worthy.
     // Promote its bosses_local row if it was auto-registered (fire-and-forget;
@@ -10569,8 +11162,7 @@ async function _handleAgentLockout(req, res) {
     // exactly the instanced nameds this exists for).
     _promoteLockoutBoss(bossName, require('./utils/supabase'));
 
-    delete require.cache[require.resolve('./data/bosses.json')];
-    const bosses    = require('./data/bosses.json');
+    const bosses    = getBosses();
     const nameLower = bossName.toLowerCase();
     const boss      = bosses.find(b =>
       b.name.toLowerCase() === nameLower ||
@@ -10589,6 +11181,10 @@ async function _handleAgentLockout(req, res) {
     }
 
     const nextSpawn   = Date.now() + remainingMs;
+    // Quarm's lockout is the server's own statement of the Plane of Time cycle end: it replaces the bot's
+    // inference (utils/potimeCycle.js), and moves a Quarm timer already on the board to it — later OR earlier,
+    // unlike the refine-only-later rule below.
+    if (require('./utils/potimeCycle').isPotimeBoss(boss.id)) require('./utils/potimeCycle').applyObservedCycleEnd(nextSpawn, 'sll');
     const existing    = getBossState(boss.id);
 
     // Record the lockout itself, not just what it implies for the timer
@@ -10942,6 +11538,48 @@ const _SPELL_CATALOG_TTL_MS = 60 * 60 * 1000;
 // target, 13 tap, 6 self, 9/10/11/16/17/18 the one-race singles (animal, undead, summoned, plant,
 // giant, dragon), and 3 group teleport / 41 group (all beneficial, and a group is not a mob count).
 const _AE_TARGET_TYPES = new Set([2, 4, 8, 20, 24, 25, 40]);
+const _dsFormulaWarned = new Set();   // spell-catalog DS formulas already logged as unmodeled, once per process
+// ── Debuff stacking signature (the guild lead, 2026-11-06) ────────────────────────────────
+// "Malo AND Malosinia on the same mob" — they cannot coexist on the server; the stronger one
+// overwrites the weaker and a weaker cast onto a stronger is blocked, while both print the same
+// landing line. Ported from SecretsOTheP/EQMacEmu zone/buffstacking.cpp (c2cd265), the NPC-target
+// path Mob::FindAffectSlot: the effect-slot walk at ~L624-668 decides WHICH slot two spells
+// collide on, and these helpers ship what the agent needs to run the value comparison (~L689-777)
+// itself, per detrimental buff: `st` = [[slot, spa, value]] for the slots that can collide, value
+// at the era-cap caster level, and `sws` for IsStackWithSelfAllowed (L106-118).
+// IsSPAIgnoredByStacking (L61-104), as numeric SE_ ids from common/spdat.h: 13 SeeInvis, 24 Stamina,
+// 35 DiseaseCounter, 36 PoisonCounter, 57 Levitate, 65 InfraVision, 66 UltraVision, 79 CurrentHPOnce,
+// 116 CurseCounter, 124-144 the focus/limit family (ImprovedDamage … LimitCastTimeMax), 148 / 149 the
+// stacking commands, 254 Blank.
+const _STACK_IGNORED_SPA = new Set([13, 24, 35, 36, 57, 65, 66, 79, 116, 148, 149, 254]);
+for (let i = 124; i <= 144; i++) _STACK_IGNORED_SPA.add(i);
+const _SPA_CURRENT_HP = 0, _SPA_ARMOR_CLASS = 1, _SPA_CHA = 10, _SPA_BLANK = 254;
+// `valueFn` is the catalog builder's _dsFormulaValue(|base|, formula, level, maxAbs); the sign
+// comes back from base (CalcSpellEffectValue negates a negative-base result). Formula 0 is
+// "the base" like 100. Other formulas (122, 110, 121 … 1-2% of the slots) fall to |base| there.
+function _stackSignature(r, level, valueFn) {
+  if (Number(r.good_effect) !== 0 || !(Number(r.buffduration) > 0)) return null;
+  const rw = r.raw;
+  if (!rw || !Array.isArray(rw.eff) || !Array.isArray(rw.base)) return null;
+  const st = [];
+  for (let i = 0; i < 12 && i < rw.eff.length; i++) {
+    const spa = Number(rw.eff[i]);
+    if (spa === _SPA_BLANK) break;                       // the walk stops at the first blank slot
+    if (_STACK_IGNORED_SPA.has(spa)) continue;
+    const base = Number(rw.base[i]) || 0;
+    if ((spa === _SPA_CURRENT_HP || spa === _SPA_ARMOR_CLASS) && base < 0) continue;   // DoT / negative AC: ignored (L650-655)
+    if (spa === _SPA_CHA && base === 0) continue;                                       // spacer (L657-659)
+    const f = rw.formula && rw.formula[i] != null ? Number(rw.formula[i]) : 100;
+    const mx = rw.max && rw.max[i] != null ? Math.abs(Number(rw.max[i])) : 0;
+    const mag = valueFn(base, f === 0 ? 100 : f, level, mx);
+    st.push([i, spa, base < 0 ? -mag : mag]);
+  }
+  // IsStackWithSelfAllowed: detrimental, has a duration, carries SE_CurrentHP in ANY slot.
+  // (dot_stacking_exempt is not in our mirror — the bard chants / Lifeburn exceptions are missed.)
+  const sws = Number(r.buffdurationformula) !== 0 && rw.eff.slice(0, 12).includes(_SPA_CURRENT_HP);
+  if (!st.length && !sws) return null;
+  return { st: st.length ? st : undefined, sws: sws ? 1 : undefined };
+}
 async function _handleAgentSpellCatalog(req, res, isPublic) {
   if (!isPublic) {
     const identity = await mimicLink.requireAgentAuth(req, res);
@@ -10994,8 +11632,8 @@ async function _handleAgentSpellCatalog(req, res, isPublic) {
       // is base -1 / formula 109 = |base| + level/4, i.e. 1 + 60/4 = 16 at L60
       // (matches the in-game "9 (L34) to 17 (L64)"; the old |base| showed 1).
       // The guild lead 2026-07-14. Only formulas verified/canonical are scaled; any
-      // other falls back to |base| (no worse than before) and is logged once.
-      const _dsFormulaWarned = new Set();
+      // other falls back to |base| (no worse than before) and is logged once per process
+      // (the Set is module-level; it lived here and re-logged on every catalog rebuild).
       function _dsFormulaValue(base, formula, level, maxAbs) {
         const b = Math.abs(base || 0);
         let v;
@@ -11011,7 +11649,7 @@ async function _handleAgentSpellCatalog(req, res, isPublic) {
           default:
             if (Number(formula) !== 100 && !_dsFormulaWarned.has(formula)) {
               _dsFormulaWarned.add(formula);
-              console.warn(`[spell-catalog] DS formula ${formula} not modeled — using |base| (add it if a real DS buff needs it)`);
+              console.log(`[spell-catalog] DS formula ${formula} not modeled — using |base| (add it if a real DS buff needs it)`);
             }
             v = b;
         }
@@ -11122,6 +11760,30 @@ async function _handleAgentSpellCatalog(req, res, isPublic) {
         for (let i = 0; i < eff.length; i++) if (Number(eff[i]) === 92 && Number(base[i]) > 0) sum += Number(base[i]);
         return sum > 0 ? sum : null;
       }
+      // Attack-speed effects, the numbers Mob::GetHaste adds up (the guild lead, 2026-11-09: "We should be figuring out haste
+      // based on buffs too"): [SE_AttackSpeed 11, SE_AttackSpeed2 98, SE_AttackSpeed3 119] as the server's effect value, so
+      // 100 is no change, 130 is 30% haste, 40 is a heavy slow; for 119 (overhaste) the value is the haste itself and a slow is
+      // negative (EQMacEmu zone/bonuses.cpp:1136-1182, c2cd265). A fixed formula is the base; a level formula is read at the era
+      // cap. Zeros are kept to hold the slot; a spell with none carries no `hs` at all, so the payload barely grows.
+      function _hasteSlots(r) {
+        const eff  = r.raw && Array.isArray(r.raw.eff)     ? r.raw.eff     : null;
+        const base = r.raw && Array.isArray(r.raw.base)    ? r.raw.base    : null;
+        if (!eff || !base) return null;
+        const form = r.raw && Array.isArray(r.raw.formula) ? r.raw.formula : null;
+        const maxA = r.raw && Array.isArray(r.raw.max)     ? r.raw.max     : null;
+        const out = [0, 0, 0];
+        const SPA = { 11: 0, 98: 1, 119: 2 };
+        for (let i = 0; i < 12 && i < eff.length; i++) {
+          const k = SPA[Number(eff[i])];
+          if (k === undefined) continue;
+          const b = Number(base[i]) || 0;
+          const f = form && form[i] != null ? Number(form[i]) : 100;
+          const mx = maxA && maxA[i] != null ? Math.abs(Number(maxA[i])) : 0;
+          const mag = _dsFormulaValue(b, f === 0 ? 100 : f, _dsLevel, mx);
+          out[k] = b < 0 ? -mag : mag;
+        }
+        return (out[0] || out[1] || out[2]) ? out : null;
+      }
       // Estimated heal magnitude for the heal-attribution join + the tank
       // overlay's inbound-heal amounts (the guild lead, 2026-07-14: heal amounts are
       // private to the healed, so a witnessed landing is credited at the
@@ -11193,6 +11855,7 @@ async function _handleAgentSpellCatalog(req, res, isPublic) {
         if (!Array.isArray(data)) throw new Error('eqemu_spells read failed');
         for (const r of data) {
           const _hm = _healMagnitude(r);
+          const _sig = _stackSignature(r, _dsLevel, _dsFormulaValue);
           // Live bot-side name→amount map so a relayed heal cast that arrives
           // WITHOUT an amount (a healer on a pre-v7 catalog) can still be
           // attributed — only the BOT needs to be current. Populated as a side
@@ -11237,6 +11900,8 @@ async function _handleAgentSpellCatalog(req, res, isPublic) {
             cc: _ccKinds(r) || undefined,
             // Hate the spell adds (_hateAdded) — omitted for the ~99% that add none.
             hate: _hateAdded(r) || undefined,
+            // Attack-speed effects (_hasteSlots): the agent's Weave timer adds up a raider's buffs like the server does.
+            hs: _hasteSlots(r) || undefined,
             // Decoded effect strings, for the dashboard's Buffs tab. Attached
             // ONLY to beneficial timed buffs (1233 of 3933 spells), so the
             // catalog grows by ~50KB on an hour-cached ETag'd fetch rather than
@@ -11265,18 +11930,23 @@ async function _handleAgentSpellCatalog(req, res, isPublic) {
             // with NO `ae` anywhere is the agent's cue that the bot predates v9 and it keeps the
             // old chip-everything behaviour rather than hiding every chip.
             ae:         _AE_TARGET_TYPES.has(Number(r.targettype)) ? true : undefined,
+            // Debuff stacking signature (_stackSignature) — which effect slots can collide with
+            // another debuff and their value at the era-cap level, so the agent can drop an
+            // overwritten Malo from Target info. Detrimental timed spells only; absent = none.
+            st:  _sig ? _sig.st : undefined,
+            sws: _sig ? _sig.sws : undefined,
           });
         }
       }
       const body = JSON.stringify({
-        version: 9,   // v9: adds `ae` (area-spell flag) — FB-57 Melody AE chip · v8: adds `npc` (NPC-castable flag) — #206 instant-mechanic index
+        version: 10,  // `hs` (attack-speed effect values) rides v10 · `st`/`sws` (debuff stacking signature) ride v9 — the ETag, a hash of the body, is what makes agents refetch · v9: adds `ae` (area-spell flag) — FB-57 Melody AE chip · v8: adds `npc` (NPC-castable flag) — #206 instant-mechanic index
         fetched_at: new Date().toISOString(),
         count: entries.length,
         entries,
       });
-      // Lightweight ETag = sha1 of the JSON body. Lets the agent skip the parse
-      // on a 304 if its cached copy is current.
-      const etag = '"' + require('crypto').createHash('sha1').update(body).digest('hex') + '"';
+      // Lightweight ETag = sha1 of the JSON body WITHOUT its fetched_at (2026-11-17, DECISIONS §617): with the timestamp
+      // in the hash every rebuild and every redeploy made a new tag, so the agent's daily 304 was mostly a full download.
+      const etag = '"' + require('crypto').createHash('sha1').update(body.replace(/"fetched_at":"[^"]*",/, '')).digest('hex') + '"';
       _spellCatalogCache = { fetchedAt: Date.now(), body, etag };
     } catch (err) {
       console.error('[spell-catalog] fetch failed:', err && err.message);
@@ -11322,6 +11992,8 @@ async function _handleAgentItemClickies(req, res, isPublic) {
   if (!fresh) {
     const entries = [];
     let wornDs = [];
+    let wornHaste = null;   // null = unread (an older database): the agent then knows it has no gear haste
+    let durationFoci = null;   // null = unread (view not applied yet): the agent then knows its own foci are unknown
     let failed = false;
     try {
       const supabase = require('./utils/supabase');
@@ -11349,6 +12021,17 @@ async function _handleAgentItemClickies(req, res, isPublic) {
       const worn = await supabase.select('item_worn_damage_shield', 'select=item_id,item_name,ds&order=item_id&limit=500');
       if (Array.isArray(worn)) wornDs = worn.map(w => ({ id: w.item_id, name: w.item_name, ds: Number(w.ds) || 0 }));
       else console.warn('[item-clickies] worn damage-shield read failed — serving without it');
+      // Items whose WORN effect is an attack-speed spell (SE_AttackSpeed 11), with the haste they add (the value less 100):
+      // the server fills itembonuses.haste from the worn effect (EQMacEmu zone/bonuses.cpp:247, c2cd265) and Mob::GetHaste adds the
+      // best one. Same fail-soft as worn_ds: a failed read serves the catalog without them and the agent then reads no gear haste.
+      const wornH = await supabase.selectAllPaged('item_worn_haste', 'select=item_id,item_name,haste', 'item_id');
+      if (Array.isArray(wornH)) wornHaste = wornH.map(w => ({ id: w.item_id, name: w.item_name, haste: Number(w.haste) || 0 }));
+      else console.warn('[item-clickies] worn haste read failed — serving without it');
+      // Items whose FOCUS effect lengthens buffs (SPA 128; view item_duration_focus, 2026-11-15): the agent applies the best worn one
+      // to its own casts (Client::ApplyDurationFocus, zone/spell_effects.cpp:4630, EQMacEmu c2cd265). Same fail-soft as worn_haste.
+      const fociRows = await supabase.selectAllPaged('item_duration_focus', 'select=item_id,spell_id,pct,max_level,type_limit,min_ticks', 'item_id');
+      if (Array.isArray(fociRows)) durationFoci = fociRows.map(f => ({ id: f.item_id, spell: f.spell_id, pct: Number(f.pct) || 0, max_level: f.max_level == null ? null : Number(f.max_level), type_limit: f.type_limit == null ? null : Number(f.type_limit), min_ticks: f.min_ticks == null ? null : Number(f.min_ticks) }));
+      else console.warn('[item-clickies] duration focus read failed — serving without it');
     } catch (err) {
       // Column missing (migration not applied yet) or other transient failure.
       // Nothing from a failed read is cached: the last good catalog keeps serving
@@ -11359,14 +12042,16 @@ async function _handleAgentItemClickies(req, res, isPublic) {
     }
     if (!failed) {
       const body = JSON.stringify({
-        version: 2,                         // 2: + worn_ds (additive; older agents ignore it)
+        version: 4,                         // 4: + duration_foci · 3: + worn_haste · 2: + worn_ds (additive; older agents ignore them)
         fetched_at: new Date().toISOString(),
         count: entries.length,
         entries,
         worn_ds: wornDs,
+        worn_haste: wornHaste,
+        duration_foci: durationFoci,
       });
-      const etag = '"' + require('crypto').createHash('sha1').update(body).digest('hex') + '"';
-      _itemClickyCache = { fetchedAt: Date.now(), body, etag };
+      const etag = '"' + require('crypto').createHash('sha1').update(body.replace(/"fetched_at":"[^"]*",/, '')).digest('hex') + '"';   // fetched_at aside (§617)
+      _itemClickyCache ={ fetchedAt: Date.now(), body, etag };
     } else if (_itemClickyCache) {
       _itemClickyCache.fetchedAt = Date.now() - _ITEM_CLICKY_TTL_MS + 5 * 60 * 1000;
     } else {
@@ -11552,8 +12237,8 @@ async function _handleAgentItemCatalog(req, res, isPublic) {
         count: entries.length,
         entries,
       });
-      const etag = '"' + require('crypto').createHash('sha1').update(body).digest('hex') + '"';
-      _itemCatalogCache = { fetchedAt: Date.now(), body, etag };
+      const etag = '"' + require('crypto').createHash('sha1').update(body.replace(/"fetched_at":"[^"]*",/, '')).digest('hex') + '"';   // fetched_at aside (§617)
+      _itemCatalogCache ={ fetchedAt: Date.now(), body, etag };
     } else if (_itemCatalogCache) {
       _itemCatalogCache.fetchedAt = Date.now() - _ITEM_CATALOG_TTL_MS + 5 * 60 * 1000;
     } else {
@@ -11589,6 +12274,7 @@ async function _handleAgentItemCatalog(req, res, isPublic) {
 const mobSpecials = require('./utils/mobSpecials');const npcProcs = require('./utils/npcProcs');
 const factionAssist = require('./utils/factionAssist');
 const namedBosses = require('./utils/namedBosses');   // the PoP raid bosses the catalog's raid_target misses (data/named-bosses.json)
+const npcActorsLib = require('./utils/npcActors');    // which one-word names in a parse are mobs, from the catalog
 const _MOB_CLASS_NAMES = {
   1:'Warrior', 2:'Cleric', 3:'Paladin', 4:'Ranger', 5:'Shadow Knight', 6:'Druid',
   7:'Monk', 8:'Bard', 9:'Rogue', 10:'Shaman', 11:'Necromancer', 12:'Wizard',
@@ -12095,7 +12781,7 @@ async function _handleAgentTargetBuffs(req, res) {
     const rows = await supabase.select('buff_casts',
       `guild_id=eq.${encodeURIComponent(guildId)}&target=ilike.${encodeURIComponent(name)}` +
       `&cast_at=gte.${encodeURIComponent(since)}` +
-      `&select=spell_name,dur_ticks,cast_at,observer,is_charm_spell,target_id&order=cast_at.desc&limit=50`);
+      `&select=spell_name,dur_ticks,cast_at,observer,is_charm_spell,target_id,self_cast&order=cast_at.desc&limit=50`);
     const now = Date.now();
     // Dedup by spell_name — most recent cast wins (a recast overwrites the
     // previous landing's timer).
@@ -12118,7 +12804,14 @@ async function _handleAgentTargetBuffs(req, res) {
       if (durSecs > 0 && (now - castMs) > durSecs * 1000) continue;     // expired
       const k = String(r.spell_name).toLowerCase();
       const prev = bySpell.get(k);
-      if (!prev || castMs > prev.castMs) bySpell.set(k, { row: r, castMs, durSecs });
+      // The newest landing of a spell wins (a recast overwrites), EXCEPT that the CASTER's own report outranks a
+      // bystander's of the same cast: within 10 s of each other they are one landing, and the caster's is the
+      // one that names the spell's owner (the guild lead, 2026-11-01).
+      const sameCast = prev && Math.abs(castMs - prev.castMs) <= 10_000;
+      const better = !prev
+        || (sameCast ? (!!r.self_cast !== !!prev.row.self_cast ? !!r.self_cast : castMs > prev.castMs)
+                     : castMs > prev.castMs);
+      if (better) bySpell.set(k, { row: r, castMs, durSecs });
     }
     const buffs = [];
     for (const v of bySpell.values()) {
@@ -12132,6 +12825,11 @@ async function _handleAgentTargetBuffs(req, res) {
         // even when catalog good_effect says otherwise.
         good:           v.row.is_charm_spell ? 0 : null,
         owner:          v.row.observer || null,
+        // The landing came from its CASTER's own agent (its own cast line resolved to this landing), so
+        // `observer` is the caster. Agents let it outrank a bystander's landing of the same effect, and a
+        // caster row with no spawn id still counts for the mob on screen. null id = unproven, never spawn 0.
+        by_caster:      !!v.row.self_cast,
+        target_id:      Number(v.row.target_id) > 0 ? Number(v.row.target_id) : null,
       });
     }
     return JSON.stringify({ buffs });
@@ -12154,22 +12852,24 @@ async function _handleAgentTargetBuffs(req, res) {
 // 60s cache; fetch failure keeps the last good values (or {} — defaults).
 // The same row also carries `class_sets` (per-class default overlay sets —
 // which overlays a fresh Mimic install enables for each class; pretty-place
-// phase 2). Fetched together, served together on the same agent poll.
-let _overlayTuningCache = { at: 0, values: {}, classSets: {} };
+// phase 2). Fetched together, served together on the same agent poll. So is `zeal_builds` (the guild's own Zeal
+// builds that Mimic's Settings offers; the guild lead, 2026-12-02: "don't hardcode the davehess/zeal into this").
+let _overlayTuningCache = { at: 0, values: {}, classSets: {}, zealBuilds: [] };
 async function _refreshOverlayTuningCache() {
   if (Date.now() - _overlayTuningCache.at < 60_000) return;
   const supabase = require('./utils/supabase');
   try {
     const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
     const rows = await supabase.select('overlay_tuning',
-      `guild_id=eq.${encodeURIComponent(guildId)}&select=tuning,class_sets&limit=1`);
+      `guild_id=eq.${encodeURIComponent(guildId)}&select=tuning,class_sets,zeal_builds&limit=1`);
     const row = Array.isArray(rows) && rows[0];
     const asObj = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
-    _overlayTuningCache = { at: Date.now(), values: asObj(row && row.tuning), classSets: asObj(row && row.class_sets) };
+    _overlayTuningCache = { at: Date.now(), values: asObj(row && row.tuning), classSets: asObj(row && row.class_sets),
+      zealBuilds: Array.isArray(row && row.zeal_builds) ? row.zeal_builds.slice(0, 8) : [] };
     // No-deploy OpenDKP kill switch. `flag_opendkp_halt = 1` on /admin/overlays
     // stops every outbound OpenDKP call within one cache period (60s). The env
     // var OPENDKP_HALT still works and still needs a redeploy; this is the one
-    // we promised OpenDKP's owner we could hit "quickly" when he unblocks us,
+    // we promised the upstream maintainer we could hit "quickly" when they unblock us,
     // and a build is not quickly. Either halts; both must be clear to resume.
     try {
       require('./utils/opendkp').setRuntimeHalt(
@@ -12229,6 +12929,10 @@ async function _overlayClassSets() {
   await _refreshOverlayTuningCache();
   return _overlayTuningCache.classSets;
 }
+async function _overlayZealBuilds() {
+  await _refreshOverlayTuningCache();
+  return _overlayTuningCache.zealBuilds;
+}
 // ── Mid-raid load-shed kill switches (the guild lead, 2026-07-13; #74 full coverage 2026-07-18) ──
 // Officers can shed a misbehaving/flooding ingest stream DURING a raid with
 // no deploy and no agent update: set `flag_shed_<kind>` to 1 in the tuning
@@ -12262,8 +12966,23 @@ const _SHED_KINDS = new Set([
   'xp_events',                                                 // XP board telemetry (FB-37)
   'kite_loop',                                                 // the kite-loop library's uploads (a nicety, never the raid's record)
   'guild_chat',                                                // the GET feed for Mimic's out-of-game Chat overlay (a read of an in-memory ring)
+  'replay_window',                                             // the GET behind the agent's Rehearse tab (a read of past nights)
+  'local_sync',                                                // the GET that fills a player's local copy of the guild's parses (a re-readable catch-up)
+  'raid_route',                                                // the GET behind the Map's saved raid route line (a decoration, re-asked at the next zone-in)
+  // Raid history (utils/raidHistory.js): not ingest routes but the writer's six streams. `flag_shed_hist_<stream>` stops
+  // the SAVING (the live feature each rides on is untouched); the writer reads the flag from the same tuning map. They
+  // sit here so _FLAG_OVERRIDE_KEYS lists them for the Mimic Admin tab. Nothing calls _isShedded() with them.
+  'hist_mob_sightings', 'hist_mob_hp', 'hist_casts', 'hist_zone_changes', 'hist_pet_owners', 'hist_trigger_fires',
 ]);
 const _SHED_NEVER = new Set(['encounter', 'chat', 'bosskill', 'lockout', 'historical_chat']);
+// Where the per-second fight snapshots go (the guild lead, 2026-11-05; utils/fightFiles.js): the tuning number
+// `snapshot_store` — 0 rows only (default), 1 rows + memory/files, 2 memory/files only. Fail-open to 0.
+async function _snapshotStoreMode() {
+  try {
+    const n = Number((await _overlayTuningMap()).snapshot_store);
+    return n >= 2 ? 2 : n >= 1 ? 1 : 0;
+  } catch { return 0; }
+}
 async function _isShedded(kind, res, ackBody) {
   // Durable exception OR an unrecognized kind → never sheddable (defense in depth:
   // a typo'd flag_shed_encounter can't take the parse pipe down).
@@ -12295,6 +13014,16 @@ async function _isShedded(kind, res, ackBody) {
 // a row the server hands a loot lockout for, which then persists as normal.
 const TRACK_UNCURATED_MOBS_ENV = String(process.env.TRACK_UNCURATED_MOBS ?? '1').trim() !== '0';
 const _uncuratedGateLogged = new Set();
+// An upload for a mob with no bosses_local row and no exact eqemu match is an expected drop (agents
+// upload trash fights), ~420 a night. Say so at most once an hour per name, on stdout, not stderr.
+const _unmatchedMobLogged = new Map();
+function _logUnmatchedMob(name, now = Date.now()) {
+  const last = _unmatchedMobLogged.get(name);
+  if (last !== undefined && now - last < 3600000) return false;
+  _unmatchedMobLogged.set(name, now);
+  console.log(`[agent] no bosses_local match for "${name}" and no exact eqemu resolution — encounter not persisted to Supabase`);
+  return true;
+}
 async function _trackUncuratedMobs() {
   let tune = {};
   try { tune = await _overlayTuningMap(); } catch { /* fall through to the env default */ }
@@ -12362,14 +13091,26 @@ const _BUDGET_DEFAULTS = {
   kite_loops:      { perMin: 30,  durable: false, get: true },
   // Mimic's out-of-game Chat overlay polls the guild-chat ring every few seconds (~12-20/min); 120 only trips a runaway client.
   guild_chat:      { perMin: 120, durable: false, get: true },
+  // Rehearse tab: one 15-minute slice (~450 KB raw) per page of the scrubber, cached at the bot; over budget is a 429 the agent backs off.
+  replay_window:   { perMin: 30,  durable: false, get: true },
+  // Local copy of the guild's parses: pages of up to 200 whole encounters (~250 KB raw, ~40 KB gzipped). The first fill is
+  // ~185 pages for a full history, so 30/min is a fill in about six minutes; over budget is a 429 the agent backs off on.
+  local_sync:      { perMin: 30,  durable: false, get: true },
   // Mimic Spawn map sync (GET poll + POST push share it). A poll every few seconds per open map is ~20/min;
   // over budget is a 429 the agent backs off on (get:true applies to both verbs).
   map_sync:        { perMin: 60,  durable: false, get: true },
+  // The Map's saved raid route (2026-10-21): one GET per zone-in, then at most every few minutes, 5 min cached at the bot.
+  raid_route:      { perMin: 30,  durable: false, get: true },
   // #106 multiplexed GET poll — one request carries recent_fires + tuning +
   // (at their own cadence) triggers/prefs/backfill/ui_edits. A healthy agent
   // polls ~40/min active, far slower idle/dormant; the generous cap only trips a
   // runaway client, which backs off harmlessly on the 429 (redundant re-poll).
   poll:            { perMin: 240, durable: false, get: true },
+  // raid-pipe/1 (docs/DESIGN-raid-pipe-v1.md): a third-party client's fights. `enforce` = a real 429 + Retry-After from the
+  // first request, with no budget_enforce_<kind> flag to flip (the client is new, so there is no fielded fleet to protect),
+  // and the over-budget line goes to stdout: an expected refusal is not an error line.
+  pipe_fights_post: { perMin: 30, durable: true, enforce: true },
+  pipe_fights_get:  { perMin: 60, durable: false, get: true, enforce: true },
 };
 // kind → Map(uploaderKey → { windowStart, count, logged })
 const _budgetBuckets = new Map();
@@ -12421,7 +13162,7 @@ async function _overBudget(kind, req, res) {
   // Over budget. Log ONCE per uploader per window (not per request).
   if (!b.logged) {
     b.logged = true;
-    console.warn(`[budget] ${kind}: uploader ${key} over budget (${b.count}>${perMin}/min) — ${cfg.durable ? (Number(tune[`budget_enforce_${kind}`]) >= 1 ? '429' : 'log-only, allowing') : (cfg.get ? '429' : '200-ack-drop')}`);
+    (cfg.enforce ? console.log : console.warn)(`[budget] ${kind}: uploader ${key} over budget (${b.count}>${perMin}/min) — ${cfg.durable ? ((cfg.enforce || Number(tune[`budget_enforce_${kind}`]) >= 1) ? '429' : 'log-only, allowing') : (cfg.get ? '429' : '200-ack-drop')}`);
   }
 
   const retryAfterSec = Math.max(1, Math.ceil((b.windowStart + _BUDGET_WINDOW_MS - now) / 1000));
@@ -12429,7 +13170,7 @@ async function _overBudget(kind, req, res) {
   if (cfg.durable) {
     // Durable data: only 429 when explicitly enabled per-kind; otherwise the
     // upload proceeds (log-only) so no fielded agent ever loses/parks data.
-    if (Number(tune[`budget_enforce_${kind}`]) >= 1) {
+    if (cfg.enforce || Number(tune[`budget_enforce_${kind}`]) >= 1) {
       res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(retryAfterSec) });
       res.end(JSON.stringify({ error: 'rate_limited', kind, retry_after: retryAfterSec }));
       return true;
@@ -12547,13 +13288,13 @@ async function _announceMimicReleases() {
   // Newest stable AND newest beta from one listing.
   const rels = await new Promise((resolve) => {
     const https = require('https');
-    https.get({ hostname: 'api.github.com', path: '/repos/davehess/QuarmBossTracker/releases?per_page=20',
+    https.get({ hostname: 'api.github.com', path: '/repos/davehess/raidmimic/releases?per_page=20',
       headers: { 'User-Agent': 'wolfpack-bot', 'Accept': 'application/vnd.github+json' }, timeout: 10000 },
       (res) => { let b = ''; res.on('data', c => b += c); res.on('end', () => { try { const arr = JSON.parse(b); resolve(Array.isArray(arr) ? arr : []); } catch { resolve([]); } }); }
     ).on('error', () => resolve([])).on('timeout', function () { this.destroy(); resolve([]); });
   });
   const { EmbedBuilder } = require('discord.js');
-  const REL = 'https://github.com/davehess/QuarmBossTracker/releases';
+  const REL = 'https://github.com/davehess/raidmimic/releases';
   // The release body leads with the actual changelog (from the release commit
   // message) with install boilerplate below a `---` rule — show the changelog
   // part only (the guild lead, 2026-07-14). Falls back to the whole body for older
@@ -12608,7 +13349,9 @@ async function _announceMimicReleases() {
   // "✅ Mimic v1.9.0 — the healing release"), so the notice reads like a
   // release, not a tag (the guild lead, 2026-07-15). Falls back to the tag-only
   // title for bodies without one.
-  const rel = rels.find(r => r && !r.prerelease && !r.draft) || null;
+  // A stable Mimic tag is v<number>…; the rolling game-data release (`data-latest`) and the alpha are not,
+  // and would otherwise be announced as a Mimic stable the day one of them is not marked a prerelease.
+  const rel = rels.find(r => r && !r.prerelease && !r.draft && /^v\d/.test(r.tag_name || '')) || null;
   if (rel && rel.tag_name && rel.tag_name !== st.lastTag) {
     let stableTitle = '✅ Release — Mimic ' + rel.tag_name;
     const mTitle = String(rel.body || '').match(/^\*\*(.+?)\*\*/);
@@ -12797,7 +13540,7 @@ async function _announceMimic271Once() {
   }
   const rel = await new Promise((resolve) => {
     const https = require('https');
-    https.get({ hostname: 'api.github.com', path: '/repos/davehess/QuarmBossTracker/releases/tags/' + _MIMIC271_TAG,
+    https.get({ hostname: 'api.github.com', path: '/repos/davehess/raidmimic/releases/tags/' + _MIMIC271_TAG,
       headers: { 'User-Agent': 'wolfpack-bot', 'Accept': 'application/vnd.github+json' }, timeout: 10000 },
       (res) => { let b = ''; res.on('data', c => b += c); res.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } }); }
     ).on('error', () => resolve(null)).on('timeout', function () { this.destroy(); resolve(null); });
@@ -12871,7 +13614,7 @@ async function _announceMimic278Once() {
   }
   const rel = await new Promise((resolve) => {
     const https = require('https');
-    https.get({ hostname: 'api.github.com', path: '/repos/davehess/QuarmBossTracker/releases/tags/' + _MIMIC278_TAG,
+    https.get({ hostname: 'api.github.com', path: '/repos/davehess/raidmimic/releases/tags/' + _MIMIC278_TAG,
       headers: { 'User-Agent': 'wolfpack-bot', 'Accept': 'application/vnd.github+json' }, timeout: 10000 },
       (res) => { let b = ''; res.on('data', c => b += c); res.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } }); }
     ).on('error', () => resolve(null)).on('timeout', function () { this.destroy(); resolve(null); });
@@ -12952,7 +13695,7 @@ async function _announceMimic291Once() {
   }
   const rel = await new Promise((resolve) => {
     const https = require('https');
-    https.get({ hostname: 'api.github.com', path: '/repos/davehess/QuarmBossTracker/releases/tags/' + _MIMIC291_TAG,
+    https.get({ hostname: 'api.github.com', path: '/repos/davehess/raidmimic/releases/tags/' + _MIMIC291_TAG,
       headers: { 'User-Agent': 'wolfpack-bot', 'Accept': 'application/vnd.github+json' }, timeout: 10000 },
       (res) => { let b = ''; res.on('data', c => b += c); res.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } }); }
     ).on('error', () => resolve(null)).on('timeout', function () { this.destroy(); resolve(null); });
@@ -13030,7 +13773,7 @@ async function _announceOptinPvpOnce() {
   }
   const rel = await new Promise((resolve) => {
     const https = require('https');
-    https.get({ hostname: 'api.github.com', path: '/repos/davehess/QuarmBossTracker/releases/tags/' + _OPTINPVP_TAG,
+    https.get({ hostname: 'api.github.com', path: '/repos/davehess/raidmimic/releases/tags/' + _OPTINPVP_TAG,
       headers: { 'User-Agent': 'wolfpack-bot', 'Accept': 'application/vnd.github+json' }, timeout: 10000 },
       (res) => { let b = ''; res.on('data', c => b += c); res.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } }); }
     ).on('error', () => resolve(null)).on('timeout', function () { this.destroy(); resolve(null); });
@@ -13454,7 +14197,7 @@ async function _preRaidHealthCheck() {
 
   // Postgres/PostgREST via the service-role client the bot actually uses.
   const dbStart = Date.now();
-  const dbRows = await supabase.select('eqemu_zone', 'select=id&limit=1').catch(() => null);
+  const dbRows = await supabase.select('eqemu_zone', 'select=short_name&limit=1').catch(() => null);   // the table has no id column
   const dbMs = Date.now() - dbStart;
   const dbOk = Array.isArray(dbRows);
   const dbLine = `${mark(dbOk, dbMs)} DB ${dbMs}ms`;
@@ -13566,7 +14309,7 @@ async function _fetchFreshRosterRows(guildId, sinceIso) {
 async function _captureRaidTickIfDue() {
   const { nowPartsInTz } = require('./utils/timezone');
   const raidTick = require('./utils/raidTick');
-  const slot = raidTick.dueSlotAt(nowPartsInTz('America/New_York'));
+  const slot = raidTick.dueSlotAt(nowPartsInTz(require('./utils/guildSchedule').getSchedule().tz));
   if (!slot) return;
 
   const supabase = require('./utils/supabase');
@@ -13841,9 +14584,9 @@ function _raidHoldNow(tuning) {
 async function _handleAgentOverlayTuning(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
-  const [tuning, notices, classSets] = await Promise.all([_overlayTuningMap(), _activeNotices(), _overlayClassSets()]);
+  const [tuning, notices, classSets, zealBuilds] = await Promise.all([_overlayTuningMap(), _activeNotices(), _overlayClassSets(), _overlayZealBuilds()]);
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  return res.end(JSON.stringify({ tuning: _tuningForAgent(tuning, identity), notices, class_sets: classSets, raid_hold: _raidHoldNow(tuning) }));
+  return res.end(JSON.stringify({ tuning: _tuningForAgent(tuning, identity), notices, class_sets: classSets, zeal_builds: zealBuilds, raid_hold: _raidHoldNow(tuning) }));
 }
 
 // POST /api/agent/crash_report — opt-in EQ client crash telemetry (agent
@@ -14335,6 +15078,23 @@ function _extBindInstances(hpClusters, posInstances) {
   return out;
 }
 
+// A pos-split row gets the health of ITS OWN raiders, and nothing when none of them reported one: the siblings of a
+// split share the merged cluster's median, so leaving it on a row with no report of its own copied one mob's health
+// onto all of them (the guild lead, 2026-10-21, a boss's split: four rows of one name, every row at 85% while the
+// game's own window said 78%). Mutates the rows, like the loop it replaced.
+function _extPosSplitOwnHp(rows, hpOfRaider) {
+  // Same median as the handler's (round-half-up on an even count), duplicated so this stays a pure function.
+  const median = (arr) => {
+    const a = [...arr].sort((x, y) => x - y); const m = Math.floor(a.length / 2);
+    return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2);
+  };
+  for (const c of rows) {
+    if (!c.pos_split) continue;
+    const hps = c.raiders.map(r2 => hpOfRaider.get(String(r2).toLowerCase())).filter(h => h != null);
+    c.hp = hps.length ? median(hps) : null;
+  }
+}
+
 // Spawn ids overrule the position and HP guesses in BOTH directions.
 // _extIdInstances only ever used them to SPLIT (≥2 distinct ids). When the
 // targeters of a name all report ONE id, that is proof of one mob — and the
@@ -14707,7 +15467,21 @@ async function _handleAgentLiveDamage(req, res) {
       + `&started_at=lte.${encodeURIComponent(new Date(fightStartMs + 20_000).toISOString())}`
     : '';
   let rows = [];
+  // Fight files (`snapshot_store` >= 1): the fight being played is in the bot's memory, and the same rows feed the
+  // code below. Mode 1 falls back to the database when memory has nothing (a restart); mode 2 has no rows to fall
+  // back on, so a fight older than the memory window is read from its file.
+  const snapMode = await _snapshotStoreMode();
+  let fromFiles = false;
+  if (snapMode >= 1) {
+    const ff = require('./utils/fightFiles').getStore();
+    const sinceMs = Date.parse(since);
+    const loMs = oneFight ? fightStartMs - 20_000 : null, hiMs = oneFight ? fightStartMs + 20_000 : null;
+    rows = ff.liveRows({ guild: guildId, boss, sinceMs, loMs, hiMs });
+    if (!rows.length && snapMode === 2 && oneFight) rows = await ff.readStoredFight({ guild: guildId, boss, loMs, hiMs });
+    fromFiles = rows.length > 0 || snapMode === 2;
+  }
   try {
+    if (fromFiles) { /* answered from memory or the fight's file */ } else {
     // live_damage_snapshots (migration 20261015060000) is the same read phrased on lower(boss_name), which the
     // existing boss index serves: 153 ms → ~1–3 ms. As a plain `boss_name=eq.` select this was ~70% of all
     // database time and part of the 2026-10-14 mid-raid overload. A failed call (null) falls back to the old read.
@@ -14723,6 +15497,7 @@ async function _handleAgentLiveDamage(req, res) {
         + `&snapshot_at=gte.${encodeURIComponent(since)}`
         + fightClause
         + `&select=uploader,snapshot_at,per_player&order=snapshot_at.desc&limit=400`) || [];
+    }
     }
   } catch (err) {
     console.warn('[live-damage] select failed:', err?.message);
@@ -14814,8 +15589,7 @@ async function _handleAgentLiveDamage(req, res) {
   return { body, keep: true };
   // Bounded at 50 keys — boss names are unbounded over a long uptime.
   }, { shouldCache: (r) => r.keep, max: 50 });
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  return res.end(out.body);
+  return require('./utils/gzipReply').sendJson(req, res, 200, out.body);
 }
 
 // GET /api/agent/my-parses?w=<1d|7d|30d|90d|exp|life>&scope=<bosses|all>&char=<name>&zone=<id>&q=<mob text>
@@ -14859,6 +15633,65 @@ async function _handleAgentMyParses(req, res) {
   res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Vary': 'Accept-Encoding' },
     gzip ? { 'Content-Encoding': 'gzip' } : {}));
   return res.end(gzip ? require('zlib').gzipSync(body) : body);
+}
+
+// GET /api/agent/raid-fights?since=<ISO>
+// Every fight the guild uploaded since `since` (default 8 h, at most 12 h back), each once, ended only, newest
+// first, at most 60: the "Raid" list beside "Mine" in Mimic's DPS History (the guild lead, 2026-11-01).
+// One row per ENCOUNTER, which find_or_create_encounter already merged across clients. A fight's board is the
+// existing /api/agent/live-damage?boss=<name>&fight_start=<started_at>. Guild kills and guild wipes only
+// (classification null or 'wipe'). A hub or guest session never gets here (requireAgentAuth's allowlists).
+// 50 Mimics polling cost one set of three reads per 20 s: the cache key is the guild + the since minute.
+const _raidFightsCache = new Map();
+const _RAID_FIGHTS_TTL_MS = 20_000;
+async function _handleAgentRaidFights(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
+  const now = Date.now();
+  let sinceMs = NaN;
+  try { sinceMs = Date.parse(new URL(req.url, 'http://x').searchParams.get('since') || ''); } catch { /* */ }
+  if (!Number.isFinite(sinceMs)) sinceMs = now - 8 * 3600_000;
+  sinceMs = Math.min(now, Math.max(sinceMs, now - 12 * 3600_000));
+  const sinceBucket = Math.floor(sinceMs / 60_000) * 60_000;   // down: a minute more, never a minute less
+
+  const out = await require('./utils/ttlCache').cached(_raidFightsCache, guildId + '|' + sinceBucket, _RAID_FIGHTS_TTL_MS, async () => {
+    const encs = await supabase.select('encounters',
+      `guild_id=eq.${encodeURIComponent(guildId)}`
+      + `&ended_at=not.is.null&started_at=gte.${encodeURIComponent(new Date(sinceBucket).toISOString())}`
+      + '&or=(classification.is.null,classification.eq.wipe)'
+      + '&select=id,npc_id,started_at,ended_at,duration_sec,is_wipe,eqemu_npc_types(name)'
+      + '&order=started_at.desc&limit=60').catch(() => null);
+    if (!Array.isArray(encs)) return { status: 502, body: JSON.stringify({ error: 'unavailable' }), keep: false };
+    if (!encs.length) return { status: 200, body: JSON.stringify({ fights: [] }), keep: true };
+
+    // Paged (60 fights × dozens of uploaders runs past PostgREST's 1,000-row page). Players are not read: the Raid row
+    // shows only how many clients sent the fight, and its board comes from /live-damage.
+    const contribs = await supabase.selectAllPaged('contributions',
+      `encounter_id=in.(${encs.map(e => e.id).join(',')})&select=encounter_id,uploaded_by_discord_id,contributor_character`, 'id').catch(() => null);
+    const clients = new Map();
+    for (const c of Array.isArray(contribs) ? contribs : []) {
+      const who = c.uploaded_by_discord_id || ('c:' + String(c.contributor_character || '').toLowerCase());
+      if (!clients.has(c.encounter_id)) clients.set(c.encounter_id, new Set());
+      clients.get(c.encounter_id).add(who);
+    }
+    const qd = require('./utils/questDialog');
+    const fights = encs.map(e => ({
+      id: e.id,
+      name: qd.displayName(e.eqemu_npc_types?.name),
+      npc_id: e.npc_id,
+      started_at: e.started_at,
+      ended_at: e.ended_at,
+      duration_s: e.duration_sec ?? Math.max(0, Math.round((Date.parse(e.ended_at) - Date.parse(e.started_at)) / 1000)),
+      wipe: !!e.is_wipe,
+      clients: Array.isArray(contribs) ? (clients.get(e.id)?.size || 0) : null,
+    }));
+    // A failed side read leaves `clients` null: answer now, but ask again next time.
+    return { status: 200, body: JSON.stringify({ fights }), keep: Array.isArray(contribs) };
+  }, { shouldCache: (r) => r.keep, max: 20 });
+  res.writeHead(out.status, { 'Content-Type': 'application/json' });
+  return res.end(out.body);
 }
 
 // The live raid split (§124, utils/raidGroups.js): which raid each uploader and raider is in when
@@ -15287,6 +16120,9 @@ async function _handleAgentExtendedTarget(req, res) {
     }
 
     const targets = [];
+    // Raid history (utils/raidHistory.js) saves a mob's HP when it steps; a mob's zone is where its observers stand.
+    const _histZoneOf = new Map(inScope.map(r => [String(r.character).toLowerCase(), r.zone_name]));
+    const _histZone = (names) => { for (const n of names || []) { const z = _histZoneOf.get(String(n).toLowerCase()); if (z) return z; } return scopeZone || ''; };
     for (const g of byName.values()) {
       const cls = classify(g.name, g.key);
       // Only MOBS earn a target row. Allies (players/pets) are surfaced solely
@@ -15300,7 +16136,14 @@ async function _handleAgentExtendedTarget(req, res) {
       // no business on the tracker (Shei's corpse lingering was the report).
       if (/\bcorpse\b/i.test(g.name)) continue;
       const mobHp = median(g.obs.filter(o => o.hp != null).map(o => o.hp));
-      if (mobHp != null && mobHp <= 0) continue;
+      if (mobHp != null && mobHp <= 0) {
+        // A death is saved once, and only when the observers agree on WHICH mob (one spawn id, or a unique name).
+        const ids = [...new Set(g.obs.map(o => o.spawn_id).filter(v => v != null))];
+        if (ids.length === 1 || (ids.length === 0 && !cls.ambiguous)) {
+          _raidHistory().noteMobHp({ zone: _histZone(g.obs.map(o => o.raider)), spawn_id: ids[0], name: g.name, hp: 0 });
+        }
+        continue;
+      }
       // HP-clustering only makes sense for ambiguous generic mob names
       // ("a wolf" etc.) where the same name really can be ≥2 distinct
       // spawns. Players, pets, and uniquely-named NPCs are one entity —
@@ -15356,11 +16199,7 @@ async function _handleAgentExtendedTarget(req, res) {
       // A pos-split row inherits the merged cluster's median — recompute from
       // the raiders that actually landed on it so the two rows don't show one HP.
       const hpOfRaider = new Map(g.obs.filter(o => o.hp != null).map(o => [String(o.raider).toLowerCase(), o.hp]));
-      for (const c of rows) {
-        if (!c.pos_split) continue;
-        const hps = c.raiders.map(r2 => hpOfRaider.get(String(r2).toLowerCase())).filter(h => h != null);
-        if (hps.length) c.hp = median(hps);
-      }
+      _extPosSplitOwnHp(rows, hpOfRaider);
       // Ids overrule the position/HP guesses in the MERGE direction too.
       const idOfRaider = new Map(g.obs.filter(o => o.id != null).map(o => [String(o.raider).toLowerCase(), o.id]));
       rows = _extMergeByAgreedId(rows, idOfRaider, hpOfRaider);
@@ -15428,6 +16267,12 @@ async function _handleAgentExtendedTarget(req, res) {
       });
     }
 
+    // Raid history: every fresh mob row with an identity (a spawn id, or a name no other mob shares). Many Mimics
+    // poll the same mob; the saver keys by the MOB and keeps a row only when its HP stepped.
+    for (const t of targets) {
+      if (t.hp_pct == null || (t.ambiguous && t.spawn_id == null)) continue;
+      _raidHistory().noteMobHp({ zone: _histZone(t.raiders), spawn_id: t.spawn_id, name: t.name, hp: t.hp_pct });
+    }
     // Persist unique (non-ambiguous, non-duplicate) NPC rows this poll so a
     // brief targeting gap doesn't drop them off the board, then restore any
     // cached mob NOT seen this poll that's still within its grace window and
@@ -15612,6 +16457,58 @@ async function _mgbTrainedSet(supabase, guildId) {
   return _mgbCache.names;
 }
 
+// The MGB board (utils/mgbBoard.js): who pressed Mass Group Buff and when each holder is ready again.
+// POST /api/agent/mgb is the presser's own activation line; GET /api/agent/mgb-board is what the Command Center draws.
+let _mgbInst = null;
+function _mgbService() {
+  if (!_mgbInst) {
+    const supabase = require('./utils/supabase');
+    const guildId = supabase.guildId();
+    _mgbInst = _mgbBoardMod.create(_mgbBoardMod.supabaseDeps({
+      supabase, guildId,
+      trainedSet: () => _mgbTrainedSet(supabase, guildId),
+      rosterRows: () => require('./utils/readSnapshots').raidRoster(supabase, guildId),
+    }));
+  }
+  return _mgbInst;
+}
+async function _handleAgentMgbPost(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const chunks = []; let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > 4096) { res.writeHead(413); return res.end(); }
+    chunks.push(chunk);
+  }
+  let payload;
+  try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid JSON' })); }
+  const out = _mgbService().noteActivation(payload || {});
+  res.writeHead(out.status, { 'Content-Type': 'application/json' });
+  return res.end(JSON.stringify(out.body));
+}
+async function _handleAgentMgbBoard(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ now: new Date().toISOString(), mgbs: [], holders: [] }));
+  }
+  let character = '';
+  try { character = (new URL(req.url, 'http://x').searchParams.get('character') || '').trim(); } catch { /* */ }
+  const guildId = supabase.guildId();
+  // The caller's raid, the way the buff queue scopes it: with two raids up, only the one the caller's upload names.
+  const split = await _liveRaidSplit(supabase, guildId);
+  const myRaid = split.multi ? split.raidFor({ discordId: identity.discord_id, character }) : null;
+  const body = await require('./utils/ttlCache').cached(
+    (globalThis._mgbBoardCache = globalThis._mgbBoardCache || new Map()), myRaid ? myRaid.key : '*', 5000,
+    () => _mgbService().board({ members: myRaid ? myRaid.members : null }));
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  return res.end(JSON.stringify(body));
+}
+
 // ── Spell-effects catalog cache (SPA decode) ────────────────────────────────
 // nameLower → { res:{MR,FR,CR,PR,DR: n}, ds, haste, atk, hp, mana, regen,
 // cha } decoded from eqemu_spells.raw.eff/base. Authoritative per-school
@@ -15777,6 +16674,20 @@ function _buffDetailFor(rb, buffs, fx) {
 //                  that raider (from the cross-client casting relay), so a
 //                  second cleric doesn't double-up Cure Disease etc.
 // Same auth + small payload as /api/agent/target-casts.
+//
+// The raid-buff-queue's ETag (§617): a hash of the answer with what moves on its own left out. Countdowns (`t`, `s`,
+// `remaining_secs`) and tonight's damage are dropped; a cast in flight counts only as who is casting what; HP counts in
+// 10% steps, so a raider whose health swings still changes the tag. The minute is part of the tag, so a client that
+// keeps getting 304s still gets fresh countdowns once a minute.
+function _rbqEtag(out, now = Date.now()) {
+  const stable = JSON.stringify(out, (k, v) => {
+    if (k === 't' || k === 's' || k === 'remaining_secs' || k === 'damage') return undefined;
+    if (k === 'casting') return Array.isArray(v) ? v.map(c => c && `${c.caster}|${c.spell}`) : v;
+    if (k === 'hp_pct') return (typeof v === 'number') ? Math.round(v / 10) : v;
+    return v;
+  });
+  return '"' + require('crypto').createHash('sha1').update(stable + '|' + Math.floor(now / 60000)).digest('hex') + '"';
+}
 async function _handleAgentRaidBuffQueue(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
@@ -16251,6 +17162,8 @@ async function _handleAgentRaidBuffQueue(req, res) {
         // Tank HP gap = priority cue for the buff queue's sort. A naked
         // warrior needs Symbol before a naked wizard does.
         needs_tank_hp:         (role === 'tank' && missingHp.length > 0),
+        // Died recently and still nearly bare: sorts right after same-zone (§617). Additive; older overlays ignore it.
+        rebuff_after_death:    _rebuffAfterDeath(name, totalBuffs) || undefined,
         same_zone:             sameZone,
         out_of_range:          outOfRange || undefined,
         inferred: isInferred,
@@ -16260,12 +17173,14 @@ async function _handleAgentRaidBuffQueue(req, res) {
 
     // Buff queue sort:
     //   1. same zone as the buffer first (closer = actionable now)
-    //   2. tank HP gaps next (tanks need HP before DPS does)
-    //   3. severity tier (red → orange → yellow)
-    //   4. group → name as final tie-breakers
+    //   2. died recently and still bare (rebuff after death is the priority, §617)
+    //   3. tank HP gaps next (tanks need HP before DPS does)
+    //   4. severity tier (red → orange → yellow)
+    //   5. group → name as final tie-breakers
     const sev = { red: 0, orange: 1, yellow: 2 };
     buffQueue.sort((a, b) =>
       (Number(!!b.same_zone) - Number(!!a.same_zone))
+      || (Number(!!b.rebuff_after_death) - Number(!!a.rebuff_after_death))
       || (Number(!!b.needs_tank_hp) - Number(!!a.needs_tank_hp))
       || (sev[a.tier] - sev[b.tier])
       || ((a.group || 99) - (b.group || 99))
@@ -16480,8 +17395,16 @@ async function _handleAgentRaidBuffQueue(req, res) {
     }
     if (burstSpec) { out[burstSpec.key] = burstQueue; out.burst_label = burstSpec.label; }
     if (raidSplit.multi) out.raids = raidSplit.raids.map(r => _raidGroups.raidSummary(r, r === myRaid));
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(out));
+    // Send it only when it changed (the guild lead, 2026-11-17: "We're more concerned with when things change"; §617).
+    // The tag ignores countdowns and casts in flight, and HP moves in 10% steps, so an unchanged raid answers 304.
+    // It also turns over each minute, so a client's countdowns are never more than a minute old. Only an agent that
+    // sends If-None-Match gets a 304; older agents get the full body as before.
+    const etag = _rbqEtag(out);
+    if ((req.headers || {})['if-none-match'] === etag) {
+      res.writeHead(304, { 'ETag': etag, 'Vary': 'Accept-Encoding' });
+      return res.end();
+    }
+    return require('./utils/gzipReply').sendJson(req, res, 200, JSON.stringify(out), { 'ETag': etag });
   } catch (err) {
     console.warn('[raid-buff-queue] failed:', err && err.message);
     res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -16528,11 +17451,14 @@ function _castingOnTarget(name) {
 }
 
 // ── Focus spell-haste from Quarmy gear ──────────────────────────────────────
-// characterLower → [{ pct, minCastMs, minDurTicks, beneficialOnly }] decoded
-// from equipped items' worn effects (SPA 127 + limit slots 138/140/143; the
+// characterLower → [{ pct, minCastMs, minDurTicks, beneficialOnly, detrimentalOnly }]
+// decoded from equipped items' FOCUS effects (SPA 127 + limit slots 138/140/143; the
 // max-spell-level limit 134 is skipped — we don't track per-class spell
 // levels, and in-era casts are below the cap anyway). Source: character_gear
-// (the member's own Quarmy export) ⨯ eqemu_items.worneffect ⨯ eqemu_spells.
+// (the member's own Quarmy export) ⨯ eqemu_items.focus_effect ⨯ eqemu_spells.
+// ⚠ focus_effect, NOT worneffect (the guild lead, 2026-10-19, DECISIONS §383 / §155): a spell-haste
+// focus is stored in the item's focus slot. This used to read worneffect and found none, though
+// ~180 haste foci are held by ~100 characters, so every one of their cast bars ran long.
 // Only known for raiders whose owners run the gear sync — absence = no
 // adjustment, which just leaves the old (catalog-speed) behavior.
 let _focusHasteByChar = null;
@@ -16551,6 +17477,7 @@ function _focusHastePctFor(caster, spell, baseCastSecs) {
   let best = 0;
   for (const f of foci) {
     if (f.beneficialOnly && !(fx && fx.good === 1)) continue;
+    if (f.detrimentalOnly && !(fx && fx.good === 0)) continue;
     if (f.minCastMs && baseCastMs < f.minCastMs) continue;
     if (f.minDurTicks && !(fx && (fx.dur || 0) >= f.minDurTicks)) continue;
     if (f.pct > best) best = f.pct;
@@ -16583,16 +17510,16 @@ function _refreshFocusHaste() {
     if (!Array.isArray(gear)) { backoff(); return; }
     if (gear.length === 0) { _focusHasteByChar = new Map(); _focusHasteAt = Date.now(); return; }
     const itemIds = [...new Set(gear.map(g => g && g.item_id).filter(Boolean))];
-    // item → worn-effect spell id (chunked in() lists keep the URLs sane)
+    // item → focus-effect spell id (chunked in() lists keep the URLs sane)
     const wornByItem = new Map();
     for (let i = 0; i < itemIds.length; i += 150) {
       const chunk = itemIds.slice(i, i + 150);
       const rows = await supabase.select('eqemu_items',
-        `id=in.(${chunk.join(',')})&select=id,worneffect`);
+        `id=in.(${chunk.join(',')})&select=id,focus_effect`);
       // A failed chunk throws to the catch below: a map built without it would
       // be cached as the whole truth.
       if (!Array.isArray(rows)) throw new Error('eqemu_items chunk read failed');
-      for (const r of rows) if (r && r.worneffect > 0) wornByItem.set(r.id, r.worneffect);
+      for (const r of rows) if (r && r.focus_effect > 0) wornByItem.set(r.id, r.focus_effect);
     }
     const spellIds = [...new Set(wornByItem.values())];
     const fociBySpell = new Map();   // spell id → focus decode (or null)
@@ -16603,7 +17530,7 @@ function _refreshFocusHaste() {
       if (!Array.isArray(rows)) throw new Error('eqemu_spells chunk read failed');
       for (const sp of rows) {
         if (!sp || !sp.raw || !Array.isArray(sp.raw.eff)) continue;
-        let pct = 0, minCastMs = 0, minDurTicks = 0, beneficialOnly = false;
+        let pct = 0, minCastMs = 0, minDurTicks = 0, beneficialOnly = false, detrimentalOnly = false;
         for (let j = 0; j < sp.raw.eff.length; j++) {
           const eff = sp.raw.eff[j];
           const base = (sp.raw.base && sp.raw.base[j]) || 0;
@@ -16611,8 +17538,9 @@ function _refreshFocusHaste() {
           if (eff === 143 && base > 0) minCastMs = base;      // Limit: Min Cast Time (ms)
           if (eff === 140 && base > 0) minDurTicks = base;    // Limit: Min Duration (ticks)
           if (eff === 138 && base === 1) beneficialOnly = true;
+          if (eff === 138 && base === 0) detrimentalOnly = true;   // Affliction Haste: detrimental spells only
         }
-        if (pct > 0) fociBySpell.set(sp.id, { pct, minCastMs, minDurTicks, beneficialOnly });
+        if (pct > 0) fociBySpell.set(sp.id, { pct, minCastMs, minDurTicks, beneficialOnly, detrimentalOnly });
       }
     }
     const m = new Map();
@@ -16626,7 +17554,7 @@ function _refreshFocusHaste() {
     }
     _focusHasteByChar = m;
     _focusHasteAt = Date.now();
-    console.log(`[focus-haste] refreshed: ${m.size} characters with worn spell-haste foci`);
+    console.log(`[focus-haste] refreshed: ${m.size} characters with equipped spell-haste foci`);
   })().catch(e => { console.warn('[focus-haste] refresh failed:', e && e.message); backoff(); })
     .finally(() => { _focusHasteInflight = false; });
 }
@@ -16973,11 +17901,14 @@ async function _handleAgentMobInfo(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
 
-  let name = '', selfChar = '';
+  let name = '', selfChar = '', reqNpcId = null;
   try {
     const sp = new URL(req.url, 'http://x').searchParams;
     name = sp.get('name') || '';
     selfChar = (sp.get('character') || '').trim();   // #141 requester → zone scope
+    // FB-80: the agent names the exact body once it has told two same-name bodies apart.
+    const n = parseInt(sp.get('npc_id'), 10);
+    if (n > 0) reqNpcId = n;
   } catch { /* */ }
   const norm = _normMobName(name);
   if (!norm) { res.writeHead(400); return res.end(JSON.stringify({ error: 'name required' })); }
@@ -16993,7 +17924,8 @@ async function _handleAgentMobInfo(req, res) {
   // Keyed on the CASE-KEPT name: keyed on `norm`, whichever of two same-name
   // bodies was asked for first would be served for both for six hours.
   const caseKey = _mobCaseKey(name);
-  const cacheKey = caseKey + '|' + (reqZoneId != null ? reqZoneId : '*') + (reqGender != null ? '|g' + reqGender : '');
+  const cacheKey = caseKey + '|' + (reqZoneId != null ? reqZoneId : '*') + (reqGender != null ? '|g' + reqGender : '')
+    + (reqNpcId != null ? '|n' + reqNpcId : '');
 
   const cached = _mobInfoCache.get(cacheKey);
   if (cached && (Date.now() - cached.at) < (cached.ttl || _MOB_INFO_TTL_MS)) {
@@ -17003,7 +17935,7 @@ async function _handleAgentMobInfo(req, res) {
 
   const supabase = require('./utils/supabase');
   if (!supabase.isEnabled()) { res.writeHead(200); return res.end(JSON.stringify({ ok: true, mob: null })); }
-  const mob = await _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGender });
+  const mob = await _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGender, npcId: reqNpcId });
   if (_mobInfoCache.size > 1000) _mobInfoCache.clear();   // cap set-only growth (efficiency review rule 4)
   // #141 zone-scoped key. A MISS is cached far shorter than a hit: the 6h TTL
   // is right for catalog rows (they never change between weekly syncs) but
@@ -17018,7 +17950,7 @@ async function _handleAgentMobInfo(req, res) {
 
 // The lookup itself, lifted out of the handler unchanged so a zone pack
 // (/api/agent/mob-pack) builds every mob exactly the way a live lookup does.
-async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGender }) {
+async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGender, npcId }) {
   let mob = null;
   try {
     // Case-insensitive exact match on the normalized (underscored) name.
@@ -17027,8 +17959,12 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
     // "#The_Final_Arbiter") — the agent + bot both strip the # during target-
     // name normalization, so a straight ilike on the no-# form would never
     // match those rows. PostgREST OR matches either case in a single round trip.
-    const encPlain  = encodeURIComponent(norm);
-    const encHashed = encodeURIComponent('#' + norm);
+    // A name holding , . : ( ) or " is double-quoted inside or=(…): unquoted, a comma ends the value and PostgREST
+    // refuses the whole query ("failed to parse logic tree"), so Falto, Lord of Thunder and the six other comma bosses
+    // (Storms, Valor) read as "not in the catalog" (the guild lead, 2026-10-30). Plain names go as they always did.
+    const pq = (v) => (/[,.:()"\\]/.test(v) ? '"' + v.replace(/["\\]/g, '\\$&') + '"' : v);
+    const encPlain  = encodeURIComponent(pq(norm));
+    const encHashed = encodeURIComponent(pq('#' + norm));
     // #171 — fetch ALL matching rows, never `limit=1`. A name resolves to many
     // eqemu_npc_types bodies (real variants + level-1 placeholder/controller
     // rows), and with no ORDER BY the old single-row fetch let PostgREST's
@@ -17036,7 +17972,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
     // Vius showed as L1/16k HP "Immune Melee + Immune Magic". 200 is a hard
     // ceiling over the catalog's largest real-name cluster (34 rows; only the
     // junk "_" names go higher) so the payload stays bounded.
-    const _nameSel = `select=id,name,class,level,maxlevel,hp,mana,ac,mr,fr,cr,pr,dr,mindmg,maxdmg,runspeed,npcspecialattks,special_abilities,raid_target,bodytype,npc_spells_id,see_invis,see_invis_undead,see_hide,see_improved_hide,race,size,gender&limit=200`;
+    const _nameSel = `select=id,name,class,level,maxlevel,hp,mana,ac,mr,fr,cr,pr,dr,mindmg,maxdmg,runspeed,npcspecialattks,special_abilities,raid_target,bodytype,npc_spells_id,see_invis,see_invis_undead,see_hide,see_improved_hide,race,size,gender,slow_mitigation,aggroradius,assistradius&limit=200`;
     const rows = await supabase.select('eqemu_npc_types',
       `or=(name.ilike.${encPlain},name.ilike.${encHashed})&${_nameSel}`);
     // Pick-and-merge (docs/audit-mob-specials.md §"The fix"). The requester's
@@ -17046,7 +17982,16 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
     // row instead of serving the un-killable one.
     // The ilike above is case-blind on purpose (it finds every body of the
     // name); the case filter then keeps the ones that are actually THIS mob.
-    const picked = mobSpecials.pickAndMergeMobRows(_mobRowsForCase(rows, caseKey), { zoneId: reqZoneId });
+    let picked = mobSpecials.pickAndMergeMobRows(_mobRowsForCase(rows, caseKey), { zoneId: reqZoneId });
+    // FB-80: same name, different LEVEL (the two war boars in Plane of Tactics, 55 and 63). The pick above is
+    // still the highest level; the bands are listed so the agent can choose from what the client sees (the
+    // target's level, where it stands), then asks again with npc_id for that body's whole row. An id that is
+    // not one of this name's rows is ignored: the answer is the pick above, as before.
+    const levelBodies = mobSpecials.levelBodies(picked.candidates);
+    if (npcId != null) {
+      const exact = _mobRowsForCase(rows, caseKey).filter(x => Number(x.id) === Number(npcId));
+      if (exact.length) picked = mobSpecials.pickAndMergeMobRows(exact, { zoneId: reqZoneId });
+    }
     let r = picked.row;
     // Same name, different CLASS, told apart in game only by sex (the guild lead
     // 2026-09-15, Plane of Hate's revenants). List every (class, sex) the
@@ -17258,17 +18203,28 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
           const ids = inWindow.map(e => e.spellid).filter(Boolean);
             if (ids.length > 0) {
               const catRows = await supabase.select('eqemu_spells',
-                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
+                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,recast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
               const cat = new Map((Array.isArray(catRows) ? catRows : []).map(s => [s.id, s]));
               silenceChip = mobSpecials.silenceLabel(catRows);
               // npc_spells_entries.manacost = -1 means "use the spell's catalog
-              // mana cost"; same convention for recast_delay (-1 = spell default).
-              // Without this, the overlay rendered every spell at -1 because the
-              // entry's manacost happens to be -1 in the EQEmu data.
+              // mana cost". Without this, the overlay rendered every spell at -1
+              // because the entry's manacost happens to be -1 in the EQEmu data.
               const _resolveNum = (entryVal, catVal) => {
                 if (entryVal != null && Number(entryVal) >= 0) return entryVal;
                 if (catVal   != null && Number(catVal)   >= 0) return catVal;
                 return null;
+              };
+              // npc_spells_entries.recast_delay is in SECONDS, and the server reads it (EQMacEmu zone/mob_ai.cpp,
+              // NPC::AI_Event_SpellCastFinished, main @ 9e215290): > 0 → that many seconds plus a random 0-4 s (it
+              // ignores 10000 and up); -1 → the spell's own recast_time plus 0-4 s; 0 → the spell's own recast_time,
+              // no variance; -2 → no wait. Sent as the floor, in ms. It used to pass the seconds through as ms, so
+              // a Plane of Time god's 88 s recast drew as "88ms", and -1 / 0 lost the spell's recast entirely.
+              const _npcRecastMs = (delay, spellRecastMs) => {
+                const d = Number(delay);
+                if (d > 0) return d < 10000 ? d * 1000 : null;
+                if (d === -2) return 0;
+                const s = Number(spellRecastMs);
+                return spellRecastMs != null && s >= 0 ? s : null;
               };
               spells = inWindow.slice(0, 40).map(e => {
                 const c = cat.get(e.spellid) || {};
@@ -17277,7 +18233,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
                   name:         c.name || ('Spell #' + e.spellid),
                   mana:         _resolveNum(e.manacost, c.mana),
                   cast_ms:      _resolveNum(c.cast_time, null),
-                  recast_ms:    _resolveNum(e.recast_delay, null),
+                  recast_ms:    _npcRecastMs(e.recast_delay, c.recast_time),
                   // Resist family — 0/null = unresistable; resist_diff < 0 means
                   // "lure" (harder to resist by that amount). Negative values
                   // are rendered as "-200 lure"; positive as a plain modifier.
@@ -17314,6 +18270,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
       const move = mobSpecials.deriveMovement(r);
       const aeRampage = mobSpecials.aeRampageInfo(r);
       const rampage = mobSpecials.rampageInfo(r);
+      const reach = mobSpecials.reachInfo(r);
 
       // Faction consequences of killing this mob. ⚠ Reuses the bot's existing
       // resolver rather than re-deriving the npc_faction → faction_list chain:
@@ -17351,9 +18308,20 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
         // when they disagree on class — the overlay then shows the pair.
         class_variants:  classVariants,
         class_ambiguous: classAmbiguous,
+        // Two or more level bands under this name (FB-80); absent for a name with one, so its answer is unchanged.
+        ...(levelBodies.length ? { level_bodies: levelBodies } : {}),
         level:    r.level ?? null,
         maxlevel: (r.maxlevel != null && r.maxlevel !== r.level) ? r.maxlevel : null,
         hp:      r.hp ?? null,
+        // Percent of a slow this NPC shrugs off (npc_types.slow_mitigation; the server does real_slow -= real_slow * pct / 100).
+        // Separate from the Unslowable special: a partial slow gives the client no message, so raiders cannot tell
+        // (Obsidian Tree Spider Queen, 80). 0 for most of the catalog.
+        slow_mitigation: Math.max(0, Math.min(100, Math.round(Number(r.slow_mitigation) || 0))),
+        // Raw catalog radii (eqemu_npc_types.aggroradius / assistradius; 0 = unset). The server turns 0 into 70 and
+        // an unset assist into the aggro radius when it loads the NPC (zone/zonedb.cpp:2025-2034), so the overlay
+        // applies that rule itself and a missing key (an older bot) reads as "unknown", never as 70.
+        aggroradius:  r.aggroradius ?? null,
+        assistradius: r.assistradius ?? null,
         // The NPC's mana pool. Only ~21% of the catalog has one (3,741 of
         // 18,033), and 3,384 have both a pool and a spell list — so the
         // overlay draws no bar at all when this is null rather than an empty
@@ -17394,6 +18362,8 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
         rooted:   move.rooted,
         flees:    move.flees,
         flee_pct: move.flee_pct,
+        // HP% this body enrages at (ability 2 param0); null = the server default. The agent warns ahead of it.
+        enrage_pct: mobSpecials.enragePct(r),
         // #171 warning flags = UNION across the real same-name variants (the
         // L56 Maestro rampages, the L53 doesn't — the raider needs the merged
         // set). Placeholder rows are excluded whenever a real row exists, so
@@ -17404,6 +18374,8 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
         ...(aeRampage ? { ae_rampage: aeRampage } : {}),
         // Regular Rampage reach: one person inside `range` of the mob, not the tank. Same absent-not-null rule.
         ...(rampage ? { rampage } : {}),
+        // Its size and how far it hits a player (utils/aeRampage.js reachInfo), for the Mimic radar. Absent when the size is unknown.
+        ...(reach ? { reach } : {}),
         // Provenance for the overlay/diagnostics: how many bodies were merged,
         // which preference tier won, and whether we had to fall back to a
         // placeholder because the name has no real row at all.
@@ -17456,7 +18428,10 @@ const _MOB_PACK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 //   7 (2026-10-15): rampage { range, chance, damage_pct }
 //   8 (2026-10-16): "Silences" / "Silences (AoE)" in specials, from the mob's spell list
 //   9 (2026-10-19): raid_target also true for the curated PoP bosses (data/named-bosses.json)
-const _MOB_PACK_VERSION = 9;
+//  10 (2026-10-22): level_bodies, the level bands of a name that is two bodies in one zone (FB-80)
+//  11 (2026-11-04): slow_mitigation, percent of a slow the mob resists (partial slow, e.g. Obsidian Tree Spider Queen 80)
+//  12 (2026-11-15): aggroradius, assistradius (raw catalog values; Target Info shows the server's effective radii)
+const _MOB_PACK_VERSION = 12;
 const _MOB_PACK_PINNED = Array.from({ length: 24 }, (_, i) => 200 + i);
 const _mobPacks = new Map();          // zoneId → { etag, builtAt, body, gz, version }
 const _mobPackQueue = [];             // zone ids waiting to build
@@ -17676,6 +18651,54 @@ async function _handleAgentKiteLoopsGet(req, res) {
   return _ptsJson(res, 200, { loops: r.loops });
 }
 
+// GET /api/agent/raid-route?zone=<short_name> — the raid route an officer saved for the zone on /raid/routes (the guild
+// lead, 2026-10-21), for Mimic's Map to draw. utils/raidRoute.js reads bot_kv `raid_route:<zone>`, trims it to what the
+// Map draws and caches it 5 minutes. `route` is null when none is saved (200, not 404: a zone without one is the norm).
+async function _handleAgentRaidRouteGet(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _ptsJson(res, 503, { error: 'database unavailable' });
+  const zone = new URL(req.url, 'http://x').searchParams.get('zone');
+  const r = await require('./utils/raidRoute').getRoute(supabase, zone);
+  if (r.status === 400) return _ptsJson(res, 400, { error: 'unknown or invalid zone' });
+  if (r.status !== 200) return _ptsJson(res, 503, { error: 'try again shortly' });
+  return _ptsJson(res, 200, { ok: true, zone, route: r.route });
+}
+
+// GET /api/agent/replay-window?from=<iso>&to=<iso>[&index=1] — up to 15 minutes of the recorded raid (or, with
+// index=1, a night's minute presence + curated kills) for the agent's Rehearse tab. utils/raidReplayWindow.js
+// builds it, scrubs opted-out raiders to class labels and caches it.
+async function _handleAgentReplayWindowGet(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _ptsJson(res, 503, { error: 'database unavailable' });
+  const rw = require('./utils/raidReplayWindow');
+  const q = new URL(req.url, 'http://x').searchParams;
+  const r = await rw.serve(supabase, q.get('from'), q.get('to'), q.get('index') === '1', Date.now());
+  if (r.status !== 200) return _ptsJson(res, r.status, { error: r.error });
+  const gzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, gzip ? { 'Content-Encoding': 'gzip' } : {}));
+  return res.end(gzip ? rw.gzipOf(r.entry) : r.entry.body);
+}
+
+// GET /api/agent/local-sync?since=<iso|cursor>&limit=200 — whole changed encounters (players + loot) and the ids of deleted
+// ones, oldest change first, for a player's local copy. utils/localSync.js pages it and scrubs opted-out raiders to class labels.
+async function _handleAgentLocalSyncGet(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _ptsJson(res, 503, { error: 'database unavailable' });
+  const q = new URL(req.url, 'http://x').searchParams;
+  const r = await require('./utils/localSync').serve(supabase, { since: q.get('since'), limit: q.get('limit') }, Date.now());
+  if (r.status !== 200) return _ptsJson(res, r.status, { error: r.error });
+  const body = Buffer.from(JSON.stringify(r.body), 'utf8');
+  const gzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, gzip ? { 'Content-Encoding': 'gzip' } : {}));
+  return res.end(gzip ? require('zlib').gzipSync(body) : body);
+}
+
 // GET /api/agent/guild-chat?since=<seq>&boot=<boot> — the guild's recent /gu and /rs chat from an in-memory ring
 // (utils/guildChatFeed.js), for Mimic's Chat overlay while the player is out of game. A client whose `boot` is
 // missing or is not this process's is holding a cursor from an older process, so its `since` counts as 0.
@@ -17728,11 +18751,18 @@ async function _handleAgentMapSyncPost(req, res) {
   if (!supabase.isEnabled()) return _ptsJson(res, 503, { error: 'database unavailable' });
 
   const guildId = _mapSyncGuildId();
-  const written = await supabase.insert('map_spawn_events', v.events.map(e => ({
+  // The agent HOLDS events the bot did not answer for and sends them again (agent 4.0.24+), so a repeat of one already stored
+  // is normal and is skipped, not an error: insertIgnoreDuplicates against map_spawn_events_dedup_idx (same guild, zone,
+  // point, kind, spawn id, `at` and reporting character; migration 20261026160000). `representation` returns only the rows
+  // actually stored, so a batch that was all repeats is `[]` and still answers 200; null is a real failure -> 503, and the
+  // agent sends it again. by_character / by_discord_id are the SOURCE: they stay on the row the first send made.
+  const rows = v.events.map(e => ({
     guild_id: guildId, zone: v.zone, point_id: e.point_id, kind: e.kind, spawn_id: e.spawn_id,
     npc_name: e.name, at: new Date(e.at).toISOString(), by_character: v.character,
     by_discord_id: String(identity.discord_id), inst: e.inst,
-  }))).catch(err => { console.error('[map-sync] insert failed:', err?.message || err); return null; });
+  }));
+  const written = await supabase.insertIgnoreDuplicates('map_spawn_events', rows, { representation: true })
+    .catch(err => { console.error('[map-sync] insert failed:', err?.message || err); return null; });
   if (!Array.isArray(written)) return _ptsJson(res, 503, { error: 'try again shortly' });
   _mapSyncCache.delete(v.zone);
 
@@ -17742,7 +18772,7 @@ async function _handleAgentMapSyncPost(req, res) {
     await supabase.del('map_spawn_events',
       `guild_id=eq.${encodeURIComponent(guildId)}&zone=eq.${v.zone}&at=lt.${encodeURIComponent(cutoff)}`);
   } catch (err) { console.warn('[map-sync] prune failed:', err?.message); }
-  return _ptsJson(res, 200, { ok: true, stored: written.length });
+  return _ptsJson(res, 200, { ok: true, stored: written.length, duplicates: rows.length - written.length });
 }
 
 async function _handleAgentMapSyncGet(req, res) {
@@ -17899,8 +18929,14 @@ async function _handleAgentMapCorpse(req, res) {
 
 // Each Mimic's current target rides its live-state upload (_handleAgentLiveState); this is what the Map's pull gets
 // back: { targets, trails }. Scoped like Extended Target: the requester's raid, else group, else only their own.
+// Raid history (utils/raidHistory.js): six streams saved instead of forgotten at a restart. One batched writer; the
+// shed flags (flag_shed_hist_<stream>) come from the same tuning map as the ingest kinds.
+let _raidHistoryInst = null;
+const _raidHistory = () => _raidHistoryInst || (_raidHistoryInst = _raidHistoryMod.create({
+  supabase: require('./utils/supabase'), tuning: () => _overlayTuningMap() }));
 let _raidTargetsInst = null;
-const _raidTargets = () => _raidTargetsInst || (_raidTargetsInst = _raidTargetsMod.create({ supabase: require('./utils/supabase') }));
+const _raidTargets = () => _raidTargetsInst || (_raidTargetsInst = _raidTargetsMod.create({
+  supabase: require('./utils/supabase'), onSample: (s, at) => _raidHistory().noteSighting(s, at) }));
 async function _raidTargetsFor(identity, zone, sp) {
   const rt = _raidTargets();
   const inp = await _groupScopeInputs(identity.discord_id);
@@ -18377,6 +19413,42 @@ async function _handleAgentCharacterPrefsSet(req, res) {
   return _sendPrefsResult(res, out);
 }
 
+// POST /api/agent/characters/stage — a new member's first sign-in in Mimic stages the characters they pick from
+// their logs (the guild lead, 2026-10-24: "we should check for the discord role and let them in, then prestage as a
+// new recruit main … We should be asking what characters the player would like to upload (from their logs)").
+//   body  { characters: [{ name, is_main }] }   up to 12 names, letters only; the first is_main is the main
+//   200   { ok, staged: [{ name, is_main, rank, created, changed }], conflicts: [{ name, reason }] }
+//   400 bad body · 403 no linked account · 502 database unavailable
+// Signal for "show the card": the agent reads GET /character-prefs?mine=1 (above) and shows it when the signed-in
+// person's family is empty, so no new read route is needed. Creates NOTHING in OpenDKP; the rules live in
+// utils/recruitStage.js. A write route, not an ingest stream (like POST /character-prefs): no shed flag and no
+// budget, because a dropped 200-ack would tell the member their characters were saved when they were not. It is
+// bounded instead: 12 names, one read and at most 12 single-row writes per call, and a re-save writes nothing.
+const recruitStage = require('./utils/recruitStage');
+async function _handleAgentCharactersStage(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const chunks = []; let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > recruitStage.MAX_BODY_BYTES) { res.writeHead(413); return res.end(); }
+    chunks.push(chunk);
+  }
+  let payload;
+  try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid JSON' })); }
+
+  const discordId = String(identity.discord_id || '');
+  const supabase = require('./utils/supabase');
+  const out = await recruitStage.stageCharacters(
+    supabase, supabase.guildId(), discordId, identity.role_names, payload, new Date().toISOString());
+  if (out.status === 200) {
+    console.log(`[characters-stage] ${discordId} staged ${out.body.staged.map(s => s.name + (s.is_main ? '*' : '')).join(',') || '(none)'}`
+      + (out.body.conflicts.length ? ` · conflicts ${out.body.conflicts.map(c => c.name + ':' + c.reason).join(',')}` : ''));
+  }
+  return _sendPrefsResult(res, out);
+}
+
 // POST + GET /api/agent/own-timers — a player's own pet/self buff timers, kept in bot_kv (the guild lead,
 // 2026-10-13: timers "synced to the database so if I logged on from a different machine or if my installation
 // failed I would still have those buff timers"). Same ownership rule as POST /character-prefs (a character in the
@@ -18404,6 +19476,18 @@ async function _handleAgentOwnTimersGet(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   return _sendPrefsResult(res, await ownTimers.loadTimers(
     require('./utils/supabase'), _ownedCharsCache, String(identity.discord_id || ''), url.searchParams.get('character') || ''));
+}
+
+// GET /api/agent/account-placements — the caller's OWN open game-account placements (character -> account id,
+// slot, label), for Mimic's local "My account inventory" page (the guild lead, 2026-10-26: it guessed 23 accounts
+// for someone who owns 6). The person is the Mimic session's Discord id and nothing in the query names one; only
+// characters in the caller's family come back. Read-only, no shed kind. utils/myAccountPlacements.js has the rules.
+const myAccountPlacements = require('./utils/myAccountPlacements');
+async function _handleAgentAccountPlacements(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  return _sendPrefsResult(res, await myAccountPlacements.minePlacements(
+    require('./utils/supabase'), _ownedCharsCache, String(identity.discord_id || '')));
 }
 
 // POST /api/agent/live-state
@@ -18550,7 +19634,9 @@ async function _noteZealTags(rows) {
     }
   }
   if (out.length === 0) return 0;
-  await supabase.insert('zeal_tag_observations', out);
+  // Several agents report the same tag; the unique index (zeal_tag_obs_dedup) is not the primary key, so
+  // a plain insert 409'd the whole batch. Duplicates are expected here, not an error.
+  await supabase.insertIgnoreDuplicates('zeal_tag_observations', out);
   return out.length;
 }
 
@@ -18718,6 +19804,9 @@ async function _handleAgentLiveState(req, res) {
       ...(b && typeof b.slot === 'number' && b.slot >= 1 && b.slot <= 30 ? { slot: Math.trunc(b.slot) } : {}),
     })).filter(b => b.name);
     const zoneId    = Number.isFinite(Number(st?.zone_id)) ? Math.trunc(Number(st.zone_id)) : null;
+    // A guild member standing in a Plane of Time zone is the first-entry evidence for the cycle ledger
+    // (utils/potimeCycle.js: a no-op while a cycle is running).
+    if (zoneId !== null && require('./utils/potimeCycle').isPotimeZone(zoneId)) require('./utils/potimeCycle').noteActivity(Date.now(), 'zone-in');
     const selfHp    = (st?.self_hp_pct != null && Number.isFinite(Number(st.self_hp_pct))) ? Number(st.self_hp_pct) : null;
     // Exact self HP (agent v3.3.42+, Zeal labels 17/18) — powers the
     // cross-client Tank overlay "cur / max · pct%" label for a Mimic MT.
@@ -18771,7 +19860,11 @@ async function _handleAgentLiveState(req, res) {
     // The target's position for the Map (agent 3.7.166+: target_map in the Map's server frame, target_type, target_zone).
     // Memory only, never a column: the upsert below takes `rows`, and these fields are not on it. No usable target
     // (none, id 0, a player, a corpse) clears this character's sample. Never fails the POST.
-    try {
+    // Every raider's Map acts on these samples (agent 4.0.99, §621), so a character linked to ANOTHER member's account
+    // gives none: it is not this uploader's to speak for. Unlinked alts and a failed lookup pass, as for fight uploads.
+    let foreignChar = false;
+    try { foreignChar = await _characterBelongsToAnotherMember(identity, character); } catch { foreignChar = false; }
+    if (!foreignChar) try {
       _raidTargets().noteSample({ character, zone: st?.target_zone, target_id: targetId, target_name: targetName,
         target_type: st?.target_type, target_map: st?.target_map });
     } catch (err) { console.warn('[raid-targets] note failed:', err?.message); }
@@ -18865,6 +19958,8 @@ async function _handleAgentLiveState(req, res) {
     try { await _noteTargetSwitches(rows); } catch (err) {
       console.warn('[target-obs] append failed:', err?.message);
     }
+    // Zone history (utils/raidHistory.js): a row when a character's zone changes. Memory-only decision, no I/O.
+    _raidHistory().noteLiveRows(rows);
     // #194 tag evidence — same placement, same best-effort contract: the upsert
     // above has already replaced zeal_tags, so this is the last point the tag
     // is durable. Never fail a live-state POST over an experiment.
@@ -19254,11 +20349,19 @@ async function _groupmatesOf(caster) {
 // deaths[] array. In-memory only; restart-fresh is acceptable because
 // buff_casts themselves expire on their catalog duration.
 const _lastRaiderDeath = new Map();   // nameLower → epoch ms of last death
+// Rebuff after a death (the guild lead, 2026-11-17: "when someone died they need to be rebuffed. that's a priority"):
+// died in the last 30 minutes and still carries fewer than 3 buffs. A death reaches this map with the fight's upload.
+const _REBUFF_AFTER_DEATH_MS = 30 * 60 * 1000;
+function _rebuffAfterDeath(name, buffCount, now = Date.now()) {
+  const at = _lastRaiderDeath.get(String(name || '').toLowerCase());
+  return !!at && now - at < _REBUFF_AFTER_DEATH_MS && (buffCount || 0) < 3;
+}
 function _noteRaiderDeaths(deaths) {
   if (!Array.isArray(deaths)) return;
   for (const d of deaths) {
     if (!d || !d.name) continue;
-    const ts = Date.parse(d.ts) || Date.now();
+    // Never later than now: a future time would hold "died recently" (rebuff first) open indefinitely.
+    const ts = Math.min(Date.parse(d.ts) || Date.now(), Date.now());
     const k = String(d.name).toLowerCase();
     if (ts > (_lastRaiderDeath.get(k) || 0)) _lastRaiderDeath.set(k, ts);
   }
@@ -19488,6 +20591,9 @@ async function _handleAgentCasting(req, res) {
         : (_healAmtFor(spell) || undefined),
       heal_fixed:  c.heal_fixed === true ? true : undefined,
     });
+    // Cast history (utils/raidHistory.js): one row per cast start, the same cast from two uploaders saved once.
+    _raidHistory().noteCast({ caster, spell, target, target_id: mp.get(caster.toLowerCase()).target_id,
+      started_at_ms: startMs, cast_secs: castSecs, heal_amount: mp.get(caster.toLowerCase()).heal_amount }, now);
     // Cure-cast tracking → optimistic debuff removal + the durable cure ledger.
     // If this cast is a CURE (catalog SPA 35/36/116 negative or 20 beneficial),
     // record which affliction it clears on this target, HOW MANY counters it
@@ -19639,6 +20745,34 @@ async function _handleAgentRaidRoster(req, res) {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'upsert failed', detail: err && err.message ? err.message : String(err) }));
   }
+}
+
+// POST /api/agent/track-backfill — a Mimic sends back the raid-track minutes it recorded locally for the window the
+// tuning map asks for (track_backfill_id / _from_s / _to_s); utils/trackBackfill.js validates and merges them into
+// raid_track_minutes. Body { request_id, rows:[{ minute_at, night_key, data }] }, 15 rows a batch.
+async function _handleAgentTrackBackfill(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  let body = '';
+  let tooBig = false;
+  await new Promise((resolve) => {
+    req.on('data', (chunk) => { body += chunk; if (body.length > 1024 * 1024) { tooBig = true; req.destroy(); resolve(); } });
+    req.on('end', resolve); req.on('error', resolve);
+  });
+  const reply = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(obj)); };
+  if (tooBig) return reply(413, { ok: false, error: 'too large' });
+  let payload;
+  try { payload = JSON.parse(body); } catch { return reply(400, { ok: false, error: 'invalid json' }); }
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return reply(200, { ok: true, accepted: 0, merged: 0, inserted: 0, rejected: 0, note: 'supabase disabled' });
+  const tb = require('./utils/trackBackfill');
+  let excluded = null;
+  try { excluded = await require('./utils/raidTrack').excludedNames(); } catch { excluded = null; }
+  const out = await tb.handle(payload, {
+    supabase, tune: await _overlayTuningMap(), excluded, guildId: supabase.guildId(),
+  });
+  console.log(`[track-backfill] request ${payload && payload.request_id}: HTTP ${out.status} ${JSON.stringify(out.body)}`);
+  return reply(out.status, out.body);
 }
 
 // GET /api/agent/raid-live — "is a raid on the ground right now?", polled by Bristlebane (the separate
@@ -20161,9 +21295,22 @@ async function _refreshEventRollCardNow() {
       `guild_id=eq.${encodeURIComponent(guildId)}&looted_at=gte.${encodeURIComponent(sinceIso)}`
       + `&select=looter_character,item_name,zone,looted_at`, 'looted_at,id').catch(() => []),
   ]);
-  const { buildRollSessions, renderRollLootLines } = require('./utils/rollLoot');
-  const sessions = buildRollSessions(rollRows || [], lootedRows || []);
-  if (sessions.length === 0) return;
+  const { buildRollSessions, renderRollLootLines, itemsMatch: _rollItemsMatch,
+    rollerNames, keepOurRollSets, loadOurRollers, findRollCardMessage } = require('./utils/rollLoot');
+  // Soft Reserve (DECISIONS §448): event nights enforce it. A roll for a reserved item counts only reservers' rolls
+  // when any reserver rolled. Fail-open: no SR data leaves the ranking exactly as it was.
+  const _sr = require('./utils/softReserve');
+  const _srData = await _sr.loadSoftReserve(target.event, supabase).catch(() => null);
+  // Our raiders' rolls only: agents capture any /random they can see, so a hub-zone night also holds other guilds'
+  // loot rolls. A set stays when at least half its rollers are ours. Fail-open: a failed membership read shows all.
+  const _ours = await loadOurRollers(rollerNames(rollRows), supabase,
+    { guildId, ourGuild: require('./utils/guildConfig').inGameGuild() }).catch(() => null);
+  const { rows: ourRollRows, hidden: _hiddenRows } = keepOurRollSets(rollRows || [], _ours);
+  const sessions = buildRollSessions(ourRollRows, lootedRows || [], _sr.makeReserversFor(_srData, _rollItemsMatch));
+  const hiddenSets = _hiddenRows ? buildRollSessions(rollRows || []).length - sessions.length : 0;
+  // Only other guilds' rolls so far: never post a card for that, but do correct one already posted (2026-10-27).
+  const onlyHidden = sessions.length === 0;
+  if (onlyHidden && hiddenSets === 0) return;
 
   const { EmbedBuilder: _REB } = require('discord.js');
   const lines = renderRollLootLines(sessions);
@@ -20171,19 +21318,28 @@ async function _refreshEventRollCardNow() {
   const card = new _REB()
     .setColor(0xa371f7)
     .setTitle(`🎲 Rolled loot — ${target.event?.title || 'guild event'}`)
-    .setDescription(lines.join('\n\n').slice(0, 4000))
-    .setFooter({ text: `${sessions.length} roll${sessions.length === 1 ? '' : 's'} captured${shown < sessions.length ? ` · showing ${shown}` : ''} · no DKP on event nights · edits in place` })
+    .setDescription(onlyHidden ? 'No loot rolls from our raiders yet.' : lines.join('\n\n').slice(0, 4000))
+    .setFooter({ text: `${sessions.length} roll${sessions.length === 1 ? '' : 's'} captured${shown < sessions.length ? ` · showing ${shown}` : ''}${hiddenSets > 0 ? ` · ${hiddenSets} other-guild roll${hiddenSets === 1 ? '' : 's'} hidden` : ''} · no DKP on event nights · edits in place` })
     .setTimestamp();
 
   const { getEventRollCardId, setEventRollCardId } = require('./utils/state');
   const existingId = getEventRollCardId(target.thread.id);
-  if (existingId) {
+  let existing = null;
+  if (existingId) existing = await target.thread.messages.fetch(existingId).catch(() => null);
+  // state.json does not survive a deploy (two cards at 8:15 and 8:25 PM, 2026-10-27), so with no stored id the
+  // thread itself is the memory: edit our newest 🎲 Rolled loot card in the last 50 messages, post only if none.
+  if (!existing) {
+    const recent = await target.thread.messages.fetch({ limit: 50 }).catch(() => null);
+    existing = recent ? findRollCardMessage(recent.values(), client.user?.id) : null;
+  }
+  if (existing) {
     try {
-      const msg = await target.thread.messages.fetch(existingId);
-      await msg.edit({ embeds: [card] });
+      await existing.edit({ embeds: [card] });
+      if (existing.id !== existingId) setEventRollCardId(target.thread.id, existing.id);
       return;
     } catch { /* message gone — post fresh */ }
   }
+  if (onlyHidden) return;
   const sent = await target.thread.send({ embeds: [card] });
   setEventRollCardId(target.thread.id, sent.id);
 }
@@ -20346,6 +21502,20 @@ async function _handleAgentRolls(req, res) {
 // honestly reuse loot_observations). Upsert by (guild, looter, item, looted_at)
 // so a restart re-read collapses. The site links a looted item to its roll
 // session at read; nothing here needs the roll data.
+// The same loot reported twice: since agent 4.0.84 every group member's Mimic reports "--<Name> has looted ...--"
+// (the guild lead, 2026-11-10: "it should also capture X has looted lines"), and the looter's own Mimic reports
+// "You have looted". Their PC clocks differ by seconds, so the exact-second upsert key does not collapse them. A row
+// is dropped when an EXISTING row from a DIFFERENT uploader has the same looter and item within _LOOT_SAME_MS. The
+// same uploader's own repeats keep the exact-second rule (a raider can really loot the same stackable twice).
+const _LOOT_SAME_MS = 20000;
+function _dropAlreadyReportedLoot(rows, existing) {
+  const ex = Array.isArray(existing) ? existing : [];
+  return rows.filter(r => !ex.some(x =>
+    x.looter_lower === r.looter_lower && x.item_name === r.item_name
+    && x.uploaded_by_discord_id !== r.uploaded_by_discord_id
+    && Math.abs(Date.parse(x.looted_at) - Date.parse(r.looted_at)) <= _LOOT_SAME_MS));
+}
+
 async function _handleAgentLooted(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
@@ -20391,11 +21561,26 @@ async function _handleAgentLooted(req, res) {
       zone:                   e?.zone ? String(e.zone).slice(0, 64) : null,
       looted_at:              atIso,
       uploaded_by_discord_id: identity.discord_id,
-      source:                 'local_agent_v1',
+      source:                 e?.witnessed === true ? 'local_agent_witnessed' : 'local_agent_v1',
       created_at:             nowIso,
       ...(fromOwnPet ? { from_own_pet: true } : {}),
     });
     seen.set(key, rows[rows.length - 1]);
+  }
+  if (rows.length > 0) {
+    // Already reported by someone else (see _dropAlreadyReportedLoot). Looter names are one word of letters (the agent's
+    // own pattern), so they are safe in the in.() filter; items are compared here, not in the query.
+    const names = [...new Set(rows.map(r => r.looter_lower))].filter(n => /^[a-z]+$/.test(n));
+    const times = rows.map(r => Date.parse(r.looted_at));
+    if (names.length) {
+      const lo = new Date(Math.min(...times) - _LOOT_SAME_MS).toISOString();
+      const hi = new Date(Math.max(...times) + _LOOT_SAME_MS).toISOString();
+      const existing = await supabase.select('looted_items',
+        `select=looter_lower,item_name,looted_at,uploaded_by_discord_id&guild_id=eq.${guildId}`
+        + `&looter_lower=in.(${names.join(',')})&looted_at=gte.${encodeURIComponent(lo)}&looted_at=lte.${encodeURIComponent(hi)}&limit=500`);
+      const kept = _dropAlreadyReportedLoot(rows, existing);
+      rows.length = 0; rows.push(...kept);
+    }
   }
   if (rows.length === 0) { res.writeHead(200); return res.end(JSON.stringify({ ok: true, stored: 0 })); }
   try {
@@ -20485,10 +21670,29 @@ async function _handleAgentTrigger(req, res) {
   // charged on ACCEPT rather than on send success — stricter, and correct
   // for a cap meant to bound the firehose.
   const triggerJobs = [];
+  // Speaking in the raid voice channel and posting to the broadcast channel are for officers and for the guild's own
+  // enabled triggers (matched by id or name) plus the built-in rampage callout. Any other fire is acknowledged and
+  // dropped, so a sender's queue never retries it. A failed trigger read allows officers only.
+  let relayable = null;
+  const mayRelay = async (ev) => {
+    if (identity.is_officer) return true;
+    const nm = String(ev?.name || '').trim().toLowerCase();
+    if (nm === 'rampage') return true;
+    if (!relayable) {
+      const bundle = await _guildTriggersFor().catch(() => null);
+      relayable = { ids: new Set(), names: new Set() };
+      for (const t of (bundle && Array.isArray(bundle.triggers) ? bundle.triggers : [])) {
+        if (t && t.id != null) relayable.ids.add(String(t.id));
+        if (t && t.name) relayable.names.add(String(t.name).trim().toLowerCase());
+      }
+    }
+    return (ev?.trigger_id != null && relayable.ids.has(String(ev.trigger_id))) || (!!nm && relayable.names.has(nm));
+  };
   for (const ev of triggers) {
     const message = String(ev?.message || '').trim().slice(0, 300);
     if (!message) continue;
     const mode = ev?.mode === 'voice' ? 'voice' : 'post';
+    if (!(await mayRelay(ev))) continue;
     // Per-uploader rate cap (across all keys + modes).
     const rate = _triggerRate.get(identity.discord_id) || [];
     if (rate.filter(t => now - t < TRIGGER_RATE_WINDOW_MS).length >= TRIGGER_RATE_MAX) break;
@@ -20665,6 +21869,7 @@ async function _handleAgentFeedback(req, res) {
         `>>> ${message.slice(0, 1500)}${attached}`,
       files: shotsMod.discordFiles(shots),
       components: [_feedbackRecvRow()],
+      allowedMentions: { parse: [] },
     });
     // Stamp the post on the row. Without it relayWebFeedback (which posts every
     // row with no discord_msg_id) posted this report a second time a minute
@@ -20678,6 +21883,42 @@ async function _handleAgentFeedback(req, res) {
   } catch (err) { console.warn('[feedback] discord post failed:', err?.message); }
 }
 
+// A relayed action keeps its `sound` only when it is a plain sound NAME (letters, digits, space, _ . -) — the shape the
+// agent's sound-name cleaner gives a built-in sound — or exactly an address one of the guild's own enabled triggers
+// stores. Any other value (an address, a path, a custom file) is removed, with its volume and mode, so the receiving
+// Mimic speaks the callout instead. The guild's addresses are read only when a relayed action carries one.
+const _RELAY_SOUND_NAME_RX = /^[a-z0-9][a-z0-9 _.-]{0,60}$/i;
+const _RELAY_ACTION_TYPES = new Set(['text_overlay', 'voice', 'sound', 'timer']);
+async function _guildSoundAddresses() {
+  const out = new Set();
+  const bundle = await _guildTriggersFor().catch(() => null);
+  for (const t of (bundle && Array.isArray(bundle.triggers) ? bundle.triggers : [])) {
+    for (const a of (Array.isArray(t && t.actions) ? t.actions : [])) {
+      if (a && typeof a.sound === 'string' && /^https?:\/\//i.test(a.sound.trim())) out.add(a.sound.trim());
+    }
+  }
+  return out;
+}
+async function _relayCleanActions(actions) {
+  let guildAddrs = null;
+  const out = [];
+  for (const raw of actions) {
+    // Only the effects a receiving Mimic runs locally are relayed (the agent never relays a Discord post).
+    if (!raw || typeof raw !== 'object' || !_RELAY_ACTION_TYPES.has(raw.type)) continue;
+    const a = { ...raw };
+    if (a.sound != null) {
+      const s = String(a.sound).trim();
+      let ok = _RELAY_SOUND_NAME_RX.test(s);
+      if (!ok && /^https?:\/\//i.test(s)) {
+        if (!guildAddrs) guildAddrs = await _guildSoundAddresses();
+        ok = guildAddrs.has(s);
+      }
+      if (!ok) { delete a.sound; delete a.sound_volume; delete a.sound_mode; }
+    }
+    out.push(a);
+  }
+  return out;
+}
 async function _handleTriggerRelayPost(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
@@ -20770,7 +22011,7 @@ async function _handleTriggerRelayPost(req, res) {
       name,
       key,
       captures:            (f?.captures && typeof f.captures === 'object') ? f.captures : {},
-      actions:             Array.isArray(f?.actions) ? f.actions.slice(0, 5) : [],
+      actions:             Array.isArray(f?.actions) ? await _relayCleanActions(f.actions.slice(0, 5)) : [],
       // A zone-timer trigger's countdown is longer than an hour (the stampede-by row is 7200 s).
       timer_duration_sec:  Math.max(0, Math.min(zt ? _zoneTimersMod.ZONE_TIMER_MAX_SEC : 3600, parseInt(f?.timer_duration_sec, 10) || 0)),
       // Carried so a receiver can apply the same cooldown gate as the origin —
@@ -20791,6 +22032,7 @@ async function _handleTriggerRelayPost(req, res) {
       origin_group:        originStamp.origin_group,
     };
     _triggerRelay.entries.push(entry);
+    _raidHistory().noteTriggerFire(entry);   // raid history: the relay's own dedupe already made this one event
     accepted++;
   }
   if (_triggerRelay.entries.length > TRIGGER_RELAY_MAX_ENTRIES) {
@@ -21043,7 +22285,8 @@ async function _handleRecentFiresGet(req, res) {
 //   tuning_ver=<hash> tuning bundle version (unchanged-gate)
 //   trig_ver=<hash>   guild-triggers version (_guildTriggersVersion; unchanged-gate)
 //   classes=<csv>     guild-triggers class targeting
-//   characters=<csv>  prefs / backfill / ui_edits key list
+//   characters=<csv>  prefs / backfill / ui_edits / rescan / pop key list
+//   pop_ver=<hash>    pop stream version (utils/popStatus.js; unchanged-gate)
 // Response: { ok, streams: { <key>: {data…} | { unchanged:true } }, agent_kill,
 //   min_agent_ver_num }. A stream that wasn't requested is absent; a stream shed
 // via flag_shed_<key> is OMITTED (the client fails open to its own fallback for
@@ -21078,8 +22321,8 @@ function _pollTuningVersion(payload) {
 // version. `tune` is passed in (already read once for the control plane + shed
 // checks); notices/class_sets are their own 60s caches.
 async function _tuningBundleFor(tune) {
-  const [notices, classSets] = await Promise.all([_activeNotices(), _overlayClassSets()]);
-  const payload = { tuning: tune, notices, class_sets: classSets, raid_hold: _raidHoldNow(tune) };
+  const [notices, classSets, zealBuilds] = await Promise.all([_activeNotices(), _overlayClassSets(), _overlayZealBuilds()]);
+  const payload = { tuning: tune, notices, class_sets: classSets, zeal_builds: zealBuilds, raid_hold: _raidHoldNow(tune) };
   return { version: _pollTuningVersion(payload), ...payload };
 }
 
@@ -21123,6 +22366,20 @@ async function _handleAgentPoll(req, res) {
   if (!identity) return;
   const url = new URL(req.url, 'http://x');
   const want = new Set((url.searchParams.get('streams') || '').split(',').map(s => s.trim()).filter(Boolean));
+  // A guest link (2026-10-30) is served NO stream: not the tuning bundle (it carries the guild's channel specs and
+  // notices), not raid callouts, triggers, prefs or backfill. The control plane below rides every poll regardless,
+  // so the kill switch and the version floor still reach a guest's agent.
+  // The guild theme (DESIGN-theming section 4) is the one exception for a hub session: it is keyed by the session's own
+  // guild and is only colours, so a member of another guild still gets their guild's palette. A guest gets none.
+  const themeWanted = want.has('theme') && identity.scope !== 'guest';
+  if (identity.scope === 'guest') want.clear();
+  // A session linked to another guild (2026-10-31, §499) is served no stream either: the tuning bundle, triggers, prefs
+  // and backfill below are this process's guild's, and nothing in them is keyed by the session's guild yet.
+  if (identity.hub_guild) want.clear();
+  // A player session (the free flag-sync link, no guild; 2026-11-02) is served no stream either. Its guild_id is the
+  // '~player' marker, so the theme stream above answers { theme: null } and never falls back to this process's guild.
+  if (identity.scope === 'player') want.clear();
+  if (themeWanted) want.add('theme');
 
   // One tuning read powers the control plane, the shed checks, and the tuning
   // stream. 60s-cached — cheap on every fast poll. Fail-open to defaults.
@@ -21168,6 +22425,30 @@ async function _handleAgentPoll(req, res) {
   if (_pollStreamDecision('ui_edits', want, tune, null, null) === 'send') {
     out.streams.ui_edits = await _uiPendingEditsFor(chars, identity.discord_id);
   }
+  // rescan — "Sync from my logs" (2026-10-26): the caller's own open requests to re-read recent logs for PoP flag
+  // lines, claimed as they go out (utils/popRescan.js). Older agents never ask for it; one that does asks every few
+  // minutes and only with a watched character, so it costs one indexed read per ask.
+  if (_pollStreamDecision('rescan', want, tune, null, null) === 'send') {
+    const sb = require('./utils/supabase');
+    out.streams.rescan = await popRescan.rescanRequestsFor(sb, sb.guildId(), String(identity.discord_id || ''), chars);
+  }
+  // pop — the Flags mode of the PoP overlay (2026-10-27): where the caller's OWN characters stand on the PoP flags and
+  // what to do next (utils/popStatus.js; the rules are the website's, generated into utils/popEngine.js). Scoped to
+  // the Mimic session's own characters (the `characters=` list can only narrow that). Version-gated: the agent
+  // sends the `pop_ver` it holds and an unchanged answer is a few bytes. Older agents never ask for it.
+  if (_pollStreamDecision('pop', want, tune, null, null) === 'send') {
+    const bundle = await _popStatus().streamFor({ discordId: String(identity.discord_id || ''), wanted: chars });
+    const dec = _pollStreamDecision('pop', want, tune, url.searchParams.get('pop_ver'), bundle.version);
+    out.streams.pop = dec === 'unchanged' ? { version: bundle.version, unchanged: true } : bundle;
+  }
+  // theme — the session's guild's colours for the overlays (utils/theme.js, a 60 s copy; the agent asks every 10 min).
+  // Version-gated on the agent's `theme_ver`; a guild with no row answers { theme: null } so Mimic keeps its defaults.
+  if (_pollStreamDecision('theme', want, tune, null, null) === 'send') {
+    const theme = await require('./utils/theme').guildThemeFor(identity.guild_id || require('./utils/supabase').guildId()).catch(() => null);
+    const version = _pollTuningVersion(theme);
+    const dec = _pollStreamDecision('theme', want, tune, url.searchParams.get('theme_ver'), version);
+    out.streams.theme = dec === 'unchanged' ? { version, unchanged: true } : { version, theme };
+  }
   // pet_owners (FB-35) — the owners pooled from every raider's uploads, so one
   // "My leader is <Owner>" seen by anyone names that pet on every client's live meter.
   if (_pollStreamDecision('pet_owners', want, tune, null, null) === 'send') {
@@ -21179,8 +22460,33 @@ async function _handleAgentPoll(req, res) {
   out.agent_kill        = control.agent_kill;
   out.min_agent_ver_num = control.min_agent_ver_num;
 
-  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-  return res.end(JSON.stringify(out));
+  return require('./utils/gzipReply').sendJson(req, res, 200, JSON.stringify(out), { 'Cache-Control': 'no-store' });
+}
+
+// POST /api/agent/rescan-done — the agent closes a "Sync from my logs" request it was handed on the poll's `rescan`
+// stream (the guild lead, 2026-10-26).
+//   body  { id, found, ok }   found = PoP flag lines read, ok = false when it could not read
+//   200 closed (or already closed) · 400 bad body · 404 not your request · 409 not taken · 502 database down
+// WHO: the Mimic session's own discord_id; a request is closed only by its owner (utils/popRescan.js). A write
+// route, not an ingest stream: no shed flag and no budget (a dropped 200-ack would leave the member's page
+// waiting for ever).
+const popRescan = require('./utils/popRescan');
+async function _handleAgentRescanDone(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const chunks = []; let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > 4 * 1024) { res.writeHead(413); return res.end(); }
+    chunks.push(chunk);
+  }
+  let payload;
+  try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid JSON' })); }
+  const sb = require('./utils/supabase');
+  const out = await popRescan.finishRescan(sb, sb.guildId(), String(identity.discord_id || ''), payload);
+  res.writeHead(out.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  return res.end(JSON.stringify(out.body));
 }
 
 // Voice playback path. Hands off to utils/voice.js, which queues + speaks
@@ -21313,7 +22619,7 @@ async function _feedbackAdvance(readyClient, ref, branch, sha, commitMessage) {
 // later page fails the earlier ones still count and the next look carries on from where they ended.
 // A compare that fails on its first page (404/422: a reset branch) or no `seen` at all takes the date walk.
 async function _feedbackFreshCommits(branch, seen) {
-  const repo = '/repos/davehess/QuarmBossTracker';
+  const repo = '/repos/davehess/raidmimic';
   if (seen) {
     let gained = null;
     for (let page = 1; page <= 3; page++) {
@@ -21324,8 +22630,17 @@ async function _feedbackFreshCommits(branch, seen) {
     }
     if (gained) return { fresh: gained, head: gained.length ? gained[gained.length - 1].sha : null };
   }
-  const commits = await _githubJson(`${repo}/commits?sha=${branch}&per_page=40`);
-  if (!Array.isArray(commits) || !commits.length) return { fresh: [], head: null };
+  // The walk reads up to 500 (five pages), not the newest 40, stopping at `seen`: a reset beta took 40+ commits in two days
+  // and the old 40 skipped every "Fixes FB-n" below them for good (FB-83..93 stayed acked, found 2026-10-22). A re-read is
+  // harmless, since a report only moves forward.
+  const commits = [];
+  for (let page = 1; page <= 5; page++) {
+    const batch = await _githubJson(`${repo}/commits?sha=${branch}&per_page=100&page=${page}`);
+    if (!Array.isArray(batch) || !batch.length) break;
+    commits.push(...batch);
+    if (batch.length < 100 || (seen && batch.some(c => c.sha === seen))) break;
+  }
+  if (!commits.length) return { fresh: [], head: null };
   const fresh = [];
   for (const c of commits) { if (c.sha === seen) break; fresh.push(c); }
   return { fresh: fresh.reverse(), head: commits[0].sha };
@@ -21420,6 +22735,57 @@ async function _afbWeeklyDigest(readyClient) {
   if (!Array.isArray(latched)) return 'latch-failed';
   if (!line) return 'quiet';
   await thread.send({ content: line, allowedMentions: { parse: [] }, flags: MessageFlags.SuppressEmbeds });
+  return 'posted';
+}
+
+// New raidmimic.com guild registrations (public.guild_interest) post as one embed card each into the officers'
+// #feedback thread. The text is typed by strangers: utils/guildInterestNotice.js sanitizes it, the send allows no
+// mentions, and nothing on the card is actionable. Row text is never logged, counts only. The watermark (newest
+// created_at posted) lives in bot_kv, not state.json; first run sets it to now and posts nothing. A failure logs
+// once an hour on stdout and leaves the watermark, so the next tick retries.
+const _ginLogAt = {};
+function _ginLog(reason, msg) {
+  const t = Date.now();
+  if (t - (_ginLogAt[reason] || 0) < 60 * 60_000) return;
+  _ginLogAt[reason] = t;
+  console.log(`[guild-interest] ${msg}`);
+}
+async function _guildInterestNotice(readyClient) {
+  const threadId = process.env.FEEDBACK_THREAD_ID;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return 'skipped';
+  if (!threadId) { _ginLog('no-thread', 'FEEDBACK_THREAD_ID not set; registration cards skipped'); return 'skipped'; }
+  const gin = require('./utils/guildInterestNotice');
+  const guildId = supabase.guildId();
+  const key = 'guild_interest_notified_at';
+  const kv = await supabase.select('bot_kv', `guild_id=eq.${encodeURIComponent(guildId)}&key=eq.${key}&select=value&limit=1`);
+  if (!Array.isArray(kv)) { _ginLog('kv', 'bot_kv not readable; registration check will retry'); return 'unknown'; }
+  const watermark = kv[0] && kv[0].value ? kv[0].value.at : null;
+  const saveMark = at => supabase.upsert('bot_kv',
+    [{ guild_id: guildId, key, value: { at }, updated_at: new Date().toISOString() }], 'guild_id,key');
+  if (!watermark) { await saveMark(new Date().toISOString()); return 'first-run'; }
+  const rows = await supabase.select('guild_interest',
+    'select=created_at,guild_name,game,server,raiders,nights,tz,raid_start,raid_end,bid_mode,dkp,heard,discord_contact'
+    + `&created_at=gt.${encodeURIComponent(watermark)}&order=created_at.asc&limit=100`);
+  if (!Array.isArray(rows)) { _ginLog('read', 'guild_interest not readable; registration check will retry'); return 'unknown'; }
+  const p = gin.plan({ rows, watermark, now: new Date() });
+  if (!p.toPost.length) return 'quiet';
+  const thread = await readyClient.channels.fetch(threadId).catch(() => null);
+  if (!thread) { _ginLog('fetch', 'officers thread not reachable; registration cards will retry'); return 'no-thread'; }
+  let done = 0;
+  try {
+    for (const row of p.toPost) {
+      await thread.send({ embeds: [gin.card(row)], allowedMentions: { parse: [] } });
+      done++;
+      await saveMark(row.created_at);
+    }
+    if (p.more) await thread.send({ content: gin.moreLine(p.more), allowedMentions: { parse: [] }, flags: MessageFlags.SuppressEmbeds });
+    await saveMark(p.nextWatermark);
+  } catch (err) {
+    _ginLog('send', `post failed after ${done} of ${p.toPost.length} card(s); will retry`);
+    return 'failed';
+  }
+  console.log(`[guild-interest] posted ${done} registration card(s)${p.more ? `, ${p.more} more left to the admin page` : ''}`);
   return 'posted';
 }
 
@@ -21668,7 +23034,7 @@ async function _syncQuarmPatchNotes() {
     if (st.fetched && st.content_missing === st.fetched) {
       console.warn(`[quarm-notes] all ${st.fetched} message(s) read had no content, embeds or attachments — the Message Content intent is off (portal toggle + MESSAGE_CONTENT_INTENT=1)`);
     } else if (st.content_missing) {
-      console.warn(`[quarm-notes] ${st.content_missing} of ${st.fetched} message(s) read had no content, embeds or attachments`);
+      console.log(`[quarm-notes] ${st.content_missing} of ${st.fetched} message(s) read had no content, embeds or attachments`);
     }
     console.log(`[quarm-notes] ${st.fetched} read, ${st.new} new, ${st.stored} written, ${st.content_missing} without content${st.capped ? ', cap hit' : ''}${st.error ? ', ERROR' : ''}`);
     const saved = await supabase.upsert('bot_kv',
@@ -22313,7 +23679,9 @@ function _bossPersistKeys(bossName, matchedBossId) {
 // With `trackUncurated: false` (the 2026-09-04 gate) an uncurated mob returns
 // { internalId: null, gated: 'uncurated' } instead — distinguishable from the
 // junk null so the call site does not log it as a miss.
-async function _resolveBossForPersist(bossName, matchedBossId, supabase, { trackUncurated = true } = {}) {
+// `registerNew: false` (an upload for another hosted guild) reads the shared catalog but never writes it: bosses_local is
+// keyed by npc_id / internal_id with no guild in the key, so a row written here would be stamped with the home guild.
+async function _resolveBossForPersist(bossName, matchedBossId, supabase, { trackUncurated = true, registerNew = true } = {}) {
   const { keys, rawSlug, eqemuForms } = _bossPersistKeys(bossName, matchedBossId);
   if (!keys.length || !rawSlug) return null;
   const GATED = { internalId: null, gated: 'uncurated' };
@@ -22328,9 +23696,19 @@ async function _resolveBossForPersist(bossName, matchedBossId, supabase, { track
       return { internalId: k, registered: false };
     }
   }
-  const or = eqemuForms.map(f => `name.eq.${encodeURIComponent(f)}`).join(',');
-  const npcs = await supabase.select('eqemu_npc_types', `or=(${or})&select=id&limit=3`);
-  const ids = [...new Set((Array.isArray(npcs) ? npcs : []).map(r => r.id).filter(n => Number.isFinite(n)))];
+  // A name holding , . : ( ) or " is double-quoted inside or=(…): unquoted, the comma in "Falto, Lord of Thunder" ended
+  // the value, PostgREST refused the query, and every fight against the seven comma bosses (Falto, Jeplak, Gurebk,
+  // Neffiken, Ston`Ruak, Edium, Ralthazor) was dropped unsaved (the guild lead, 2026-10-30: "Falto should be included").
+  const pq = (v) => (/[,.:()"\\]/.test(v) ? '"' + v.replace(/["\\]/g, '\\$&') + '"' : v);
+  const or = eqemuForms.map(f => `name.eq.${encodeURIComponent(pq(f))}`).join(',');
+  const npcs = await supabase.select('eqemu_npc_types', `or=(${or})&select=id,name&limit=3`);
+  let ids = [...new Set((Array.isArray(npcs) ? npcs : []).map(r => r.id).filter(n => Number.isFinite(n)))];
+  // Two bodies under one name, one of them a curated named boss BY ID (the fake and the real Jeplak, 2026-10-30): the
+  // named one. Matched on the id alone (an empty name), so a name-only listing cannot claim both bodies.
+  if (ids.length > 1) {
+    const named = ids.filter(id => namedBosses.isNamedBoss({ id, name: '' }));
+    if (named.length === 1) ids = named;
+  }
   if (ids.length !== 1) return null;   // no exact match, or ambiguous — refuse
   const npcId = ids[0];
   const byNpc = await supabase.select('bosses_local', `npc_id=eq.${npcId}&select=internal_id,auto_registered&limit=1`);
@@ -22339,6 +23717,7 @@ async function _resolveBossForPersist(bossName, matchedBossId, supabase, { track
     return { internalId: byNpc[0].internal_id, registered: false };
   }
   if (!trackUncurated) return GATED;
+  if (!registerNew) return null;
   await supabase.insertIgnoreDuplicates('bosses_local', [{
     npc_id: npcId, internal_id: rawSlug, nicknames: [],
     added_at: new Date().toISOString(),
@@ -22346,7 +23725,10 @@ async function _resolveBossForPersist(bossName, matchedBossId, supabase, { track
     // (/parses cards, landing widget) show curated rows only — without this
     // flag, one farm night put 300+ trash cards on /parses (2026-08-19).
     // Flip to false to promote a named to card status.
-    auto_registered: true,
+    // A boss on the curated PoP list (data/named-bosses.json) is curated from its
+    // first kill: the 2026-10-18 raid's Maareq, Mithaniel Marr and the rest
+    // registered as trash and /parses showed only Saryrn (the guild lead, 2026-10-21).
+    auto_registered: !namedBosses.isNamedBoss((npcs || []).find(r => r.id === npcId)),
   }]).catch(() => {});
   // Re-read rather than trusting our insert — a concurrent upload of the same
   // new mob may have won the race with a different-cased slug.
@@ -22387,7 +23769,7 @@ async function _promoteLockoutBoss(bossName, supabase) {
 // utils/killLockouts.js for why the parse is the higher-coverage source, and
 // the 2026-08-22 migration for why the two share one row per (character, boss).
 async function _recordKillLockouts({
-  boss, encounterId, killedAtMs, contributor, players, healers, defenders, inRaidWindow, killVerdict,
+  boss, encounterId, killedAtMs, contributor, players, healers, defenders, inRaidWindow, killVerdict, npcActors,
 }) {
   const kl       = require('./utils/killLockouts');
   const supabase = require('./utils/supabase');
@@ -22398,7 +23780,7 @@ async function _recordKillLockouts({
   // synthesized lockout on a locked boss is a phantom on every officer surface.
   if (isPopLocked(boss)) return;
 
-  const participants = kl.participantsFromUpload({ contributor, players, healers, defenders });
+  const participants = kl.participantsFromUpload({ contributor, players, healers, defenders, exclude: npcActors });
   if (!participants.length) return;
 
   // Was this one of OUR kills? The encounter's raid_nights binding is the
@@ -22452,10 +23834,254 @@ async function _recordKillLockouts({
     + (foreign ? `, ${foreign} not from our raid` : ''));
 }
 
+const _foreignUploadLogged = new Set();
+// The guild an upload belongs to: the scoped client's, else the session's, else this process's own. A home-guild upload
+// resolves to the process guild tag, as the charm_sessions stamp always did.
+function _uploadGuildId(guildDb, identity) {
+  return (guildDb && guildDb.guildId) || (identity && identity.hub_guild) || require('./utils/supabase').guildId();
+}
+function _uploadIsForeignGuild(guildDb, identity) {
+  return _uploadGuildId(guildDb, identity) !== require('./utils/supabase').guildId();
+}
+// ── raid-pipe/1 ── POST/GET /api/agent/pipe/v1/fights (docs/DESIGN-raid-pipe-v1.md) ───────────────────────────────────
+// A third-party client sends summarised fights and reads merged ones back, on a member session of the home guild.
+// utils/pipeV1.js decides what a body may hold and whether an account may read; this block only wires it.
+// TODO(GUILD_RLS): hub and player sessions get 403 pipe_scope (utils/mimicLink.js) until encounters, contributions and
+// encounter_players are guild-scoped for hub data; the reads below are the plain service-key path for that reason.
+const _pipeLogAt = new Map();
+function _pipeLog(key, line) {   // an expected refusal is one stdout line per key per 10 minutes, never an error line
+  const now = Date.now();
+  if ((_pipeLogAt.get(key) || 0) + 10 * 60000 > now) return;
+  if (_pipeLogAt.size >= 500) _pipeLogAt.clear();
+  _pipeLogAt.set(key, now);
+  console.log(line);
+}
+function _pipeReply(res, status, obj, headers) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(headers || {}) });
+  res.end(JSON.stringify(obj));
+}
+// The shared front of both routes: the server-side kill switch, the budget, auth (which refuses a guest and a hub or
+// player session by its allowlists), then a last check on the scope. Null = a response is already written.
+async function _pipeFront(req, res, budgetKind) {
+  let tune = {};
+  try { tune = await _overlayTuningMap(); } catch { /* fail-open on a tuning read error, as every other gate does */ }
+  const cfg = pipeV1.pipeConfig(tune);
+  if (cfg.off) { _pipeReply(res, 503, { error: 'pipe_off' }, { 'Retry-After': '300' }); return null; }
+  if (await _overBudget(budgetKind, req, res)) return null;
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return null;
+  // A home-guild member identity carries no `scope` at all (only guest, player and hub identities do).
+  if (identity.scope === 'guest' || identity.scope === 'player' || identity.hub_guild) { _pipeReply(res, 403, { error: 'pipe_scope' }); return null; }
+  return { identity, cfg, tune };
+}
+async function _pipeReadBody(req, max) {
+  const declared = Number(req.headers && req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > max) return { tooLarge: true };
+  const chunks = []; let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > max) return { tooLarge: true };
+    chunks.push(chunk);
+  }
+  return { text: Buffer.concat(chunks).toString('utf8') };
+}
+const _pipeChunks = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
+
+async function _handlePipeFightsPost(req, res) {
+  const front = await _pipeFront(req, res, 'pipe_fights_post');
+  if (!front) return;
+  const { identity, tune } = front;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _pipeReply(res, 503, { error: 'service unavailable' });
+
+  const read = await _pipeReadBody(req, pipeV1.LIMITS.maxBodyBytes);
+  if (read.tooLarge) return _pipeReply(res, 413, { error: 'payload_too_large', max_bytes: pipeV1.LIMITS.maxBodyBytes });
+  let body;
+  try { body = JSON.parse(read.text); } catch { return _pipeReply(res, 400, { error: 'bad_json' }); }
+  const v = pipeV1.validateFightsBody(body, Date.now());
+  if (!v.ok) {
+    _pipeLog(`bad|${identity.discord_id}|${v.error.code}`, `[pipe] refused a body from session ${String(identity.discord_id).slice(-4)}: ${v.error.code}`);
+    return _pipeReply(res, v.error.status, { error: v.error.code, ...(v.error.detail ? { detail: v.error.detail } : {}) });
+  }
+
+  // The uploader name becomes the contribution's key, so it must be one of the caller's own characters. An unreadable
+  // lookup is a retryable 503 (a 4xx would read as permanent), never a "not yours".
+  if ((await _characterOwnerDiscordId(v.uploader_character)) === undefined) return _pipeReply(res, 503, { error: 'lookup_failed', retry: true });
+  if (!(await _callerMayActAs(identity, v.uploader_character))) {
+    _pipeLog(`own|${identity.discord_id}`, `[pipe] session ${String(identity.discord_id).slice(-4)} named an uploader character it does not own`);
+    return _pipeReply(res, 403, { error: 'character_not_yours' });
+  }
+
+  let guildDb = null;
+  try { guildDb = guildScoped.forIdentity(identity, tune); }
+  catch (err) { _pipeLog('scope', `[pipe] guild scoping skipped: ${err?.message}`); }
+  const { findBossFromName } = require('./commands/parse');
+  const trackUncurated = await _trackUncuratedMobs();
+  const accepted = [];
+  for (const f of v.fights) {
+    const id = f.client_fight_id || null;
+    if (!f.ok) { accepted.push({ client_fight_id: id, status: 'rejected', encounter_id: null, reason: f.reason }); continue; }
+    const fight = f.fight;
+    try {
+      // The agent upload's own mapping: curated bosses.json id, then _resolveBossForPersist's keys and exact-name match.
+      // registerNew is OFF: a third-party client's name never creates a bosses_local row (the agent's path may).
+      const matched  = findBossFromName(fight.target, getBosses());
+      const bossRow = await _resolveBossForPersist(fight.target, matched?.id || null, supabase, { trackUncurated, registerNew: false });
+      if (!bossRow?.internalId) {
+        accepted.push({ client_fight_id: id, status: 'unknown_boss', encounter_id: null, reason: bossRow?.gated ? 'uncurated' : 'no_match' });
+        continue;
+      }
+      const rec = await supabase.recordParse({
+        bossInternalId: bossRow.internalId,
+        parsed: pipeV1.buildParsed(fight, v.client),
+        timestampMs: fight.startMs,
+        contributorDiscordId: null,
+        contributorCharacter: v.uploader_character,
+        source: 'pipe_v1',
+        zoneShort: fight.zone_short,
+        agentVersion: null,
+        uploadedByDiscordId: identity.discord_id,
+        scoped: guildDb,
+      });
+      if (rec?.encounterId && rec?.contributionId) accepted.push({ client_fight_id: id, status: 'merged', encounter_id: rec.encounterId });
+      else accepted.push({ client_fight_id: id, status: 'rejected', encounter_id: rec?.encounterId || null, reason: 'not_recorded' });
+    } catch (err) {
+      console.warn('[pipe] fight record failed:', err?.message);   // a real failure stays loud
+      accepted.push({ client_fight_id: id, status: 'rejected', encounter_id: null, reason: 'error' });
+    }
+  }
+  return _pipeReply(res, 200, { accepted });
+}
+
+async function _handlePipeFightsGet(req, res) {
+  const front = await _pipeFront(req, res, 'pipe_fights_get');
+  if (!front) return;
+  const { identity, cfg } = front;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _pipeReply(res, 503, { error: 'service unavailable' });
+
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let sinceMs = null;
+  if (url.searchParams.has('since')) {
+    sinceMs = Date.parse(url.searchParams.get('since'));
+    if (!Number.isFinite(sinceMs)) return _pipeReply(res, 400, { error: 'bad_since' });
+  }
+  const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10) || 20));
+  const lookupFailed = () => _pipeReply(res, 503, { error: 'lookup_failed', retry: true });
+
+  const now = Date.now();
+  const household = [...await _householdDiscordIds(identity.discord_id)].map(encodeURIComponent).join(',');
+  const guild = encodeURIComponent(supabase.guildId());
+  const chars = await supabase.select('characters', `guild_id=eq.${guild}&discord_id=in.(${household})&select=name&limit=200`);
+  if (!Array.isArray(chars)) return lookupFailed();
+  const names = chars.map(c => c && c.name).filter(n => typeof n === 'string' && _CHAR_NAME_RX.test(n));
+
+  // present: encounters in the window with one of the caller's characters in the merged player list.
+  const cutoffIso = new Date(now - cfg.windowDays * 86400000).toISOString();
+  const present = new Map();
+  if (names.length) {
+    const rows = await supabase.select('encounter_players',
+      'select=encounter_id,encounters!inner(id,started_at,ended_at,duration_sec,zone_short,eqemu_npc_types(name))' +
+      `&character_name=in.(${names.join(',')})&encounters.started_at=gte.${encodeURIComponent(cutoffIso)}&limit=1000`);
+    if (!Array.isArray(rows)) return lookupFailed();
+    for (const r of rows) if (r && r.encounters && r.encounters.id && !present.has(r.encounters.id)) present.set(r.encounters.id, r.encounters);
+  }
+  // contributed: of those, the ones this household has uploaded to from any source. firstAt: its first contribution ever.
+  const ids = [...present.keys()];
+  const [contribChunks, first] = await Promise.all([
+    Promise.all(_pipeChunks(ids, 50).map(ch => supabase.select('contributions',
+      `encounter_id=in.(${ch.join(',')})&uploaded_by_discord_id=in.(${household})&select=encounter_id&limit=1000`))),
+    supabase.select('contributions', `uploaded_by_discord_id=in.(${household})&select=created_at&order=created_at.asc&limit=1`),
+  ]);
+  if (!Array.isArray(first) || contribChunks.some(c => !Array.isArray(c))) return lookupFailed();
+  const done = new Set(contribChunks.flat().map(r => r.encounter_id));
+  const verdict = pipeV1.contributionVerdict({
+    present: present.size, contributed: done.size, firstAt: first[0]?.created_at || null,
+    now, min: cfg.min, graceDays: cfg.graceDays,
+  });
+  const contribution = {
+    ratio: Math.round(verdict.ratio * 1000) / 1000, present: present.size, contributed: done.size,
+    required: cfg.min, window_days: cfg.windowDays,
+  };
+  if (!verdict.allowed) {
+    _pipeLog(`gate|${identity.discord_id}`, `[pipe] read refused for session ${String(identity.discord_id).slice(-4)} (contribution ${contribution.contributed}/${contribution.present})`);
+    return _pipeReply(res, 403, { error: 'contribute_more', contribution });
+  }
+
+  const picked = [...present.values()]
+    .filter(e => sinceMs === null || Date.parse(e.started_at) > sinceMs)
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+    .slice(0, limit);
+  const pickedIds = picked.map(e => e.id);
+  const playersBy = new Map(), uploadersBy = new Map();
+  if (pickedIds.length) {
+    const [upRows, plChunks] = await Promise.all([
+      supabase.select('contributions', `encounter_id=in.(${pickedIds.join(',')})&select=id,encounter_id,uploaded_by_discord_id,contributor_character&limit=1000`),
+      Promise.all(_pipeChunks(pickedIds, 10).map(ch => supabase.select('encounter_players',
+        `encounter_id=in.(${ch.join(',')})&select=encounter_id,character_name,total_damage&order=total_damage.desc&limit=1000`))),
+    ]);
+    if (!Array.isArray(upRows) || plChunks.some(c => !Array.isArray(c))) return lookupFailed();
+    // Counts only: the uploader's id is hashed into a distinct-key set and never leaves this function.
+    for (const r of upRows) {
+      const set = uploadersBy.get(r.encounter_id) || new Set();
+      set.add(r.uploaded_by_discord_id ? 'd:' + r.uploaded_by_discord_id : r.contributor_character ? 'c:' + r.contributor_character : 'r:' + r.id);
+      uploadersBy.set(r.encounter_id, set);
+    }
+    for (const r of plChunks.flat()) {
+      const list = playersBy.get(r.encounter_id) || [];
+      list.push(r); playersBy.set(r.encounter_id, list);
+    }
+  }
+  // exclude_from_stats characters are left out of the players list; class comes from the characters table.
+  const allNames = [...new Set([...playersBy.values()].flat().map(r => r.character_name))];
+  const excluded = new Set(), classOf = new Map();
+  if (allNames.length) {
+    const exRows = await supabase.select('characters', `guild_id=eq.${guild}&exclude_from_stats=eq.true&select=name&limit=1000`);
+    if (!Array.isArray(exRows)) return lookupFailed();
+    for (const r of exRows) excluded.add(String(r.name || '').toLowerCase());
+    const valid = allNames.filter(n => _CHAR_NAME_RX.test(n));
+    for (const ch of _pipeChunks(valid, 100).slice(0, 8)) {
+      const rows = await supabase.select('characters', `guild_id=eq.${guild}&name=in.(${ch.join(',')})&select=name,class`);
+      if (Array.isArray(rows)) for (const r of rows) if (r.class) classOf.set(String(r.name).toLowerCase(), r.class);
+    }
+  }
+  const fights = picked.map(e => ({
+    encounter_id: e.id,
+    target: String(e.eqemu_npc_types?.name || 'unknown').replace(/^#/, '').replace(/_/g, ' '),
+    zone_short: e.zone_short || null,
+    started_at: e.started_at,
+    duration: e.duration_sec ?? null,
+    killed: e.ended_at ? true : null,
+    uploaders: uploadersBy.get(e.id)?.size || 0,
+    players: (playersBy.get(e.id) || [])
+      .filter(p => !excluded.has(String(p.character_name).toLowerCase()))
+      .map(p => ({
+        name: p.character_name, damage: Number(p.total_damage) || 0,
+        ...(classOf.get(String(p.character_name).toLowerCase()) ? { class: classOf.get(String(p.character_name).toLowerCase()) } : {}),
+      })),
+  }));
+  return _pipeReply(res, 200, { contribution, fights });
+}
+// ── end raid-pipe/1 ──
+
 async function _handleAgentUpload(req, res) {
-  // Auth: shared-secret bearer token. WOLFPACK_AGENT_TOKEN must be set.
+  // Auth: per-user session token (wpms_...), checked by requireAgentAuth.
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
+
+  // Guild RLS foundation (docs/DESIGN-raidmimic-hosted.md section 9b): with GUILD_RLS=1 (or flag_guild_rls) and a JWT
+  // secret, the encounters and contributions writes below run as the SESSION's guild under RLS. Null = today's path.
+  let guildDb = null;
+  try { guildDb = guildScoped.forIdentity(identity, await _overlayTuningMap()); }
+  catch (err) { console.warn('[guild-rls] scoping skipped:', err?.message); }
+
+  // A session linked to another guild (2026-10-31, §499) is written ONLY as that guild. Without the scoped client
+  // (flag off, or no JWT secret) the writes below would stamp the parse with this process's guild, so the upload waits:
+  // 503 is retried by the agent's durable queue, where a 4xx would be dropped.
+  if (identity.hub_guild && !guildDb) {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'guild_scope_unavailable', retry: true }));
+  }
 
   // Read body (cap at 10MB for safety; encounters are typically <1MB)
   const chunks = [];
@@ -22482,8 +24108,31 @@ async function _handleAgentUpload(req, res) {
   // AUTOPARSE_TEST_THREAD, no session damage accumulation, no auto-kill /
   // timer reset. Otherwise importing weeks of old combat would spam Discord
   // and stomp every active boss timer.
-  const { character, encounter } = payload || {};
-  const isBackfill = payload?.backfill === true;
+  let { character } = payload || {};
+  const { encounter } = payload || {};
+  // The uploader's name is the contributor, and first-person events are credited to it. When that character is linked
+  // to someone else's Discord account the upload is still kept for the OTHER players in the log, but nothing is
+  // attributed to that name (no first-person damage, no contributor row under it).
+  if (character && !(identity.scope === 'guest' || identity.hub_guild)) {
+    try {
+      if (await _characterBelongsToAnotherMember(identity, character)) {
+        const k = `${identity.discord_id}|${String(character).toLowerCase()}`;
+        if (!_foreignUploadLogged.has(k)) {
+          _foreignUploadLogged.add(k);
+          console.log(`[agent] upload names a character linked to another member; not attributed (session ${String(identity.discord_id).slice(-4)})`);
+        }
+        character = null;
+      }
+    } catch { /* a failed check keeps today's behaviour */ }
+  }
+  // A GUEST link (an officer-approved raider from another guild, 2026-10-30) contributes the parse and nothing
+  // else: recordParse below still persists it, but it is treated like a replay for every live side effect (no
+  // Discord card, no session totals, no auto-kill or timer, no live review), and the member-keyed writes (/who
+  // data, /parseagents activity, upload stats, raider deaths) are skipped.
+  // A hub-guild session (§499) is handled like a guest: its parse is kept, but no member-keyed write and no live side
+  // effect of THIS process's guild fires for it (a name that is not in our roster, a Discord post in our channels).
+  const isGuest    = identity.scope === 'guest' || !!identity.hub_guild;
+  const isBackfill = payload?.backfill === true || isGuest;
   if (!encounter || !Array.isArray(encounter.events)) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'missing encounter.events' }));
@@ -22494,7 +24143,7 @@ async function _handleAgentUpload(req, res) {
   // rejected by the noise filter below. Merge into state.whoData so /whois
   // sees the new entries even when no combat happened recently.
   const uploadedWhoData = encounter.who_data;
-  if (Array.isArray(uploadedWhoData) && uploadedWhoData.length > 0) {
+  if (Array.isArray(uploadedWhoData) && uploadedWhoData.length > 0 && !isGuest) {
     try { mergeWhoData(uploadedWhoData); } catch {}
 
     // Mirror to Supabase who_observations for long-term SQL access. The
@@ -22545,12 +24194,18 @@ async function _handleAgentUpload(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, skipped: 'noise encounter' }));
   }
+  // A boss "name" that is a fragment of a combat line ("mephit hits YOU", seen 2026-11-01 from a mangled log line)
+  // is not a mob: no card, no parse. NPC names never contain "YOU" or "<verb> you".
+  if (/\bYOU\b/.test(bossNameRaw) || /\s(?:hits?|slash(?:es)?|crush(?:es)?|bites?|kicks?|bash(?:es)?|pierces?|punch(?:es)?|claws?|mauls?|stings?|gores?|slices?|smash(?:es)?|backstabs?)\s+(?:you|him|her|it)\b/i.test(bossNameRaw)) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: true, skipped: 'fragment boss' }));
+  }
 
   console.log(`[agent] upload from ${character || '?'}: ${encounter.events.length} events, ` +
               `boss=${encounter.boss_name || '?'}, started=${encounter.started_at}`);
 
   // Record per-character upload activity for /parseagents
-  try { recordAgentUpload(character, encounter.boss_name, encounter.events.length); } catch {}
+  if (!isGuest) { try { recordAgentUpload(character, encounter.boss_name, encounter.events.length); } catch {} }
 
   // ── Compute damage totals once (used by both parses.json and Supabase paths) ──
   // Filter out noise before aggregating:
@@ -22581,6 +24236,7 @@ async function _handleAgentUpload(req, res) {
       if (p && p.name && !/\s/.test(String(p.name)) && Number.isInteger(id) && id > 0) petIds[String(p.name).toLowerCase()] = id;
     }
     addPetSpawnIds(petIds);
+    _raidHistory().notePets(uploadedPetLeaders, petIds);   // raid history: each new owner declaration is saved
   } catch {}
   // Normalise petLeaders to { petNameLower: [{o, at}, …] } — timestamped
   // declarations (petOwnerEntries upgrades legacy string shapes with at:0).
@@ -22713,6 +24369,20 @@ async function _handleAgentUpload(req, res) {
       _addDmg(attacker, amount, false);
     }
   }
+  // One-word MOBS are not players (the guild lead, 2026-10-23, Tower of Solusek Ro: "Jiva is a named mob but was
+  // counted as a player"). The loop above drops multi-word attackers; a single capitalised word passes it, and so
+  // does every PoP named (Jiva, Xuzl, Arlyxir, Galremos). The catalog decides, by the zone the boss is in
+  // (utils/npcActors.js). The same set keeps them out of the lockout and kill-context participant lists below.
+  let _npcActors = new Set();
+  try {
+    _npcActors = await npcActorsLib.npcNamesAmong(
+      [...playerTotals.keys(),
+        ...(Array.isArray(encounter.defenders) ? encounter.defenders : []).map(d => d && d.name),
+        ...(Array.isArray(encounter.healers) ? encounter.healers : []).map(h => h && h.name)],
+      { supabase: require('./utils/supabase'), bossName: bossNameRaw,
+        zoneId: await _killZoneId(bossNameRaw, character).catch(() => null) });
+  } catch (e) { console.warn('[agent] npc-actor filter skipped:', e?.message); }
+  for (const n of [...playerTotals.keys()]) if (_npcActors.has(n.toLowerCase())) playerTotals.delete(n);
   const startedMs = encounter.started_at ? new Date(encounter.started_at).getTime() : Date.now();
   const endedMs   = encounter.ended_at   ? new Date(encounter.ended_at).getTime()   : startedMs;
   // Prefer active_duration_s (gap-trimmed, excludes charm-phase inactivity) when
@@ -22797,7 +24467,7 @@ async function _handleAgentUpload(req, res) {
   // cast that happened before their most recent death (dying clears buffs).
   // In-memory only; resets on bot restart, which is fine because buff_casts
   // themselves expire on their catalog duration anyway.
-  _noteRaiderDeaths(uploadedDeaths);
+  if (!isGuest) _noteRaiderDeaths(uploadedDeaths);
   const uploadedHealGaps  = encounter.heal_gaps || null;
 
   // ── Accumulate into active /raidnight session (all encounters, not just bosses) ──
@@ -23288,6 +24958,10 @@ async function _handleAgentUpload(req, res) {
 
         card.setFooter({ text: `${perspLabel}${stagingTag} · ${perspNames} · ${encounter.events.length} events (latest)` });
 
+        // Link the card to its wolfpack.quest parse page. The edit path rebuilds the whole card, so a card first
+        // posted before the encounter id existed gains the link on the next merged upload.
+        require('./commands/parse').withParseWebLink(card, _encIdForLink);
+
         // ⏱️ How we did — the kill recap rides on THIS card (utils/killRecap.js). Raid bosses only, and only
         // once a death line has confirmed the kill; any failure just leaves the card as it was.
         if (_isBossCard && _encIdForLink) {
@@ -23702,7 +25376,8 @@ async function _handleAgentUpload(req, res) {
       // Arbiter P1, 2026-08-16).
       const trackUncurated = await _trackUncuratedMobs();
       const resolved = await _resolveBossForPersist(
-        encounter.boss_name, matchedBoss?.id || null, supabase, { trackUncurated });
+        encounter.boss_name, matchedBoss?.id || null, supabase,
+        { trackUncurated, registerNew: !_uploadIsForeignGuild(guildDb, identity) });
       const bossInternalId = resolved?.internalId
         || (encounter.boss_name || '').toLowerCase().replace(/\W+/g, '_');
       if (resolved?.internalId) {
@@ -23721,6 +25396,7 @@ async function _handleAgentUpload(req, res) {
           // events, trigger fires, tank switches. Older agents omit the field;
           // recordParse no-ops on null. Backward-compatible.
           timelineEvents: Array.isArray(encounter.timeline_events) ? encounter.timeline_events : null,
+          scoped: guildDb,
         }).catch(err => { console.warn('[agent] recordParse failed:', err?.message); return null; });
 
         // #83 — remember the encounter id for the post-200 parse deep-link step.
@@ -23743,10 +25419,10 @@ async function _handleAgentUpload(req, res) {
           const endedIso = encounter.ended_at
             ? new Date(encounter.ended_at).toISOString()
             : new Date(startedMs + duration * 1000).toISOString();
-          await supabase.update('encounters',
+          await guildScoped.run(guildDb, () => supabase.update('encounters',
             `id=eq.${encodeURIComponent(recParseResult.encounterId)}&ended_at=is.null`,
             { ended_at: endedIso }
-          ).catch(err => console.warn('[agent] ended_at set failed:', err?.message));
+          )).catch(err => console.warn('[agent] ended_at set failed:', err?.message));
         }
 
         // (The kill-derived lockout write that used to sit here moved into
@@ -23757,15 +25433,16 @@ async function _handleAgentUpload(req, res) {
         // (guild_id, pet_name, owner, started_at) so re-uploads from
         // backfill don't duplicate rows.
         if (recParseResult?.encounterId && Array.isArray(encounter.charm_sessions) && encounter.charm_sessions.length > 0) {
-          const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
+          const guildId = _uploadGuildId(guildDb, identity);
           const charmRows = encounter.charm_sessions.map(s => ({
             guild_id:      guildId,
             pet_name:      s.pet,
             owner:         s.owner,
             started_at:    new Date(s.started_at).toISOString(),
             ended_at:      s.ended_at ? new Date(s.ended_at).toISOString() : null,
-            duration_sec:  s.duration_sec || null,
-            total_damage:  s.total_damage || 0,
+            // Both columns are integer/bigint; the agent sends decimals ("50.346" → 22P02 and the whole upsert lost).
+            duration_sec:  Number.isFinite(Number(s.duration_sec)) && Number(s.duration_sec) > 0 ? Math.round(Number(s.duration_sec)) : null,
+            total_damage:  Math.round(Number(s.total_damage)) || 0,
             is_dire_charm: !!s.is_dire_charm,
             encounter_id:  recParseResult.encounterId,
             end_reason:    s.end_reason || null,
@@ -23790,8 +25467,8 @@ async function _handleAgentUpload(req, res) {
         // Only reachable when the boss name has no exact, unambiguous eqemu
         // match — a mis-parsed boss (player name, garbled line), not real
         // first-time content (that self-registers above). Kept as the junk
-        // filter; anything landing here repeatedly deserves a look.
-        console.warn(`[agent] no bosses_local match for "${bossInternalId}" and no exact eqemu resolution — encounter not persisted to Supabase`);
+        // filter. Expected (trash fights), so it logs once an hour per name, not as an error.
+        _logUnmatchedMob(bossInternalId);
       }
     }
   } catch (err) {
@@ -23824,6 +25501,7 @@ async function _handleAgentUpload(req, res) {
       if (supabase.isEnabled()) {
         const participants = require('./utils/killLockouts').participantsFromUpload({
           contributor: character || null, players, healers: uploadedHealers, defenders: uploadedDefenders,
+          exclude: _npcActors,
         });
         const gathered = await kc.gatherKillSignals({
           supabase, guildId: process.env.SUPABASE_GUILD_ID || 'wolfpack', ourGuild: WP_GUILD_NAME,
@@ -23862,6 +25540,7 @@ async function _handleAgentUpload(req, res) {
         players, healers: uploadedHealers, defenders: uploadedDefenders,
         inRaidWindow: isRaidWindow,
         killVerdict:  verdict.verdict,
+        npcActors:    _npcActors,
       }).catch(err => console.warn('[lockout] kill-derived write failed:', err?.message));
     }
 
@@ -23890,7 +25569,8 @@ async function _handleAgentUpload(req, res) {
   const requestedChars = (process.env.REQUESTED_AGENT_CHARACTERS || '')
     .split(',').map(s => s.trim()).filter(Boolean);
 
-  _trackUpload({
+  // Not for a guest: upload stats are the fleet-adoption count, which is counted in PLAYERS (a guest is not one).
+  if (!isGuest) _trackUpload({
     endpoint:      'encounter',
     character:     payload?.character,
     agentVersion:  payload?.agent_version,
@@ -23978,6 +25658,17 @@ function _galleryRoutes() {
   return _gallery;
 }
 
+let _setupShare = null;
+function _setupShareRoutes() {
+  if (!_setupShare) {
+    _setupShare = require('./utils/setupShare').createSetupShare({
+      supabase: require('./utils/supabase'),
+      requireAuth: (rq, rs) => mimicLink.requireAgentAuth(rq, rs),
+    });
+  }
+  return _setupShare;
+}
+
 let _voiceReports = null;
 function _voiceReportRoutes() {
   if (!_voiceReports) {
@@ -23990,6 +25681,8 @@ function _voiceReportRoutes() {
 }
 
 const httpServer = http.createServer(async (req, res) => {
+  // Data out by route (utils/routeStats.js): wraps res.write/res.end once, in memory only, so every reply is counted.
+  require('./utils/routeStats').instrument(req, res);
   // Per-IP limiter FIRST: over the limit costs one 429 and no further work. /health is exempt (Railway's healthcheck).
   if (!/^\/healthz?(?:[?#]|$)/.test(req.url || '')) {
     const _ip = clientIp(req);
@@ -24008,6 +25701,12 @@ const httpServer = http.createServer(async (req, res) => {
   if (_shuttingDown && req.url !== '/health' && req.url !== '/healthz') {
     res.writeHead(503, { 'Content-Type': 'application/json', 'Connection': 'close' });
     return res.end(JSON.stringify({ error: 'shutting_down' }));
+  }
+  // A standby (or a bot still logging in) answers health checks and reads but takes no uploads: their handlers post to
+  // Discord. The agent's durable queue retries a 503, so nothing is lost while the lease changes hands.
+  if (!_botReady && req.method === 'POST' && /^\/api\/agent\//.test(req.url || '')) {
+    res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '15' });
+    return res.end(JSON.stringify({ error: 'not_ready', role: _botLease.role() }));
   }
   // Agent upload endpoint
   // Auto-derive the current agent version from the agent's package.json so we
@@ -24085,95 +25784,16 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
-  // OpenDKP character registration from the web admin panel. The web
-  // /admin/links page calls this when an officer clicks "Register" on a
-  // row in the "Not in OpenDKP" section. Body:
-  //   { name, class, race?, level, rank, recorded_by_discord_id }
-  // Wraps utils/opendkp.createCharacter — same call path as the
-  // /register Discord command, just invoked via HTTP so the web can do
-  // it without redirecting the officer to Discord. Auth via the agent
-  // bearer (same shared secret); the web action validates officer status
-  // server-side before calling, and the bot logs the recorded_by id for
-  // audit. The guild lead 2026-06-21.
-  if (req.method === 'POST' && req.url === '/api/admin/opendkp-register') {
-    const identity = await mimicLink.requireAgentAuth(req, res);
-    if (!identity) return;
-    try {
-      const chunks = []; let total = 0;
-      for await (const chunk of req) {
-        total += chunk.length;
-        if (total > 4096) { res.writeHead(413); return res.end(); }
-        chunks.push(chunk);
-      }
-      let body;
-      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-      catch { res.writeHead(400); return res.end(JSON.stringify({ error: 'invalid JSON' })); }
-      const name  = String(body?.name  || '').trim();
-      const cls   = String(body?.class || '').trim();
-      const race  = String(body?.race  || '').trim();
-      const level = parseInt(body?.level, 10);
-      const rank  = String(body?.rank  || '').trim();
-      const recordedBy = String(body?.recorded_by_discord_id || '').trim();
-      // OpenDKP CharacterId of the family root this new character should be
-      // parented under. The web /admin/links page computes this from the
-      // uploader's existing characters cluster — e.g. a Mimic uploads
-      // a new alt and OpenDKP already roots that family somewhere, so
-      // the new character lands as one of that main's alts instead of becoming
-      // its own un-parented root. 0 = no parent (acceptable when the web
-      // genuinely couldn't resolve a family root for the uploader).
-      const parentOpenDkpId = Number.isFinite(parseInt(body?.parent_opendkp_id, 10))
-        ? parseInt(body.parent_opendkp_id, 10) : 0;
-      if (!name || !cls || !Number.isFinite(level) || !rank) {
-        res.writeHead(400);
-        return res.end(JSON.stringify({ error: 'missing required fields (name/class/level/rank)' }));
-      }
-      const { createCharacter } = require('./utils/opendkp');
-      const result = await createCharacter({
-        Name:    name,
-        Class:   cls,
-        Race:    race || 'Iksar',     // OpenDKP requires a race; Iksar is a safe default,
-                                       // officer fixes in OpenDKP if wrong (UI surfaces race)
-        Level:   level,
-        Active:  1,
-        Rank:    rank,
-        ParentId: parentOpenDkpId,
-      });
-      // Audit marker for the "Awaiting OpenDKP claim" admin-queue category.
-      // Keep the upsert SCOPED to the registered_via_web_* fields so we don't
-      // clobber whatever the OpenDKP sync wrote into class/race/rank/main_name
-      // when it runs between our create call and this write — PostgREST merge
-      // resolution leaves columns we don't send alone. On the first-insert
-      // case the other columns land at their defaults (active=true, the rest
-      // null) and the next OpenDKP sync (every few minutes) fills them in.
-      try {
-        const supabase = require('./utils/supabase');
-        const guildId = process.env.SUPABASE_GUILD_ID || 'wolfpack';
-        await supabase.upsert('characters', [{
-          guild_id:                          guildId,
-          name,
-          registered_via_web_at:             new Date().toISOString(),
-          registered_via_web_by_discord_id:  recordedBy || null,
-        }], 'guild_id,name');
-      } catch (err) {
-        console.warn('[opendkp-register] characters audit upsert failed:', err?.message);
-      }
-      console.log(`[opendkp-register] ${name} (${cls} L${level} ${rank}, parent ${parentOpenDkpId || 'none'}) by Discord ${recordedBy} → ${JSON.stringify(result).slice(0, 200)}`);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, result }));
-    } catch (err) {
-      console.warn('[opendkp-register] failed:', err?.message);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ error: err?.message || 'register failed' }));
-    }
-  }
-
   // Cache bust for voice_settings. The /admin/voice page calls this after
   // saving so the ripcord takes effect without waiting out the 30s TTL.
-  // Bearer-auth gated (same token as the agent endpoints) — anyone with
-  // the token already has full data-plane access, so this is no broader.
+  // Officers only: the voice ripcord is an officer control.
   if (req.method === 'POST' && req.url === '/api/admin/voice-settings/refresh') {
     const identity = await mimicLink.requireAgentAuth(req, res);
     if (!identity) return;
+    if (!identity.is_officer) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'officers only' }));
+    }
     try {
       const vs = require('./utils/voiceSettings');
       vs.invalidate();
@@ -24256,6 +25876,40 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentKiteLoopsGet(req, res); }
     catch (err) {
       console.error('[kite-loops] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/raid-route') {
+    if (await _isShedded('raid_route', res, { ok: true, shed: true, route: null })) return;
+    if (await _overBudget('raid_route', req, res)) return;
+    try { return await _handleAgentRaidRouteGet(req, res); }
+    catch (err) {
+      console.error('[raid-route] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/replay-window') {
+    if (await _isShedded('replay_window', res, { ok: true, shed: true, rows: [], kills: [], callouts: [] })) return;
+    if (await _overBudget('replay_window', req, res)) return;
+    try { return await _handleAgentReplayWindowGet(req, res); }
+    catch (err) {
+      console.error('[replay-window] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/local-sync') {
+    // The shed ack carries cursor:null — "nothing for you, keep the cursor you hold" — never an empty page that reads as caught up.
+    if (await _isShedded('local_sync', res, { ok: true, shed: true, cursor: null, more: false, encounters: [], tombstones: [] })) return;
+    if (await _overBudget('local_sync', req, res)) return;
+    try { return await _handleAgentLocalSyncGet(req, res); }
+    catch (err) {
+      console.error('[local-sync] handler error:', err);
       if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
       return;
     }
@@ -24361,6 +26015,23 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'GET' && req.url.startsWith('/api/agent/mgb-board')) {
+    try { return await _handleAgentMgbBoard(req, res); }
+    catch (err) {
+      console.error('[mgb-board] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+  if (req.method === 'POST' && req.url === '/api/agent/mgb') {
+    try { return await _handleAgentMgbPost(req, res); }
+    catch (err) {
+      console.error('[mgb] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
   if (req.method === 'GET' && req.url.startsWith('/api/agent/live-damage')) {
     try { return await _handleAgentLiveDamage(req, res); }
     catch (err) {
@@ -24373,6 +26044,14 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentMyParses(req, res); }
     catch (err) {
       console.error('[my-parses] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+  if (req.method === 'GET' && req.url.startsWith('/api/agent/raid-fights')) {
+    try { return await _handleAgentRaidFights(req, res); }
+    catch (err) {
+      console.error('[raid-fights] handler error:', err);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
@@ -24457,6 +26136,7 @@ const httpServer = http.createServer(async (req, res) => {
     const handler = which === 'spell-catalog' ? _handleAgentSpellCatalog
       : which === 'item-clickies' ? _handleAgentItemClickies
       : which === 'item-catalog' ? _handleAgentItemCatalog : null;
+    if (which === 'quest-scripted') return require('./utils/questScriptedCatalog').handle(req, res);
     if (!handler) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'unknown catalog' }));
@@ -24475,6 +26155,17 @@ const httpServer = http.createServer(async (req, res) => {
     try { if (await _galleryRoutes().handle(req, res)) return; }
     catch (err) {
       console.error('[gallery] handler error:', err);
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  // Share a whole Mimic setup by a six-character code, 24 hours (the guild lead, 2026-10-19, DECISIONS §383).
+  // Mimic session required; the bundle is held in bot_kv. Routes, limits and the alphabet live in utils/setupShare.js.
+  if (/^\/api\/agent\/setup-share(?:[/?#]|$)/.test(req.url)) {
+    try { if (await _setupShareRoutes().handle(req, res)) return; }
+    catch (err) {
+      console.error('[setup-share] handler error:', err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
@@ -24512,6 +26203,24 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentCharacterPrefsSet(req, res); }
     catch (err) {
       console.error('[character-prefs set] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  if (req.method === 'POST' && req.url === '/api/agent/characters/stage') {
+    try { return await _handleAgentCharactersStage(req, res); }
+    catch (err) {
+      console.error('[characters-stage] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  if (req.method === 'GET' && (req.url === '/api/agent/account-placements' || req.url.startsWith('/api/agent/account-placements?'))) {
+    try { return await _handleAgentAccountPlacements(req, res); }
+    catch (err) {
+      console.error('[account-placements] handler error:', err);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
@@ -24637,6 +26346,15 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'POST' && req.url === '/api/agent/track-backfill') {
+    try { return await _handleAgentTrackBackfill(req, res); }
+    catch (err) {
+      console.error('[track-backfill] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
   if (req.method === 'GET' && req.url.startsWith('/api/agent/raid-live')) {
     try { return await _handleAgentRaidLive(req, res); }
     catch (err) {
@@ -24657,6 +26375,17 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  // The website's wishlist + sealed pre-bid on /me/upgrades. The bot encrypts the bid (WISHLIST_BID_KEY lives
+  // only here), behind a 60-second ticket Vercel signs per action. utils/webWishlist.js has the why.
+  if (req.method === 'POST' && req.url === '/api/web/wishlist') {
+    try { return await require('./utils/webWishlist').handle(req, res); }
+    catch (err) {
+      console.error('[web-wishlist] handler error:', err);
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
   if (req.method === 'POST' && req.url === '/api/agent/reporter-poll') {
     try { return await _handleAgentReporterPoll(req, res); }
     catch (err) {
@@ -24671,6 +26400,25 @@ const httpServer = http.createServer(async (req, res) => {
     catch (err) {
       console.error('[reporter-override] handler error:', err);
       res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  // Guest Mimic links in the Command Center: the officer's list and the +1h / +3h extend (utils/guestLinks.js; both
+  // OFFICER-ONLY, the gate is inside the handlers).
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/guest-links') {
+    try { return await require('./utils/guestLinks').handleList(req, res); }
+    catch (err) {
+      console.error('[guest-links] handler error:', err);
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+  if (req.method === 'POST' && req.url === '/api/agent/guest-links/extend') {
+    try { return await require('./utils/guestLinks').handleExtend(req, res); }
+    catch (err) {
+      console.error('[guest-links] extend handler error:', err);
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
   }
@@ -24820,11 +26568,31 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  // "Sync from my logs": the agent closes a request the poll's `rescan` stream handed it (utils/popRescan.js).
+  if (req.method === 'POST' && req.url === '/api/agent/rescan-done') {
+    try { return await _handleAgentRescanDone(req, res); }
+    catch (err) {
+      console.error('[rescan-done] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
   if (req.method === 'POST' && req.url === '/api/agent/encounter') {
     if (await _overBudget('encounter', req, res)) return;
     try { return await _handleAgentUpload(req, res); }
     catch (err) {
       console.error('[agent] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  // raid-pipe/1: a third-party client's fights in (POST) and the merged fights back (GET). docs/DESIGN-raid-pipe-v1.md
+  if ((req.method === 'POST' || req.method === 'GET') && req.url.split('?')[0] === '/api/agent/pipe/v1/fights') {
+    try { return await (req.method === 'POST' ? _handlePipeFightsPost : _handlePipeFightsGet)(req, res); }
+    catch (err) {
+      console.error('[pipe] handler error:', err);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
@@ -24878,6 +26646,15 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  // The slow-mode window, for Mimic's Map timers (FB-114: a Planes of Power kill inside it respawns in 18 hours).
+  // Our guild's flag: a session of another guild on Raid Mimic never reaches here (mimicLink's hub route allowlist).
+  if (req.method === 'GET' && req.url === '/api/agent/slow-mode') {
+    const identity = await mimicLink.requireAgentAuth(req, res);
+    if (!identity) return;
+    const f = require('./utils/slowMode').getSlowMode();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(f ? { on: !!f.on, set_at: f.set_at || null, auto_off_at: f.auto_off_at || null, off_at: f.off_at || null } : { on: false }));
+  }
   // Bastion of Thunder slow mode starting/ending, as heard by an agent (utils/slowMode.js)
   if (req.method === 'POST' && req.url === '/api/agent/slow-mode') {
     if (await _overBudget('slow_mode', req, res)) return;
@@ -24982,6 +26759,15 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentPopFlags(req, res); }
     catch (err) {
       console.error('[pop-flags] handler error:', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'internal error' }));
+    }
+  }
+
+  if (req.method === 'GET' && req.url.startsWith('/api/agent/pop-zone-flags')) {
+    try { return await _handleAgentPopZoneFlags(req, res); }
+    catch (err) {
+      console.log('[pop-zone-flags] handler error:', err && err.message);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'internal error' }));
     }
@@ -25114,6 +26900,14 @@ const httpServer = http.createServer(async (req, res) => {
       return;
     }
   }
+  if (req.method === 'GET' && /^\/api\/agent\/ui_layout\/characters(\?|$)/.test(req.url)) {
+    try { return await _handleAgentUiLayoutCharacters(req, res); }
+    catch (err) {
+      console.error('[ui_layout characters] handler error:', err);
+      res.writeHead(500).end();
+      return;
+    }
+  }
   if (req.method === 'GET' && req.url.startsWith('/api/agent/ui_layout/')) {
     // /api/agent/ui_layout/<uuid>?character=<name>
     const m = req.url.match(/^\/api\/agent\/ui_layout\/([0-9a-f-]{36})(\?|$)/i);
@@ -25145,6 +26939,21 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  // Platform admin (the guild lead, 2026-11-18): read-only counters + bot health for web /admin/platform. Signed with an
+  // HMAC of PLATFORM_STATS_SECRET (utils/platformStatsAuth.js; unset = always 401); anything else gets a bare 401.
+  if (req.method === 'GET' && /^\/api\/platform\/stats(?:[?#]|$)/.test(req.url || '')) {
+    const okSig = require('./utils/platformStatsAuth').verify(String(req.headers['x-platform-sig'] || ''), process.env.PLATFORM_STATS_SECRET);
+    if (!okSig) { res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"error":"unauthorized"}'); }
+    let breaker = null, mem = null;
+    try { breaker = require('./utils/supabase').breakerState(); } catch { /* */ }
+    try { mem = require('./utils/memStats').memSnapshot(); } catch { /* */ }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({
+      routes: require('./utils/routeStats').report(),
+      bot: { version: require('./package.json').version, uptime_sec: Math.round(process.uptime()), mem, breaker },
+    }));
+  }
+
   // JSON health with resilience state (#73/#58) — Supabase circuit-breaker
   // snapshot + a compact per-kind budget-tripped view for at-a-glance ops.
   // READINESS-GATED (#58): 503 until the Discord client is ready + state loaded
@@ -25157,6 +26966,8 @@ const httpServer = http.createServer(async (req, res) => {
     // their own: almost certainly truncated. Non-zero here means a read needs paging.
     let rowCap = null;
     try { rowCap = require('./utils/supabase').capStats(); } catch { /* */ }
+    let guildRls = null;
+    try { guildRls = guildScoped.status(); } catch { /* */ }
     const budgets = {};
     for (const [kind, book] of _budgetBuckets) {
       const perMin = _BUDGET_DEFAULTS[kind]?.perMin;
@@ -25164,11 +26975,21 @@ const httpServer = http.createServer(async (req, res) => {
       for (const [, b] of book) if (b.count > perMin) tripped++;
       if (tripped) budgets[kind] = { uploaders_over_budget: tripped };
     }
-    const ready = _botReady && !_shuttingDown;
+    // Process memory in MB (utils/memStats.js) — tells real retention from V8 declining to collect early.
+    let mem = null;
+    try { mem = require('./utils/memStats').memSnapshot(); } catch { /* */ }
+    // A standby is healthy: it has to pass the platform's check for the deploy to go ahead and retire the old bot.
+    const role = _botLease.role();
+    const ready = (_botReady || role === 'standby') && !_shuttingDown;
+    // Anonymous callers (the platform healthcheck, uptime pings) get readiness only; the operational
+    // detail needs a valid per-user session token.
+    const _detailed = (await mimicLink.peekAgentAuth(req)) ? {
+      supabase_breaker: breaker, supabase_row_cap: rowCap, guild_rls: guildRls, budgets, mem,
+    } : {};
     res.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({
-      ok: ready, ready, shutting_down: _shuttingDown,
-      supabase_breaker: breaker, supabase_row_cap: rowCap, budgets,
+      ok: ready, ready, role, shutting_down: _shuttingDown, version: require('./package.json').version,
+      ..._detailed,
     }));
   }
 
@@ -25179,6 +27000,13 @@ const httpServer = http.createServer(async (req, res) => {
 httpServer.listen(process.env.PORT || 3000, () =>
   console.log(`[health] HTTP check + agent endpoint on :${process.env.PORT || 3000}`)
 );
+// One `[mem]` stdout line at boot and every 10 minutes, so the memory curve can be read from the deploy logs.
+try { require('./utils/memStats').startMemLog(); } catch (e) { void e; }
+// Hardening: in production the guild tag should be named, not defaulted. Wolf Pack runs on the default today, so this
+// says so once on stdout and does not stop the boot.
+if (process.env.RAILWAY_ENVIRONMENT && !process.env.SUPABASE_GUILD_ID) {
+  console.log("[boot] SUPABASE_GUILD_ID is unset in production; rows are tagged with the default guild 'wolfpack'. Set it explicitly so a new deployment cannot inherit that tag.");
+}
 
 // #58 graceful shutdown — Railway sends SIGTERM before replacing a container.
 // Stop accepting new connections, give in-flight handlers ~10s to drain, then
@@ -25187,15 +27015,24 @@ httpServer.listen(process.env.PORT || 3000, () =>
 function _gracefulShutdown(signal) {
   if (_shuttingDown) return;
   _shuttingDown = true;   // /health → 503 and new HTTP work → 503 from here on
-  const drainMs = Number(process.env.SHUTDOWN_DRAIN_MS) || 10_000;
+  // A standby that is being stopped stops waiting now, so it can never take the lease on its way out.
+  if (!_botLease.isHolder()) _botLease.release().catch(() => {});
+  // 6 s, not 10: the platform force-kills about 10 s after SIGTERM, and the lease release below needs the rest. At a
+  // 10 s drain the kill landed on the release every time (2026-11-11), so each new bot waited out the 30 s lease.
+  const drainMs = Number(process.env.SHUTDOWN_DRAIN_MS) || 6_000;
   console.log(`[shutdown] ${signal} received — health now 503, refusing new HTTP; draining in-flight for up to ${drainMs}ms`);
   try { httpServer.close(() => console.log('[shutdown] HTTP server closed (connections drained)')); } catch (e) { console.warn('[shutdown] server.close failed:', e && e.message); }
   // Rows held for the next 2-second batch (utils/liveMemory.js) go out now, inside the drain window.
   try { require('./utils/liveMemory').flushAll().catch(() => {}); } catch (e) { void e; }
+  try { _raidHistory().flush().catch(() => {}); } catch (e) { void e; }   // raid history rows still buffered
+  // Fights still in memory are written to Storage now (utils/fightFiles.js), one try each.
+  try { require('./utils/fightFiles').getStore().flushAll().catch(() => {}); } catch (e) { void e; }
   const done = () => {
     console.log('[shutdown] destroying Discord client + exiting');
     try { client.destroy(); } catch (e) { void e; }
-    process.exit(0);
+    // Discord is closed, so the standby may take over now rather than wait out the lease.
+    setTimeout(() => process.exit(0), 4000).unref?.();
+    Promise.resolve().then(() => _botLease.release()).catch(() => {}).finally(() => process.exit(0));
   };
   // Exit when the drain window elapses (whether or not every socket closed).
   setTimeout(done, drainMs).unref?.();
@@ -25203,4 +27040,14 @@ function _gracefulShutdown(signal) {
 process.on('SIGTERM', () => _gracefulShutdown('SIGTERM'));
 process.on('SIGINT',  () => _gracefulShutdown('SIGINT'));
 
-client.login(process.env.DISCORD_TOKEN);
+// Log in only once this process holds the lease. Losing it later (another bot took it while this one could not renew)
+// exits non-zero, and the platform restarts this process as a standby.
+_botLease.waitForLease().then(() => {
+  if (_shuttingDown) return;
+  _botLease.startRenewing(() => {
+    console.log('[lease] another bot holds the lease now; stepping down to restart as a standby');
+    try { client.destroy(); } catch (e) { void e; }
+    process.exit(1);
+  });
+  client.login(process.env.DISCORD_TOKEN);
+});

@@ -30,6 +30,9 @@ at the end, marked with steps."* Every end-of-task reply to the guild lead:
 3. **To-do** — numbered steps, each one an action with who does it. Omit the
    section only when nothing is left.
 
+**Always give a recommendation** (the guild lead, 2026-10-20: *"always give me recommendations"*): every set of
+options and every end-of-task reply says which option I would pick and why.
+
 **Every option offered for a pick carries a few-word "what makes it different" line** (the guild lead,
 2026-10-04: *"when you ask me a/b/c I need you to give me a few word view of the suggestion, what makes it
 different or special"*). Lead each option with its letter, a short name and that line, e.g. **A — Doorway:
@@ -46,6 +49,16 @@ out in full:
 Every option gets a rendered sample (a PNG sent with the reply, or a beta link for web), its contents in
 a phrase, and a tag that places it: faster / cheaper / can grow into another option / recommended. A
 pick still open from an earlier reply is re-asked the same way, with its pictures again, not by letter.
+
+**Every pick goes on the Decision Desk, with a timeframe** (the guild lead, 2026-11-09: *"everything needing choices
+continues into decision desk. decision desks decisions get a timeframe for sorting as well"*). A choice is a card on the
+guild lead's Decision Desk artifact (find it by title in the artifact list; its picks are read back from the Desk's
+database), with the pictures and one-liners above, and a `when` of now / week / month / later (how soon the work needs the
+answer). The chat reply names the card and links the Desk; it does not hold the only copy of the question.
+**Every card carries its follow-ups, and stays open until they are answered** (the guild lead, 2026-11-12: *"give
+recommendations and followups or related questions. don't hide the decision until the other questions are answered"*;
+DECISIONS §567): related questions go in the card's `extra` list, each with a recommended choice, and the Desk's
+`answered()` keeps the card under Unanswered until every follow-up has a pick ("Not now" and "Neither" close it).
 
 ### Working rule — minimal diff
 Touch only the code the task requires. If a change appears to need edits to
@@ -115,6 +128,14 @@ character family."* Do not reconstruct it, do not re-derive it from
 `characters.main_name`, and do not write a replacement mapping anywhere in the
 repo. The database knows; the published repo does not need to.
 
+⚠ **Other projects and other people's installs stay out of the repo too** (the guild lead, 2026-11-17: *"Dont mention these
+in public docs, and we should go through and look for other places where other installs are mentioned"*; DECISIONS §618).
+No comparisons with another app, no partnership or merger talk, no account of a conversation with another project's
+developer, another guild's officers or a server's operators, and no third party's name or handle. That material goes in
+the private briefing. Plain technical references to tools we integrate with (Zeal, GINA, EQLogParser, OpenDKP, Discord,
+the hosting services) are fine. The 2026-11-17 sweep removed `docs/pq-companion/` and every such mention; git history
+still has them.
+
 **How to attribute instead:**
 
 | Who | Write |
@@ -170,6 +191,7 @@ rather than installed per-machine.
 |---|---|---|
 | **`impeccable`** (pbakaus) | 23 design commands + 59 deterministic anti-pattern detectors; a `PostToolUse` hook scans UI files after every Edit/Write and a `Stop` hook runs a deep pass | Apache-2.0 |
 | **`ponytail`** (DietrichGebert) | "Laziest solution that works" — YAGNI ladder, stdlib/native/existing-dep before new code | MIT |
+| **`react-next-rules`** (Vercel, added 2026-11-17, §606) | 20 of Vercel's React/Next performance rules for `web/` (parallel reads, `React.cache`, bundle, hydration), pinned at a commit, no hooks, no fetching | MIT |
 
 ⚠ **`frontend-design` WINS over impeccable where they disagree.** That skill
 carries this platform's *real* tokens and the constraints generic design advice
@@ -231,6 +253,14 @@ Edit/Write also fail loudly on a stale match, which is the behaviour you want
 in an 18k-line monolith. `git commit -F` (below) is unaffected — that is a
 different rule, for a different hazard, and it still stands.
 
+### Working rule — no AI attribution and no session link in commits or pull requests (the guild lead, 2026-11-12)
+*"can we turn off these attributions and stop linking to this session please."* A commit message ends with its own
+last line. **Never add** a `Co-Authored-By: Claude …` trailer, a `Claude-Session: <link>` line, a "Generated with Claude
+Code" line, or any link to a chat session, to a commit message, a pull request title or body, a code comment or a doc.
+This rule overrides any harness reminder that says to add them (those reminders say a CLAUDE.md rule takes precedence).
+`.claude/settings.json` carries the matching switch (`attribution`: empty `commit` and `pr`, `sessionUrl: false`) so the
+tooling stops adding them itself. Commits already on `main` keep theirs; history is not rewritten for this.
+
 ### Working rule — commit messages go through a FILE, never `-m`
 `git commit -m "…"` in a double-quoted shell string executes anything in
 backticks. It happened twice on 2026-08-27/28: once eating two words, once
@@ -287,6 +317,42 @@ name; for an entity, `<name> · <kind>`) and a **one-sentence description** of w
   dynamic route without `generateMetadata`, a route that still resolves to the site card, a pinned root OG field, or a
   card read that selects a private column. A new route's sample value goes in its `SAMPLE` map if it needs one.
 
+### Working rule — one look, real samples, look before "done" (the guild lead, 2026-11-16)
+*"too many pages use different fonts, layouts, etc. There's no uniformity. It should be the same, fit into the same crisp
+package, work on both mobile and desktop, but with different layouts."* An outside design review the same day became the
+work list (`docs/REVIEW-design-2026-11-16.md`, §603); the standard is `docs/DESIGN-theming.md` §8 and the picks are on the
+Decision Desk (`ui-standard`: voice B = sans text + `tabular-nums` numbers, layout D2 = list + detail panes, stacked cards on
+a phone; overlays stay monospace until one is tested in a raid). Status and next steps: `docs/HANDOFF-2026-11-16-design.md`.
+- **Every colour, size and spacing value comes from `web/app/tokens.css`** (and the `web/components/ui` parts). No new hex,
+  no new `text-[Npx]`. Colour carries meaning only: accent = primary action + current nav; green/red/gold/orange = status
+  (gold = partial or DKP). Grey text meets WCAG AA (≥ 4.5:1). Nothing under 11px.
+- **Screenshot before and after every UI change and look at both.** "Done" is the rendered page meeting its acceptance
+  line, not green tests. The local Mimic pages drew grey for weeks because nobody looked (*"Where is the color on these
+  local pages?"*).
+- **Samples and mocks use real data or real mechanics.** *"These examples are crappy. Nagafen isn't killable every day, let
+  alone three days in a row. Use real timers."* A fake row that breaks game rules reads as not knowing the game.
+- **Fewest words; no paragraph in place of a fix.** *"Least wordy as possible."* If a control needs explaining, change it.
+- **One of each thing.** *"we have a my parses section, so why do we need a second one?"* Before adding a page or tab, check
+  nothing else already does the job.
+- **Never present a conclusion the data cannot support.** *"That's very inaccurate"* — a list of raiders "missing" a flag
+  was built from records that stop short. Say what the data does not show instead.
+- **Obvious fixes go straight to beta to click through; taste goes to the Desk as rendered options** (*"For obvious elements
+  please roll it out onto beta so I can click through. For taste and design preferences please render several options"*).
+  The guild lead answers on the Desk and says "updated" in chat: read the Desk's `picks` collection then.
+- Smaller standing calls from the same day: "On this PC" pages open in the same window, with ↗ for a new one; the Mimic logo
+  heads Raid Mimic surfaces and the whole wolf heads wolfpack.quest (`wq-brand`); every overlay should resize its text and
+  its whole window the way the Canvas does (open, Desk note on `ui-standard`).
+
+### Working rule — every bot error line is a bug (the guild lead, 2026-10-25)
+*"let's start watching these errors and resolving them cleanly instead."* Railway shows every stderr line
+(`console.error` AND `console.warn`) as an error, so an error line is either **fixed at its cause** or, when it
+is an expected condition, **logged once on stdout** (`console.log`, rate-limited, never per occurrence). A real
+failure stays loud. `docs/ERROR-LEDGER.md` lists every known signature and its status; the daily "Bot error
+watch" scheduled task (9:44 am ET) reads 24 h of `@level:error` lines from Railway, compares, and drafts fixes on
+a `claude/error-watch-<date>` branch. New code: don't `console.warn` an expected condition. The 2026-10-25 sweep
+found `/enragedeath` had never loaded since June (a 101-character description) behind one quiet log line;
+`test/commands-load.test.js` now builds every command so that class fails CI.
+
 ### Working rule — close reports by their FB number (guild lead, 2026-09-29)
 *"We need to start having referenceable IDs for each bug or enhancement request so the bot can update
 these when they get implemented."* Every bug or idea report has a handle **`FB-<n>`** (`feedback.ref`,
@@ -320,10 +386,22 @@ which surface the screenshot shows.
 A decision that lives only in chat is lost: cloud and desktop sessions cannot
 share a conversation, and a container reset takes the scratchpad with it. When
 The guild lead makes a call — a default, a threshold, a policy, a "we don't do
-that" — append it to **`docs/DECISIONS-<YYYY-MM-DD>.md`** before the session
-ends, and fold anything that outlives the week into this file. Each entry: the
-call, why, and where it landed. Keep the "Open — read this first" table at the
-bottom current; that table is what the next session reads first.
+that" — write it down before the session ends, and fold anything that outlives
+the week into this file. Each entry: the call, why, and where it landed.
+
+**Decisions live by feature set in `docs/decisions/`** (the guild lead, 2026-10-28: *"one directory of
+decisions per feature set. we can still carry forward new decision docs but they should get periodically
+merged into our structure"*; §456):
+- **New entry:** append `### <N>. [<set>] <title>` to `docs/decisions/inbox/<YYYY-MM-DD>.md`, where `<N>` is
+  `npm run -s decisions:next` (the running § number) and `<set>` is a slug from `docs/decisions/README.md`.
+- **Open items:** `docs/decisions/OPEN.md`, kept current in place; it is what the next session reads first.
+- **Merge:** `npm run decisions:merge` folds the inbox into the set files and rebuilds the ID index. Do it at
+  least weekly (the session digest names the oldest inbox file), in a docs-only commit.
+- **Citations do not change:** `DECISIONS §117` still means entry 117; older logs' entries are `<date>/<n>`.
+  The old `docs/DECISIONS-<date>.md` files are pointers to where their entries went.
+- The guild lead's **Decision Desk** artifact has an "All decisions" tab built from these files
+  (`node scripts/decisions/build.js json <out>`, published as its `data/decisions.json`); a session that
+  merges the inbox republishes it.
 
 Retrieval is automatic and cheap: `.claude/hooks/session-digest.sh` runs on
 SessionStart and prints the open-items table + doc index + live versions, and
@@ -358,7 +436,7 @@ never carries its link) holds:
   **Even that tab carries no addresses, tokens, open ports or "this box is unpatched" statements**: a
   hardening list there is a checklist the guild lead ticks, never a record of what is exposed.
 
-Everything else still goes in the public DECISIONS file. A private call gets a
+Everything else still goes in the public decisions (`docs/decisions/`). A private call gets a
 one-line public pointer only when other sessions need to know that it exists.
 
 ### Working rule — deployment decisions write to the self-host epic
@@ -504,6 +582,11 @@ moment it is taken.
   picking a side is how you lose work.
 - It pushes with `GITHUB_TOKEN`, which by design does not trigger `on: push`
   workflows — so a sync never cuts a spurious `-beta.N` and never double-runs CI.
+- ⚠ **`GITHUB_TOKEN` may not change workflow files, so a commit on `main` that touches `.github/workflows/` fails the
+  sync** ("refusing to allow a GitHub App to create or update workflow … without `workflows` permission"; 2026-11-17,
+  the `environment: signing` line). Nothing alerts anyone, and every later sync fails behind it. The session that changes a
+  workflow on `main` merges `main` into `beta` and `beta` into `alpha` by hand in the same sitting (its own push may
+  change workflows), then checks the next sync run is green.
 - **This does not make a `beta → main` branch merge safe.** Beta still carries
   the park and in-flight Mimic work, so graduations stay file-level promotions.
   The sync removes the *drift*, not the *direction*.
@@ -572,7 +655,8 @@ file-checkout between branches rather than merging whole branches (the beta
 branch must never promote stale bot/web files to `main`). Graduating a Mimic
 beta to stable: merge the Mimic/agent state to `main` with a stable version.
 
-**The stable commit must be the TIP of the push that cuts it (2026-09-11).** `release-mimic.yml` builds the release body from `git log -1 HEAD` — the LAST commit of the push, not the version-bump commit — unless that HEAD carries a `<!--player-notes-->` block. Pushing `mimic v2.6.7` with four docs commits on top of it published a release whose body was a docs commit about a mis-dated trigger, and the #mimic-releases announcer reposts that body verbatim. Push the version-bump commit on its own, or make sure it is the last one; if anything must ride above it, put the member-facing bullets in a `<!--player-notes-->…<!--/player-notes-->` block on the tip commit. A wrong body can only be repaired by editing the release on GitHub (no MCP tool updates releases) — the announcer will not repost.
+**Every Mimic commit that ships (beta, alpha or stable) carries a `<!--player-notes-->…<!--/player-notes-->` block** (the guild lead's pick B, 2026-11-17; DECISIONS §607). The release text is built from the PUSH, not its last commit: the newest player-notes block in it, otherwise ONE line, the newest commit title that is not a `sync:`; never a commit body. Below the `---` (GitHub only; #mimic-releases reposts what is above it): the FB numbers the push closes, and "New to Mimic? Download…". No signing line. A commit without a block ships its title alone, so write the block. A wrong body can only be repaired by editing the release on GitHub (no MCP tool updates releases); the announcer will not repost.
+(History, 2026-09-11: the body used to come from `git log -1 HEAD`, so `mimic v2.6.7` with four docs commits on top published a docs commit as its release. Reading the whole push fixes that; keeping the version bump last is still tidy.)
 
 **Release-visible text is member-facing, not a git log (guild lead 2026-08-07,
 from the v1.1.20 announcement wall-of-text).** The graduation/stable commit
@@ -603,6 +687,7 @@ isolated. Know which one a change targets before you push:
 | **Windows stable** | `main` | `release-mimic.yml` | plain `X.Y.Z` → `latest.yml` | whole Windows fleet |
 | **Windows beta** | `beta` | `release-mimic.yml` | auto `X.Y.Z-beta.N` → `beta.yml` | Windows beta testers |
 | **Windows alpha — Mimic 3.0** (2026-09-29) | `alpha` | `release-mimic.yml` | `<park>-alpha.<run_number>` → `alpha.yml` on ONE rolling release, tag `mimic-alpha` | 3.0 overlay-builder testers (opt in: tray or the dashboard's α alpha) |
+| **Windows 7** (2026-11-04, DECISIONS §533) | `beta`; **follows every beta push** | `build-mimic-win7.yml` (Electron 22, the agent on Node 16 + `node16-shim.js`) | `<beta version>-win7.<run_number>` → `win7.yml` on ONE rolling release, tag `mimic-win7` | Windows 7 / 8 / 8.1 members only; the build never takes a normal update |
 | **Linux / Steam Deck** (#156, EXPERIMENTAL) | `claude/**` working branch; **follows every Windows beta/stable cut** (`linux-follow-windows.yml`, 2026-10-08) | `build-mimic-linux.yml` | `<Windows base>-linux.<run_number>` → `linux.yml` | Deck testers only |
 
 **The alpha is built to stay out of everyone else's way** (the guild lead, 2026-09-29: *"can we make an
@@ -682,6 +767,22 @@ AND commit the identical file so repo and prod history stay in sync. If the
 MCP call stalls at its approval step (it did four times on 2026-10-19 with
 nothing reaching the database), the guild lead pastes the file into the
 Supabase SQL Editor instead.
+
+**RULE — warn before any approval prompt, and push a notification (the guild lead, 2026-11-15):** *"if you have a prompt
+for supabase you have to tell me up front and send a push notification. I can do the notification I just need a heads
+up. I'm often working on other things."* An `apply_migration` (or any tool call that waits on the guild lead's approval)
+is preceded, in the same turn, by (1) a chat line saying what is about to ask and what it changes, and (2) a
+`PushNotification` ("Supabase approval coming in 1 min: <migration>"). Then make the call.
+⚠ **What was learned the same day:**
+- `PushNotification` answering "Mobile push requested" means requested, NOT delivered: none reached the guild lead's
+  phone. Never tell them a notification was sent; say it was requested.
+- The box that timed out (four times) was NOT the connector permission: "Apply migration" is set to Always. It is the
+  Supabase server's own confirmation for statements it judges destructive, and it never appeared on mobile or here.
+  Statements that create, alter, comment, grant or revoke went through with no box; the one that hung redefined a
+  function full of `DELETE`s (member_self_delete).
+- So: split a migration so the non-destructive part goes through `apply_migration` alone, and hand anything with
+  `DELETE` / `DROP` / `TRUNCATE` to the guild lead as a SQL Editor paste (a link to the committed file, named up front),
+  unless they are known to be at the desktop app.
 
 ### When git state looks wrong
 This environment's local clone can come up with stale refs (it has happened —
@@ -878,6 +979,18 @@ raid_roster and character_live_state rows in bot memory and answers the bot's ow
 (log-ingestion cut, DECISIONS §348). Memory is complete only if one process receives every upload, so
 never scale the bot service past one replica. Supabase stays the record (rows still written, batched every
 2 s) and a fresh process reads Supabase until it has received a reader's whole window (15 min roster).
+**The Discord login is leased (2026-11-10, bot 4.0.74, DECISIONS §562).** `utils/botLease.js` + table `bot_lease`: only
+the holder logs in; a deploy's new process waits as a standby (`/health` 200 with `role: standby`, agent POSTs 503 until
+ready) until the old one releases at shutdown. A lease store that does not answer for 45 s means log in anyway (today's
+behaviour); `BOT_LEASE=off` disables it. Stage 2 (a warm standby taking uploads) must first retire the memory rule above.
+
+⚠ **Never hot-reload a JSON file with `delete require.cache[…]; require(…)` (2026-10-29, bot 4.0.28).** Each
+re-require builds a new Module that Node pushes onto the caller's `module.children` and never trims, so every
+call keeps a parsed copy for the life of the process. `getBosses()` did this up to 4× per upload and was most of
+the bot's raid-night climb (+900 MB in an hour, 2.3 GB weekly peak, reset only by a redeploy). Read the file with
+`utils/readJsonFresh.js` (fresh object per call). `commands/` still carries 33 cold copies of the pattern (one
+per slash command); convert any of them that moves onto a repeating path. The bot logs `[mem]` every 10 min and
+`/health` reports `mem` (4.0.27), so a new climb is visible the night it starts.
 
 **Discord is the source of truth** for parses (`PARSES_LOG_THREAD_ID`
 reloaded on startup), hate state (hidden JSON embeds), and roster (chunked
@@ -1211,6 +1324,10 @@ sessions fresh without re-rendering (and visually flashing) the whole list.
 the free tier — several code comments and archived docs still say "free tier" and
 are stale; correct them when you touch them rather than propagating the claim.
 
+⚠ PostgREST's `resolution=ignore-duplicates` without `on_conflict` targets the PRIMARY KEY only (measured
+2026-10-20); use `insertIgnoreDuplicates`, which goes through the `insert_ignore_duplicates` RPC (ON CONFLICT DO
+NOTHING with no target).
+
 ⚠ **There is NO per-request quota on any Supabase plan.** "How many calls can we
 afford?" has no numeric answer, and designing around a call budget is designing
 around a limit that does not exist. The metered items are:
@@ -1308,6 +1425,12 @@ RLS: Tier 1 readable by `anon`+`authenticated`; guild tables
 ---
 
 ## Domain policies (load-bearing — don't re-derive)
+
+**Mechanics come from the server's scripts and our database, never from guides (the guild lead, 2026-10-21).**
+*"we should always go off of the scripts and database instead of the guides."* Timers, windows, add cadences, emote text,
+leashes and NPC facts are read from the quest scripts (`SecretsOTheP/quests`, cited as `<file>.lua:<lines>` at a pinned
+commit) and the `eqemu_*` mirror. A guide is a lead to verify; a claim only a guide makes is marked unverified. The Tactics
+timeline shipped guide-only pair windows the script does not have (DECISIONS §406).
 
 **Harmony is NOT Pacify — the lull line splits on behaviour, not just duration
 (guild lead, 2026-09-02).** Both are SPA 30 "aggro reduction" and it is tempting to
@@ -1421,8 +1544,13 @@ order of magnitude. The honest stat: distinct
 Any adoption gate, graduation argument, or sentinel invariant that counts the
 fleet counts players.
 
-**Raid schedule:** Sun/Wed/Thu 8pm–midnight Eastern — the default window for
-any "should have been there" computation. **Since 2026-08-16 (the guild lead, live):
+**Raid schedule:** Sun/Wed/Thu, starting **8:30 PM Eastern, not 8:00** (the guild lead, 2026-11-11: *"our actual
+raids are [8:]30 p.m. Eastern not at 8:00 on the DOT"*; DECISIONS §565). The code already says so
+(`utils/timezone.js` `RAID_WINDOW_START` 20:30, `utils/raidNight.js` `RAID_START_MIN`); plans and docs that count
+time from 8:00 are wrong by half an hour. **The raid ends at 11:30 PM; plans run to 12:30 AM** (the guild lead,
+2026-11-11: *"1130 is end of raid, 1230 is what we go off of because theres a chance of overtime"*). So a plan's
+cut-off is worked back from 12:30, never from 11:30, and the code's `RAID_WINDOW_END` 23:30 is the scheduled end,
+not the planning one. This is the default window for any "should have been there" computation. **Since 2026-08-16 (the guild lead, live):
 alt raids and Seru+misc nights run 3 ticks / 2 hours (8–10pm ET), until
 Planes of Power**; other nights keep the full window. Tick math needs no
 change — RA is distinct-ticks ÷ total-ticks and never assumes a per-night
@@ -1440,7 +1568,7 @@ TODO, abandoned, folly; retired queues live in `docs/archive/`). Ordered plan:
 `docs/raid-hub-roadmap.md`,
 `docs/DESIGN-buff-debuff-queue.md`, `docs/DESIGN-ch-chain.md`,
 `docs/MIMIC.md` / `docs/MIMIC_AGENT.md`, `docs/opendkp-capture-playbook.md`,
-`docs/code-signing.md` (CLOSED 2026-07-14 — SignPath declined: user base too small; installers stay unsigned unless another provider appears), `docs/PRIVACY.md`.
+`docs/code-signing.md` (SIGNING LIVE 2026-11-17 — every Windows build is code-signed through Microsoft / Azure Trusted Signing; first signed build `v3.1.0-alpha.1679`; the cert is individual-validation so it names a person — keep the guild lead's legal name off public surfaces, say "verified publisher"), `docs/PRIVACY.md`.
 Headline items parked for later: UI Studio web viewer/editor on `/me/ui` +
 automatic UI/eqclient.ini cloud backups; OpenDKP change feed / scoped service
 credential (every write endpoint is captured and wired in `utils/opendkp.js` — the

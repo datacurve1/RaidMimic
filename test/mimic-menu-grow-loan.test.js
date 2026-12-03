@@ -19,8 +19,11 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { readSource, sliceBlock, evalBlock, stripJs, ROOT } from './_source-slice.js';
 
+// The preset handler reads the shared width table (overlaySizes.js); the sliced block gets the real one.
+globalThis.__overlaySizes = createRequire(import.meta.url)(path.join(ROOT, 'apps', 'mimic', 'overlaySizes.js'));
 const MAIN = readSource(path.join(ROOT, 'apps', 'mimic', 'main.js'));
 const PRELOAD = readSource(path.join(ROOT, 'apps', 'mimic', 'preload.js'));
 
@@ -53,12 +56,15 @@ function env({ growsUp = false, skew = 0, work = { x: 0, y: 0, width: 1920, heig
     let _displaySettleUntil = 0;
     function _rememberLayout() {}
     const _OVERLAY_MIN_W = 200;
+    const overlaySizes = globalThis.__overlaySizes;
     const _GROW_UP_DEFAULT_KEYS = new Set(['trigger']);
     const setupMode = false;
     const _singleSetupWins = new Set();
     function _overlayEntries() { return []; }
+    function _holdForMove(w) { return !!(w && w.__wpDragging); }   // the real one is tested in mimic-window-move.test.js
     function appendAgentLog() {}
     function _overlayGrowsUp() { return ${growsUp ? 'true' : 'false'}; }
+    function _boundsKeyForWindow() { return '${KEY}'; }   // overlay-auto-height asks (🔒 Lock size is the alerts window's alone)
     function mkWin(b) {
       const w = {
         b: { ...b }, dead: false,
@@ -322,8 +328,10 @@ describe('the menu hands the height back through the page that opened it', () =>
   });
 
   it('a menu opened over another one borrows the height again after the give-back', () => {
-    const open = sliceBlock(pre, 'function _openOverlayMenu(state) {', '  _wpMenuOpen = true;');
+    // The overlay picker opens through the same function with its own builder and height (build, minH); the chrome menu's is 420.
+    const open = sliceBlock(pre, 'function _openOverlayMenu(state, build, minH) {', '  _wpMenuOpen = true;');
+    expect(open).toContain('const need = minH || 420;');
     expect(open.indexOf('_wpMenuCleanupFn()')).toBeGreaterThan(-1);
-    expect(open.indexOf("invoke('overlay-ensure-min-height', 420)")).toBeGreaterThan(open.indexOf('_wpMenuCleanupFn()'));
+    expect(open.indexOf("invoke('overlay-ensure-min-height', need)")).toBeGreaterThan(open.indexOf('_wpMenuCleanupFn()'));
   });
 });

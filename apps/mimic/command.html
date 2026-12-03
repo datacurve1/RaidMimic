@@ -43,8 +43,17 @@
   @keyframes flash{from{box-shadow:0 0 8px rgba(248,113,113,0.9)}to{box-shadow:0 0 16px rgba(248,113,113,0.4)}}
   .dt{display:flex;align-items:center;gap:6px;padding:4px 7px;background:rgba(107,33,168,0.5);
     border:1px solid #c084fc;border-radius:5px;margin-bottom:4px;font-size:11px}
-  .dt.crit{background:rgba(220,38,38,0.5);border-color:#f87171;animation:flash 0.6s linear infinite alternate}
+  .dt.crit,.solro.crit,.coirnav.crit{background:rgba(220,38,38,0.5);border-color:#f87171;animation:flash 0.6s linear infinite alternate}
   .dt .sec{font-size:13px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+  .relv,.solro,.coirnav{display:flex;align-items:center;gap:6px;padding:4px 7px;background:rgba(180,83,9,0.5);
+    border:1px solid #fb923c;border-radius:5px;margin-bottom:4px;font-size:11px}
+  .relv .n,.solro .n,.coirnav .n{font-size:13px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+  .relv .sub,.solro .sub,.coirnav .sub{margin-left:auto;font-size:9px;color:#d0d7de}
+  .coirnav{background:rgba(3,105,161,0.5);border-color:rgba(56,189,248,0.9)}
+  .coirnav.done{background:rgba(22,101,52,0.5);border-color:rgba(86,211,100,0.9)}
+  .coirnav.bad{background:rgba(127,29,29,0.5);border-color:rgba(248,113,113,0.9)}
+  .solro.done{background:rgba(22,101,52,0.5);border-color:rgba(86,211,100,0.9)}
+  .solro.gone{opacity:0.5}
   .ramp{display:flex;flex-direction:column;gap:4px;padding:4px 7px;background:rgba(180,32,32,0.55);
     border:1px solid #f87171;border-radius:5px;margin-bottom:4px;font-size:11px}
   .ramp .row{display:flex;align-items:center;gap:6px}
@@ -101,6 +110,26 @@
   .rollClearAll{margin-left:auto;cursor:pointer;color:#9aa4ad;font-size:9px;text-transform:none;
     letter-spacing:0;border:1px solid rgba(110,118,129,0.4);border-radius:3px;padding:0 4px;opacity:0.7}
   .rollClearAll:hover{opacity:1;color:#f87171;border-color:#f87171}
+  /* 🎟 Guests (officers only): one row per guest Mimic link, with +1h / +3h. Same right gutter as the rolls card. */
+  .card.guests-card{padding-right:28px}
+  .guest-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e6edf3}
+  .guest-row .gwhen,.mgb-clock{flex-shrink:0;font-size:10px;color:#9aa4ad;font-variant-numeric:tabular-nums}
+  .guest-row .gwhen.soon{color:#f0a52d}
+  .guest-row .gwhen.out{color:#f87171}
+  .guest-row .gn,.mgb-spell,.mgb-basis{flex-shrink:0;font-size:9px;color:#8b949e;font-variant-numeric:tabular-nums}
+  .guest-row .guestExt{cursor:pointer;flex-shrink:0;color:#e6edf3;font-size:9px;border:1px solid rgba(110,118,129,0.5);
+    border-radius:3px;padding:0 4px;opacity:0.85;user-select:none}
+  .guest-row .guestExt:hover{opacity:1;color:#f0c419;border-color:#f0c419}
+  .guest-row .gflash,.mgb-clock.ready{flex-shrink:0;font-size:9px;color:#56d364}
+  .guest-row .gflash.bad{color:#f87171}
+  /* MGB board: holders by class, a ready/down clock per row (painted each second, never in the HTML). */
+  .mgb-last{font-size:11px;margin:1px 0 3px}
+  .mgb-last .mgb-basis{margin-right:3px;font-size:11px}
+  .mgb-clock.ready{font-size:11px}
+  .mgb-cls{font-size:11px;margin-top:3px}
+  .mgb-row,.mgb-own{font-size:11px}
+  .mgb-clock{flex-shrink:0;font-size:11px}
+  .mgb-row .mgb-spell{flex-shrink:0;font-size:11px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .roll-row .rollMore{cursor:pointer;color:#8b949e;font-size:9px;flex-shrink:0;opacity:0.8;user-select:none}
   .roll-row .rollMore:hover{opacity:1;color:#e6edf3}
   .roll-row .rollCopy{cursor:pointer;color:#8b949e;font-size:10px;flex-shrink:0;opacity:0.8;user-select:none;margin-right:4px}
@@ -112,7 +141,7 @@
     border-left:1px solid rgba(110,118,129,0.35);padding-left:6px}
   .roll-detail .d{display:flex;gap:6px;font-size:9px;color:#9aa4ad;line-height:1.5}
   .roll-detail .d .v{color:#e6edf3;font-variant-numeric:tabular-nums;margin-left:auto}
-  .roll-detail .d.win .v{color:#f0c419;font-weight:700}
+  .roll-detail .d.win .v,.mgb-cls{color:#f0c419;font-weight:700}
   .roll-detail .d.lose .v{color:#f85149;font-weight:700}
   .roll-detail .d .rng{opacity:.6;flex-shrink:0;font-variant-numeric:tabular-nums}
   /* A tie at the top of a set (the guild lead, 2026-10-14). Orange, bordered and spelled TIE so it reads
@@ -152,6 +181,21 @@
     .rez-row.incoming .nm { animation: none; }
   }
 
+  /* 💀 Last deaths — same shape as the cure card: extra right padding keeps "clear all" and the row ✕ clear of
+     the fixed ✕-hide gutter. The NAME never shrinks (a flex:1 name with a long unshrinkable detail beside it was
+     squeezed to zero width at a narrow overlay and the row read as nobody having died); the detail is what
+     ellipsizes, with the full line on hover. */
+  .card.death-card{padding-right:28px}
+  .head.death-head{display:flex;align-items:center;gap:6px}
+  .deathClearAll{margin-left:auto;cursor:pointer;color:#9aa4ad;font-size:9px;text-transform:none;
+    letter-spacing:0;border:1px solid rgba(110,118,129,0.4);border-radius:3px;padding:0 4px;opacity:0.7}
+  .deathClearAll:hover{opacity:1;color:#f87171;border-color:#f87171}
+  .list .row.death-row .nm{flex:0 0 auto;max-width:55%;font-weight:600}
+  .death-row .death-det{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aa4ad}
+  .death-row .deathDismiss{margin-left:6px;cursor:pointer;color:#8b949e;font-size:11px;line-height:1;
+    flex-shrink:0;opacity:0.6}
+  .death-row .deathDismiss:hover{opacity:1;color:#f87171}
+
   /* #153 collapsible sections — the caret+label in a section header is the
      click target that collapses/expands it. Collapse state lives in a JS store
      consulted at render time (localStorage-backed), NOT DOM state, so repaints
@@ -174,7 +218,8 @@
   .hail-clock{margin-left:auto;text-transform:none;letter-spacing:0;font-size:10px;font-weight:700;
     color:#d29922;font-variant-numeric:tabular-nums}
   .hail-clock.soon{color:#ffa657}
-  .hail-clock.crit{color:#f85149}
+  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b{color:#f85149}
+  .hail-rule.fail{font-weight:700}
   /* The NPC's flag cap (the guild lead, 2026-10-07): "Flags: 23 / 72 used", amber and bold when the flags left
      do not cover the raiders still to hail. Drawn only when the bot sends a cap. */
   .hail-cap{font-size:9px;margin:3px 0 2px;color:#c9d1d9}
@@ -185,7 +230,7 @@
   .hail-sub b{font-weight:700;color:#e6edf3;font-variant-numeric:tabular-nums}
   .hail-sub.todo{color:#e6edf3;font-weight:700}
   .hail-sub.done{color:#7ee787;font-weight:700}
-  .hail-sub.done b{color:#7ee787}
+  .hail-sub.done b,.hail-rule b{color:#7ee787}
   .hail-chips{display:flex;flex-wrap:wrap;gap:3px;font-size:10px;line-height:1.5}
   .hail-chip{padding:0 5px;border-radius:3px;border:1px solid transparent;white-space:nowrap;color:#e6edf3;
     background:rgba(255,255,255,0.06)}
@@ -204,6 +249,28 @@
   .hail-dim{font-size:9px;color:#7d8590;margin-top:4px}
   .hail-foot{font-size:8px;color:#6e7681;margin-top:3px;padding-top:2px;
     border-top:1px solid rgba(110,118,129,0.25)}
+  /* 🚩 Zone flags: who in the raid lacks the flag for the zone you stand in (the guild lead, 2026-11-19). Only people
+     confirmed without it are named; no record is a muted count, never a claim. 11px, nothing smaller. */
+  .flag-card .fl-line{font-size:11px;color:rgb(201 209 217);margin:2px 0}
+  .flag-card .fl-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
+  .flag-card .fl-line.pass,.flag-card .fl-line.pass b{color:rgb(126 231 135)}
+  .flag-card .fl-line.fail,.flag-card .fl-line.fail b{color:rgb(248 113 113)}
+  .flag-card .fl-line.depends,.flag-card .fl-line.depends b{color:rgb(255 166 87)}
+  .flag-card .fl-chips{display:flex;flex-wrap:wrap;gap:3px;font-size:11px;line-height:1.5}
+  .flag-card .fl-chip{padding:0 5px;border-radius:3px;background:rgba(248,81,73,0.22);color:rgb(230 237 243);white-space:nowrap}
+  .flag-card .fl-dim{font-size:11px;color:rgb(154 164 173);margin-top:3px}
+  /* Rathe Council (the guild lead, 2026-11-20): one slim row per councilman, by spawn id. 11px, nothing smaller. */
+  .cn-card .cn-row{display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.7;color:rgb(201 209 217);font-variant-numeric:tabular-nums}
+  .cn-card .cn-id{width:44px;color:rgb(154 164 173)}
+  .cn-card .cn-bar{flex:1;min-width:40px;height:7px;border-radius:3px;background:rgba(110,118,129,0.3);overflow:hidden}
+  .cn-card .cn-bar i{display:block;height:100%;background:rgb(86 211 100)}
+  .cn-card .cn-row.low .cn-bar i{background:rgb(248 113 113)}
+  .cn-card .cn-hp{width:34px;text-align:right;color:rgb(230 237 243)}
+  .cn-card .cn-t{min-width:62px;color:rgb(255 166 87)}
+  .cn-card .cn-row.dead{color:rgb(154 164 173)}
+  .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
+  .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
+  .cn-card .cn-line.bad{color:rgb(248 113 113);font-weight:700}
   /* drag/lock/setup chrome — shared pattern. */
   #drag-controls{display:none;position:fixed;top:4px;left:4px;gap:4px;z-index:60}
   body.unlocked #drag-controls{display:flex}
@@ -221,7 +288,7 @@
      too large"): the panel owns the move and hide buttons, so the window padding and the gutter the cure
      and rolls cards keep clear of the hide button both go. */
   body.wp-in-canvas #wrap{padding:2px 3px;min-width:0}
-  body.wp-in-canvas .card.cure-card, body.wp-in-canvas .card.rolls-card{padding-right:7px}
+  body.wp-in-canvas .card.cure-card, body.wp-in-canvas .card.rolls-card, body.wp-in-canvas .card.guests-card{padding-right:7px}
   #setupbar input[type=range]{flex:1;cursor:pointer}
   #hide-btn{position:fixed;top:6px;right:6px;z-index:65;width:18px;height:18px;
     display:flex;align-items:center;justify-content:center;border-radius:4px;
@@ -249,7 +316,7 @@
     <button id="exitSetupBtn">Done</button>
   </div>
   <div id="wrap">
-    <div class="title"><span aria-hidden>🎛</span><span>Command Center</span><span class="who" id="who"></span></div>
+    <div class="title"><span aria-hidden>🎛</span><span data-wp-name>Command Center</span><span class="who" id="who"></span></div>
     <div id="content"></div>
   </div>
 <script>
@@ -337,6 +404,74 @@
   // Stable across polls: a set keeps its range and its first-roll timestamp for
   // the 15 minutes it stays in the payload.
   function _rollId(r){ return r ? (r.from + '-' + r.to + '@' + (r.started_at_ms || 0)) : null; }
+
+  // 💀 Last deaths — local dismiss (the guild lead, 2026-10-21: "it can't be minimized or ignored"). Keyed by
+  // WHO + WHEN (the recap's own timestamp), so a death stays gone on every later poll. The agent keeps one recap
+  // per player per 5 s and may swap in the fuller one with a slightly different stamp, hence the tolerance.
+  // Nothing is uploaded; localStorage keeps it across an overlay reload because the agent holds the recaps for
+  // the whole session and a reload would otherwise bring them all back.
+  var DEATH_SAME_MS = 5000, DEATH_DISMISS_KEEP = 100;
+  var _dismissedDeaths = [];
+  try { _dismissedDeaths = JSON.parse(localStorage.getItem('wp_cmd_dead_dismissed') || '[]'); } catch (e) { _dismissedDeaths = []; }
+  if (!Array.isArray(_dismissedDeaths)) _dismissedDeaths = [];
+  // Who died, always a name: the agent writes "You" when it did not know the character, so that (or nothing)
+  // reads as the active character, else "You".
+  function deathWho(rc, me){
+    var n = rc && rc.name != null ? String(rc.name).trim() : '';
+    if (n && !/^you$/i.test(n)) return n;
+    return (me && String(me).trim()) || 'You';
+  }
+  function _deathMs(rc){ var t = Date.parse(rc && rc.ts); return isNaN(t) ? 0 : t; }
+  function isDeathDismissed(rc, me){
+    var who = deathWho(rc, me).toLowerCase(), t = _deathMs(rc);
+    for (var i = 0; i < _dismissedDeaths.length; i++) {
+      var d = _dismissedDeaths[i];
+      if (d && d.n === who && Math.abs(d.t - t) <= DEATH_SAME_MS) return true;
+    }
+    return false;
+  }
+  function dismissDeath(rc, me){
+    if (!rc || isDeathDismissed(rc, me)) return;
+    _dismissedDeaths.push({ n: deathWho(rc, me).toLowerCase(), t: _deathMs(rc) });
+    if (_dismissedDeaths.length > DEATH_DISMISS_KEEP) _dismissedDeaths = _dismissedDeaths.slice(-DEATH_DISMISS_KEEP);
+    try { localStorage.setItem('wp_cmd_dead_dismissed', JSON.stringify(_dismissedDeaths)); } catch (e) {}
+  }
+  function dismissAllDeaths(list, me){
+    for (var i = 0; list && i < list.length; i++) dismissDeath(list[i], me);
+  }
+  function deathDetail(rc){
+    var dd = new Date(rc.ts), pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    var when = isNaN(dd.getTime()) ? '' : (' ' + pad2(dd.getHours()) + ':' + pad2(dd.getMinutes()) + ':' + pad2(dd.getSeconds()));
+    var bits = [];
+    bits.push(rc.lastChOffMs != null ? ((rc.lastChOffMs / 1000).toFixed(1) + ' s after the last CH') : 'no CH in 20 s');
+    if (rc.beatMs) bits.push('beat ' + Math.round(rc.beatMs / 1000) + ' s');
+    bits.push('took ' + (rc.dmg6 >= 1000 ? (rc.dmg6 / 1000).toFixed(1) + 'k' : rc.dmg6) + ' in 6 s');
+    if (rc.killer) bits.push('by ' + rc.killer);
+    return 'died' + when + ' · ' + bits.join(' · ');
+  }
+  // The whole card ('' when every death is dismissed or there are none). The name is its own never-shrinking
+  // cell and the detail is the part that gives way (ellipsis, full text on hover): at a narrow width the old
+  // row gave the name zero width and read as "died 14:46:50 · ..." with nobody in front of it.
+  function deathRecapsHtml(list, me){
+    var vis = [];
+    for (var i = 0; list && i < list.length; i++) if (!isDeathDismissed(list[i], me)) vis.push(list[i]);
+    if (!vis.length) return '';
+    var col = _isCollapsed('deathrecaps');
+    var html = '<div class="card death-card"><div class="head death-head">' + secToggle('deathrecaps', '💀 Last deaths', vis.length)
+             + (col ? '' : '<span class="deathClearAll" data-wp-interact title="Dismiss all of these deaths (this client)">clear all</span>')
+             + '</div>';
+    if (!col) {
+      html += '<div class="list">';
+      for (var j = 0; j < vis.length; j++) {
+        var rc = vis[j], who = deathWho(rc, me), det = deathDetail(rc);
+        html += '<div class="row death-row"><span class="nm" title="' + esc(who) + '">' + esc(who) + '</span>'
+             +    '<span class="death-det" title="' + esc(who + ' ' + det) + '">' + esc(det) + '</span>'
+             +    '<span class="deathDismiss" data-wp-interact data-death-who="' + esc(who) + '" data-death-ts="' + esc(rc.ts) + '" title="Dismiss this death (this client)">✕</span></div>';
+      }
+      html += '</div>';
+    }
+    return html + '</div>';
+  }
 
   // 📋 on a deathroll (the guild lead, 2026-09-29: "add in a copy button for deathrolls"): the whole
   // game as ONE chat line to paste in game, e.g. "Deathroll 32,000: A 26189 > B 24160 > ... > B 0.
@@ -429,7 +564,7 @@
   function secToggle(key, label, count){
     var col = _isCollapsed(key);
     var cnt = (col && count != null) ? ' (' + count + ')' : '';
-    return '<span class="sec-toggle" data-collapse-key="' + esc(key) + '" title="'
+    return '<span class="sec-toggle" data-wp-interact data-collapse-key="' + esc(key) + '" title="'
          + (col ? 'Expand' : 'Collapse') + ' this section">'
          + (col ? '▸' : '▾') + ' ' + esc(label) + cnt + '</span>';
   }
@@ -523,6 +658,15 @@
          + (tight ? '<div class="hail-cap warn">' + (left === 0 ? '⚠ No flags left, ' : '⚠ Only ' + left + ' flag' + (left === 1 ? '' : 's') + ' left, ')
          + stillCount + ' still to hail</div>' : '');
   }
+  // Flagged vs not flagged (the guild lead, 2026-11-16) for the elemental planes and Time: the server lets a
+  // raid in with unflagged members while flagged x 100 >= raid size x 50 (RAID_WILLING_PCT in the agent), counting the whole raid. The agent
+  // does the sums (planarFlagRule) and sends w.rule; nothing is drawn when it is absent.
+  function hailRuleHtml(r){
+    if (!r || !(r.size > 0)) return '';
+    return '<div class="hail-cap hail-rule" title="Who has the flag from this kill: hailed now or already flagged, out of the raid at the kill. A hail we did not see shows as not flagged.">'
+         + 'Flagged <b>' + r.flagged + ' / ' + r.size + ' (' + r.pct_flagged + '%)</b> &middot; Not flagged <b>' + r.not_flagged
+         + ' (' + r.pct_not + '%)</b></div>';
+  }
   function hailMoreHtml(key, total, cap, open){
     if (total <= cap) return '';
     return '<span class="hail-more" data-wp-interact data-hail-more="' + esc(key) + '" title="'
@@ -548,7 +692,7 @@
          +   '<span class="hail-clock" data-end="' + esc(end) + '"></span>'
          + '</div>';
       if (!col) {
-        h += hailCapHtml(w, still.length);
+        h += hailCapHtml(w, still.length) + hailRuleHtml(w.rule);
         if (still.length) {
           var stillOpen = _hailMore.has(wid + '|still');
           var sMax = stillOpen ? still.length : Math.min(still.length, HAIL_STILL_CAP);
@@ -602,6 +746,279 @@
          +      '<div class="val">' + valText + '</div></div>'
          +  '</div>';
   }
+  // Relv's event in Plane of Storms (the guild lead, 2026-10-30): mephits this client has seen die, of the 30.
+  // The agent sends s.relv only while the event runs; the count is a floor (a far death line never prints here).
+  function relvHtml(v){
+    var left = Math.max(0, (Number(v.total) || 30) - (Number(v.mephits) || 0));
+    var main = v.falto_slain ? 'Falto slain'
+             : (v.falto_up ? 'Falto is up'
+             : 'mephits <span class="n">' + (Number(v.mephits) || 0) + '/' + (Number(v.total) || 30) + '</span> · ' + left + ' left');
+    return '<div class="relv"><span>🔥 Falto: ' + main + '</span>'
+         +   '<span class="sub">mepheekas killed ' + (Number(v.mepheekas) || 0) + '</span></div>';
+  }
+  // Coirnav's event in Plane of Water (the guild lead, 2026-11-04): fiends this client has seen die, of the 75, the three
+  // minis after them, and the 15:00 clock from the Guardian. The agent sends s.coirnav only while the event runs (and a few minutes after); the count
+  // is a floor (a far death line never prints here). The waves come on the CLOCK (3:00, 5:00), never from kills, so the
+  // row counts down to the next one from started_at and flashes in the last 30 seconds; killing faster does not bring it.
+  // Everything that ticks is worked out here from started_at / deadline_at / retry_at (ms) on each poll.
+  function coirnavHtml(v, nowMs){
+    function mmss(sec){ sec = Math.max(0, sec); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+    var startedAt = Number(v.started_at) || 0, elapsed = Math.floor((nowMs - startedAt) / 1000);
+    var leftTxt = mmss(Math.round((Number(v.deadline_at) - nowMs) / 1000));
+    var kills = Math.min(75, Number(v.kills) || 0), wave = Number(v.wave) || 1;
+    if (elapsed >= 180 && wave < 2) wave = 2;
+    if (elapsed >= 300 && wave < 3) wave = 3;
+    if (v.state === 'done') return '<div class="coirnav done"><span>🌊 Coirnav has fallen</span></div>';
+    if (v.state === 'banished') {
+      var rt = new Date(Number(v.retry_at) || nowMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      return '<div class="coirnav bad"><span>🌊 Banished · retry at ' + rt + '</span></div>';
+    }
+    if (v.state === 'burn') {
+      // The three minis after the 75 (the guild lead, 2026-11-09); the row names who is still up, ✓ the dead.
+      var md = Array.isArray(v.minis_down) ? v.minis_down : [], names = ['Pwelon', 'Nrinda', 'Vamuil'], down = 0, sub = [];
+      for (var i = 0; i < 3; i++) { if (md[i]) down++; sub.push((md[i] ? '✓ ' : '') + names[i]); }
+      if (down < 3) {
+        return '<div class="coirnav"><span>🌊 Coirnav: 75 down · minis <span class="n">' + down + '/3</span> · <span class="n">' + leftTxt + '</span> left</span>'
+             +   '<span class="sub">' + sub.join(' · ') + '</span></div>';
+      }
+      return '<div class="coirnav"><span>🌊 Coirnav: minis down · burn Coirnav · <span class="n">' + leftTxt + '</span> left</span></div>';
+    }
+    var nextIn = wave < 3 ? Math.round((startedAt + (wave === 1 ? 180000 : 300000) - nowMs) / 1000) : 0;
+    var soon = wave < 3 && nextIn <= 30;
+    var mid = wave < 3 ? (soon ? 'wave ' + (wave + 1) + ' soon (' + mmss(nextIn) + ')' : 'wave ' + (wave + 1) + ' in ' + mmss(nextIn)) : 'wave 3';
+    // No standing "15:00 clock" sub (the guild lead, 2026-11-09: "We don't need the section that says 15:00 clock").
+    var note = wave < 3 && kills >= (wave === 1 ? 20 : 45)
+             ? '<span class="sub">wave ' + wave + ' nearly down — wave ' + (wave + 1) + ' arrives on the clock at ' + (wave === 1 ? '3:00' : '5:00') + '</span>'
+             : '';
+    return '<div class="coirnav' + (soon ? ' crit' : '') + '"><span>🌊 Coirnav: fiends <span class="n">' + kills + '/75</span> · ' + mid + ' · ' + leftTxt + ' left</span>'
+         +   note + '</div>';
+  }
+  // Tower of Solusek Ro braziers (the guild lead, 2026-11-02; the game calls it a flaming cauldron, the raid calls it a
+  // brazier, and the row says brazier): one row per wing boss killed, counting down to the brazier's depop (30 minutes after it spawned) and saying whether THIS character has clicked it. The agent sends
+  // s.solro_cauldrons only while one is up; the countdown is worked out here from expires_at on each poll.
+  // Red flashing in the last five minutes while unclicked, green once clicked, dim once it has depopped.
+  function solroHtml(list, nowMs){
+    var out = '';
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i], left = Math.round((Number(c.expires_at) - nowMs) / 1000);
+      var gone = !(left > 0), clock = gone ? 'gone' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+      var cls = 'solro' + (gone ? ' gone' : (c.clicked ? ' done' : (left <= 300 ? ' crit' : '')));
+      out += '<div class="' + cls + '"><span>' + (c.clicked ? '✓ ' : '🔥 ') + esc(c.wing) + ' brazier</span>'
+           +   '<span class="n">' + clock + '</span>'
+           +   '<span class="sub">' + (c.clicked ? 'clicked' : 'click it') + ' (part ' + (Number(c.part) || 0) + ')</span></div>';
+    }
+    return out;
+  }
+  // 🎟 Guests (officers only; the guild lead, 2026-10-30: "add guests to the command center for officers/admins with an
+  // extend button for +1/+3"). s.guests is the agent's copy of the bot's guest-link list, or null for anyone who is not
+  // an officer, so the card simply is not there for a raider. A guest whose key ended more than 12 hours ago is left
+  // off (the bot will not revive it; approve a new code on /admin/links), and a revoked one has nothing to extend.
+  // The buttons act on the PRESS like the hail chips: the card repaints once a minute as the clock moves.
+  var GUEST_REVIVE_MS = 12 * 3600000;
+  var _guestPend  = {};   // session id -> true while its extend is in flight
+  var _guestFlash = {};   // session id -> { txt, bad, until }: the answer, shown for a few seconds in place of the buttons
+  function guestSpan(ms){
+    var m = Math.floor(ms / 60000);
+    if (m < 1) return 'under 1m';
+    if (m < 60) return m + 'm';
+    var h = Math.floor(m / 60), r = m % 60;
+    return h + 'h' + (r < 10 ? '0' : '') + r + 'm';
+  }
+  function guestsHtml(list){
+    var now = Date.now();
+    var rows = [];
+    for (var gi = 0; gi < list.length; gi++) {
+      var g = list[gi];
+      if (!g || g.revoked || !g.id) continue;
+      var exp = Date.parse(g.expires_at);
+      if (!isFinite(exp) || exp < now - GUEST_REVIVE_MS) continue;
+      rows.push({ g: g, exp: exp });
+    }
+    if (!rows.length) return '';
+    var col = _isCollapsed('guests');
+    var h = '<div class="card guests-card"><div class="head">' + secToggle('guests', '🎟 Guests', rows.length) + '</div>';
+    if (!col) {
+      h += '<div class="list">';
+      for (var ri = 0; ri < rows.length; ri++) {
+        var gg = rows[ri].g, left = rows[ri].exp - now;
+        var when = left > 0 ? 'expires in ' + guestSpan(left) : 'expired ' + guestSpan(-left) + ' ago';
+        var cls = left <= 0 ? 'out' : (left < 600000 ? 'soon' : '');
+        var n = Number(gg.fights) || 0;
+        var fl = _guestFlash[gg.id];
+        if (fl && fl.until <= now) { delete _guestFlash[gg.id]; fl = null; }
+        var ctl;
+        if (_guestPend[gg.id]) ctl = '<span class="gflash">…</span>';
+        else if (fl) ctl = '<span class="gflash' + (fl.bad ? ' bad' : '') + '">' + esc(fl.txt) + '</span>';
+        else ctl = '<span class="guestExt" data-wp-interact data-guest-id="' + esc(gg.id) + '" data-guest-h="1" title="Keep this guest link open one more hour">+1h</span>'
+                 + '<span class="guestExt" data-wp-interact data-guest-id="' + esc(gg.id) + '" data-guest-h="3" title="Keep this guest link open three more hours">+3h</span>';
+        h += '<div class="row guest-row"><span class="nm" title="' + esc((gg.label || 'Guest') + (gg.approved_by ? ' - approved by ' + gg.approved_by : '')) + '">' + esc(gg.label || 'Guest') + '</span>'
+           +   '<span class="gwhen ' + cls + '">' + esc(when) + '</span>'
+           +   '<span class="gn">' + n + (n === 1 ? ' fight' : ' fights') + '</span>'
+           +   ctl + '</div>';
+      }
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+  function guestExtend(id, hours){
+    if (!id || _guestPend[id] || (hours !== 1 && hours !== 3)) return;
+    _guestPend[id] = true;
+    if (_lastState) render(_lastState);
+    var done = function(txt, bad){
+      delete _guestPend[id];
+      _guestFlash[id] = { txt: txt, bad: !!bad, until: Date.now() + 4000 };
+      tick();
+    };
+    fetch('http://127.0.0.1:' + PORT + '/api/guest-extend', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id, hours: hours }),
+    }).then(function(r){
+      return r.json().then(function(j){ return { ok: r.ok && j && j.ok, err: j && j.error }; }, function(){ return { ok: false, err: '' }; });
+    }).then(function(res){
+      done(res.ok ? '+' + hours + 'h ✓' : (res.err === 'revoked' ? 'revoked' : (res.err && res.err.indexOf('expired too long') === 0 ? 'too old' : 'failed')), !res.ok);
+    }, function(){ done('failed', true); });
+  }
+
+  // MGB card (the guild lead's pick). s.mgb = { last, holders, own } from the agent, or null (no card). Holders are grouped by
+  // class in this order, then name; every time lives in a data- attribute and paintMgbClocks() writes the text once a second,
+  // so the HTML is byte-identical poll to poll. data-end 0 = ready now (the bot has no cast on record for that name).
+  var MGB_CLASS_ORDER = ['Cleric', 'Druid', 'Shaman', 'Enchanter', 'Necromancer', 'Magician', 'Paladin', 'Ranger', 'Beastlord'];
+  var MGB_BASIS = { own_log: ['✓', "Read from the caster's own log"], cast_stream: ['≈', 'Matched from the raid cast stream'], candidates: ['?', 'Could be any of the raiders named here'] };
+  function mgbClockState(endMs, nowMs){
+    var left = Math.ceil((endMs - nowMs) / 1000);
+    if (!(endMs > 0) || !(left > 0)) return { text: 'ready', ready: true };
+    return { text: 'down ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'), ready: false };
+  }
+  function mgbAgoText(atMs, nowMs){
+    var s = Math.max(0, Math.floor((nowMs - atMs) / 1000));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' ago';
+  }
+  function mgbHtml(m){
+    if (!m || typeof m !== 'object') return '';
+    var holders = Array.isArray(m.holders) ? m.holders : [];
+    var own = m.own && m.own.ready_ms ? m.own : null;
+    var last = m.last && m.last.at_ms ? m.last : null;
+    if (!holders.length && !own && !last) return '';
+    var col = _isCollapsed('mgb');
+    var h = '<div class="card mgb-card"><div class="head">' + secToggle('mgb', 'MGB', holders.length) + '</div>';
+    if (col) return h + '</div>';
+    if (last) {
+      var bm = MGB_BASIS[last.basis] || ['', ''];
+      var who = last.caster || 'unknown';
+      var tip = bm[1] + (last.candidates && last.candidates.length ? ': ' + last.candidates.join(', ') : '');
+      h += '<div class="mgb-last" title="' + esc(tip) + '"><span class="mgb-basis">' + bm[0] + '</span>Last MGB: ' + esc(last.spell || 'unknown spell')
+         + ' by ' + esc(who) + ' <span class="mgb-ago" data-at="' + Math.round(last.at_ms) + '"></span>'
+         + (last.targets > 0 ? ' (' + last.targets + ' raiders)' : '') + '</div>';
+    }
+    if (own) {
+      h += '<div class="list"><div class="row mgb-own"><span class="nm">Your MGB</span><span class="mgb-clock" data-end="' + Math.round(own.ready_ms) + '"></span></div></div>';
+    }
+    var groups = {}, order = [];
+    for (var i = 0; i < holders.length; i++) {
+      var hd = holders[i];
+      if (!hd || !hd.name) continue;
+      var ck = hd.cls || 'Other';
+      if (!groups[ck]) { groups[ck] = []; order.push(ck); }
+      groups[ck].push(hd);
+    }
+    order.sort(function(a, b){
+      var ia = MGB_CLASS_ORDER.indexOf(a), ib = MGB_CLASS_ORDER.indexOf(b);
+      if (ia < 0) ia = a === 'Other' ? 1001 : 1000;
+      if (ib < 0) ib = b === 'Other' ? 1001 : 1000;
+      return ia !== ib ? ia - ib : (a < b ? -1 : (a > b ? 1 : 0));
+    });
+    for (var gi = 0; gi < order.length; gi++) {
+      var rows = groups[order[gi]].slice().sort(function(a, b){ var x = a.name.toLowerCase(), y = b.name.toLowerCase(); return x < y ? -1 : (x > y ? 1 : 0); });
+      h += '<div class="mgb-cls">' + esc(order[gi]) + '</div><div class="list">';
+      for (var ri = 0; ri < rows.length; ri++) {
+        var r = rows[ri];
+        h += '<div class="row mgb-row"><span class="nm">' + esc(r.name) + '</span>'
+           + '<span class="mgb-clock" data-end="' + (r.ready_ms ? Math.round(r.ready_ms) : 0) + '"></span>'
+           + (r.last_spell ? '<span class="mgb-spell" title="' + esc(r.last_spell) + '">' + esc(r.last_spell) + '</span>' : '') + '</div>';
+      }
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+  function paintMgbClocks(){
+    var now = Date.now(), els = contentEl.querySelectorAll('.mgb-clock'), i;
+    for (i = 0; i < els.length; i++) {
+      var st = mgbClockState(Number(els[i].getAttribute('data-end')), now);
+      var cls = 'mgb-clock' + (st.ready ? ' ready' : '');
+      if (els[i].textContent !== st.text) els[i].textContent = st.text;
+      if (els[i].className !== cls) els[i].className = cls;
+    }
+    els = contentEl.querySelectorAll('.mgb-ago');
+    for (i = 0; i < els.length; i++) {
+      var t = mgbAgoText(Number(els[i].getAttribute('data-at')), now);
+      if (els[i].textContent !== t) els[i].textContent = t;
+    }
+  }
+
+  // The zone-flags card. The agent sends state.zone_flags (null outside a gated zone). Only counts and names from
+  // known records; "At least" whenever some have no record. Same input, same HTML.
+  function zoneFlagsHtml(z){
+    if (!z || !(z.size > 0)) return '';
+    var key = 'zoneflags', col = _isCollapsed(key), miss = z.missing || [], unk = z.unknown || 0;
+    var h = '<div class="card flag-card"><div class="head">' + secToggle(key, '🚩 ' + z.zone, miss.length ? 'not flagged ' + miss.length : 'all flagged') + '</div>';
+    if (col) return h + '</div>';
+    var d = z.door;
+    if (d) {
+      var lead = (unk ? 'At least <b>' : 'Flagged <b>') + z.flagged + ' of ' + z.size + '</b> (' + d.pct + '%)';
+      var tail = d.verdict === 'pass' ? 'raid can enter'
+        : d.verdict === 'fail' ? 'cannot enter until ' + (unk ? 'at least ' : '') + d.need + ' more ' + (d.need === 1 ? 'is' : 'are') + ' flagged'
+        : 'enters if ' + d.need + ' of the ' + unk + ' with no record ' + (d.need === 1 ? 'is' : 'are') + ' flagged';
+      h += '<div class="fl-line ' + esc(d.verdict) + '" title="Most Planes of Power zones let a raid in while half of it holds the flag, counting everyone in the raid, when the server has that setting on. Getting in this way gives no flag.">' + lead + ': ' + tail + '</div>';
+    }
+    if (miss.length) {
+      h += '<div class="fl-line">Not flagged for ' + esc(z.zone) + ': <b>' + miss.length + '</b></div><div class="fl-chips">';
+      for (var i = 0; i < miss.length && i < 12; i++) h += '<span class="fl-chip">' + esc(miss[i]) + '</span>';
+      if (miss.length > 12) h += '<span class="fl-dim">+' + (miss.length - 12) + ' more</span>';
+      h += '</div>';
+    } else if (!unk) {
+      h += '<div class="fl-line pass">Everyone has the ' + esc(z.zone) + ' flag</div>';
+    }
+    if (unk) h += '<div class="fl-dim" title="We have no flag record for these raiders, so we cannot say they are unflagged.">No flag record: ' + unk + '</div>';
+    return h + '</div>';
+  }
+
+  // The Rathe Council card. The agent sends state.council only in Plane of Earth B once a councilman is known. Times
+  // arrive as absolute ms and count down against nowMs; an unknown HP reads "?", never 0. Same input, same HTML.
+  function councilHtml(c, nowMs){
+    if (!c || !c.rows || !c.rows.length) return '';
+    function mm(ms){ var s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60); }
+    function clock(ms){ var d = new Date(ms), p = function(n){ return (n < 10 ? '0' : '') + n; }; return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }
+    var key = 'council', col = _isCollapsed(key);
+    var left = c.back_at && c.back_at > nowMs && c.down < 12 ? ' · 12th within ' + mm(c.back_at - nowMs) : '';
+    var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
+    if (col) return h + '</div>';
+    h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
+    if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
+    if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
+    for (var i = 0; i < c.rows.length; i++) {
+      var r = c.rows[i];
+      if (r.dead_at != null) {
+        if (r.back_at <= nowMs) continue;
+        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span><span>dead ' + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
+        continue;
+      }
+      var low = c.low && c.low.id === r.id, hp = r.hp;
+      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span><span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
+        + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
+        + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
+        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span></div>';
+    }
+    return h + '</div>';
+  }
+  var _councilSaid = 0;
+  function councilSpeak(c){
+    var id = c && c.low ? c.low.id : 0;
+    if (id === _councilSaid) return;
+    _councilSaid = id;
+    if (!id) return;
+    try { if (window.speechSynthesis) { var u = new SpeechSynthesisUtterance('Council low, hold dps'); u.rate = 1.05; window.speechSynthesis.speak(u); } } catch (e) {}
+  }
+
   function render(s){
     if (!s || s.character == null) {
       contentEl.innerHTML = '<div id="empty">No focused character yet — launch EQ + Zeal and target a mob.</div>';
@@ -657,6 +1074,9 @@
     // card above, byte for byte, and an older agent that sends no rampages array lands here too.
     var rampRows = (s.rampages && s.rampages.length > 1) ? s.rampages : (s.rampage && s.rampage.target ? [s.rampage] : []);
     for (var ri = 0; ri < rampRows.length; ri++) html += rampHtml(rampRows[ri], rampRows.length > 1);
+    if (s.relv) html += relvHtml(s.relv);
+    if (s.coirnav) html += coirnavHtml(s.coirnav, Date.now());
+    if (s.solro_cauldrons && s.solro_cauldrons.length) html += solroHtml(s.solro_cauldrons, Date.now());
 
     // PoP hail board — straight under the fight cluster (target, enrage, Death Touch, Main Tank, rampage),
     // above the long lists: after a kill there is no fight to push it down, and a fight that starts while
@@ -670,6 +1090,9 @@
     } else if (_hailMore.size) {
       _hailMore.clear();
     }
+    html += zoneFlagsHtml(s.zone_flags);
+    html += councilHtml(s.council, Date.now());
+    councilSpeak(s.council);
 
     // Raid-wide DA/invuln broadcasts — every tank currently reporting status
     // via their own raid-chat macro (a member's ">> DA up << 18 secs" etc),
@@ -791,7 +1214,7 @@
         var rollsCollapsed = _isCollapsed('rolls');
         html += '<div class="card rolls-card"><div class="head rolls-head">'
              +    secToggle('rolls', '🎲 Rolls', visRolls.length)
-             +    (rollsCollapsed ? '' : '<span class="rollClearAll" title="Dismiss every roll set (this client, until new ones land)">clear all</span>')
+             +    (rollsCollapsed ? '' : '<span class="rollClearAll" data-wp-interact title="Dismiss every roll set (this client, until new ones land)">clear all</span>')
              +  '</div>';
         if (!rollsCollapsed) {
           html += '<div class="list">';
@@ -814,13 +1237,13 @@
                 : '<span style="opacity:.6">stopped</span>');
               html += '<div class="row roll-row"><span class="nm">☠️ <b>' + Number(rs.to).toLocaleString('en-US') + '</b> — '
                    +    (dn.length === 2 ? dn[0] + ' vs ' + dn[1] : dn.join(', ')) + ' · ' + dState + '</span>'
-                   +    '<span class="rollCopy" data-roll-id="' + esc(rid) + '" title="Copy this deathroll as one line to paste in game">'
+                   +    '<span class="rollCopy" data-wp-interact data-roll-id="' + esc(rid) + '" title="Copy this deathroll as one line to paste in game">'
                    +      (rid === _copiedRoll && Date.now() < _copiedUntil ? '✓' : '📋') + '</span>'
-                   +    '<span class="rollMore" data-roll-key="' + esc(rid) + '" title="'
+                   +    '<span class="rollMore" data-wp-interact data-roll-key="' + esc(rid) + '" title="'
                    +      (expanded ? 'Hide' : 'Show') + ' every roll in this deathroll">'
                    +      (expanded ? '▾' : '▸') + ' ' + (dg.steps || []).length + ' rolls</span>'
                    +    '<span class="cls">' + (rs.open ? 'live' : '') + '</span>'
-                   +    '<span class="rollDismiss" data-roll-id="' + esc(rid) + '" title="Dismiss this deathroll (this client)">✕</span></div>';
+                   +    '<span class="rollDismiss" data-wp-interact data-roll-id="' + esc(rid) + '" title="Dismiss this deathroll (this client)">✕</span></div>';
               if (expanded) {
                 html += '<div class="roll-detail">';
                 for (var dk = 0; dk < (dg.steps || []).length; dk++) {
@@ -838,13 +1261,13 @@
             html += '<div class="row roll-row"><span class="nm"><b>' + (rs.from ? rs.from + '–' : '') + rs.to + '</b>'
                  +    (rs.item ? ' (' + esc(rs.item) + (rs.qty ? ' ×' + rs.qty : '') + ')' : '')
                  +    ' — ' + (rs.tie ? rollTieWhoHtml(rs) : '<span style="color:#f0c419">' + (winners || '—') + '</span>') + '</span>'
-                 +    (rs.tie ? '<span class="rollCopy" data-roll-id="' + esc(rid) + '" title="Copy a raid-say line announcing this tie and its deathroll">'
+                 +    (rs.tie ? '<span class="rollCopy" data-wp-interact data-roll-id="' + esc(rid) + '" title="Copy a raid-say line announcing this tie and its deathroll">'
                  +      (rid === _copiedRoll && Date.now() < _copiedUntil ? '✓' : '📋') + '</span>' : '')
-                 +    '<span class="rollMore" data-roll-key="' + esc(rid) + '" title="'
+                 +    '<span class="rollMore" data-wp-interact data-roll-key="' + esc(rid) + '" title="'
                  +      (expanded ? 'Hide' : 'Show') + ' every roll in this set">'
                  +      (expanded ? '▾' : '▸') + ' ' + rs.players + ' roll' + (rs.players === 1 ? '' : 's') + '</span>'
                  +    '<span class="cls">' + (rs.open ? 'open' : '') + '</span>'
-                 +    '<span class="rollDismiss" data-roll-id="' + esc(rid) + '" title="Dismiss this roll set (this client)">✕</span></div>';
+                 +    '<span class="rollDismiss" data-wp-interact data-roll-id="' + esc(rid) + '" title="Dismiss this roll set (this client)">✕</span></div>';
             if (expanded) {
               // Highest first, so the losing rolls read straight down from the
               // winner. Re-rolls are shown but flagged — they never win, and
@@ -883,6 +1306,9 @@
       }
     }
 
+    // 🎟 Guests (officers only): s.guests is null for everyone else, and an empty list draws nothing.
+    if (s.guests && s.guests.length) html += guestsHtml(s.guests);
+
     // Curse/Cure alerts — reuses the buff queue's real observed-debuff
     // tracking (not chat parsing) so it stays accurate even when nobody's
     // typed a "please cure" macro. Per-line ✕ + "clear all" dismiss (#66) are
@@ -902,7 +1328,7 @@
         var cureCollapsed = _isCollapsed('cures');
         html += '<div class="card cure-card"><div class="head cure-head">'
              +    secToggle('cures', 'Curse / Cure', visibleCures.length)
-             +    (cureCollapsed ? '' : '<span class="cureClearAll" title="Dismiss all cure/curse alerts (this client, until they change)">clear all</span>')
+             +    (cureCollapsed ? '' : '<span class="cureClearAll" data-wp-interact title="Dismiss all cure/curse alerts (this client, until they change)">clear all</span>')
              +  '</div>';
         if (!cureCollapsed) {
           html += '<div class="list">';
@@ -914,7 +1340,7 @@
               return '<span class="cure-chip' + (cc.being_cured ? ' being-cured' : '') + '">' + esc(cc.cure) + (cc.counters ? ' ×' + cc.counters : '') + (cc.being_cured ? ' (curing)' : '') + '</span>';
             }).join(' ');
             html += '<div class="row cure-row"><span class="nm">' + esc(c.name) + '</span>' + chips
-                 +    '<span class="cureDismiss" data-cure-id="' + esc(cId) + '" title="Dismiss this alert (this client)">✕</span></div>';
+                 +    '<span class="cureDismiss" data-wp-interact data-cure-id="' + esc(cId) + '" title="Dismiss this alert (this client)">✕</span></div>';
           }
           html += '</div>';
         }
@@ -946,7 +1372,7 @@
                +    '<span class="nm">' + esc(r.name) + '</span>'
                +    (tag ? '<span class="rez-tag">' + tag + '</span>' : '')
                +    (age ? '<span class="rez-age">dead ' + age + '</span>' : '<span class="rez-age"></span>')
-               +    '<span class="rezDismiss" data-rez-name="' + esc(r.name) + '" title="Clear this row for the WHOLE raid — use when they are up and we missed it.">✕</span>'
+               +    '<span class="rezDismiss" data-wp-interact data-rez-name="' + esc(r.name) + '" title="Clear this row for the WHOLE raid — use when they are up and we missed it.">✕</span>'
                +  '</div>';
         }
         html += '</div>';
@@ -954,29 +1380,13 @@
       html += '</div>';
     }
 
+    // MGB board: a throw in the card hides the card, never the Command Center.
+    if (s.mgb) { try { html += mgbHtml(s.mgb); } catch (e) { void e; } }
+
     // ── Last deaths (FB-84) ───────────────────────────────────────────────
     // One line per recent death from this machine's own log, next to the rez board it explains.
     // Local only: /api/command-center is this machine's agent; nothing here is uploaded.
-    if (s.death_recaps && s.death_recaps.length) {
-      var drCollapsed = _isCollapsed('deathrecaps');
-      html += '<div class="card"><div class="head">' + secToggle('deathrecaps', '💀 Last deaths', s.death_recaps.length) + '</div>';
-      if (!drCollapsed) {
-        html += '<div class="list">';
-        for (var dr = 0; dr < s.death_recaps.length; dr++) {
-          var rc = s.death_recaps[dr];
-          var dd = new Date(rc.ts), pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
-          var when = isNaN(dd.getTime()) ? '' : (' ' + pad2(dd.getHours()) + ':' + pad2(dd.getMinutes()) + ':' + pad2(dd.getSeconds()));
-          var bits = [];
-          bits.push(rc.lastChOffMs != null ? ((rc.lastChOffMs / 1000).toFixed(1) + ' s after the last CH') : 'no CH in 20 s');
-          if (rc.beatMs) bits.push('beat ' + Math.round(rc.beatMs / 1000) + ' s');
-          bits.push('took ' + (rc.dmg6 >= 1000 ? (rc.dmg6 / 1000).toFixed(1) + 'k' : rc.dmg6) + ' in 6 s');
-          if (rc.killer) bits.push('by ' + rc.killer);
-          html += '<div class="row"><span class="nm">' + esc(rc.name) + '</span><span class="dim">' + esc('died' + when + ' · ' + bits.join(' · ')) + '</span></div>';
-        }
-        html += '</div>';
-      }
-      html += '</div>';
-    }
+    if (s.death_recaps && s.death_recaps.length) html += deathRecapsHtml(s.death_recaps, s.character);
 
     if (!html) html = '<div id="empty">Nothing to report — no active target, DA/mana call-outs, rolls, or curses seen yet.</div>';
 
@@ -991,6 +1401,7 @@
   // The hail clocks tick on their own: each card carries its end (data-end, this machine's clock) and
   // the text is written here, once a second, so a clock never makes the card's HTML differ.
   function paintHailClocks(){
+    try { paintMgbClocks(); } catch (e) { void e; }
     var els = contentEl.querySelectorAll('.hail-clock'), now = Date.now();
     for (var i = 0; i < els.length; i++) {
       var st = hailClockState(Number(els[i].getAttribute('data-end')), now);
@@ -1022,7 +1433,7 @@
   if (contentEl) {
     contentEl.addEventListener('mouseover', function(e){
       var t = e.target;
-      if (t && t.closest && (t.closest('.rezDismiss') || t.closest('.cureDismiss') || t.closest('.cureClearAll') || t.closest('.sec-toggle')
+      if (t && t.closest && (t.closest('.rezDismiss') || t.closest('.cureDismiss') || t.closest('.cureClearAll') || t.closest('.sec-toggle') || t.closest('.deathDismiss') || t.closest('.deathClearAll')
                              || t.closest('.rollMore') || t.closest('.rollDismiss') || t.closest('.rollClearAll') || t.closest('.rollCopy')
                              || t.closest('[data-wp-interact]'))) {
         try { window.mimic.overlayHoverInteractive(true); } catch (er) {}
@@ -1030,7 +1441,7 @@
     });
     contentEl.addEventListener('mouseout', function(e){
       var t = e.target;
-      if (t && t.closest && (t.closest('.rezDismiss') || t.closest('.cureDismiss') || t.closest('.cureClearAll') || t.closest('.sec-toggle')
+      if (t && t.closest && (t.closest('.rezDismiss') || t.closest('.cureDismiss') || t.closest('.cureClearAll') || t.closest('.sec-toggle') || t.closest('.deathDismiss') || t.closest('.deathClearAll')
                              || t.closest('.rollMore') || t.closest('.rollDismiss') || t.closest('.rollClearAll') || t.closest('.rollCopy')
                              || t.closest('[data-wp-interact]'))) {
         try { window.mimic.overlayHoverInteractive(false); } catch (er) {}
@@ -1044,6 +1455,14 @@
       if (!chip) return;
       e.preventDefault(); e.stopPropagation();
       hailTap(chip.getAttribute('data-hail-win'), chip.getAttribute('data-hail-name'), chip.getAttribute('data-hail-act') === 'mark');
+    });
+    // Guests card: +1h / +3h act on the press too (the card repaints as the clock moves).
+    contentEl.addEventListener('mousedown', function(e){
+      if (e.button !== 0) return;
+      var ext = e.target && e.target.closest ? e.target.closest('.guestExt') : null;
+      if (!ext) return;
+      e.preventDefault(); e.stopPropagation();
+      guestExtend(ext.getAttribute('data-guest-id'), Number(ext.getAttribute('data-guest-h')));
     });
     contentEl.addEventListener('click', function(e){
       var hmore = e.target && e.target.closest ? e.target.closest('.hail-more') : null;
@@ -1106,6 +1525,20 @@
           }
           render(_lastState);
         }
+        return;
+      }
+      // 💀 Last deaths — dismiss one / dismiss all. Local only: flip the store, re-render from the last state.
+      var dthX = e.target && e.target.closest ? e.target.closest('.deathDismiss') : null;
+      if (dthX) {
+        e.preventDefault(); e.stopPropagation();
+        dismissDeath({ name: dthX.getAttribute('data-death-who'), ts: dthX.getAttribute('data-death-ts') }, _lastState && _lastState.character);
+        if (_lastState) render(_lastState);
+        return;
+      }
+      var dthAll = e.target && e.target.closest ? e.target.closest('.deathClearAll') : null;
+      if (dthAll) {
+        e.preventDefault(); e.stopPropagation();
+        if (_lastState) { dismissAllDeaths(_lastState.death_recaps, _lastState.character); render(_lastState); }
         return;
       }
       var rezX = e.target && e.target.closest ? e.target.closest('.rezDismiss') : null;

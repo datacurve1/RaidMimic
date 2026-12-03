@@ -10,6 +10,32 @@
 //   SUPABASE_SERVICE_ROLE_KEY   — from Project Settings → API → service_role
 //   SUPABASE_GUILD_ID           — guild identifier written to every row (default: 'wolfpack')
 
+// ── Guild-scoped requests (docs/DESIGN-raidmimic-hosted.md section 9b) ─────────
+// utils/guildScoped.js mints a short-lived JWT (role guild_scoped, claim guild_id) and runs a callback inside
+// runScoped(token, fn). Every request `_request` makes inside that callback carries the token as its bearer instead of the
+// service key, so RLS limits it to one guild. Outside a callback the store is empty and `_request` is exactly what it was.
+// AsyncLocalStorage, not a parameter on every helper: select/insert/update/upsert/rpc all funnel through `_request`.
+const { AsyncLocalStorage } = require('node:async_hooks');
+const _scopeStore = new AsyncLocalStorage();
+// The guild is read back from the token's own claim, so every caller of runScoped carries it without a signature change.
+function _tokenGuild(token) {
+  try { return String(JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString()).guild_id || '') || null; } catch { return null; }
+}
+function runScoped(token, fn) { return _scopeStore.run({ token, guildId: _tokenGuild(token) }, fn); }
+// Run one call as the guild a utils/guildScoped.js client names; a null client runs it plainly (the flag-off path). The
+// call stays written in place, so scripts/guild-scope-audit.js still reads it.
+function _asGuild(client, fn) { return client && client.token ? runScoped(client.token, fn) : fn(); }
+// A scoped request the gateway answered 401 (a token the database will not verify: wrong secret, or a clock gone off)
+// is retried once with the service key rather than dropped, because the durable streams (parses) must not be lost to a
+// mis-set secret. Loud, and counted for the log line and /health.
+const _scopedStats = { rejected: 0, ok: 0, lastRejectedAt: 0, lastOkAt: 0 };
+function scopedStats() { return { ..._scopedStats }; }
+function _resetScopedStats() { _scopedStats.rejected = 0; _scopedStats.ok = 0; _scopedStats.lastRejectedAt = 0; _scopedStats.lastOkAt = 0; }
+// utils/guildScoped.js registers one listener (it persists the status); it runs OUTSIDE any scope, never throws into a request.
+let _scopedListener = null;
+function onScopedEvent(fn) { _scopedListener = fn; }
+function _scopedEvent() { try { if (_scopedListener) _scopeStore.exit(_scopedListener); } catch { /* */ } }
+
 function isEnabled() {
   return !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
@@ -111,10 +137,12 @@ async function _request(path, opts = {}) {
 
   const url = `${process.env.SUPABASE_URL}/rest/v1${path}`;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Inside runScoped(): the guild token is the bearer; the gateway's apikey is the anon key when the bot has one.
+  const scope = opts.unscoped ? null : _scopeStore.getStore();
 
   const headers = {
-    'apikey':        key,
-    'Authorization': `Bearer ${key}`,
+    'apikey':        scope ? (process.env.SUPABASE_ANON_KEY || key) : key,
+    'Authorization': `Bearer ${scope ? scope.token : key}`,
     'Content-Type':  'application/json',
     'Prefer':        opts.prefer || 'return=representation',
     ...(opts.headers || {}),
@@ -138,12 +166,32 @@ async function _request(path, opts = {}) {
     let parsed;
     try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
 
+    if (!res.ok && scope && res.status === 401) {
+      _scopedStats.rejected++;
+      _scopedStats.lastRejectedAt = Date.now();
+      // Fail closed for any guild but the home one: a rejected token must never fall through to the service key on
+      // another guild's behalf. The home guild keeps the fallback, which is what keeps it running on a misconfigured key.
+      if (scope.guildId && scope.guildId !== _guildId()) {
+        _scopedEvent();
+        if (opts.errorOut) { opts.errorOut.status = 401; opts.errorOut.body = parsed; }
+        if (_scopedStats.rejected === 1 || _scopedStats.rejected % 100 === 0) console.warn(`[guild-rls] the database rejected the guild token (401) for a non-home guild on ${opts.method || 'GET'} ${path} — refused, no service-key retry`);
+        return null;
+      }
+      if (_scopedStats.rejected === 1 || _scopedStats.rejected % 100 === 0) {
+        console.log(`[guild-rls] the database rejected the home guild token (401) on ${opts.method || 'GET'} ${path} — retrying with the service key. Check SUPABASE_JWT_SIGNING_JWK and the signing key in Supabase (rejected so far: ${_scopedStats.rejected})`);
+      }
+      _scopedEvent();
+      return _request(path, { ...opts, unscoped: true });
+    }
     if (!res.ok) {
       // 5xx = origin trouble → trip the breaker; 4xx = origin reachable but the
       // request was rejected (bad query) → count as reachable so a run of bad
       // queries can't wedge the breaker. Either way the caller still gets null
       // (contract unchanged).
       if (res.status >= 500) _breakerOnFailure(); else _breakerOnSuccess();
+      // A caller that must tell "the function is not there" from any other failure hands in errorOut
+      // (insertIgnoreDuplicates does); it gets the status and parsed body. Failures still resolve to null.
+      if (opts.errorOut) { opts.errorOut.status = res.status; opts.errorOut.body = parsed; }
       // Stringify the parsed body so Node's util.inspect doesn't truncate it
       // to "{" when an object spans multiple keys. PostgREST 4xx bodies carry
       // {code, details, hint, message} and you NEED the full hint to debug
@@ -153,10 +201,16 @@ async function _request(path, opts = {}) {
       const bodyStr = parsed && typeof parsed === 'object'
         ? JSON.stringify(parsed).slice(0, 800)
         : String(parsed || '').slice(0, 800);
-      console.warn(`[supabase] ${opts.method || 'GET'} ${path} → ${res.status}: ${bodyStr}`);
+      console.warn(`[supabase] ${scope ? '[guild-rls] ' : ''}${opts.method || 'GET'} ${path} → ${res.status}: ${bodyStr}`);
       return null;
     }
     _breakerOnSuccess();
+    if (scope) { _scopedStats.ok++; _scopedStats.lastOkAt = Date.now(); _scopedEvent(); }
+    // count(): the answer is the total in Content-Range ("0-0/26972", or "*/0" for no rows), not the body.
+    if (opts.countExact) {
+      const m = /\/(\d+)\s*$/.exec(res.headers.get('content-range') || '');
+      return m ? Number(m[1]) : null;
+    }
     // A return=minimal write answers with an empty body, which reads as null, the same as a failure. A caller
     // that must tell them apart (utils/liveMemory.js retries a failed batch) asks for okValue.
     return (parsed == null && opts.okValue !== undefined) ? opts.okValue : parsed;
@@ -237,7 +291,10 @@ async function select(table, queryString = '') {
   return rows;
 }
 
-async function insert(table, rows) {
+// opts.minimal: return=minimal, and resolve true on success (null = failed) — a batch writer that must tell the two
+// apart and has no use for the echoed rows (utils/raidHistory.js).
+async function insert(table, rows, opts = {}) {
+  if (opts.minimal) return _request(`/${table}`, { method: 'POST', body: rows, prefer: 'return=minimal', okValue: true });
   return _request(`/${table}`, { method: 'POST', body: rows });
 }
 
@@ -263,16 +320,63 @@ async function upsert(table, rows, onConflict, opts = {}) {
 // Insert with silent dedup against ANY unique index/constraint that fires —
 // including PARTIAL unique indexes that PostgREST's `on_conflict=` can't
 // reference (buff_casts has two partial uniques split on spell_id, and
-// upsert(...) was 400-erroring on every call as a result). This sends
-// `Prefer: resolution=ignore-duplicates` with no on_conflict target, which
-// becomes an unqualified ON CONFLICT DO NOTHING server-side and works with
-// any unique storage. Drops `return=representation` so the response body is
-// empty (saves egress on what's typically a hot insert path).
+// upsert(...) was 400-erroring on every call as a result).
+//
+// ⚠ `Prefer: resolution=ignore-duplicates` with no on_conflict is NOT an
+// unqualified ON CONFLICT DO NOTHING. PostgREST targets the PRIMARY KEY
+// (`ON CONFLICT("id") DO NOTHING`, measured in the postgres log 2026-10-20), so
+// every other unique index still raises 23505 and the WHOLE batch is rejected:
+// 220 encounter_events batches and 3 faction_hits batches in one day.
+// So the write goes through public.insert_ignore_duplicates (migration
+// 20261020200000), which runs ON CONFLICT DO NOTHING with no target. Rows are
+// grouped by key set, because the function takes its column list from the first
+// row and a row must not get NULL for a column it omitted (that would override
+// the column's default). Until that migration is applied the function is a 404
+// (PGRST202) and this falls back to the old POST, so a deploy first changes
+// nothing; the RPC is retried every _IGNORE_RPC_RETRY_MS so applying the
+// migration needs no redeploy.
+const _IGNORE_RPC_RETRY_MS = 10 * 60 * 1000;
+let _ignoreRpcMissingUntil = 0;
+function _resetIgnoreRpc() { _ignoreRpcMissingUntil = 0; }   // test-only
+function _isRpcMissing(err) {
+  const b = err && err.body;
+  return !!err && err.status === 404 &&
+    (b?.code === 'PGRST202' || /could not find the function/i.test(String(b?.message || '')));
+}
 async function insertIgnoreDuplicates(table, rows, opts = {}) {
-  // opts.representation: return the rows PostgREST actually inserted —
-  // duplicates absorbed by a unique index are excluded from the response, so
-  // the caller gets an accurate new-row count (the loot fold's `written`).
-  // Default stays minimal for hot paths (buff_casts) where the body is waste.
+  // opts.representation: return the rows actually inserted — duplicates
+  // absorbed by a unique index are excluded from the response, so the caller
+  // gets an accurate new-row count (the loot fold's `written`). Default stays
+  // minimal for hot paths (buff_casts) where the body is waste: it resolves to
+  // null on success, exactly as it always did (null also means "failed").
+  // A `?select=…` on the table argument (raid_night_appearance) is dropped:
+  // the RPC always returns whole rows.
+  const bare = String(table).split('?')[0];
+  if (Array.isArray(rows) && rows.length > 0 && Date.now() >= _ignoreRpcMissingUntil) {
+    const groups = new Map();
+    for (const r of rows) {
+      const k = JSON.stringify(Object.keys(r || {}).sort());
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const inserted = [];
+    let failed = false, missing = false;
+    for (const g of groups.values()) {
+      const err = {};
+      const out = await _request('/rpc/insert_ignore_duplicates', {
+        method: 'POST', body: { p_table: bare, p_rows: g, p_return_rows: !!opts.representation }, errorOut: err,
+      });
+      if (Array.isArray(out)) { inserted.push(...out); continue; }
+      if (_isRpcMissing(err)) { missing = true; break; }
+      failed = true;
+    }
+    if (!missing) {
+      if (failed) return null;
+      return opts.representation ? inserted : null;
+    }
+    _ignoreRpcMissingUntil = Date.now() + _IGNORE_RPC_RETRY_MS;
+    console.warn('[supabase] insert_ignore_duplicates RPC is not installed — falling back to PostgREST ignore-duplicates (primary-key only). Apply 20261020200000_insert_ignore_duplicates_rpc.sql.');
+  }
   const ret = opts.representation ? 'return=representation' : 'return=minimal';
   return _request(`/${table}`, {
     method: 'POST',
@@ -330,6 +434,15 @@ async function selectAllPaged(table, baseQuery, orderCol, sel) {
   }
 }
 
+// Exact row count of a table under a filter ("clickeffect=gt.0"), asked of the server rather than counted from
+// rows read. That independence is the point: scripts/build-data-pack.js compares what a paged read returned
+// against this, so a read the 1,000-row cap clipped cannot agree with itself. Null when the request failed.
+// Any select/order/limit/offset in the filter is dropped; PostgREST needs one row back to send the header.
+async function count(table, filter = '') {
+  const q = String(filter || '').split('&').filter(p => p && !/^(select|order|limit|offset)=/.test(p)).join('&');
+  return _request(`/${table}?${q ? q + '&' : ''}limit=1`, { prefer: 'count=exact', countExact: true });
+}
+
 async function del(table, queryString) {
   return _request(`/${table}?${queryString}`, { method: 'DELETE', prefer: 'return=minimal' });
 }
@@ -353,17 +466,18 @@ async function getNpcIdForInternalId(internalId) {
 // Returns the encounter id (uuid) or null on failure.
 // zoneShort is optional — when present it's stored on insert. When absent the
 // RPC falls back to bosses_local.zone_short for the npc.
-async function findOrCreateEncounter({ npcId, startedAtMs, durationSec, windowMin = 30, zoneShort = null }) {
+async function findOrCreateEncounter({ npcId, startedAtMs, durationSec, windowMin = 30, zoneShort = null, guildId = null, scoped = null }) {
   if (!isEnabled() || !npcId) return null;
   const params = {
-    p_guild_id:   _guildId(),
+    p_guild_id:   guildId || _guildId(),
     p_npc_id:     npcId,
     p_started_at: new Date(startedAtMs).toISOString(),
     p_duration:   durationSec,
     p_window_min: windowMin,
   };
   if (zoneShort) params.p_zone_short = zoneShort;
-  const result = await rpc('find_or_create_encounter', params);
+  // Scoped: the function sees the guild claim and refuses a p_guild_id that is not it (migration 20261031200000).
+  const result = await _asGuild(scoped, () => rpc('find_or_create_encounter', params));
   // RPC returns the scalar uuid
   return typeof result === 'string' ? result : null;
 }
@@ -419,7 +533,12 @@ function npcDisplayName(name) {
 // boundary samples — and each fight's claim runs at ITS close, so the earlier
 // pull has already taken its rows by the time the next one closes.
 const SNAP_CLAIM_BOSS_MARGIN_MS = 120_000;
-async function claimThreatSnapshotsByBoss({ encounterId, npcId, startedAtMs, durationSec }) {
+// A claim for ANOTHER hosted guild must not bind this process guild's rows in the same window. The term is added only
+// for a guild that is not the process guild, so a home-guild claim sends exactly the request it always did.
+function _snapGuildTerm(guildId) {
+  return guildId && guildId !== _guildId() ? `&guild_id=eq.${encodeURIComponent(guildId)}` : '';
+}
+async function claimThreatSnapshotsByBoss({ encounterId, npcId, startedAtMs, durationSec, guildId = null }) {
   if (!isEnabled() || !encounterId || !npcId) return 0;
   const startMs = Number(startedAtMs);
   if (!Number.isFinite(startMs)) return 0;
@@ -433,7 +552,8 @@ async function claimThreatSnapshotsByBoss({ encounterId, npcId, startedAtMs, dur
     const q = `boss_name=ilike.${encodeURIComponent(bossName)}`
             + `&encounter_id=is.null`
             + `&snapshot_at=gte.${encodeURIComponent(from)}`
-            + `&snapshot_at=lte.${encodeURIComponent(to)}`;
+            + `&snapshot_at=lte.${encodeURIComponent(to)}`
+            + _snapGuildTerm(guildId);
     await update('encounter_threat_snapshots', q, { encounter_id: encounterId });
     return 1;
   } catch (err) {
@@ -443,7 +563,7 @@ async function claimThreatSnapshotsByBoss({ encounterId, npcId, startedAtMs, dur
   }
 }
 
-async function claimThreatSnapshots({ encounterId, uploader, startedAtMs, durationSec }) {
+async function claimThreatSnapshots({ encounterId, uploader, startedAtMs, durationSec, guildId = null }) {
   if (!isEnabled() || !encounterId || !uploader) return 0;
   const startMs = Number(startedAtMs);
   if (!Number.isFinite(startMs)) return 0;
@@ -452,7 +572,8 @@ async function claimThreatSnapshots({ encounterId, uploader, startedAtMs, durati
   const q = `uploader=eq.${encodeURIComponent(uploader)}`
           + `&encounter_id=is.null`
           + `&snapshot_at=gte.${encodeURIComponent(from)}`
-          + `&snapshot_at=lte.${encodeURIComponent(to)}`;
+          + `&snapshot_at=lte.${encodeURIComponent(to)}`
+          + _snapGuildTerm(guildId);
   try {
     await update('encounter_threat_snapshots', q, { encounter_id: encounterId });
     return 1;
@@ -492,7 +613,7 @@ async function claimThreatSnapshots({ encounterId, uploader, startedAtMs, durati
 // eqemu_zone FK (PostgREST reports 23503 as 409), which the retry below
 // absorbs; the cache keeps that to once per night per process.
 const _raidNightIdByKey = new Map();
-async function linkEncounterToRaidNight({ encounterId, startedAtMs, zoneShort = null }) {
+async function linkEncounterToRaidNight({ encounterId, startedAtMs, zoneShort = null, scoped = null }) {
   if (!isEnabled() || !encounterId) return null;
   const startMs = Number(startedAtMs);
   if (!Number.isFinite(startMs)) return null;
@@ -503,30 +624,31 @@ async function linkEncounterToRaidNight({ encounterId, startedAtMs, zoneShort = 
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raidNight.nightKey(startMs));
   if (!m) return null;
   const dateIso = `${m[3]}-${m[1]}-${m[2]}`;
-  const guildId = _guildId();
+  // Scoped (utils/guildScoped.js): the night belongs to the session's guild, and the three calls below run under RLS.
+  const guildId = scoped ? scoped.guildId : _guildId();
   const cacheKey = `${guildId}|${dateIso}`;
 
   try {
     let nightId = _raidNightIdByKey.get(cacheKey) || null;
     if (!nightId) {
       const base = { guild_id: guildId, date: dateIso };
-      let created = await insertIgnoreDuplicates('raid_nights',
-        [zoneShort ? { ...base, zone_main: zoneShort } : base]);
+      let created = await _asGuild(scoped, () => insertIgnoreDuplicates('raid_nights',
+        [zoneShort ? { ...base, zone_main: zoneShort } : base]));
       // An unknown zone_short trips the eqemu_zone FK and returns null; the night
       // matters more than the zone label, so try again without it.
       if (created === null && zoneShort) {
-        created = await insertIgnoreDuplicates('raid_nights', [base]);
+        created = await _asGuild(scoped, () => insertIgnoreDuplicates('raid_nights', [base]));
       }
-      const rows = await select('raid_nights',
-        `guild_id=eq.${encodeURIComponent(guildId)}&date=eq.${encodeURIComponent(dateIso)}&select=id&limit=1`);
+      const rows = await _asGuild(scoped, () => select('raid_nights',
+        `guild_id=eq.${encodeURIComponent(guildId)}&date=eq.${encodeURIComponent(dateIso)}&select=id&limit=1`));
       nightId = Array.isArray(rows) && rows[0]?.id;
       if (!nightId) return null;
       if (_raidNightIdByKey.size >= 64) _raidNightIdByKey.clear();   // a few nights at most; bound it anyway
       _raidNightIdByKey.set(cacheKey, nightId);
     }
     // Only stamp when unset — never re-point an encounter a previous run linked.
-    await update('encounters', `id=eq.${encounterId}&raid_night_id=is.null`,
-      { raid_night_id: nightId });
+    await _asGuild(scoped, () => update('encounters', `id=eq.${encounterId}&raid_night_id=is.null`,
+      { raid_night_id: nightId }));
     return nightId;
   } catch (err) {
     console.warn('[supabase] raid-night link failed:', err?.message);
@@ -553,6 +675,9 @@ async function recordContribution({
   // CHARACTER on the parse. uploadedByDiscordId is the agent identity that
   // actually pushed the bytes; it's the forensic trace.
   uploadedByDiscordId = null,
+  // A client from utils/guildScoped.js (null = today's service-key path, unchanged). With one, the contributions write
+  // runs under RLS for that guild, and the row names its guild (the column default is 'wolfpack').
+  scoped = null,
 }) {
   if (!isEnabled() || !encounterId) return null;
 
@@ -568,16 +693,18 @@ async function recordContribution({
     agent_version:            agentVersion,
     has_ability_detail:       !!hasAbilityDetail,
     uploaded_by_discord_id:   uploadedByDiscordId || null,
+    ...(scoped ? { guild_id: scoped.guildId } : {}),
   };
 
   const written = contributorCharacter
-    ? await upsert('contributions', [row], 'encounter_id,source,contributor_character')
-    : await insert('contributions', [row]);
+    ? await _asGuild(scoped, () => upsert('contributions', [row], 'encounter_id,source,contributor_character'))
+    : await _asGuild(scoped, () => insert('contributions', [row]));
   const contributionId = Array.isArray(written) ? written[0]?.id : null;
 
   // Recompute the merged encounter_players view
   if (contributionId) {
-    await rpc('merge_encounter_players', { p_encounter_id: encounterId });
+    // Scoped: the function reads the claim and refuses an encounter of another guild (migration 20261031200000).
+    await _asGuild(scoped, () => rpc('merge_encounter_players', { p_encounter_id: encounterId }));
   }
   return contributionId;
 }
@@ -613,6 +740,10 @@ async function recordParse({
   // (enrage/DT/rampage/AoE), trigger fires, tank switches. [{at,kind,subtype,
   // actor,label,meta}]. Stored in encounter_events, deduped at read like deaths.
   timelineEvents = null,
+  // A client from utils/guildScoped.js, or null for today's service-key path. It carries the encounters, contributions,
+  // raid_nights, combat-rollup and encounter_events writes and both RPCs; every other table this function touches
+  // (bosses_local, the threat snapshots) stays on the service key (see that file).
+  scoped = null,
 }) {
   if (!isEnabled()) return null;
 
@@ -649,6 +780,8 @@ async function recordParse({
     startedAtMs: timestampMs,
     durationSec: parsed.duration,
     zoneShort:   zoneShort || row.zone_short || null,
+    guildId:     scoped ? scoped.guildId : null,
+    scoped,
   });
   if (!encounterId) return null;
 
@@ -661,6 +794,7 @@ async function recordParse({
     npcId,
     startedAtMs: timestampMs,
     durationSec: parsed.duration,
+    guildId:     scoped ? scoped.guildId : null,
   });
   if (contributorCharacter) {
     await claimThreatSnapshots({
@@ -668,6 +802,7 @@ async function recordParse({
       uploader:    contributorCharacter,
       startedAtMs: timestampMs,
       durationSec: parsed.duration,
+      guildId:     scoped ? scoped.guildId : null,
     });
   }
 
@@ -677,18 +812,31 @@ async function recordParse({
     encounterId,
     startedAtMs: timestampMs,
     zoneShort:   zoneShort || row.zone_short || null,
+    scoped,
   }).catch(err => console.warn('[supabase] raid-night link failed:', err?.message));
 
   const hasAbilityDetail = !!(rollupByChar && Object.keys(rollupByChar).length);
+  // Plausibility ceilings (utils/parsePlausibility.js): an out-of-range row stays out of the merge input and is
+  // recorded under raw_parse.flags. A failed HP read falls back to the absolute ceilings.
+  let rawParse = parsed;
+  try {
+    const hpRows = await select('eqemu_npc_types', `id=eq.${npcId}&select=hp&limit=1`).catch(() => null);
+    const { kept, flagged } = require('./parsePlausibility').splitImplausible(parsed.players, Array.isArray(hpRows) ? hpRows[0]?.hp : null);
+    if (flagged.length) {
+      rawParse = { ...parsed, players: kept, flags: flagged };
+      console.log(`[supabase] ${flagged.length} implausible parse row(s) held out of encounter ${encounterId}`);
+    }
+  } catch { /* the check never blocks a parse */ }
   const contributionId = await recordContribution({
     encounterId,
     contributorDiscordId,
     contributorCharacter,
     source,
-    rawParse: parsed,
+    rawParse,
     agentVersion,
     hasAbilityDetail,
     uploadedByDiscordId,
+    scoped,
   });
 
   // Stamp encounters.uploaded_by_discord_id only on FIRST creation — once a
@@ -697,11 +845,11 @@ async function recordParse({
   // enforces that.
   if (uploadedByDiscordId) {
     try {
-      await update(
+      await _asGuild(scoped, () => update(
         'encounters',
         `id=eq.${encounterId}&uploaded_by_discord_id=is.null`,
         { uploaded_by_discord_id: uploadedByDiscordId },
-      );
+      ));
     } catch (err) {
       console.warn('[supabase] encounters uploaded_by stamp failed:', err?.message);
     }
@@ -711,8 +859,13 @@ async function recordParse({
   // (encounter_id, character_name) — a resubmit overwrites in place. Failures
   // are non-fatal: the contribution + merged player view still landed.
   if (hasAbilityDetail) {
-    try { await upsertCombatRollup(encounterId, agentVersion, rollupByChar); }
+    try { await upsertCombatRollup(encounterId, agentVersion, rollupByChar, scoped); }
     catch (err) { console.warn('[supabase] combat rollup upsert failed:', err?.message); }
+  }
+  // The uploader's own incoming swings (after the outgoing rollup, so a missing row is created by one writer at a time).
+  if (contributorCharacter && Array.isArray(parsed?.defenders)) {
+    try { await upsertCombatTaken(encounterId, contributorCharacter, parsed.defenders, scoped); }
+    catch (err) { console.warn('[supabase] combat taken upsert failed:', err?.message); }
   }
 
   // Stamp the boss self-heal total on the encounter row. Max-keep: read the
@@ -722,13 +875,13 @@ async function recordParse({
   // we keep the higher tally rather than letting the last-write win.
   if (npcHealedTotal > 0) {
     try {
-      const existing = await select(
+      const existing = await _asGuild(scoped, () => select(
         'encounters',
         `id=eq.${encounterId}&select=npc_healed_total&limit=1`
-      );
+      ));
       const current = (Array.isArray(existing) && existing[0]?.npc_healed_total) || 0;
       if (npcHealedTotal > current) {
-        await update('encounters', `id=eq.${encounterId}`, { npc_healed_total: npcHealedTotal });
+        await _asGuild(scoped, () => update('encounters', `id=eq.${encounterId}`, { npc_healed_total: npcHealedTotal }));
       }
     } catch (err) {
       console.warn('[supabase] npc_healed_total patch failed:', err?.message);
@@ -738,7 +891,7 @@ async function recordParse({
   // Per-fight timeline events (#98) — raid-wide events, trigger fires, tank
   // switches for the callout replay. Non-fatal; the parse itself already landed.
   if (Array.isArray(timelineEvents) && timelineEvents.length) {
-    try { await recordEncounterEvents(encounterId, timelineEvents, uploadedByDiscordId); }
+    try { await recordEncounterEvents(encounterId, timelineEvents, uploadedByDiscordId, scoped); }
     catch (err) { console.warn('[supabase] encounter_events insert failed:', err?.message); }
   }
 
@@ -749,7 +902,7 @@ async function recordParse({
 // per uploader via the encounter_events_dedup unique index (backfill re-runs
 // don't duplicate); cross-uploader duplicates collapse at read. Capped so a
 // runaway agent can't flood the table.
-async function recordEncounterEvents(encounterId, events, uploadedByDiscordId) {
+async function recordEncounterEvents(encounterId, events, uploadedByDiscordId, scoped = null) {
   if (!isEnabled() || !encounterId || !Array.isArray(events) || events.length === 0) return;
   const rows = [];
   for (const e of events) {
@@ -757,7 +910,7 @@ async function recordEncounterEvents(encounterId, events, uploadedByDiscordId) {
     const at = new Date(e.at);
     if (isNaN(at.getTime())) continue;
     rows.push({
-      guild_id:               _guildId(),
+      guild_id:               scoped ? scoped.guildId : _guildId(),
       encounter_id:           encounterId,
       uploaded_by_discord_id: uploadedByDiscordId || null,
       at:                     at.toISOString(),
@@ -769,15 +922,15 @@ async function recordEncounterEvents(encounterId, events, uploadedByDiscordId) {
     });
   }
   if (rows.length === 0) return;
-  await insertIgnoreDuplicates('encounter_events', rows.slice(0, 500));
+  await _asGuild(scoped, () => insertIgnoreDuplicates('encounter_events', rows.slice(0, 500)));
 }
 
 // Upsert per-character ability rollups for one encounter.
 // rollupByChar: { [characterName]: { by_skill, total_hits, total_damage, self_attack_count } }
-async function upsertCombatRollup(encounterId, agentVersion, rollupByChar) {
+async function upsertCombatRollup(encounterId, agentVersion, rollupByChar, scoped = null) {
   if (!isEnabled() || !encounterId || !rollupByChar) return;
   const rows = Object.entries(rollupByChar).map(([characterName, b]) => ({
-    guild_id:          _guildId(),
+    guild_id:          scoped ? scoped.guildId : _guildId(),
     encounter_id:      encounterId,
     character_name:    characterName,
     agent_version:     agentVersion || null,
@@ -787,7 +940,47 @@ async function upsertCombatRollup(encounterId, agentVersion, rollupByChar) {
     self_attack_count: Number(b?.self_attack_count) || 0,
   }));
   if (rows.length === 0) return;
-  await upsert('encounter_combat_rollup', rows, 'encounter_id,character_name');
+  // One lock order for every writer: two uploads of the same fight take their row locks in the order the
+  // rows are sent, and opposite orders were the 40P01 deadlocks in the postgres log (4 in 24 h, 2026-10-20).
+  rows.sort((a, b) => (a.character_name < b.character_name ? -1 : a.character_name > b.character_name ? 1 : 0));
+  await _asGuild(scoped, () => upsert('encounter_combat_rollup', rows, 'encounter_id,character_name'));
+  // The weave tally (agent 4.0.86+) comes only on the uploader's own bucket. It goes in a write of its own, so another
+  // uploader's copy of the same fight, which has no weave for this character, never blanks it.
+  const weaves = Object.entries(rollupByChar)
+    .filter(([, b]) => b && b.weave && typeof b.weave === 'object')
+    .map(([characterName, b]) => ({
+      guild_id: scoped ? scoped.guildId : _guildId(), encounter_id: encounterId, character_name: characterName, weave: b.weave,
+    }))
+    .sort((a, b) => (a.character_name < b.character_name ? -1 : a.character_name > b.character_name ? 1 : 0));
+  if (weaves.length) await _asGuild(scoped, () => upsert('encounter_combat_rollup', weaves, 'encounter_id,character_name'));
+}
+
+// The character's OWN incoming swings for one fight, onto their encounter_combat_rollup row (column `taken`).
+// Only the defender row named for the uploading character is stored: the other rows are what that uploader happened to
+// see (partial, NPCs included). A taken-only row is safe to upsert: merge-duplicates updates just the columns sent, so
+// by_skill and the totals the outgoing rollup wrote stay as they are, and a character with no outgoing row gets one
+// from the column defaults. A re-upload keeps whichever version has more total swings (hits + every avoid).
+const _TAKEN_KEYS = ['hits', 'damageTaken', 'misses', 'dodges', 'parries', 'ripostes', 'blocks', 'invulns', 'rampageHits', 'rampageDmg'];
+function _takenSwings(t) {
+  return ['hits', 'misses', 'dodges', 'parries', 'ripostes', 'blocks', 'invulns']
+    .reduce((s, k) => s + (Number(t?.[k]) || 0), 0);
+}
+async function upsertCombatTaken(encounterId, characterName, defenders, scoped = null) {
+  if (!isEnabled() || !encounterId || !characterName || !Array.isArray(defenders)) return false;
+  const me = String(characterName).toLowerCase();
+  const row = defenders.find(d => d && typeof d.name === 'string' && d.name.toLowerCase() === me);
+  if (!row) return false;
+  const taken = {};
+  for (const k of _TAKEN_KEYS) taken[k] = Number(row[k]) || 0;
+  if (Number(row.maxHit) > 0) taken.maxHit = Number(row.maxHit);
+  const guildId = scoped ? scoped.guildId : _guildId();
+  const cur = await _asGuild(scoped, () => select('encounter_combat_rollup',
+    `encounter_id=eq.${encounterId}&character_name=eq.${encodeURIComponent(characterName)}&select=taken&limit=1`));
+  if (Array.isArray(cur) && cur[0]?.taken && _takenSwings(cur[0].taken) >= _takenSwings(taken)) return false;
+  await _asGuild(scoped, () => upsert('encounter_combat_rollup',
+    [{ guild_id: guildId, encounter_id: encounterId, character_name: characterName, taken }],
+    'encounter_id,character_name'));
+  return true;
 }
 
 // Fetch the completeness summary for an encounter.
@@ -848,9 +1041,10 @@ async function mirrorPvpBossKill(row) {
   const guildId   = row.guild_id || _guildId();
   const dedupKey  = row.dedup_key || `${guildId}|${row.boss_id}|${minuteIso}`;
   const killedAt  = new Date(row.killed_at);
-  const baseMs    = Number(row.timer_hours) * 3600000;
-  const spawnEarly = new Date(killedAt.getTime() + baseMs * 0.8).toISOString();
-  const spawnLate  = new Date(killedAt.getTime() + baseMs * 1.2).toISOString();
+  // Same window as state.recordPvpKill: 7 to 11 days for open-world raid targets through Luclin (row.expansion).
+  const win        = require('./timer').openWorldSpawnWindow(Number(row.timer_hours), row.expansion);
+  const spawnEarly = new Date(killedAt.getTime() + win.earliestMs).toISOString();
+  const spawnLate  = new Date(killedAt.getTime() + win.latestMs).toISOString();
   return upsert('pvp_boss_kills', [{
     guild_id:        guildId,
     boss_id:         row.boss_id,
@@ -923,11 +1117,12 @@ async function upsertWhoOverride({ character, klass, isZek, setBy, setByName, no
 module.exports = {
   isEnabled,
   guildId: _guildId,
+  runScoped, scopedStats, _resetScopedStats, onScopedEvent,   // utils/guildScoped.js
   breakerState,
   _resetBreaker,   // test-only
   capStats,
   _resetCapStats,  // test-only
-  select, selectAllPaged, insert, insertIgnoreDuplicates, update, upsert, del, rpc,
+  select, selectAllPaged, count, insert, insertIgnoreDuplicates, _resetIgnoreRpc, update, upsert, del, rpc,
   getWhoOverrides, upsertWhoOverride,
   applyQuakeToPvpBoardMirror,
   getNpcIdForInternalId,
@@ -939,6 +1134,7 @@ module.exports = {
   recordContribution,
   recordParse,
   upsertCombatRollup,
+  upsertCombatTaken,
   getEncounterCompleteness,
   getEncounterContributions,
   getEncounterPlayers,

@@ -1,4 +1,4 @@
-// GET /api/raid/session/replay?from=<iso>&to=<iso>&w=<n>: one 15-minute slice of the session review's recording,
+// GET /api/raid/session/replay?from=<iso>&to=<iso>&w=<n>[&group=<id>]: one 15-minute slice of the session review's recording,
 // for the members' page (/raid/session). The twin of /api/share/raid/<token>/replay, behind a sign-in instead of
 // a token: `from`/`to` are the review's window, `w` counts 15-minute slices from its start.
 //
@@ -10,11 +10,16 @@
 // (lib/raidSession.ts scrubMinuteData, lib/raidShareLookup.ts loadAnon).
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
+import { isGuildMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { GUILD_TAG } from '@/lib/guild';
 import { makeWindow, replaySlice, windowIso } from '@/lib/raidShare';
 import { loadAnon } from '@/lib/raidShareLookup';
-import { scrubMinuteData } from '@/lib/raidSession';
+import { anonName, scrubMinuteData } from '@/lib/raidSession';
+import { decodeRows } from '@/lib/raidReplay';
+import { loadReplayExtras } from '@/lib/replayHealsLoad';
+import { loadGroupIndex } from '@/lib/raidSessionLoad';
+import { groupKey, narrowRows, parseGroupIds } from '@/lib/sessionGroups';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +29,7 @@ const fail = (status: number, error: string) => NextResponse.json({ error }, { s
 export async function GET(req: Request) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return fail(401, 'unauthorized');
+  if (!(await isGuildMember(user.id))) return fail(403, 'members only');
   try {
     const q = new URL(req.url).searchParams;
     const win = makeWindow(Date.parse(q.get('from') ?? ''), Date.parse(q.get('to') ?? ''));
@@ -41,12 +47,28 @@ export async function GET(req: Request) {
       .limit(15);   // a literal: REPLAY_WINDOW_MS / MINUTE_MS, one row per minute of the slice
     if (error) return fail(502, 'replay unavailable');
     const anon = await loadAnon(db, GUILD_TAG, win);
-    const rows = (data ?? []).map((r: { minute_at: string; zones: string[] | null; data: string }) => ({
+    let got = (data ?? []) as { minute_at: string; zones: string[] | null; data: string }[];
+    // `group` narrows the dots to one raid of the window (lib/sessionGroups.ts). Cut on the recorded names, BEFORE the
+    // opt-out scrub below renames anyone. An id the window does not hold narrows to nothing: never to everyone.
+    const group = groupKey(parseGroupIds(q.get('group')));   // one id, or several (`a,b`): the union of the raids
+    if (group) {
+      // A part of a larger window is cut by the raids counted in the larger one (gf, gt): lib/sessionGroups.ts groupQuery.
+      const parent = makeWindow(Date.parse(q.get('gf') ?? ''), Date.parse(q.get('gt') ?? '')) ?? win;
+      got = narrowRows(got, await loadGroupIndex(db, parent, anon), group);
+    }
+    const rows = got.map(r => ({
       minute_at: r.minute_at, zones: r.zones, data: scrubMinuteData(r.data, anon),
     }));
+    // Heal casts and the main assist for the slice, read on the recorded names, then renamed like the dots (an
+    // opted-out character is "Cleric 2" in the casts too). Same window as the frames: lib/replayHealsLoad.ts.
+    const known = new Set(decodeRows(got).flatMap(f => f.raiders.map(r => r.name.toLowerCase())));
+    const lean = q.get('lean') === '1';   // the board's path fill wants the frames only
+    const ex = lean ? { casts: [], ma: [] } : await loadReplayExtras(db, GUILD_TAG, slice.fromMs, slice.toMs, known);
+    const casts = ex.casts.map(c => [c[0], anonName(anon, c[1]), anonName(anon, c[2]), c[3]]);
+    const ma = ex.ma.map(m => [m[0], anonName(anon, m[1])]);
     // A slice that ended more than five minutes ago will not change; one still being recorded may.
     const over = slice.toMs < Date.now() - 5 * 60_000;
-    return NextResponse.json({ rows }, { headers: { 'Cache-Control': over ? 'private, max-age=60' : 'private, max-age=15' } });
+    return NextResponse.json({ rows, casts, ma }, { headers: { 'Cache-Control': over ? 'private, max-age=60' : 'private, max-age=15' } });
   } catch {
     return fail(500, 'replay unavailable');
   }

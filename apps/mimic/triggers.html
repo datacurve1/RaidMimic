@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>triggers</title>
+<link rel="stylesheet" href="theme.css">
 <style>
   /* Centered trigger-alert overlay (GINA / DnDOverlay style). Transparent,
      click-through, always-on-top. Flashes the trigger text big and speaks it
@@ -56,9 +57,9 @@
   .fb-btn:hover{ background:rgba(31,111,235,0.55); border-color:#79c0ff }
   .fb-btn.voted{ opacity:0.45; cursor:default; pointer-events:none }
   .fb-btn.earlier:hover{ background:rgba(240,165,45,0.55); border-color:#f0a52d }
-  .fb-btn.good:hover{    background:rgba(86,211,100,0.55); border-color:#56d364 }
+  .fb-btn.good:hover{    background:rgba(86,211,100,0.55); border-color:var(--wp-green) }
   .fb-btn.off{ padding:5px 7px }
-  .fb-btn.off:hover{     background:rgba(110,118,129,0.55); border-color:#6e7681 }
+  .fb-btn.off:hover{     background:rgba(110,118,129,0.55); border-color:var(--wp-dim) }
   .fb-btn.late:hover{    background:rgba(248,113,113,0.55); border-color:#f87171 }
   #fbThanks{display:none; font-size:11px; color:#8b949e; text-shadow:0 1px 2px #000; margin-left:6px}
   #fbThanks.show{display:inline}
@@ -81,8 +82,8 @@
      mob / this session / permanently"); while they are open they take the place of the timing votes. */
   #feedback.enragemenu .enrage-opt{ display:inline-block }
   #feedback.enragemenu .fb-btn, #feedback.enragemenu #fbThanks{ display:none }
-  .mute-btn:hover, .enrage-opt:hover, .voice-btn:hover{ background:rgba(110,118,129,0.55); border-color:#6e7681 }
-  .mute-btn.done, .voice-btn.done{ border-color:#56d364; color:#56d364 }
+  .mute-btn:hover, .enrage-opt:hover, .voice-btn:hover{ background:rgba(110,118,129,0.55); border-color:var(--wp-dim) }
+  .mute-btn.done, .voice-btn.done{ border-color:var(--wp-green); color:var(--wp-green) }
   /* Sticky critical callouts (#76). A trigger flagged `sticky` pins here and
      stays until the user clicks it away (or a generous ~5min timeout) instead
      of fading with the normal 3.5s flash. Loud red so a life-or-death callout
@@ -166,7 +167,7 @@
   /* "+N more" overflow tail — dimmer than a real row so it reads as a count,
      not a countdown. Sits at the top of the stack (furthest from the anchor). */
   .timer-row.timer-more{justify-content:center;color:#8b949e;font-size:11px;
-    border-left-color:#6e7681;padding:2px 8px;animation:none}
+    border-left-color:var(--wp-dim);padding:2px 8px;animation:none}
   .timer-row{position:relative;display:flex;align-items:baseline;gap:8px;
     padding:3px 8px 5px;background:rgb(0 0 0 / var(--bg-alpha));border-radius:4px;
     color:#fff;font-size:13px;line-height:1.25;
@@ -183,7 +184,7 @@
     white-space:nowrap}
   .timer-row .timer-target{color:#fff;font-weight:600}
   .timer-row .timer-sep{color:rgba(255,255,255,0.45);margin:0 4px}
-  .timer-row .timer-effect{color:#c9d1d9}
+  .timer-row .timer-effect{color:var(--wp-text)}
   /* Progress bar at the bottom of each row — visual countdown so duration is
      readable at a glance without parsing the digits. Width tweened in JS so
      the 100 ms paint loop keeps it smooth between 700 ms server polls. */
@@ -221,7 +222,7 @@
      on Ssra) was the overlay's top complaint. */
   .timer-row .timer-x{flex-shrink:0;width:16px;height:16px;display:flex;
     align-items:center;justify-content:center;border-radius:3px;margin-left:2px;
-    background:rgba(0,0,0,0.35);color:#c9d1d9;border:1px solid rgba(255,255,255,0.18);
+    background:rgba(0,0,0,0.35);color:var(--wp-text);border:1px solid rgba(255,255,255,0.18);
     font-size:11px;line-height:1;cursor:pointer;pointer-events:auto}
   .timer-row .timer-x:hover{color:#fff;background:rgba(248,113,113,0.6);border-color:#f87171}
   /* A 16px target is small on a shrunk overlay (the size slider is a zoom): the invisible ring around it takes
@@ -232,9 +233,9 @@
      press target as the ✕; the row itself stays click-through. */
   .timer-row .timer-menu{flex-shrink:0;width:16px;height:16px;display:flex;position:relative;
     align-items:center;justify-content:center;border-radius:3px;margin-left:2px;
-    background:rgba(0,0,0,0.35);color:#c9d1d9;border:1px solid rgba(255,255,255,0.18);
+    background:rgba(0,0,0,0.35);color:var(--wp-text);border:1px solid rgba(255,255,255,0.18);
     font-size:12px;line-height:1;cursor:pointer;pointer-events:auto}
-  .timer-row .timer-menu:hover{color:#fff;background:rgba(88,166,255,0.55);border-color:#58a6ff}
+  .timer-row .timer-menu:hover{color:#fff;background:rgba(88,166,255,0.55);border-color:var(--wp-blue)}
   .timer-row .timer-menu::before{content:'';position:absolute;inset:-5px}
   /* The row's menu when there is no Canvas page to draw it (the standalone Timers window). */
   #row-menu{position:fixed;z-index:80;min-width:190px;max-width:260px;box-sizing:border-box;pointer-events:auto;
@@ -274,7 +275,7 @@
     display:flex;align-items:center;justify-content:center;border-radius:4px;
     background:rgba(14,17,22,0.6);color:#6b7280;border:1px solid rgba(110,118,129,0.3);
     font-size:11px;line-height:1;cursor:move;opacity:0.4;transition:opacity .12s}
-  #move-btn:hover{opacity:1;color:#58a6ff;border-color:#58a6ff}
+  #move-btn:hover{opacity:1;color:var(--wp-blue);border-color:var(--wp-blue)}
   body.setup #move-btn{top:30px}
 
   /* ── Timers canvas part (?part=timers | ?part=callouts) ─────────────────
@@ -285,6 +286,11 @@
      panel's bottom edge (or its top, per panel). */
   body.part #move-btn, body.part #clear-btn, body.part #hide-btn,
   body.part #drag-controls, body.part #setupbar{display:none !important}
+  /* The window's name chip ("Alerts & timers", with its own dark plate) is the window's title. A canvas panel has no
+     window title: its name is in its own tab while arranging, and its plate is the panel's Background switch alone
+     (FB-105: "display their window title background and you can't turn it off"). Hidden here, in the page, so it does not
+     depend on the preload's docked-frame rule having run. */
+  body.part .wp-name-chip{display:none !important}
   body.part-timers #alertcol, body.part-timers #placeholder{display:none !important}
   body.part-callouts #timers{display:none !important}
   body.part #timers{top:auto;bottom:4px;left:4px;right:auto;max-height:none;overflow:hidden;
@@ -301,11 +307,65 @@
   body.part-callouts #alertcol{transform-origin:50% 100%}
   body.part-callouts #sticky:empty{display:none}
   body.part-callouts.part-edit #placeholder{display:block}
+
+  /* ── Death timeline strip (the guild lead, 2026-10-21) ─────────────────────
+     Bottom-of-window strip: the boss / Tactics-brother deaths of the last 30 minutes as a chain
+     (newest at the right), the gaps between them and the since-last clock. No pair countdown: the
+     encounter script has no window between the Decorins or between Tallon and Vallon.
+     Present only while there is something to show — no empty chrome.
+     The timers stack rides above it (--tline-h, set from JS). Display only: it never speaks,
+     and canvas panels (body.part) never draw it. Click-through like the stack. */
+  #tline{position:fixed;bottom:8px;left:8px;right:8px;z-index:41;display:none;
+    pointer-events:none;font-family:ui-monospace,Menlo,Consolas,monospace;
+    background:rgb(0 0 0 / var(--bg-alpha));border-radius:4px;border-left:3px solid var(--wp-blue);
+    padding:4px 8px 5px;text-shadow:0 1px 2px #000;color:#fff;--tl-s:1}
+  body.has-tline #tline{display:flex;align-items:flex-start;gap:6px}
+  body.part #tline{display:none !important}
+  body.has-tline:not(.part):not(.timers-topdown) #timers{bottom:calc(12px + var(--tline-h,0px))}
+  /* ⇅ Timers at the TOP (the guild lead, 2026-10-21: "if the timers start at the top the timeline should start at
+     the top too"): the strip hangs off the top edge, below the ✥ / 🗑 / ✕ gutter (34px, 58px in setup), and the
+     stack starts under it. The class is the same one the setting already toggles, so the swap is live. */
+  body.timers-topdown #tline{top:34px;bottom:auto}
+  body.setup.timers-topdown #tline{top:58px}
+  body.has-tline:not(.part).timers-topdown #timers{top:calc(38px + var(--tline-h,0px))}
+  body.has-tline:not(.part).setup.timers-topdown #timers{top:calc(62px + var(--tline-h,0px))}
+  #tline .tl-chain{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 7px;font-size:calc(13px * var(--tl-s));line-height:1.3;color:#e6edf3}
+  #tline .tl-link{white-space:nowrap}
+  #tline .tl-d b{font-weight:700;color:#fff}
+  #tline .tl-d span{color:#9fb3c8;margin-left:4px;font-variant-numeric:tabular-nums}
+  #tline .tl-gap{color:#f6c365;font-weight:700;font-variant-numeric:tabular-nums}
+  #tline .tl-more{color:#9fb3c8}
+  #tline .tl-since{margin-left:auto;color:var(--wp-blue);font-weight:700;font-variant-numeric:tabular-nums}
+  /* Controls (the guild lead, 2026-10-21: "minimizable, text size scalable"): ▾/▸ at the left edge, A−/A+ at the
+     right. Real <button>s, so the preload's hover handshake arms them; the strip itself stays click-through. */
+  #tline #tl-body{flex:1;min-width:0}
+  #tline .tl-reh{flex-shrink:0;white-space:nowrap;color:#f0c040;font-size:calc(11px * var(--tl-s));font-weight:800;letter-spacing:.06em;text-transform:uppercase;margin-right:8px}
+  #tline #tl-body > .tl-reh{display:block;margin:0 0 2px}
+  #tline .tl-btn{pointer-events:auto;cursor:pointer;flex-shrink:0;font:700 12px ui-monospace,Menlo,Consolas,monospace;
+    color:#cfe3ff;background:rgba(88,166,255,0.18);border:1px solid rgba(88,166,255,0.45);border-radius:3px;
+    padding:0;width:22px;height:20px;line-height:18px;text-align:center}
+  #tline .tl-btn:hover{background:rgba(88,166,255,0.38)}
+  #tline .tl-btn[disabled]{opacity:.35;cursor:default}
+  #tline #tl-size{display:flex;gap:3px;flex-shrink:0}
+  #tline .tl-up{margin-top:4px;padding-top:3px;border-top:1px solid rgba(255,255,255,0.14)}
+  #tline .tl-up-h{font-size:calc(11px * var(--tl-s));letter-spacing:.08em;text-transform:uppercase;color:#9fb3c8;margin-bottom:1px}
+  #tline .tl-up-row{display:flex;align-items:baseline;gap:10px;font-size:calc(15px * var(--tl-s));line-height:1.3;color:#e6edf3}
+  #tline .tl-up-lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #tline .tl-up-clk{flex-shrink:0;font-weight:800;font-variant-numeric:tabular-nums;color:#ffc14d}
+  #tline .tl-up-row.plan .tl-up-lbl{color:#9fd0ff;white-space:normal}
+  #tline .tl-one{display:flex;align-items:baseline;gap:8px;font-size:calc(16px * var(--tl-s));font-weight:700;line-height:1.3;min-height:20px;white-space:nowrap;overflow:hidden}
+  #tline .tl-one-main{color:#ffc14d;flex-shrink:0}
+  #tline .tl-one-main.since{color:var(--wp-blue)}
+  #tline .tl-one-sep{color:#9fb3c8}
+  #tline .tl-one-next{color:#e6edf3;font-weight:600;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  #tline .tl-one-next i{font-style:normal;font-variant-numeric:tabular-nums;font-weight:800;color:#ffc14d;margin-left:10px}
+  #tline .tl-one b{font-weight:800}
 </style></head>
 <body>
   <button id="move-btn" title="Drag from this icon to move the overlay (top-left corner — same on every overlay)">✥</button>
   <button id="clear-btn" title="Clear every countdown + pinned callout on screen (yours only — never the raid's)">🗑</button>
   <button id="hide-btn" title="Hide trigger alerts + timers (turn back on from the tray → Overlays)">✕</button>
+  <div class="wp-name-chip" data-wp-name title="Press to fold this window to its title; right-click for the overlay picker">🔔 Alerts &amp; timers</div>
   <div id="drag-controls">
     <div id="move-handle" class="drag-btn" title="Drag to move">✥</div>
     <div id="lock-btn"   class="drag-btn" title="Lock in place">🔒</div>
@@ -334,6 +394,7 @@
     <div id="sticky"></div>
   </div>
   <div id="timers"></div>
+  <div id="tline"><button id="tl-toggle" class="tl-btn" type="button" title="Minimize the timeline">▾</button><div id="tl-body"></div><div id="tl-size"><button id="tl-sm" class="tl-btn" type="button" title="Smaller text">A−</button><button id="tl-lg" class="tl-btn" type="button" title="Bigger text">A+</button></div></div>
 <script src="voice.js"></script>
 <script>
   // ── Timers canvas part ─────────────────────────────────────────────────────
@@ -624,7 +685,12 @@
     if (PART) return;   // a canvas panel shows; the trigger window speaks
     if (_wpMutedNow()) return;
     if (!window.speechSynthesis && !_neuralChoice()){ reportPlayback('error', 'no speechSynthesis API', meta); return; }
-    var item = { text: text, meta: meta, prio: _speakPriority(meta), at: Date.now() };
+    // The one place spoken text is handed to a voice: respelled for the ear and stripped of symbols (voice.js
+    // speakable). `text` stays what the flash shows; item.text is what is SAID and what the spoken log records.
+    var said = text;
+    try { if (window.WPVoice && window.WPVoice.speakable) said = window.WPVoice.speakable(text); } catch (e) {}
+    if (!said) return;   // nothing but symbols: there is nothing to say
+    var item = { text: said, meta: meta, prio: _speakPriority(meta), at: Date.now() };
     if (!_speakingUtt){ _speakNow(item); return; }
     if (item.prio > _speakingPrio){
       // Preempt. The interrupted one is DROPPED, not requeued — by the time the
@@ -748,6 +814,8 @@
   }
   // Plays it at the trigger's own volume (0-1, default 0.9). Resolves true once it is playing, false when it could
   // not (no such sound, blocked) — a 'replace' callout speaks instead then, rather than saying nothing at all.
+  // The weave timer's outcome sounds (main.js _weaveSound): only the trigger window itself plays them, never a canvas panel.
+  if (!PART && window.mimic && window.mimic.onWeaveSound) window.mimic.onWeaveSound(function (s) { if (s && s.name) playSound(s.name, s.volume); });
   function playSound(url, volume){
     if(!url || _wpMutedNow()) return;
     if (PART) return;   // a canvas panel shows; the trigger window plays
@@ -1444,16 +1512,56 @@
   // auction chips are EXEMPT — an open bid window is actionable and must stay
   // visible (#129), so it can never be pushed out by trigger countdowns.
   const MAX_TIMER_ROWS = 6;
+  // 🔒 Lock size (FB-110): the window is the size the raider gave it, so the countdown rows are what FITS it, with the
+  // rest folded into "+N more" (the stack is click-through, so a scroll bar inside it could never be reached). The
+  // callouts win: the centred callout column is lifted clear of the stack by twice the stack's height (--timers-space),
+  // so the stack may take only (window - column - gutters) / 2 — whatever is on the screen as a callout shrinks the
+  // rows, never the other way. Pure: all measurements in, a row count (0..14) out.
+  function lockedRowCap(innerH, colH, tlBlock, rowH, topReserve){
+    var byTop = innerH - topReserve - 8 - tlBlock;
+    var byColumn = (innerH - colH - 24) / 2 - 8 - tlBlock;
+    var room = Math.min(byTop, byColumn);
+    var n = Math.floor((room + 3) / ((rowH || 24) + 3));
+    return Math.max(0, Math.min(14, n));
+  }
+  var _sizeLocked = false, _lastTimers = null, _lastLockedCap = -1;
+  function lockedRowCapNow(){
+    var first = timersEl.querySelector('.timer-row:not(.timer-more)');
+    var tlH = (tlineEl && document.body.classList.contains('has-tline') && tlineEl.offsetHeight) ? tlineEl.offsetHeight + 4 : 0;
+    var topReserve = document.body.classList.contains('setup') ? 58 : 34;
+    _lastLockedCap = lockedRowCap(window.innerHeight, _alertColEl ? _alertColEl.scrollHeight : 0, tlH, (first && first.offsetHeight) || 24, topReserve);
+    return _lastLockedCap;
+  }
+  // The right-click 🔒 (or the dashboard's) arrives on the status the window already listens to.
+  function applySizeLock(s){
+    if (PART) return;   // a canvas panel is sized on the canvas
+    var on = !!(s && s.triggerLockSize);
+    if (on === _sizeLocked) return;
+    _sizeLocked = on;
+    _lastLockedCap = -1;
+    if (_lastTimers) renderTimers(_lastTimers);
+    requestAutoHeight();
+  }
+  // A callout coming or going changes how many rows fit: redraw only when the count moved.
+  function relockRows(){
+    if (!_sizeLocked || !_lastTimers) return;
+    var was = _lastLockedCap;
+    if (lockedRowCapNow() !== was) renderTimers(_lastTimers);
+  }
   function splitVisible(list){
     const loot = [], rest = [];
     for (const t of list) ((t.kind === 'loot') ? loot : rest).push(t);
     // A canvas panel holds as many rows as its height fits, keeping the last
     // slot for "+N more" when it overflows — the raider sized it, so the
-    // panel's edge is the cap, not a fixed six.
-    const cap = PART === 'timers' ? _partRowCap() : MAX_TIMER_ROWS;
-    const shown = rest.slice(0, (PART === 'timers' && rest.length > cap) ? Math.max(1, cap - 1) : cap);
+    // panel's edge is the cap, not a fixed six. A locked window does the same
+    // (lockedRowCap), and may fold every row into the one "+N more" line.
+    const cap = PART === 'timers' ? _partRowCap() : (_sizeLocked ? lockedRowCapNow() : MAX_TIMER_ROWS);
+    const folds = PART === 'timers' || _sizeLocked;
+    const shown = rest.slice(0, (folds && rest.length > cap) ? Math.max(_sizeLocked ? 0 : 1, cap - 1) : cap);
     return { visible: loot.concat(shown), hidden: rest.length - shown.length };
   }
+  if (window.mimic && window.mimic.getStatus) window.mimic.getStatus().then(applySizeLock).catch(function(){});
+  if (window.mimic && window.mimic.onStatus)  window.mimic.onStatus(applySizeLock);
   function _partScale(){
     var s = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--part-scale'));
     return (s > 0) ? s : 1;
@@ -1522,6 +1630,7 @@
     return _moreRow;
   }
   function renderTimers(serverTimers){
+    _lastTimers = serverTimers;
     const seen = new Set();
     const list = collapseTimers(serverTimers).filter(function(t){ return !_isDismissed(t.id) && _partWants(t); });
     for (const t of list){
@@ -1730,11 +1839,18 @@
   // the 50 px baseline is the floor, ~60% of the work area is the ceiling.
   const _alertColEl = document.getElementById('alertcol');
   var _lastTimersSpace = -1;
+  var tlineEl = document.getElementById('tline');   // the death timeline strip (below)
+  var _tlLastH = -1;
   function measureWanted(){
     var baseline = 50;
     var timersBottom = 0;
     // Height the bottom-anchored stack occupies, including its 8px bottom gap.
     var timersContent = (timersEl && timersEl.children.length) ? (timersEl.scrollHeight + 8) : 0;
+    // The death timeline strip sits under the stack on the window's bottom edge: its height (+ the 4px gap
+    // above it) is added, plus the 8px bottom gap when the stack is not there to carry it. Top-down (⇅) puts the
+    // strip under the top gutter with the stack below it: the same pieces in the other order, so the same total.
+    var tlH = (tlineEl && document.body.classList.contains('has-tline') && tlineEl.offsetHeight) ? tlineEl.offsetHeight + 4 : 0;
+    if (tlH) timersContent += tlH + (timersContent ? 0 : 8);
     if (timersContent){
       // #timers is bottom-anchored now (v2 §3) and grows UPWARD, so the height
       // it needs is its own content plus the top gutter that keeps the topmost
@@ -1809,11 +1925,309 @@
   // and not tied to the 100 ms paint tick.
   try {
     if (window.ResizeObserver){
-      var _ro = new ResizeObserver(function(){ requestAutoHeight(); });
+      var _ro = new ResizeObserver(function(){ relockRows(); requestAutoHeight(); });
       if (_alertColEl) _ro.observe(_alertColEl);
       if (timersEl)    _ro.observe(timersEl);
     }
   } catch(e){}
+
+  // ── Death timeline strip (the guild lead, 2026-10-21) ───────────────────────
+  // The agent ships recentDeaths (boss / Tactics-brother deaths this PC saw, last 30 min). There is no pair window:
+  // the Plane of Tactics encounter script has no timer between the two Decorins (both need only be dead at once) or
+  // between Tallon and Vallon (each has its own out-of-combat allowance), so the strip shows deaths, the gaps
+  // between them and the since-last clock, and nothing counts down. The render rebuilds the strip's HTML only
+  // when its content changes and otherwise touches just the clock text nodes. Display only — nothing is spoken.
+  // ── death timeline: pure state ──
+  var TL_SHOW_MS = 30 * 60 * 1000;
+  function tlKey(n){
+    return String(n == null ? '' : n).replace(/^#/, '').replace(/_/g, ' ').replace(/`/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+  // ⏪ Replay → the strip as a rehearsal (the guild lead, 2026-10-21: "i need a way to test these things before our raid
+  // nights"). While an agent replay runs, /api/state and /api/timers carry replayDeaths (the replay's own ring, never mixed
+  // with the live one) and replayClock { nowMs, rate, untilMs }: the replay's LOG time. The strip then runs on that clock
+  // instead of Date.now(). nowMs is the clock at the poll; the page advances it at `rate` since the poll arrived and never
+  // past untilMs (the end of the segment the agent is in), so a lull the replay compresses cannot overshoot between polls.
+  function tlReplayNow(rp, wallMs){
+    if (!rp) return wallMs;
+    var n = rp.nowMs + (wallMs - rp.recv) * (rp.rate || 0);
+    if (rp.untilMs != null && n > rp.untilMs) n = rp.untilMs;
+    return n;
+  }
+  // Which feed the strip draws: the replay's when the agent sent both a clock and a ring, else the live ring.
+  function tlPickFeed(live, replayDeaths, replayClock, wallMs){
+    if (replayClock && Number.isFinite(replayClock.nowMs) && Array.isArray(replayDeaths)){
+      return { deaths: replayDeaths, replay: { nowMs: replayClock.nowMs, rate: Number(replayClock.rate) || 0,
+        untilMs: replayClock.untilMs == null ? null : Number(replayClock.untilMs), recv: wallMs } };
+    }
+    return { deaths: Array.isArray(live) ? live : [], replay: null };
+  }
+  // ── /death timeline: pure state ──
+  // ── death timeline: plan + queue ──
+  // The guild lead, 2026-10-21: "Timeline on TTS minimizable, text size scalable, next event due for next fight. Next
+  // major event in fights queued." Pure again (no DOM, no clock): which raid-plan phase is next, the "Up next" merge,
+  // the text-size clamp and the stored preferences. The plan wording is pop-raids.js's own (the rallos-event callouts).
+  var TL_SCALE_MIN = 0.8, TL_SCALE_MAX = 1.8, TL_UPNEXT_MAX = 3, TL_MAJOR_MS = 20000;
+  // Which deaths finish a plan phase, per zone. A phase with no entry (P3, the Fake Rallos despawn) has no death to
+  // see: it counts as done only once a later phase is.
+  var TL_PLAN_KILLS = {
+    'plane of tactics': { 1: ['Decorin Berik', 'Decorin Grunhork'], 2: ['Tallon Zek', 'Vallon Zek'], 4: ['Rallos Zek the Warlord'] }
+  };
+  function tlClampScale(v){
+    if (v == null || v === '') return 1;
+    v = Number(v);
+    if (!isFinite(v)) return 1;
+    return Math.max(TL_SCALE_MIN, Math.min(TL_SCALE_MAX, Math.round(v * 10) / 10));
+  }
+  function tlStepScale(cur, dir){ return tlClampScale(tlClampScale(cur) + (dir < 0 ? -0.1 : 0.1)); }
+  function tlLoadPrefs(store){
+    var out = { collapsed: false, scale: 1 };
+    try {
+      if (store){
+        out.collapsed = store.getItem('wp.tline.collapsed') === '1';
+        out.scale = tlClampScale(store.getItem('wp.tline.scale'));
+      }
+    } catch(e){}
+    return out;
+  }
+  function tlSavePref(store, key, val){ try { if (store) store.setItem('wp.tline.' + key, String(val)); } catch(e){} }
+  // The plan phases of a zone, read from pop-raids.js: the encounter callouts that start "P<n>". head = the label
+  // between "Pn" and the colon ('Fake Rallos'), text = the callout cut down to a line (first clause, plus the
+  // clause that carries a time or a consequence).
+  function tlPlanFor(zone, pop){
+    var z = tlKey(zone), out = [];
+    if (!z || !pop || !pop.sections) return out;
+    pop.sections.forEach(function(sec){
+      (sec.encounters || []).forEach(function(enc){
+        if (tlKey(enc.zone) !== z) return;
+        (enc.callouts || []).forEach(function(c){
+          var m = /^P(\d)\s*([^:]*):\s*(.+)$/.exec(String(c));
+          if (!m) return;
+          var body = m[3].replace(/\s*\([^)]*\)/g, '').split(/\.\s/)[0].replace(/\.\s*$/, '');
+          var segs = body.split(';').map(function(x){ return x.trim(); }).filter(Boolean);
+          var first = (segs[0] || '').split(',')[0].trim();
+          var extra = segs.slice(1).filter(function(x){ return /→|\d+\s*(?:s|sec|min)\b|despawn/i.test(x); })[0];
+          var head = m[2].trim();
+          out.push({ n: Number(m[1]), head: head, text: (head ? head + ': ' : '') + first + (extra ? '; ' + extra : '') });
+        });
+      });
+    });
+    return out.sort(function(a, b){ return a.n - b.n; });
+  }
+  // The zone the plan is read for: the newest death that names one; else the plan zone one of the deaths belongs to.
+  function tlPlanZone(deaths){
+    var z = null;
+    (deaths || []).forEach(function(d){ if (d && d.zone) z = d.zone; });
+    if (z) return z;
+    var seen = Object.create(null);
+    (deaths || []).forEach(function(d){ if (d) seen[tlKey(d.name)] = true; });
+    for (var zk in TL_PLAN_KILLS){
+      var kills = TL_PLAN_KILLS[zk];
+      for (var n in kills){ if (kills[n].some(function(k){ return seen[tlKey(k)]; })) return zk; }
+    }
+    return null;
+  }
+  // The next phase for the next fight: every phase up to the last one whose deaths were all seen is done; the first of
+  // the rest is "next" (in the plan's own wording). null = no plan / all done.
+  function tlPlanNext(zone, phases, deaths){
+    var kills = TL_PLAN_KILLS[tlKey(zone)];
+    if (!kills || !phases || !phases.length) return null;
+    var seen = Object.create(null), lastDone = 0;
+    (deaths || []).forEach(function(d){ if (d) seen[tlKey(d.name)] = true; });
+    phases.forEach(function(ph){
+      var ks = kills[ph.n];
+      if (ks && ks.every(function(k){ return seen[tlKey(k)]; })) lastDone = Math.max(lastDone, ph.n);
+    });
+    for (var i = 0; i < phases.length; i++){
+      var ph = phases[i];
+      if (ph.n <= lastDone) continue;
+      return { n: ph.n, text: ph.text };
+    }
+    return null;
+  }
+  // A "major" countdown: it carries a pre-end warning (the trigger's author wanted a callout) or has 20 s or more left.
+  // Loot chips and cyclic rows (the 6 s tick) never are.
+  function tlTimerMajor(t, nowMs){
+    if (!t || t.loot || t.cycle) return false;
+    var rem = t.endsMs - nowMs;
+    return rem > 0 && (t.warns > 0 || rem >= TL_MAJOR_MS);
+  }
+  // The "Up next" merge: major countdowns, soonest first, deduped by key and by label; the plan phase has no clock,
+  // so it holds the LAST slot.
+  function tlQueue(plan, timers, nowMs, max){
+    var timed = [], seenKey = Object.create(null), seenLbl = Object.create(null);
+    function add(it){
+      var lk = tlKey(it.label);
+      if (seenKey[it.key] || seenLbl[lk]) return;
+      seenKey[it.key] = seenLbl[lk] = true;
+      timed.push(it);
+    }
+    (timers || []).forEach(function(t){
+      if (tlTimerMajor(t, nowMs)) add({ kind: 'timer', key: 'timer:' + t.key, label: t.label, dueMs: t.endsMs });
+    });
+    timed.sort(function(a, b){ return a.dueMs - b.dueMs; });
+    max = max || TL_UPNEXT_MAX;
+    var out = timed.slice(0, plan ? max - 1 : max);
+    if (plan) out.push({ kind: 'plan', key: 'plan:' + plan.n, label: plan.text, dueMs: null });
+    return out;
+  }
+  // ── /death timeline: plan + queue ──
+  var _tlDeaths = [], _tlSig = '', _tlNodes = [], _tlReplay = null;
+  var tlBodyEl = document.getElementById('tl-body');
+  var _tlPlanCache = null, _tlPopLoading = false;
+  var _tlStore = null;
+  try { _tlStore = window.localStorage; } catch(e){}   // the accessor itself can throw (private window, blocked site data)
+  var _tlPrefs = tlLoadPrefs(_tlStore), _tlColl = _tlPrefs.collapsed, _tlScale = _tlPrefs.scale;
+  // pop-raids.js is browser-safe (it only sets window.POP_RAIDS) and already ships in the Mimic bundle for popraid.html.
+  // It is ~43 KB, so it is fetched lazily — the first time the strip has a death to show, never in a canvas panel.
+  function tlPop(){
+    if (window.POP_RAIDS) return window.POP_RAIDS;
+    if (!_tlPopLoading){
+      _tlPopLoading = true;
+      try {
+        var sc = document.createElement('script');
+        sc.src = 'pop-raids.js';
+        sc.onload = function(){ tlineUpdate(); };
+        document.head.appendChild(sc);
+      } catch(e){}
+    }
+    return null;
+  }
+  // The overlay's own live countdowns (timerNodes), shaped for tlQueue.
+  function tlTimersNow(off){
+    var out = [];
+    timerNodes.forEach(function(n, id){
+      out.push({ key: id, label: (n.target ? n.target + ' - ' : '') + n.effect, endsMs: n.ends_at_local + (off || 0),
+        warns: (n.warnings && n.warnings.length) || 0, loot: n.kind === 'loot', cycle: n.cycle_ms > 0 });
+    });
+    return out;
+  }
+  function tlApplyPrefs(){
+    var tg = document.getElementById('tl-toggle'), sm = document.getElementById('tl-sm'), lg = document.getElementById('tl-lg');
+    if (tlineEl) tlineEl.style.setProperty('--tl-s', String(_tlScale));
+    if (tg){ tg.textContent = _tlColl ? '▸' : '▾'; tg.title = _tlColl ? 'Expand the timeline' : 'Minimize the timeline'; }
+    if (sm){ sm.disabled = _tlScale <= TL_SCALE_MIN + 0.001; sm.title = 'Smaller text (' + Math.round(_tlScale * 100) + '%)'; }
+    if (lg){ lg.disabled = _tlScale >= TL_SCALE_MAX - 0.001; lg.title = 'Bigger text (' + Math.round(_tlScale * 100) + '%)'; }
+  }
+  (function(){
+    var tg = document.getElementById('tl-toggle'), sm = document.getElementById('tl-sm'), lg = document.getElementById('tl-lg');
+    if (PART || !tg || !sm || !lg) return;
+    tg.addEventListener('click', function(){
+      _tlColl = !_tlColl;
+      tlSavePref(_tlStore, 'collapsed', _tlColl ? '1' : '0');
+      tlApplyPrefs(); tlineUpdate(); syncTlineH();
+    });
+    function step(dir){
+      _tlScale = tlStepScale(_tlScale, dir);
+      tlSavePref(_tlStore, 'scale', _tlScale);
+      tlApplyPrefs(); syncTlineH();   // the font change is a layout change: re-measure now, not at the next resize callback
+    }
+    sm.addEventListener('click', function(){ step(-1); });
+    lg.addEventListener('click', function(){ step(1); });
+    tlApplyPrefs();
+  })();
+  // The ⏪ tag a replay-driven strip wears (the replay fires carry the same ⏪, gold, on the agent dashboard).
+  var TL_REHEARSAL_TAG = '<span class="tl-reh" title="An agent replay is driving this timeline. Nothing here is live.">⏪ rehearsal</span>';
+  // data-t / data-w for a queue row. A rehearsal's timer rows were shifted into replay time to sort together;
+  // they are drawn against the wall clock, so shift back and mark them.
+  function tlDueAttr(q, off){
+    var wall = q.kind === 'timer' && off;
+    return ' data-t="' + (wall ? q.dueMs - off : q.dueMs) + '"' + (wall ? ' data-w="1"' : '');
+  }
+  function tlFmt(sec){
+    sec = Math.max(0, Math.floor(sec));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec - h * 3600) / 60), s = sec - h * 3600 - m * 60;
+    return h ? (h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0')) : (m + ':' + String(s).padStart(2, '0'));
+  }
+  function tlHHMM(ms){
+    var d = new Date(ms);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function syncTlineH(){
+    var on = !!_tlSig;
+    document.body.classList.toggle('has-tline', on);
+    var h = on && tlineEl ? tlineEl.offsetHeight : 0;
+    if (h !== _tlLastH){
+      _tlLastH = h;
+      try { document.documentElement.style.setProperty('--tline-h', h + 'px'); } catch(e){}
+      requestAutoHeight();
+    }
+  }
+  function tlineSet(deaths, replayDeaths, replayClock){
+    var feed = tlPickFeed(deaths, replayDeaths, replayClock, Date.now());
+    _tlDeaths = feed.deaths;
+    _tlReplay = feed.replay;
+    tlineUpdate();
+  }
+  // The strip's "now": the replay's log time while a replay drives it, else the wall clock.
+  function tlNow(){ return tlReplayNow(_tlReplay, Date.now()); }
+  function tlineUpdate(){
+    if (PART || !tlineEl) return;
+    var now = tlNow(), rehearsal = !!_tlReplay;
+    // A rehearsal timer (a replayed fire) runs on the wall clock: shift it into the strip's time so it queues, and
+    // draw it from the wall clock (data-w) so the shift never has to be kept in step.
+    var off = rehearsal ? now - Date.now() : 0;
+    var ds = _tlDeaths.filter(function(d){ return d && Number.isFinite(d.atMs) && now - d.atMs <= TL_SHOW_MS; })
+      .sort(function(a, b){ return a.atMs - b.atMs; });
+    var shown = ds.slice(-5);
+    // Plan phase + the Up next queue (the plan phase in the last slot, behind any major countdowns).
+    var plan = null, queue = [];
+    if (ds.length){
+      var zone = tlPlanZone(ds), pop = tlPop();
+      if (zone && pop){
+        if (!_tlPlanCache || _tlPlanCache.zone !== tlKey(zone)) _tlPlanCache = { zone: tlKey(zone), phases: tlPlanFor(zone, pop) };
+        plan = tlPlanNext(zone, _tlPlanCache.phases, ds);
+      }
+      queue = tlQueue(plan, tlTimersNow(off), now, TL_UPNEXT_MAX);
+    }
+    var sig = ds.length ? (rehearsal ? 'R' : '') + (_tlColl ? 'c' : 'e') + '|' + (ds.length - shown.length) + '|' + shown.map(function(d){ return d.atMs + d.name; }).join('|') + '#' +
+      queue.map(function(q){ return q.key + q.label; }).join('|') : '';
+    if (sig !== _tlSig){
+      _tlSig = sig;
+      if (!sig){ tlBodyEl.innerHTML = ''; _tlNodes = []; }
+      else if (_tlColl){
+        // One line: the since-last clock + the next queued item.
+        var nx = queue[0];
+        var h1 = '<div class="tl-one">' + (rehearsal ? TL_REHEARSAL_TAG : '');
+        h1 += '<span class="tl-one-main since">since last <span data-tl="since" data-t="' + shown[shown.length - 1].atMs + '"></span></span>';
+        if (nx){
+          h1 += '<span class="tl-one-sep">·</span><span class="tl-one-next">' +
+            (nx.kind === 'plan' ? 'Next: ' + _esc(nx.label) : _esc(nx.label) + '<i data-tl="due"' + tlDueAttr(nx, off) + '></i>') + '</span>';
+        }
+        tlBodyEl.innerHTML = h1 + '</div>';
+        _tlNodes = Array.prototype.slice.call(tlBodyEl.querySelectorAll('[data-tl]'));
+      }
+      else {
+        var h = rehearsal ? TL_REHEARSAL_TAG : '';
+        h += '<div class="tl-chain">';
+        if (ds.length > shown.length) h += '<span class="tl-more">+' + (ds.length - shown.length) + ' earlier</span>';
+        shown.forEach(function(d, i){
+          h += '<span class="tl-link">';   // gap + the death it leads to wrap together, never leaving a dangling dash
+          if (i) h += '<span class="tl-gap">─ +' + tlFmt((d.atMs - shown[i - 1].atMs) / 1000) + ' ─</span> ';
+          h += '<span class="tl-d"><b>' + _esc(d.name) + '</b><span>' + tlHHMM(d.atMs) + '</span></span></span>';
+        });
+        h += '<span class="tl-since">since last <span data-tl="since" data-t="' + shown[shown.length - 1].atMs + '"></span></span></div>';
+        if (queue.length){
+          h += '<div class="tl-up"><div class="tl-up-h">Up next</div>';
+          queue.forEach(function(q){
+            if (q.kind === 'plan') h += '<div class="tl-up-row plan"><span class="tl-up-lbl">Next: ' + _esc(q.label) + '</span></div>';
+            else h += '<div class="tl-up-row"><span class="tl-up-lbl">' + _esc(q.label) + '</span><span class="tl-up-clk" data-tl="due"' + tlDueAttr(q, off) + '></span></div>';
+          });
+          h += '</div>';
+        }
+        tlBodyEl.innerHTML = h;
+        _tlNodes = Array.prototype.slice.call(tlBodyEl.querySelectorAll('[data-tl]'));
+      }
+      syncTlineH();
+    }
+    for (var i = 0; i < _tlNodes.length; i++){
+      var n = _tlNodes[i], t = Number(n.getAttribute('data-t')), kind = n.getAttribute('data-tl');
+      var nw = n.hasAttribute('data-w') ? Date.now() : now;   // data-w: a wall-clock timer row (see off above)
+      var txt = kind === 'due' ? tlFmt(Math.ceil((t - nw) / 1000)) : tlFmt((nw - t) / 1000);
+      if (n.textContent !== txt) n.textContent = txt;
+    }
+  }
+  try { if (window.ResizeObserver && tlineEl) new ResizeObserver(function(){ syncTlineH(); }).observe(tlineEl); } catch(e){}
+  setInterval(tlineUpdate, 250);
 
   // A canvas part reads the slim /api/timers (the same three fields) — one
   // page per panel must not each parse the whole state. An agent without it
@@ -1828,7 +2242,8 @@
       }
       const s = await r.json();
       renderTimers((PART === 'timers' && _partSample) ? (s.activeTimers || []).concat(_sampleTimers()) : s.activeTimers);
-      if (PART === 'timers') return;   // display only: fires belong to the other pages
+      if (!PART) tlineSet(s.recentDeaths, s.replayDeaths, s.replayClock);   // the death timeline strip (not in canvas panels); a replay drives it when the agent sends its clock
+      if (PART === 'timers') return;  // display only: fires belong to the other pages
       const fires = (s.recentTriggerFires || []).slice().sort((a,b)=>(a.ts||0)-(b.ts||0));
       if (!primed){
         // On first poll, don't replay the existing backlog — just set the cursor.

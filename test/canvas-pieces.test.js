@@ -162,7 +162,7 @@ describe('the canvas places pieces', () => {
     expect(run(P, { d: true, e: true }, 'a')).toEqual(['a', 'b', 'c']);   // not in the selection: its group
     expect(run(P, { d: true }, 'd')).toEqual(['d']);                        // a selection of one is just itself
     const c = stripJs(canvas);
-    expect(c).toMatch(/if \(!ev\.altKey\) ids = togetherWith\(id\);/);
+    expect(c).toMatch(/if \(!ev\.altKey && _one !== id\) ids = togetherWith\(id\);/);
     expect(c).toMatch(/if \(d\.moved && d\.alt && p && p\.grp\) \{ p\.grp = null;/);
   });
   // The guild lead, 2026-09-29: "when a group is selected by grabbing the top bar you should be able to
@@ -222,10 +222,10 @@ describe('the canvas places pieces', () => {
   // to get to the editing mode for individual components".
   it('editing is one click away: ✥ opens the settings, which can start arranging; every overlay\'s menu too; /pipe mimic edit', () => {
     const c = stripJs(canvas);
-    expect(c).toMatch(/if \(d\.fromMv && !_edit\) \{ render\(\); if \(_els\[p\.id\]\) openMenu\(p\.id, _els\[p\.id\]\.mv\); return; \}/);
+    expect(c).toMatch(/if \(d\.fromMv && !_edit\) \{\s*if \(_one === p\.id\) \{ endOne\(\); return; \}\s*editOne\(p\.id\);\s*render\(\); if \(_els\[p\.id\]\) openMenu\(p\.id, _els\[p\.id\]\.mv\); return;\s*\}/);
     expect(c).toMatch(/data-arrange="1"[^']*✏ Arrange the canvas/);
     expect(c).toMatch(/if \(t\.getAttribute\('data-arrange'\) === '1'\) \{ try \{ if \(M\.canvasEdit\) M\.canvasEdit\(true\); \}/);
-    expect(c).toMatch(/root\.addEventListener\('dblclick', function \(ev\) \{ if \(_edit && !ev\.target\.closest\('\.ctl'\)\) openMenu\(p\.id, root\); \}\);/);
+    expect(c).toMatch(/root\.addEventListener\('dblclick', function \(ev\) \{ if \(isEd\(p\.id\) && !ev\.target\.closest\('\.ctl'\)\) openMenu\(p\.id, root\); \}\);/);
     expect(stripJs(preload)).toMatch(/mkItem\('🧩 Arrange the canvas \(pieces\)', '#1f3d57', \(\) => ipcRenderer\.invoke\('canvas-edit', true\)\)/);
     const sets = require(path.join(ROOT, 'apps', 'mimic', 'overlaySets.js'));
     expect(sets.parsePipeCommand('mimic edit')).toEqual({ verb: 'edit', on: null });
@@ -300,7 +300,7 @@ describe('pieces, round three', () => {
     expect(g('target.statgrid', d).items.map(i => [i.name, i.text, i.color])).toEqual([
       ['AC', 200, '#d2a8ff'], ['MR', 46, '#56d364'], ['FR', 160, '#f85149'], ['CR', 80, '#ffa657'], ['PR', 46, '#56d364'], ['DR', '?', '#6e7681']]);
     expect(g('target.specials', d).items.map(i => [i.name, i.color])).toEqual([['Summon', '#f85149'], ['Unslowable', '#58a6ff'], ['Magical', '#6e7681']]);
-    expect(g('target.sight', d).items.map(i => i.name)).toEqual(['Sees Invis', 'Sees Improved Hide']);
+    expect(g('target.sight', d).items.map(i => i.name)).toEqual(['Can see invis', 'Sees Improved Hide']);
     expect(g('target.sight', { mobInfo: { mob: { undead: true, see_invis: true } } }).items).toEqual([]);   // undead: regular invis is not the question
     expect(g('target.pqdi', d)).toMatchObject({ url: 'https://www.pqdi.cc/npc/204045' });
     expect(W.render(W.byId['target.pqdi'], 'readout', g('target.pqdi', d), now)).toMatch(/class="ctl pt-act" data-url="https:\/\/www\.pqdi\.cc\/npc\/204045" data-wp-interact/);
@@ -348,7 +348,7 @@ describe('pieces, round three', () => {
     const c = stripJs(canvas);
     expect(c).toMatch(/var path = typeof S\.path === 'function' \? S\.path\(liveData\) : S\.path;/);
     expect(c).toMatch(/\(S && S\.needs \|\| \[\]\)\.forEach\(function \(n\) \{ need\[n\] = true; \}\);/);
-    expect(c).toContain('WpParts.render(d, p.mode, v, now, { nolabel: p.nolabel, thick: p.thick, color: p.color, align: p.align, arc: p.arc, uid: p.id })');
+    expect(c).toContain('WpParts.render(d, minMode(p.part, p.mode, isMin(p)), v, now, { nolabel: p.nolabel, thick: p.thick, color: p.color, align: p.align, rot: p.rot, arc: p.arc, uid: p.id })');
     const r = evalBlock('var window = {};\n' + sliceBlock(canvas, '  var GROUPS = [', '  // ── Panels ──'), ['sanitize']);
     const s = r.sanitize({ panels: [{ id: 'a', kind: 'part', part: 'me.hp', mode: 'arc', x: 0, y: 0, w: 140, h: 90, nolabel: 1, thick: 'thick', color: '#58a6ff', align: 'c' },
       { id: 'b', kind: 'part', part: 'me.hp', mode: 'bar', x: 0, y: 0, w: 99, h: 30, thick: 'x', color: 'red;background:url(x)', align: 'z' }] });
@@ -356,11 +356,13 @@ describe('pieces, round three', () => {
     expect([a.mode, a.nolabel, a.thick, a.color, a.align]).toEqual(['arc', true, 'thick', '#58a6ff', 'c']);
     expect([b.nolabel, b.thick, b.color, b.align]).toEqual([false, '', '', '']);
     // A saved group brings each piece's look along.
-    expect(c).toContain("nolabel: !!p.nolabel, thick: p.thick || '', color: p.color || '', align: p.align || ''");
+    expect(c).toContain("nolabel: !!p.nolabel, thick: p.thick || '', color: p.color || '', align: p.align || '', rot: p.rot || ''");
   });
   it('a piece keeps its width and takes the height it needs when its mode changes; ↕ Fit does it on demand', () => {
     const c = stripJs(canvas);
-    expect(c).toMatch(/if \(nm !== p\.mode && sz\) \{ if \(ringy \|\| !p\.w\) p\.w = sz\[0\]; p\.h = sz\[1\]; \}/);
+    // (moved into boxForMode when the lock landed; test/canvas-lock.test.js runs it)
+    expect(c).toMatch(/return \{ w: \(ringy \|\| !p\.w\) \? sz\[0\] : p\.w, h: sz\[1\] \};/);
+    expect(c).toMatch(/if \(nb\) \{ p\.w = nb\.w; p\.h = nb\.h; \}/);
     expect(c).toMatch(/if \(fit\) \{ var fid = p\.id; setTimeout\(function \(\) \{ fitPiece\(fid\); \}, 0\); \}/);
     expect(c).toContain('data-fit title="Make it as tall as what it shows right now"');
     expect(c).toMatch(/pt\.style\.height = 'auto';\s*var need = Math\.ceil\(pt\.getBoundingClientRect\(\)\.height\) \+ 4;/);

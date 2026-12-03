@@ -170,14 +170,14 @@ describe('EQ launch strategy', () => {
 
 describe('Mimic lifecycle', () => {
   it('does not start a second Mimic when one is already running', () => {
-    expect(lutris()).toContain('if pgrep -f "Wolf-Pack-Mimic.*AppImage"');
+    expect(lutris()).toContain('if pgrep -f "Mimic-.*AppImage"');
   });
 
   it('only stops Mimic when the script was the one that started it', () => {
     // Killing a Mimic the user already had open could interrupt a backfill.
     const s = lutris();
     expect(s).toContain('if [ "$MIMIC_STARTED" = "1" ]; then');
-    expect(s.indexOf('MIMIC_STARTED" = "1"')).toBeLessThan(s.indexOf('pkill -f "Wolf-Pack-Mimic'));
+    expect(s.indexOf('MIMIC_STARTED" = "1"')).toBeLessThan(s.indexOf('pkill -f "Mimic-'));
   });
 
   it('leaves Mimic running when asked to', () => {

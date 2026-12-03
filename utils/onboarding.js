@@ -29,6 +29,293 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.19': [
+    'Internal: the Zeal builds Mimic offers beside the official ones now come from each guild\'s own settings instead of being built into Mimic.',
+  ],
+  '4.1.18': [
+    'Map: mobs you cannot target (like the ones round the Plane of Air island) are now marked, so Mimic\'s Map can draw their aggro rings faint instead of solid.',
+  ],
+  '4.1.17': [
+    'Fix: Mob Info and the HUD show a mob\'s spell recasts correctly. A boss that recasts on its own schedule showed it in milliseconds ("88ms" for Cazic Thule\'s 88-second Call of the Faceless), and spells on the default schedule showed none.',
+  ],
+  '4.1.16': [
+    'Internal: a new pipe API lets a third-party program send a raider\'s summarised fights and read merged fights back. Reads open only for accounts that contribute to most of their own fights.',
+  ],
+  '4.1.15': [
+    'Fix: the pre-raid checklist and the midday raid post no longer go out on a night with no raid. They used to read an old copy of a Raid-Helper event that had been removed (Thanksgiving showed 10 signups from two weeks earlier).',
+  ],
+  '4.1.14': [
+    'Internal: mob info says how big each mob is and how far it can hit you, for Mimic\'s map and its blind radar.',
+  ],
+  '4.1.13': [
+    'Internal: the bot tells each raider\'s Mimic Map who in the raid has targeted which mob, so the Map can draw a dashed line from each raider to their target.',
+  ],
+  '4.1.12': [
+    'Planes of Power flags follow Quarm\'s 2026-11-23 patch: getting in on the raid\'s flags needs half the raid flagged (was 85%) in every PoP zone, the Fire flag no longer needs the minis, and the Time phase 1 lockout is 3.5 days.',
+  ],
+  '4.1.11': [
+    'Internal: the bot can now tell when a Mass Group Buff was cast, name who cast it when the log or cast feed shows it, and track each holder\'s cooldown, for Mimic\'s Command Center board.',
+  ],
+  '4.1.10': [
+    'Internal: Mimic\'s Command Center can ask which raiders hold the current zone\'s flag, so it can show who is not flagged before a zone-in.',
+  ],
+  '4.1.9': [
+    'Internal: the bot now publishes a list of mobs and drops that the server\'s quest scripts create, so local Mimic installs can carry it.',
+  ],
+  '4.1.8': [
+    'Internal: the bot counts its own web requests and slow database reads for the site owner\'s platform page, and messages the site owner once when a new Raid Mimic guild is stuck at setup for a day.',
+  ],
+  '4.1.7': [
+    'Internal: the shared map only takes a raider\'s target from that raider\'s own characters, and a death time can no longer be set in the future.',
+  ],
+  '4.1.6': [
+    'Buff queue: a raider who died in the last 30 minutes and is still nearly bare goes to the top (after same-zone) to be rebuffed.',
+    'Internal: the buff queue is sent again only when something changed, the raid roster is saved every 6 seconds instead of 2, and the spell and item catalogs stop re-downloading when nothing changed.',
+  ],
+  '4.1.5': [
+    'Mimic sign-ins are stored scrambled on our side, and a guild member\'s sign-in that has not been used for 90 days stops working: sign in again in Mimic.',
+  ],
+  '4.1.4': [
+    'Fixed: the nightly parse tidy-up after midnight runs again, and the raid review keeps its trash tally without errors.',
+  ],
+  '4.1.3': [
+    'Internal: the bot compresses its three busiest replies (the agent poll, the buff queue, live damage) for clients that ask, cutting its data out.',
+  ],
+  '4.1.2': [
+    '"Delete everything" on your data page now also removes your party trial date and reaches our nightly archive, so nothing of yours is left behind.',
+  ],
+  '4.1.1': [
+    'Mob Info (newest Mimic beta): the target\'s aggro and assist radius, with your distance to it and the area rampage reach, red when you are inside it.',
+  ],
+  '4.1.0': [
+    'Raid Mimic opens to every player: track your PoP flags and raids on raidmimic.com, and share live overlay numbers and timers with your group or raid through the new party service. Nothing changes for Wolf Pack raid nights.',
+  ],
+  '4.0.86': [
+    'Mimic timers: the bot now hands Mimic the items that lengthen spell durations, so your own buff, debuff and charm timers can count your worn focus (with the newest Mimic beta).',
+  ],
+  '4.0.85': [
+    'Behind the scenes: the nightly cleanup also clears Raid Mimic\'s hourly import log.',
+  ],
+  '4.0.84': [
+    'Behind the scenes: a monk\'s weave count for each fight is kept, for the new Combat page (needs the newest Mimic beta).',
+  ],
+  '4.0.83': [
+    'Behind the scenes: each character\'s own incoming-fight numbers (hits taken, dodges, parries and so on) are now kept per fight instead of for a week, so the character page can chart them over time.',
+  ],
+  '4.0.82': [
+    'Behind the scenes: a UI backup is now accepted only under a plain character name. Nothing changes for normal backups.',
+  ],
+  '4.0.81': [
+    'PoP guide correction: the Binden Concerrentia\'s elemental fragments are lore and no-drop (the guide said they could be traded), and the talismans use up a Quintessence of Knowledge each click.',
+  ],
+  '4.0.80': [
+    'Behind the scenes: groundwork so another guild hosted on Raid Mimic can never touch our fight records. Nothing changes for us.',
+  ],
+  '4.0.79': [
+    'Behind the scenes: raid nights, the raid window and attendance ticks now follow the schedule saved on the guild settings page. Nothing changes for our raid times.',
+  ],
+  '4.0.78': [
+    'The PoP guide explains joining a Plane of Time raid after missing the first nights, and how the Quintessence combine works.',
+  ],
+  '4.0.77': [
+    'Mimic can now list every character you have backed up, so it can offer to bring your setup to a computer that has none of your files.',
+  ],
+  '4.0.76': [
+    'Behind the scenes: a bot update now hands Discord over in seconds instead of half a minute.',
+  ],
+  '4.0.75': [
+    'Behind the scenes: two bot updates in a row no longer leave Discord quiet for half a minute while the new copy waits.',
+  ],
+  '4.0.74': [
+    'Behind the scenes: when the bot restarts for an update, the new copy waits for the old one to sign off, so Discord no longer gets a few seconds of double posts.',
+  ],
+  '4.0.73': [
+    'Behind the scenes: the code moved to its new home, github.com/davehess/raidmimic. Old links still work.',
+  ],
+  '4.0.72': [
+    'Charm tracker, "Best pets here": event controllers, "You hear" voices and other mobs you cannot target or harm no longer show up as charm pets.',
+  ],
+  '4.0.71': [
+    'Loot is now recorded when your group sees someone else take it, not only when the looter runs Mimic, so items handed out without a bid (like a queued Essence) show up in the Essences queue and loot lists. Needs the Mimic beta that pairs with it.',
+  ],
+  '4.0.70': [
+    'Officers: `/opendkplevels` previews and applies OpenDKP level updates from the levels we have seen in /who. Levels only go up, and nothing changes until you press Apply.',
+  ],
+  '4.0.69': [
+    'Behind the scenes: tighter protection on the Raid Mimic guild registry. Registering a Discord server now needs you to manage it, and invite codes are longer and rate-limited.',
+  ],
+  '4.0.68': [
+    'Behind the scenes: officer-only controls now work only inside the Wolf Pack Discord server, and other guilds\' uploads are refused rather than retried if their sign-in is rejected.',
+  ],
+  '4.0.67': [
+    'Behind the scenes: uploaded fights are sanity-checked, so an impossible damage number or a wrong kill time can no longer land on a parse or a boss timer.',
+  ],
+  '4.0.66': [
+    'Behind the scenes: anonymous raider labels in shared raids now always use a private key, so nobody can work out who they are.',
+  ],
+  '4.0.65': [
+    'Behind-the-scenes security hardening: the bot can no longer ping @everyone or @here by accident, and its health page shows details only to signed-in Mimic installs.',
+  ],
+  '4.0.64': [
+    'Behind the scenes: nightly cleanup of old raid telemetry now works in small steps and reports how it went, so the database stays small.',
+  ],
+  '4.0.63': [
+    'The Mimic beta\'s weave timer can now work out your attack speed from your buffs and your hasted gear, so it knows the new swing time the moment a haste lands or fades. Needs the Mimic beta that pairs with it.',
+  ],
+  '4.0.62': [
+    'Officers: a guild that registers on raidmimic.com now shows up as a card in the officers\' feedback thread, with its size, nights and loot system.',
+  ],
+  '4.0.61': [
+    'Event mobs in the elemental planes (Coirnav\'s fiends and minis, Fennin Ro\'s army, the Air and Earth encounters) now show their range and spawn spots on the Mimic map, and their kills reach the replay and share timelines.',
+  ],
+  '4.0.60': [
+    'The Command Center hail board now opens for the four elemental Essences (Water, Fire, Air, Earth) when their Avatar dies. The Essence hands you its item without a word, so the board marks you from your own hail, or from a tap on your name.',
+  ],
+  '4.0.59': [
+    'Target info now knows the HP percent each mob enrages at, so the Mimic beta can warn you just before that mob\'s own enrage instead of at one fixed number.',
+  ],
+  '4.0.58': [
+    'Mimic can now tell when one debuff replaces another on a mob (Malosinia over Malo, Tashanian over Tashani, and the other look-alike debuffs), so Target info stops listing both. Needs the Mimic beta that pairs with it.',
+  ],
+  '4.0.57': [
+    'Fixed: an event announced for later now really clears from the queue once it opens, so ending that raid session no longer lets the bot open it again.',
+  ],
+  '4.0.56': [
+    'Fight numbers can now be kept as one file per fight instead of thousands of database rows, which takes the heaviest load off the database on raid nights. Off until an officer switches it on; the DPS meter and threat ranks look the same either way.',
+  ],
+  '4.0.55': [
+    'Fewer database reads on busy raid nights: the bot remembers the guild roster, a raider\'s linked characters and wishlist flags for a few minutes instead of asking every time.',
+  ],
+  '4.0.54': [
+    'Mimic can send back the raid-track minutes the database missed during an outage, so the replay has no hole.',
+  ],
+  '4.0.53': [
+    'Mob Info tags a mob that is only partly slowable, such as "Slow -50%".',
+  ],
+  '4.0.52': [
+    '/announce lists every Planes of Power raid zone (Crypt of Decay, Plane of Valor, Halls of Honor, Temple of Marr, Tower of Solusek Ro were missing).',
+    '/announce has a preclear option: give the zone and the boss, and it is announced as "Preclear: <zone> — <boss>" without listing every boss in the zone.',
+  ],
+  '4.0.51': [
+    'A class an officer fixes on the website stays fixed: the OpenDKP sync no longer resets it to UNKNOWN.',
+  ],
+  '4.0.50': [
+    'Groundwork for Raid Mimic: players outside Wolf Pack can sync their PoP flags for free (switched on in Mimic soon). Nothing changes for Wolf Pack.',
+  ],
+  '4.0.49': [
+    'No more parse cards for a mob named after half a combat line.',
+  ],
+  '4.0.48': [
+    'Officers stop getting the false "Raid-Helper sync has never landed" warning; a real problem is still reported, once a day at most.',
+  ],
+  '4.0.47': [
+    'Mimic\'s DPS History can list every fight the guild fought tonight, even ones you were not in.',
+    'Target Info trusts the raider who cast a debuff over everyone else\'s view of it, so a slow shows its spell and who cast it.',
+  ],
+  '4.0.46': [
+    'Mimic\'s Map learns which mobs split when they die, and when slow mode is on, so Planes of Power respawns can show 18 hours.',
+  ],
+  '4.0.45': [
+    'Mimic beta can back up your UI each time you camp; the site keeps the newest five of those per character and computer.',
+  ],
+  '4.0.44': [
+    'Bids and uploads now only work for your own characters. Mimic stops working for people who leave the Discord.',
+  ],
+  '4.0.43': [
+    'Mimic can now pick up your guild\'s colours: once officers set a guild theme on the website, the bot hands it to Mimic at sign-in and keeps it current.',
+  ],
+  '4.0.42': [
+    'More groundwork for hosting other guilds: raid nights, ability totals and fight timelines can run under the per-guild permission too, now signed with our own key. Officers get a warning on the overlay tuning page if the bot ever falls back to its master key. Still off by default.',
+  ],
+  '4.0.41': [
+    'A Mimic link can now belong to another guild on Raid Mimic: the code remembers which guild, the claim checks that guild\'s roster, and that Mimic can only upload parses until its guild\'s own data permission is switched on. Wolf Pack links are unchanged.',
+  ],
+  '4.0.40': [
+    'Groundwork for hosting other guilds: parse uploads can run under a per-guild database permission instead of the bot\'s master key. Off by default; nothing changes for Wolf Pack.',
+  ],
+  '4.0.39': [
+    'Mimic uploads now remember which gear each character is seen wearing, so the gear page can offer your most-worn sets later. Only you will see them.',
+  ],
+  '4.0.38': [
+    '**A character\'s gear, inventory and spells pages now say when each upload last arrived**, even when nothing in the file had changed.',
+  ],
+  '4.0.37': [
+    '**Fixed: fights against bosses with a comma in their name (Falto, Jeplak, Gurebk, Ston`Ruak and others) were not being saved.** They now show on parses and the raid session.',
+  ],
+  '4.0.36': [
+    '**Officers can extend a guest link by 1 or 3 hours.** The Command Center in Mimic lists the guests and their fights, and a key that lapsed in the last 12 hours can be brought back.',
+  ],
+  '4.0.35': [
+    '**Officers can give a raider from another guild a temporary Mimic link that uploads parses only.** It expires on its own (tonight or 7 days) and can be ended early on the Character links page.',
+  ],
+  '4.0.34': [
+    '**#raid-chat stays quiet outside raids.** Relayed raid chat and boss-kill announcements post only in the raid-night or event thread, so nothing lands in the channel on off nights.',
+    '**Fixed: one boss kill posted once per raider.** A kill is now announced once.',
+  ],
+  '4.0.33': [
+    '**Fixed: Target Info said "not in the catalog" for bosses with a comma in their name** (Falto, Lord of Thunder; Gurebk; Jeplak; Neffiken; Ston`Ruak; Edium; Ralthazor).',
+  ],
+  '4.0.32': [
+    '**Raid chat from another group\'s raid is no longer relayed.** A member raiding with another guild no longer fills #raid-chat with that raid\'s chat.',
+  ],
+  '4.0.31': [
+    '**Fixed: an @here typed in raid chat pinged the Discord channel.** Relayed chat can no longer mention anyone.',
+  ],
+  '4.0.30': [
+    '**Raid chat moves into the raid-night thread.** During a raid, relayed /rs lines post in that night\'s thread instead of filling #raid-chat. Announcements still post in the channel.',
+  ],
+  '4.0.29': [
+    '**Raid history keeps more.** The bot now saves where mobs were, their health over a fight, who cast what, zone changes, pet owners and trigger fires, instead of forgetting them at a restart.',
+  ],
+  '4.0.28': [
+    '**Fixed: the bot\'s memory grew all raid night.** It slowed down late in long raids; it should stay steady now.',
+  ],
+  '4.0.27': [
+    '**Behind the scenes: the bot reports its own memory use.** Nothing changes for you. It lets us see why the bot slows down late on raid nights.',
+  ],
+  '4.0.26': [
+    '**The PoP guide follows the October 28 server patch.** The Avatar of Earth now waits 35 idle minutes (it was 50), stops its clock in combat and never refills it after a wipe. The earth rings give each attempt 98 minutes and can be tried again after 15. Xegony, Coirnav, Fennin Ro and the Avatar of Earth now always drop their Essence.',
+  ],
+  '4.0.25': [
+    '**Open-world raid targets respawn in a 7 to 11 day window.** Since Quarm\'s October 28 patch, a raid target killed in the open world (Classic through Luclin) comes back on a random 7 to 11 days after the kill. The PvP kill cards and the boss timers on wolfpack.quest/pvp now show that window instead of the old timer with 20% either side. Guild instances, earthquakes and the Planes of Power keep their timers.',
+  ],
+  '4.0.24': [
+    '**The event rolled-loot card only shows our rolls, and posts once.** On a guild-event night spent in a busy hub zone, the card used to list other guilds\' loot rolls too; it now keeps a roll only when at least half of the people in it are ours, and says how many it hid. It also no longer posts a second card after the bot restarts mid-event; it finds its own card in the thread and keeps editing that one.',
+  ],
+  '4.0.23': [
+    '**Your PoP flags, for Mimic.** The bot can now tell your own Mimic where each of your characters stands on the Planes of Power flags and what to do next (the Flags view in the PoP overlay, on the Mimic beta first). It only ever answers about your own characters.',
+  ],
+  '4.0.22': [
+    '**Soft Reserve on the loot card.** When the guild reserves drops for a raid (wolfpack.quest/raid/sr), the loot post names who reserved each item, and on event nights only the reservers\' rolls count when any of them rolled. If you reserved something and do not want it any more, just do not roll and it goes to the next person.',
+  ],
+  '4.0.18': [
+    '**Add to wishlist from the gear upgrades page** (on the beta site first, b.wolfpack.quest/me/upgrades). An upgrade you want can go straight onto your character\'s wishlist, with a priority and an optional sealed pre-bid, the same as /wishlist add. Your bid is encrypted by the bot and only you can see it.',
+  ],
+  '4.0.14': [
+    '**/enragedeath works.** The officer command that logs a death to a boss enrage (and resets the "days since enrage death" counter on /fun) never actually loaded: its description was one letter over Discord\'s limit. It is there now.',
+    '**Fewer dropped saves.** A Quarmy upload with a repeated AA, a chat batch with the same line twice, or two raiders reporting the same /tag no longer makes the whole batch fail to save.',
+  ],
+  '4.0.11': [
+    '**A wipe no longer counts as a kill.** The nightly tidy-up used to give every unfinished fight an end time, so a wipe on a boss showed up as a kill in the raid review. Wipes now stay unfinished.',
+  ],
+  '4.0.5': [
+    '**No Planar Projection timer for the War Room brothers.** Killing the event Tallon Zek or Vallon Zek in the War Room no longer puts a Planar Projection to hail on the Command Center; only the two in the wings do.',
+  ],
+  '4.0.0': [
+    '**Version 3.0 is out.** The website, the bot and Mimic all move to a new major version together (Mimic 3.0), and the app is now called Raid Mimic. It updates in place and keeps your settings.',
+    '**The Canvas.** Arrange your overlays on one full-screen layer instead of a pile of windows, pull an overlay apart into pieces (bars, rings, numbers), group them, lock them in place, resize them with a corner, and share a whole setup with a friend as a file or a six-character code. It is your choice: the setup tour offers it, and "Take the tour again" is in the tray and the dashboard.',
+    '**Your own data on your own PC.** Mimic now has an "On this PC" group: every character\'s inventory in one place, a replay of the raids you were in, and your fights from old log files rebuilt. Nothing from it is uploaded.',
+    '**Raid codes.** Join another group\'s raid with a code and your PC keeps that raid\'s data for you; nothing raid-wide goes to the guild\'s server while the code is on.',
+    '**Death timeline.** The trigger overlay and the spectator pages show the night\'s boss deaths, the time between them and a clock since the last one. The new Raid routes page averages our recorded raids in a zone into one route.',
+    '**An easier dashboard.** The menu is grouped, each tab has buttons that jump to its sections, and long lists fold to "N more".',
+    '**Smaller fixes.** Command Center\'s Last deaths always names who died and each death can be dismissed; the Map no longer repeats one mob\'s health across a pack; Target Info says "Can see invis"; roll calls in the "Item x6 - 555" form are read; raid share links can run until the raid ends.',
+  ],
+  '3.2.12': [
+    '**Quarm\'s timer follows the new Plane of Time cycle.** Since the October 18 patch the Plane of Time runs one fixed 6 day 18 hour cycle from the guild\'s first entry, and kills no longer extend it. The board now counts to the end of that cycle, and says whether the time is an estimate or came from the game.',
+  ],
+  '3.2.11': [
+    '**Cast bars are right for spell-haste focus items.** If you wear gear with a spell-haste focus (a Quickening, Spell Haste or similar), your cast bar now counts the faster casting. Before, it ignored those items and ran long.',
+  ],
   '3.2.1': [
     '**Your corpse DM is right for the second part of the Plane of Time.** Since the October 18 patch a corpse there moves to the graveyard after 30 minutes, not an hour, and the DM shows that time.',
   ],
@@ -972,7 +1259,7 @@ function buildAttendeeEmbed() {
 // Direct GitHub-release download URL. The `parser.wolfpack.quest` CNAME-to-
 // GitHub can't terminate TLS, so always link the release artifact directly.
 const PARSER_DOWNLOAD_URL =
-  'https://github.com/davehess/QuarmBossTracker/releases/latest/download/WolfPackParser.zip';
+  'https://github.com/davehess/raidmimic/releases/latest/download/WolfPackParser.zip';
 
 // ── Onboarding action rows ────────────────────────────────────────────────────
 // Surfaced when a member clicks "Set up the parser" in the welcome flow. Two

@@ -14,13 +14,19 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { loadDropperCounts, loadItemDrops } from '@/lib/fullReads';
+import { selectAll } from '@/lib/selectAll';
+import { loadSeenDrops } from '@/lib/seenDrops';
+import { loadScriptLootForItem, loadRewardsForItem, handInLabel } from '@/lib/scriptData';
 import {
   type ItemCard, decodeMask, decodeSlots, fmtPrice, fmtWeight,
   isNoDrop, isNoRent, isLoreItem, loreText,
   CLASS_TAGS, RACE_TAGS, ALL_CLASS_MASK, ALL_RACE_MASK, ERA_LABEL,
 } from '@/lib/itemDecode';
-import { type ItemRecipe, TradeskillsInline, TradeskillsGrouped, INLINE_CAP } from './Tradeskills';
+import { type ItemRecipe, TradeskillsGrouped } from './Tradeskills';
+import WishlistControls from '@/components/WishlistControls';
+import { loadWishView } from '@/lib/wishlistLoad';
 
 import { pageMetadata } from '@/lib/pageMetaData';
 
@@ -32,11 +38,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export const dynamic = 'force-dynamic';
 
-// Beta preview (2026-09-24): ?v=b / ?v=c add a Tradeskills section in two
-// layouts (see ./Tradeskills.tsx) and widen Quest turn-ins to every Quarm quest
-// script that takes or gives the item (quest_scripts_for_item). No ?v= renders
-// production's page unchanged, so the comparison has a baseline.
-type Variant = 'b' | 'c' | null;
+// Quests come from every Quarm quest script that takes or gives the item
+// (quest_scripts_for_item), and Tradeskills from item_recipes (see ./Tradeskills.tsx).
+// The guild lead picked the grouped recipe layout (2026-10-19, DECISIONS §383).
 type ScriptHit = {
   path: string; zone_short: string; zone_name: string | null; npc_name: string | null;
   npc_id: number | null; is_encounter: boolean; as_component: boolean; as_reward: boolean;
@@ -56,6 +60,10 @@ type ItemRow = {
   intel: number | null; wis: number | null; cha: number | null;
   worneffect: number | null; worntype: number | null;
   proc_effect: number | null; focus_effect: number | null; itemtype: number | null;
+  // mod2 stats (Quarm patch 2026-11-23); 0 = none.
+  strikethrough: number | null; stunresist: number | null; combateffects: number | null;
+  accuracy: number | null; avoidance: number | null; spellshield: number | null;
+  shielding: number | null; damageshield: number | null;
 };
 const ATTR_ORDER: [keyof ItemRow, string][] = [
   ['str','STR'], ['sta','STA'], ['agi','AGI'], ['dex','DEX'],
@@ -65,34 +73,31 @@ const ATTR_ORDER: [keyof ItemRow, string][] = [
 const zoneOf = (entityId: number) => Math.floor(entityId / 1000);
 const deUnderscore = (s: string | null) => (s ?? '').replace(/_/g, ' ').trim();
 
-export default async function DbItemPage({ params, searchParams }: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ v?: string }>;
-}) {
+export default async function DbItemPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const itemId = Number(id);
   if (!Number.isInteger(itemId) || itemId <= 0) notFound();
-  const { v: vRaw } = await searchParams;
-  const variant: Variant = vRaw === 'b' || vRaw === 'c' ? vRaw : null;
 
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect(`/auth/signin?next=/db/item/${itemId}`);
+  await requireMember(user.id);
 
   const sb = supabaseAdmin();
 
-  // Started before the main batch so both run in parallel. B renders each
-  // recipe's combine inline, so only B asks for parts.
-  const previewRes = variant ? Promise.all([
-    sb.rpc('item_recipes', { p_item_id: itemId, p_with_parts: variant === 'b' ? INLINE_CAP : 0 }),
+  // Started before the main batch so both run in parallel. The grouped layout lists
+  // recipe names only, so no parts are asked for.
+  const extrasRes = Promise.all([
+    sb.rpc('item_recipes', { p_item_id: itemId, p_with_parts: 0 }),
     // The function stops at 200 rows itself, so one 200-row page is the whole answer.
     sb.rpc('quest_scripts_for_item', { p_item_id: itemId }).range(0, 199),
-  ]) : null;
+  ]);
 
-  const [cardRes, itemRes, dropRes, dropCounts, merchRes, givesRes, getsRes] = await Promise.all([
+  const [cardRes, itemRes, dropRes, dropCounts, merchRes, givesRes, getsRes, wish] = await Promise.all([
     sb.rpc('item_card_info', { p_item_ids: [itemId] }),
     sb.from('eqemu_items')
       .select('id, name, lore, casttime, norent, str, sta, dex, agi, intel, wis, cha, '
-            + 'worneffect, worntype, proc_effect, focus_effect, itemtype')
+            + 'worneffect, worntype, proc_effect, focus_effect, itemtype, '
+            + 'strikethrough, stunresist, combateffects, accuracy, avoidance, spellshield, shielding, damageshield')
       .eq('id', itemId).maybeSingle(),
     // 124 items have more than 500 droppers (max 1,847), so WHICH 500 matters:
     // loadItemDrops reads them best-chance first. The exact total is a SQL count of
@@ -110,6 +115,9 @@ export default async function DbItemPage({ params, searchParams }: {
       .select('id, npc_name, npc_id, zone_short, inputs, outputs, cash, exp_award')
       .filter('outputs', 'cs', JSON.stringify([{ item_id: itemId }]))
       .eq('is_duplicate', false).limit(30),
+    // The viewer's own characters and where this item is already on their wishlists. A failed read hides the
+    // control, never the page. The default character is the member's main.
+    loadWishView(user.id, [itemId]).catch(() => null),
   ]);
 
   const card = ((cardRes.data ?? []) as ItemCard[])[0];
@@ -117,6 +125,32 @@ export default async function DbItemPage({ params, searchParams }: {
   if (!card && !itemRow) notFound();
 
   const name = card?.name ?? itemRow?.name ?? `Item #${itemId}`;
+  const [seenDrops, scriptLoot, rewards] = await Promise.all([
+    loadSeenDrops(sb, itemId, card?.name ?? itemRow?.name ?? null),
+    loadScriptLootForItem(sb, itemId),
+    loadRewardsForItem(sb, itemId),
+  ]);
+  // Names for what the scripts reference: the mobs that carry the item, the zones, and the hand-in items.
+  const scriptNpcIds = [...new Set([...scriptLoot, ...rewards].map(r => r.npc_id).filter((n): n is number => !!n))];
+  const scriptNpcName = new Map<number, string>();
+  if (scriptNpcIds.length) {
+    const sn = await selectAll<{ id: number; name: string }>((from, to) => sb.from('eqemu_npc_types').select('id, name').in('id', scriptNpcIds).order('id').range(from, to));
+    for (const r of sn) scriptNpcName.set(r.id, deUnderscore(r.name));
+  }
+  const scriptZoneShorts = [...new Set([...scriptLoot, ...rewards].map(r => r.zone_short))];
+  const scriptZoneLabel = new Map<string, string>();
+  if (scriptZoneShorts.length) {
+    const { data: sz } = await sb.from('eqemu_zone').select('short_name, long_name').in('short_name', scriptZoneShorts);
+    for (const r of ((sz ?? []) as { short_name: string; long_name: string | null }[])) scriptZoneLabel.set(r.short_name, r.long_name || r.short_name);
+  }
+  const handInIds = [...new Set(rewards.flatMap(r => (r.gives_for ?? []).map(g => g.item_id)))];
+  const handInNames = new Map<number, string>();
+  if (handInIds.length) {
+    const hi = await selectAll<{ id: number; name: string }>((from, to) => sb.from('eqemu_items').select('id, name').in('id', handInIds).order('id').range(from, to));
+    for (const r of hi) handInNames.set(r.id, r.name);
+  }
+  const scriptNpcLabel = (r: { npc_id: number | null; npc_name?: string | null }) =>
+    (r.npc_id && scriptNpcName.get(r.npc_id)) || r.npc_name || (r.npc_id ? `NPC #${r.npc_id}` : 'a zone script');
 
   // STR/STA/… are populated on every item and were never rendered: #8733 shows
   // STA 20 / WIS 15 on pqdi.cc and nothing here.
@@ -194,29 +228,16 @@ export default async function DbItemPage({ params, searchParams }: {
     return io.qty && io.qty > 1 ? `${nm} ×${io.qty}` : nm;
   };
 
-  const preview = previewRes ? await previewRes : null;
-  const recipes = (preview?.[0].data ?? []) as ItemRecipe[];
-  const scriptHits = (preview?.[1].data ?? []) as ScriptHit[];
+  const extras = await extrasRes;
+  const recipes = (extras[0].data ?? []) as ItemRecipe[];
+  const scriptHits = (extras[1].data ?? []) as ScriptHit[];
 
   return (
     <div className="space-y-4 max-w-3xl">
       <div className="text-sm text-dim">
-        <Link href="/search" className="text-blue hover:underline">← search</Link>
+        <Link href="/db" className="text-blue hover:underline">← database</Link>
         <span className="mx-2">·</span>
-        <span className="text-dim/70">wpqdi · item #{itemId}</span>
-        {process.env.NEXT_PUBLIC_IS_BETA === '1' && (
-          <span className="ml-3 text-[11px]">
-            preview:{' '}
-            {([[null, 'current'], ['b', 'B inline'], ['c', 'C grouped']] as const).map(([v, label], i) => (
-              <span key={label}>
-                {i > 0 && <span className="text-dim/60"> · </span>}
-                {variant === v
-                  ? <span className="text-gold">{label}</span>
-                  : <Link href={v ? `/db/item/${itemId}?v=${v}` : `/db/item/${itemId}`} className="text-blue hover:underline">{label}</Link>}
-              </span>
-            ))}
-          </span>
-        )}
+        <span className="text-dim/70">item #{itemId}</span>
       </div>
 
       {/* Item window — laid out like the in-game card: a flags line, then one
@@ -252,6 +273,16 @@ export default async function DbItemPage({ params, searchParams }: {
               </Line>
             ) : null}
             {attrs.length > 0 && <Line k="Stats">{attrs.join('  ')}</Line>}
+            {!!itemRow?.accuracy && <Line k="Accuracy">+{itemRow.accuracy}</Line>}
+            {!!itemRow?.avoidance && <Line k="Avoidance">+{itemRow.avoidance}</Line>}
+            {!!itemRow?.strikethrough && <Line k="Strikethrough">+{itemRow.strikethrough}%</Line>}
+            {!!itemRow?.stunresist && <Line k="Stun Resist">+{itemRow.stunresist}%</Line>}
+            {!!itemRow?.spellshield && <Line k="Spell Shield">+{itemRow.spellshield}%</Line>}
+            {!!itemRow?.shielding && (
+              <Line k="Shielding">+{itemRow.shielding}% <span className="text-dim">(reduces only the attacker&apos;s flat damage bonus)</span></Line>
+            )}
+            {!!itemRow?.combateffects && <Line k="Combat Effects">+{(itemRow.combateffects / 10).toFixed(1)}% procs</Line>}
+            {!!itemRow?.damageshield && <Line k="Damage Shield">{itemRow.damageshield}</Line>}
             {!!itemRow?.worneffect && itemRow.worneffect > 0 && (
               <Line k="Worn effect">
                 <Link href={`/db/spell/${itemRow.worneffect}`} className="text-blue hover:underline">
@@ -299,6 +330,18 @@ export default async function DbItemPage({ params, searchParams }: {
         </div>
       </section>
 
+      {/* Wishlist: only for a signed-in member who owns a character (this page redirects everyone else). */}
+      {wish && (
+        <section className="bg-panel border border-border rounded-lg p-4">
+          <h2 className="text-sm text-orange">Wishlist</h2>
+          <WishlistControls
+            itemId={itemId} itemName={name} enabled={wish.enabled}
+            characters={wish.characters} defaultCharacter={wish.defaultCharacter}
+            states={wish.states.get(itemId) ?? {}}
+          />
+        </section>
+      )}
+
       {/* Dropped by */}
       <section className="bg-panel border border-border rounded-lg p-4">
         <h2 className="text-sm text-orange mb-2">Dropped by {dropTotal ? `(${dropTotal})` : ''}</h2>
@@ -325,33 +368,86 @@ export default async function DbItemPage({ params, searchParams }: {
         ) : <p className="text-dim text-xs">No drop sources in the mirror.</p>}
       </section>
 
-      {/* Quest turn-ins — what this is FOR, and what hands it out. */}
-      {!variant && (gives.length > 0 || gets.length > 0) && (
+      {/* Given by script: the mob's script puts it on the corpse, outside the loot table. */}
+      {scriptLoot.length > 0 && (
         <section className="bg-panel border border-border rounded-lg p-4">
-          <h2 className="text-sm text-orange mb-2">Quest turn-ins</h2>
-          {gives.length > 0 && (
-            <>
-              <h3 className="text-xs text-dim uppercase tracking-wide mb-1">Hand in to</h3>
-              <ul className="text-sm space-y-1 mb-3">
-                {gives.map(t => <TurninRow key={`g${t.id}`} t={t} ioLabel={ioLabel} />)}
-              </ul>
-            </>
-          )}
-          {gets.length > 0 && (
-            <>
-              <h3 className="text-xs text-dim uppercase tracking-wide mb-1">Received from</h3>
-              <ul className="text-sm space-y-1">
-                {gets.map(t => <TurninRow key={`r${t.id}`} t={t} ioLabel={ioLabel} />)}
-              </ul>
-            </>
-          )}
-          <p className="text-dim/60 text-[10px] mt-2">Read from the server&apos;s quest scripts — rewards can be conditional (faction, class, or a spoken keyword) in ways a script scrape can&apos;t always see.</p>
+          <h2 className="text-sm text-orange mb-2">Given by script ({scriptLoot.length})</h2>
+          <ul className="text-sm space-y-1">
+            {scriptLoot.map((l, i) => (
+              <li key={i}>
+                <span className="text-text">
+                  {l.npc_id ? <Link href={`/db/npc/${l.npc_id}`} className="hover:text-blue hover:underline">{scriptNpcLabel(l)}</Link> : scriptNpcLabel(l)}
+                </span>
+                <span className="text-dim text-[11px] ml-2">{scriptZoneLabel.get(l.zone_short) ?? l.zone_short} · {l.script_ref}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
-      {variant && <QuestsMerged hits={scriptHits} gives={gives} gets={gets} ioLabel={ioLabel} />}
-      {variant === 'b' && <TradeskillsInline recipes={recipes} itemId={itemId} />}
-      {variant === 'c' && <TradeskillsGrouped recipes={recipes} />}
+      {/* Quest reward: scripts that hand this item out for a turn-in (literal ids only). */}
+      {rewards.length > 0 && (
+        <section className="bg-panel border border-border rounded-lg p-4">
+          <h2 className="text-sm text-orange mb-2">Quest reward ({rewards.length})</h2>
+          <ul className="text-sm space-y-1">
+            {rewards.map((r, i) => {
+              const give = handInLabel(r.gives_for, id => handInNames.get(id) || `#${id}`);
+              return (
+                <li key={i} className="border-b border-border/30 pb-1">
+                  <span className="text-text">
+                    {r.npc_id ? <Link href={`/db/npc/${r.npc_id}`} className="hover:text-blue hover:underline">{scriptNpcLabel(r)}</Link> : scriptNpcLabel(r)}
+                  </span>
+                  {give ? <> <span className="text-dim">takes</span> <span className="text-text">{give}</span></> : null}
+                  {r.choice && <span className="text-dim text-[11px]"> (one of several)</span>}
+                  <span className="text-dim text-[11px] ml-2">{scriptZoneLabel.get(r.zone_short) ?? r.zone_short}</span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-dim text-[11px] mt-2">Read from the server&apos;s quest scripts; the hand-in is the nearest check above the reward.</p>
+        </section>
+      )}
+
+      {/* Seen in our raids — kills our raids have actually seen drop this, beside the published table. */}
+      {seenDrops.length > 0 && (
+        <section className="bg-panel border border-border rounded-lg p-4">
+          <h2 className="text-sm text-orange mb-2">Seen in our raids</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-dim text-[11px] uppercase tracking-wide text-left">
+                <th className="py-1 pr-3 font-normal">NPC</th>
+                <th className="py-1 pr-3 font-normal">Zone</th>
+                <th className="py-1 pr-3 font-normal text-right">Seen</th>
+                <th className="py-1 font-normal text-right">Last</th>
+              </tr></thead>
+              <tbody>
+                {seenDrops.map(s => (
+                  <tr key={s.npc_id} className="border-t border-border/40">
+                    <td className="py-1 pr-3 text-text">
+                      {s.npc_name || `NPC #${s.npc_id}`}
+                      {!s.in_published && <span className="ml-2 text-[11px] text-gold">not in DB</span>}
+                    </td>
+                    <td className="py-1 pr-3 text-dim">{zoneName(s.npc_id)}</td>
+                    <td className="py-1 pr-3 text-right tabular-nums text-text">
+                      {s.observed > 0 ? `${s.observed}×` : ''}
+                      {s.observed > 0 && s.probable > 0 ? ' + ' : ''}
+                      {s.probable > 0 ? `${s.probable}× probable` : ''}
+                    </td>
+                    <td className="py-1 text-right tabular-nums text-dim">{s.last_seen ? s.last_seen.slice(0, 10) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-dim text-[11px] mt-2">
+            Probable: linked in raid chat within 45 s of that kill, corpse not confirmed.
+          </p>
+        </section>
+      )}
+
+      {/* Quests — what this is FOR, and what hands it out. */}
+      <QuestsMerged hits={scriptHits} gives={gives} gets={gets} ioLabel={ioLabel} />
+      <TradeskillsGrouped recipes={recipes} />
 
       {/* Sold by */}
       {soldZones.length > 0 && (
@@ -373,29 +469,7 @@ export default async function DbItemPage({ params, searchParams }: {
   );
 }
 
-// "<NPC> (zone): give A, B → get C, D  +exp/coin"
-function TurninRow({ t, ioLabel }: { t: Turnin; ioLabel: (io: TurninIO) => string | null }) {
-  const give = (t.inputs  ?? []).map(ioLabel).filter(Boolean).join(', ');
-  const get  = (t.outputs ?? []).map(ioLabel).filter(Boolean).join(', ');
-  return (
-    <li className="border-b border-border/30 pb-1">
-      <span className="text-text">
-        {t.npc_id
-          ? <Link href={`/db/npc/${t.npc_id}`} className="hover:text-blue hover:underline">{deUnderscore(t.npc_name)}</Link>
-          : deUnderscore(t.npc_name)}
-      </span>
-      {t.zone_short && <span className="text-dim text-[11px]"> · {t.zone_short}</span>}
-      <div className="text-[11px] text-dim">
-        {give && <>give <span className="text-text/90">{give}</span></>}
-        {give && get ? ' → ' : ''}
-        {get && <>get <span className="text-green/90">{get}</span></>}
-        {!!t.exp_award && <span className="text-purple/80"> · {t.exp_award.toLocaleString()} exp</span>}
-      </div>
-    </li>
-  );
-}
-
-// ── Beta: Quests, one row per quest NPC ─────────────────────────────────────
+// ── Quests, one row per quest NPC ───────────────────────────────────────────
 // Coverage comes from Quarm's own scripts (quest_scripts_for_item); the
 // give → get detail line comes from the parsed turn-ins where one exists for the
 // same NPC. The parsed table alone missed every script whose reward is computed

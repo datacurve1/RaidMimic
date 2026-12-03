@@ -155,9 +155,10 @@ describe('CHAT_GROUPS: the channel groups are a list of { id, label, channels[] 
     }
     expect(Object.keys(owner).sort()).toEqual(Object.keys(agent.CHAT_CHANNELS).sort());
   });
-  it('the gated groups are exactly tells, group, officer, custom, melee, spells, skills, loot, random and other: the private ones, and the floods', () => {
+  it('the gated groups are exactly tells, group, officer, custom, melee, spells, skills, loot, random and other, plus the seven splits of Other that ride its switch: the private ones, and the floods', () => {
     const gated = Object.fromEntries(agent.CHAT_GROUPS.filter(g => g.gate).map(g => [g.id, g.gate]));
-    expect(gated).toEqual({ tell: 'tells', group: 'group', officer: 'officer', custom: 'custom', melee: 'melee', spells: 'spells', skills: 'skills', loot: 'loot', random: 'random', other: 'other' });
+    expect(gated).toEqual({ tell: 'tells', group: 'group', officer: 'officer', custom: 'custom', melee: 'melee', spells: 'spells', skills: 'skills', loot: 'loot', random: 'random', other: 'other',
+      money: 'other', emotes: 'other', pets: 'other', who: 'other', deaths: 'other', bcast: 'other', zeal: 'other' });
   });
   it('the public channels have no gate', () => {
     for (const id of ['guild', 'raid', 'say', 'ooc', 'auction', 'npc']) {
@@ -231,7 +232,7 @@ describe('what the feed keeps and shows', () => {
 describe('exclude_from_stats: an excluded character\'s log is never read into the feed', () => {
   // The tail callback cannot be driven from a test, so this reads its shape: the call sits inside the same
   // `if (!_sourceExcluded)` the tell tap uses, and runs before the byte-level filter.
-  const watch = stripJs(AGENT_SRC.slice(AGENT_SRC.indexOf('const _sourceExcluded = !shouldUploadForCharacter(b.character);')));
+  const watch = stripJs(AGENT_SRC.slice(AGENT_SRC.indexOf('const _sourceExcluded = !_sourceGuest && !shouldUploadForCharacter(b.character);')));
   const callAt = watch.indexOf('noteLocalChatLine(line, b.character)');
   it('there is exactly one call site in the tail', () => {
     expect(callAt).toBeGreaterThan(0);
@@ -548,7 +549,7 @@ describe('Mimic prefs: chips are remembered per character, tells follow the Tell
   beforeEach(() => { globalThis.__H = {}; globalThis.__S = []; globalThis.__P = []; });
   it('defaults: 12 px, group and channels on, officer off, nothing hidden, tells off', async () => {
     const m = load({});
-    expect(await m.get('Aldenmar')).toEqual({ fontSize: 12, group: true, officer: false, custom: true, tells: false, off: [], melee: false, spells: false, skills: false, loot: false, random: false, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true }, spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {} });
+    expect(await m.get('Aldenmar')).toEqual({ fontSize: 12, group: true, officer: false, custom: true, tells: false, off: [], melee: false, spells: false, skills: false, loot: false, random: true, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true }, spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {}, unread: true, pulse: true, quiet: [] });
   });
   it('group and channels stay off once switched off', async () => {
     const m = load({ chatPrefs: { group: false, custom: false } });
@@ -610,8 +611,8 @@ describe('Mimic prefs: chips are remembered per character, tells follow the Tell
     const m = load({ chatPrefs: old });
     expect(await m.get('Aldenmar')).toEqual({
       fontSize: 15, group: false, officer: true, custom: true, tells: false, off: ['raid'],
-      melee: false, spells: false, skills: false, loot: false, random: false, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true },
-      spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {},
+      melee: false, spells: false, skills: false, loot: false, random: true, other: false, away: true, meleeShow: { mine: true, on_me: true, others: true, misses: true },
+      spellShow: { mine: true, on_me: true, others: true }, skillShow: { mine: true, others: true }, offChannels: [], only: '', win: {}, unread: true, pulse: true, quiet: [],
     });
     await m.set('Aldenmar', { offChannels: ['general'] });
     const stored = m.saved().pop().chatPrefs;
@@ -1771,7 +1772,7 @@ describe('Melee: one combined group, off by default, in a ring of its own', () =
     // its definition, noteLocalChatLine, and classifyOtherLine (which asks it so a swing is never "Other"; that one is
     // only reachable from noteLocalChatLine: the Loot/Random/Other describe below pins it)
     expect(code.match(/classifyMeleeLine\(/g)).toHaveLength(3);
-    const note = sliceBlock(code, 'function noteLocalChatLine(line, character, now) {', '\n}\n');
+    const note = sliceBlock(code, 'function noteLocalChatLine(line, character, now, opts) {', '\n}\n');
     expect(note).toContain('classifyMeleeLine(line, character)');
     expect(note).not.toMatch(/chatBuffer|tellBuffer|enqueueUpload|fetch\(|writeFile/);
     const tap = code.indexOf('noteLocalChatLine(line, b.character)');
@@ -2160,7 +2161,7 @@ describe('Spells [SP] and Skills [SK]: two more combined groups, built the way M
     const code = stripJs(AGENT_SRC);
     expect(code.match(/classifySpellLine\(/g)).toHaveLength(2);                          // its definition, and noteLocalChatLine
     expect(code.match(/classifySkillLine\(/g)).toHaveLength(2);
-    const note = sliceBlock(code, 'function noteLocalChatLine(line, character, now) {', '\n}\n');
+    const note = sliceBlock(code, 'function noteLocalChatLine(line, character, now, opts) {', '\n}\n');
     expect(note).toContain('classifySpellLine(line, character)');
     expect(note).toContain('classifySkillLine(line)');
     expect(note).not.toMatch(/chatBuffer|tellBuffer|enqueueUpload|fetch\(|writeFile/);
@@ -2384,7 +2385,8 @@ describe('the chip row: main channels up front, the rest under More', () => {
       var chipsEl = { innerHTML: '', addEventListener: function(t, f){ handlers[t] = f; } };
       function esc(s){ return String(s == null ? '' : s); }
       function brkGroupId(){ return _only[0] || ''; }
-      function repaint(){} function openMenu(x, y, items){ calls.menu = items; }
+      var _pulseGid = {}; function unreadOf(){ return 0; } function clearUnread(){} function quietGroup(){ return false; } function toggleQuiet(){}
+      function repaint(){} function openMenu(x, y, items){ calls.menu = items.filter(function(i){ return !/new-message counts|Count new messages/.test(i.label); }); }
       function savePrefs(p){ calls.saved.push(p); } function moveGroup(id, target){ calls.moved.push([id, target]); }
       ${sliceBlock(s, 'function groupOf(ch){', 'return out;\n  }')}
       ${sliceBlock(s, 'function winId(){', 'tags: w.tags !== false };\n  }')}
@@ -2519,6 +2521,7 @@ describe('the chip row: main channels up front, the rest under More', () => {
       var _groups = ${JSON.stringify(agent.CHAT_GROUPS)}, _channels = {}, _prefs = { off: [] }, _only = [], _out = [], _isBrk = false;
       var localStorage = { getItem: function(){ throw new Error('blocked'); }, setItem: function(){ throw new Error('blocked'); } };
       var chipsEl = { innerHTML: '' }; function esc(s){ return String(s); } function brkGroupId(){ return ''; }
+      var _pulseGid = {}; function unreadOf(){ return 0; }
       ${sliceBlock(s, 'function groupOf(ch){', 'return out;\n  }')}
       ${sliceBlock(s, 'function winId(){', 'tags: w.tags !== false };\n  }')}
       ${sliceBlock(s, 'var MAIN_CHIPS = [', 'chipsEl.__wpHtml = h; }\n  }')}
@@ -2624,7 +2627,7 @@ describe('chat.html: a breakout follows the window list main hands it', () => {
       var _groups = ${JSON.stringify(agent.CHAT_GROUPS)};
       var _prefs = ${JSON.stringify({ off: [], melee: true, spells: true, skills: true, ...(opts.prefs || {}) })};
       var _wid = ${JSON.stringify(opts.brk ? 'b1' : '')}, _only = ${JSON.stringify(opts.brk || [])}, _isBrk = ${!!opts.brk};
-      var _wins = [], _out = [], _brkOff = [];
+      var _wins = [], _out = [], _brkOff = [], _histHours = 0, _connectedOnce = true;   // history off here: takeOut's history reload is pinned in chat-history.test.js
       var CHIP_LABEL = { group: 'Party' };
       var log = { paint: 0, sent: [], title: '', doc: '', hb: '' };
       function paintChips(){ log.paint++; } function repaint(){ log.paint++; } function paintSettings(){ log.paint++; }
@@ -2741,7 +2744,7 @@ describe('the ⚙ drawer: text and the three opt-in channels up front, the rest 
       var els = {};
       var document = { getElementById: function(id){ return els[id] || (els[id] = { innerHTML: '', textContent: '' }); } };
       function esc(x){ return String(x); }
-      function applyWin(){} function paintChans(){} function paintOnly(){} function paintMeleeOpts(){} function paintShowOpts(){} function paintMoreSet(){}
+      function applyWin(){} function paintChans(){} function paintOnly(){} function paintMeleeOpts(){} function paintShowOpts(){} function paintMoreSet(){} function paintLast(){}
       ${sliceBlock(s, 'var OPTINS = [', '\n  ];')}
       ${sliceBlock(s, 'function paintSettings(){', "'Tells are off. Choose Local or Synced under Settings → Tells to show them here.';\n  }")}
       paintSettings();
@@ -2750,7 +2753,7 @@ describe('the ⚙ drawer: text and the three opt-in channels up front, the rest 
   it('Group, Officer and Custom are written to the visible row; Melee, Spells and Skills to the fold', () => {
     const els = paint({ melee: true });
     const ids = (h) => [...h.matchAll(/data-optin="(\w+)"/g)].map(m => m[1]);
-    expect(ids(els.optins.innerHTML)).toEqual(['away', 'group', 'officer', 'custom']);
+    expect(ids(els.optins.innerHTML)).toEqual(['away', 'unread', 'pulse', 'group', 'officer', 'custom']);
     expect(ids(els.moreoptins.innerHTML)).toEqual(['melee', 'spells', 'skills', 'loot', 'random', 'other']);
     expect(els.moreoptins.innerHTML).toMatch(/data-optin="melee" checked/);
     expect(els.moreoptins.innerHTML).not.toMatch(/data-optin="spells" checked/);
@@ -2880,14 +2883,15 @@ describe('Loot, Random and Other: three more opt-in groups, built the way Skills
     expect(agent.noteLocalChatLine(L(DIE), ME, 2)).toBe(false);
     expect(agent.noteLocalChatLine(L('You gain experience!!'), ME, 2)).toBe(false);
     agent.setChatPolicy({ random: true }, 3);
-    expect(agent.noteLocalChatLine(L(DIE), ME, 3)).toBe(true);
+    expect(agent.noteLocalChatLine(L(DIE), ME, 3)).toBe(false);                       // the die line is held for its result line: a roll is ONE line in the feed
+    expect(agent.noteLocalChatLine(L(RESULT), ME, 3)).toBe(true);
     expect(agent.noteLocalChatLine(L(LOOT.replace('Cloak', 'Robe')), ME, 3)).toBe(false);
     agent.setChatPolicy({ other: true }, 4);
     expect(agent.noteLocalChatLine(L('You gain experience!!'), ME, 4)).toBe(true);
     expect(agent.noteLocalChatLine(L(RESULT), ME, 4)).toBe(false);                    // Random's line is not Other's when Random is off
     expect(agent.noteLocalChatLine(L(LOOT.replace('Cloak', 'Cape')), ME, 4)).toBe(false);
     expect(agent._lootRingForTest().map(r => r.text)).toEqual([LOOT]);
-    expect(agent._randomRingForTest().map(r => r.text)).toEqual([DIE]);
+    expect(agent._randomRingForTest().map(r => r.text)).toEqual(['Corvale rolled 116 (0–333)']);
     expect(agent._otherRingForTest().map(r => r.text)).toEqual(['You gain experience!!']);
     expect(agent.serializeLocalChat({ loot: true, random: true, other: true }, 5).lines.map(l => l.ch)).toEqual(['loot', 'random', 'other']);
     expect(agent.serializeLocalChat({ random: true }, 5).lines.map(l => l.ch)).toEqual(['random']);
@@ -2895,7 +2899,7 @@ describe('Loot, Random and Other: three more opt-in groups, built the way Skills
   });
   it('/api/chat reads loot=1, random=1 and other=1 as the switches', () => {
     agent.setChatPolicy({ loot: true, random: true, other: true }, Date.now());
-    for (const t of [LOOT, DIE, 'You gain experience!!']) agent.noteLocalChatLine(L(t), ME);
+    for (const t of [LOOT, DIE, RESULT, 'You gain experience!!']) agent.noteLocalChatLine(L(t), ME);
     const get = (qs) => { const res = { code: null, body: null, writeHead(c) { this.code = c; }, end(b) { this.body = b; } };
       agent._handleLocalChatForTest({ url: '/api/chat?since=0' + qs, headers: {} }, res); return JSON.parse(res.body); };
     expect(get('&loot=1&random=1&other=1').lines.map(l => l.ch)).toEqual(['loot', 'random', 'other']);
@@ -2956,8 +2960,10 @@ describe('Loot, Random and Other: three more opt-in groups, built the way Skills
 
   it('a /random heard by two of your characters is one copy; your own loot and experience lines are each kept', () => {
     agent.setChatPolicy({ loot: true, random: true, other: true }, 1);
-    expect(agent.noteLocalChatLine(L(DIE), 'Aldenmar', 1)).toBe(true);
+    expect(agent.noteLocalChatLine(L(DIE), 'Aldenmar', 1)).toBe(false);
+    expect(agent.noteLocalChatLine(L(RESULT), 'Aldenmar', 1)).toBe(true);
     expect(agent.noteLocalChatLine(L(DIE), 'Corvale', 1)).toBe(false);
+    expect(agent.noteLocalChatLine(L(RESULT), 'Corvale', 1)).toBe(false);   // the same roll heard on the second log: one copy
     expect(agent.noteLocalChatLine(L(LOOT), 'Aldenmar', 1)).toBe(true);
     expect(agent.noteLocalChatLine(L(LOOT), 'Corvale', 1)).toBe(true);                  // two characters, two loots
     expect(agent.noteLocalChatLine(L('You gain experience!!'), 'Aldenmar', 1)).toBe(true);
@@ -2992,7 +2998,7 @@ describe('Loot, Random and Other: three more opt-in groups, built the way Skills
     expect(code.match(/classifyOtherLine\(/g)).toHaveLength(2);                          // its definition, and noteLocalChatLine
     expect(code.match(/classifyLootLine\(/g)).toHaveLength(3);                            // its definition, noteLocalChatLine, classifyOtherLine
     expect(code.match(/classifyRandomLine\(/g)).toHaveLength(3);
-    const note = sliceBlock(code, 'function noteLocalChatLine(line, character, now) {', '\n}\n');
+    const note = sliceBlock(code, 'function noteLocalChatLine(line, character, now, opts) {', '\n}\n');
     for (const used of ['classifyLootLine(line)', 'classifyRandomLine(line)', 'classifyOtherLine(line, character,']) expect(note, used).toContain(used);
     expect(note.indexOf('classifyOtherLine(')).toBeGreaterThan(note.indexOf('classifySpellLine('));   // asked last
     const block = stripJs(AGENT_SRC.slice(AGENT_SRC.indexOf('// ── Loot, Random and Other rows'), AGENT_SRC.indexOf('// The overlay\'s switches, handed over')));
@@ -3040,20 +3046,42 @@ describe('Loot, Random and Other: three more opt-in groups, built the way Skills
       expect(all.lineHtml(lines[id])).not.toContain('class="who');                       // the log's own sentence: no speaker
     }
   });
+  // The seven splits of Other (2026-10-19, from Zeal's channels): one chip each, hidden until Other is on, tagged and nameless.
+  it('Money, Emotes, Pets, Who, Deaths, Broadcast and Zeal wait for Other\'s switch, then are chips of their own, tagged and nameless', () => {
+    const SPLITS = [['money', 'money', 'MN'], ['emotes', 'emote', 'EM'], ['pets', 'pet', 'PET'], ['who', 'who', 'WHO'], ['deaths', 'death', 'DTH'], ['bcast', 'bcast', 'B'], ['zeal', 'zeal', 'ZL']];
+    const off = overlay({}), on = overlay({ other: true });
+    for (const [gid, ch, tag] of SPLITS) {
+      const line = { n: 1, t: 0, ch, who: '', text: 'a line', self: false };
+      expect(off.shownGroupIds(), gid).not.toContain(gid);
+      expect(off.makeFilter(off.shownGroupIds())(line), gid).toBe(false);
+      expect(on.shownGroupIds(), gid).toContain(gid);
+      expect(on.makeFilter(on.shownGroupIds())(line), gid).toBe(true);
+      expect(on.lineHtml(line), gid).toContain(`[${tag}]`);
+      expect(on.lineHtml(line), gid).not.toContain('class="who');                        // no speaker, like the rest of Other
+      const brk = overlay({ other: true }, { brk: gid });                                 // each breaks out like any group
+      expect(brk.makeFilter(brk.shownGroupIds())(line), `${gid} breakout`).toBe(true);
+    }
+    // one chip hides only its own lines
+    const noMoney = overlay({ other: true, off: ['money'] });
+    expect(noMoney.makeFilter(noMoney.shownGroupIds())({ ch: 'money' })).toBe(false);
+    expect(noMoney.makeFilter(noMoney.shownGroupIds())({ ch: 'emote' })).toBe(true);
+    expect(noMoney.makeFilter(noMoney.shownGroupIds())({ ch: 'other' })).toBe(true);
+  });
   it('the ⚙ lists the three switches in the fold, sends them with every poll, and reads them back with the prefs', () => {
     const code = stripJs(CHAT_HTML);
     for (const id of ['loot', 'random', 'other']) expect(code).toMatch(new RegExp(`\\['${id}',\\s+'${id[0].toUpperCase()}${id.slice(1)}',`));
     expect(code).toMatch(/'&loot=' \+ \(_prefs\.loot \? 1 : 0\) \+ '&random=' \+ \(_prefs\.random \? 1 : 0\) \+ '&other=' \+ \(_prefs\.other \? 1 : 0\)/);
-    expect(code).toMatch(/loot: !!p\.loot, random: !!p\.random, other: !!p\.other/);
-    expect(code).toMatch(/loot: false, random: false, other: false, away: true, meleeShow/);         // off until switched on, before the first prefs arrive
+    expect(code).toMatch(/loot: !!p\.loot, random: p\.random !== false, other: !!p\.other/);
+    expect(code).toMatch(/loot: false, random: true, other: false, away: true, meleeShow/);          // Random is on until switched off (2026-10-23); the rest are off until switched on, before the first prefs arrive
     // all three are the "more" kind (they sit in the fold with Melee/Spells/Skills), not the visible row
     const optins = sliceBlock(code, 'var OPTINS = [', '\n  ];');
     for (const id of ['loot', 'random', 'other']) expect(optins).toMatch(new RegExp(`\\['${id}',[^\\n]*, 1\\]`));
   });
-  it('Mimic remembers the three switches (default off) and only as booleans', () => {
+  it('Mimic remembers the three switches (Loot and Other default off, Random default on) and only as booleans', () => {
     const code = stripJs(MAIN);
-    expect(code).toMatch(/for \(const k of \['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
-    for (const id of ['loot', 'random', 'other']) expect(code).toContain(`${id}: p.${id} === true,`);
+    expect(code).toMatch(/for \(const k of \['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away', 'unread', 'pulse'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
+    for (const id of ['loot', 'other']) expect(code).toContain(`${id}: p.${id} === true,`);
+    expect(code).toContain('random: p.random !== false,');   // untouched (no saved value) = on; a saved false is a deliberate off and stays off
   });
 });
 

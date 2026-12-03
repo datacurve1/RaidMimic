@@ -1,4 +1,4 @@
-// /mimic/beta — redirect to the latest BETA-channel Wolf Pack Mimic release.
+// /mimic/beta — redirect to the latest BETA-channel Raid Mimic release.
 //
 // Counterpart to /mimic (which serves stable). Filters to releases marked
 // `prerelease: true` on GitHub — that flag is set by the release-mimic.yml
@@ -18,7 +18,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 export const dynamic = 'force-dynamic';
 export const revalidate = 300;
 
-const REPO_RELEASES = 'https://api.github.com/repos/davehess/QuarmBossTracker/releases?per_page=30';
+const REPO_RELEASES = 'https://api.github.com/repos/davehess/raidmimic/releases?per_page=30';
 
 type Asset    = { name: string; browser_download_url: string };
 type Release  = {
@@ -30,7 +30,7 @@ type Release  = {
   assets: Asset[];
 };
 
-const FALLBACK = 'https://github.com/davehess/QuarmBossTracker/releases';
+const FALLBACK = 'https://github.com/davehess/raidmimic/releases';
 
 export async function GET(req: NextRequest) {
   const direct = req.nextUrl.searchParams.get('direct') === '1';
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     if (res.ok) {
       const releases = (await res.json()) as Release[];
       const allMimicReleases = releases
-        .filter(r => !r.draft && r.assets.some(a => /^wolf-pack-mimic-setup-.*\.exe$/i.test(a.name)))
+        .filter(r => !r.draft && r.assets.some(a => /^(?:raid|wolf-pack)-mimic-setup-.*\.exe$/i.test(a.name)))
         .sort((a, b) => (b.published_at || '').localeCompare(a.published_at || ''));
 
       // Prefer the latest prerelease; if none, fall through to the latest

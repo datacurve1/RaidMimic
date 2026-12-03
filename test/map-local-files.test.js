@@ -49,6 +49,7 @@ function loadCore({ opts, net }) {
     function _localOnly() { return !!(_uploadOpts && !_uploadOpts.token); }
     function _controlStandDown() { return { down: false }; }
     const AGENT_VERSION = 'test';
+    const _isGuestChar = () => false;   // the guest gate (test/guest-characters.test.js covers it)
     const _zealState = {};
     let _lastRaidPipe = null;
     function _zoneName(id) { return id === 164 ? 'The Deep' : null; }
@@ -211,6 +212,7 @@ describe('Brewall maps from Zeal\'s repo: fetched once per zone, read first', ()
       function _localOnly() { return !!(_uploadOpts && !_uploadOpts.token); }
       function _controlStandDown() { return { down: false }; }
       const AGENT_VERSION = 'test';
+      const _isGuestChar = () => false;
       const _zealState = {};
       let _lastRaidPipe = null;
       function _zoneName(id) { return id === 164 ? 'The Deep' : null; }
@@ -406,10 +408,15 @@ describe('NEVER leaves the machine (the art has no licence for us to redistribut
     expect(localJs).not.toMatch(/\b(writeFile\w*|appendFile\w*|createWriteStream|rename\w*|copyFile\w*|mkdir\w*|unlink\w*)\b/);
     expect(localJs).toMatch(/_eqSetupDirs\(\)/);   // the EQ folder the agent already knows, not a new setting
   });
-  it('nothing outside that block and the map-state payload ever mentions the local map', () => {
+  it('nothing outside that block, the map-state payload and the local site\'s own map route ever mentions the local map', () => {
     const payloadFn = sliceBlock(js, 'function _mapStatePayload(', '\n  return out;\n}\n');
-    let rest = js.replace(localJs, '').replace(payloadFn, '');
-    expect(rest.length).toBeLessThan(js.length - 500);                 // both really were cut out
+    // "My replay" (web/local) draws the same files on its own page: GET /api/local/track/map, one more localhost-only
+    // reader (the router puts _localGuardBlock before it; test/local-recorder.test.js pins that order).
+    const replayMap = sliceBlock(js, 'async function _localTrackMap(', '\n}\n');
+    expect(replayMap).toMatch(/_mapLocalFor\(/);
+    expect(replayMap).not.toMatch(/\b(https?|fetch|request|XMLHttpRequest|WebSocket|_uploadOpts|botUrl|token|enqueueUpload)\b/);
+    let rest = js.replace(localJs, '').replace(payloadFn, '').replace(replayMap, '');
+    expect(rest.length).toBeLessThan(js.length - 500);                 // all really were cut out
     expect(rest).not.toMatch(/local_map|local_version|_mapLocalFor|_mapLocal\b|_mapParseLocalFiles|_mapFileToServer|MAP_LOCAL_/);
     // the /api/map-state handler only reads the version the overlay already holds
     const handler = sliceBlock(js, 'function _handleMapState(', '\n}\n');
@@ -466,7 +473,7 @@ describe('the overlay: pure helpers', () => {
     expect(H.wallsNote(true)).toBe('walls: your map files');
     expect(H.wallsNote({ source: 'map_files' })).toBe('walls: your map files');
     expect(H.wallsNote({ source: 'brewall' })).toBe("walls: Brewall (Zeal's maps)");
-    expect(H.wallsNote(false)).toBe('walls: Wolf Pack');
+    expect(H.wallsNote(false)).toBe('walls: built-in');
   });
   it('prepLocal groups lines by colour into the screen frame, with the middle z of each and the server-frame bounds', () => {
     const lm = H.prepLocal({ source: 'map_files', lines: [[10, 20, 0, 30, 40, 10, '#000000'], [1, 2, 50, 3, 4, 70, '#ff0000'], [-5, -6, 0, 0, 0, 0, '#000000'], ['x']], labels: [[1, 2, 3, 'Hall', '#000000'], [NaN, 2, 3, 'Bad', '#000000'], [1, 2, 3, '', '#000000']] });
@@ -544,7 +551,7 @@ describe('the overlay (apps/mimic/map.html) drawing', () => {
     const pick = () => (payloads ? payloads[Math.min(n++, payloads.length - 1)] : payload);
     // eslint-disable-next-line no-new-func
     const out = new Function('window', 'document', 'location', 'fetch', 'localStorage', 'ResizeObserver', 'setInterval', 'clearInterval',
-      script + '\nreturn { S: S, poll: poll, renderMap: renderMap };')(win, doc, { search: '' }, (u) => { fetched.push(u); return Promise.resolve({ json: () => Promise.resolve(pick()) }); },
+      script + '\nreturn { S: S, poll: poll, renderMap: renderMap };')(win, doc, { search: '' }, (u) => { if (!/api\/settings/.test(u)) fetched.push(u); return Promise.resolve({ json: () => Promise.resolve(pick()) }); },
       ls, undefined, () => 1, () => {});
     await tick();
     const redraw = () => { rec.text.length = 0; rec.strokes.length = 0; out.renderMap(); return rec; };
@@ -591,10 +598,10 @@ describe('the overlay (apps/mimic/map.html) drawing', () => {
     const a = await boot({ store: wide() });
     expect(a.all.wallsrc.textContent).toBe('walls: your map files');
     a.all.wallsSel.value = 'ours'; change(a.all.wallsSel);
-    expect(a.all.wallsrc.textContent).toBe('walls: Wolf Pack');
-    expect(a.all.labelsBtn.title).toMatch(/walls: Wolf Pack/);
+    expect(a.all.wallsrc.textContent).toBe('walls: built-in');
+    expect(a.all.labelsBtn.title).toMatch(/walls: built-in/);
     const b = await boot({ store: wide(), payload: Object.assign({}, PAYLOAD, { local_map: null, local_version: null }) });
-    expect(b.all.wallsrc.textContent).toBe('walls: Wolf Pack');
+    expect(b.all.wallsrc.textContent).toBe('walls: built-in');
   });
   it('draws room names from the map files, skipping one that would sit on another (closest to you first)', async () => {
     const a = await boot({ store: wide() });

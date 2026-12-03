@@ -12,7 +12,7 @@
 > editing this file: **describe what the software does today, not what we
 > intend.** A promise goes in only once the code keeps it.
 
-*Last updated: 2026-10-15*
+*Last updated: 2026-10-21*
 
 ## The spirit
 
@@ -28,13 +28,14 @@ enough."
 Each of these was checked against the code on the date above.
 
 - **Open source.** Every line of Mimic, the bot and this website is public on
-  GitHub (github.com/davehess/QuarmBossTracker). You, or a friend who codes,
+  GitHub (github.com/davehess/raidmimic). You, or a friend who codes,
   can check anything on this page.
 - **Private chat is filtered on your own PC first.** Officer chat, group chat,
   custom channels, `/say`, OOC, shouts and auctions are dropped on your machine
   before anything is sent. Tells are too, unless you turn tell relay on. If you
   use Mimic's Chat overlay (beta), those same lines are also kept on your PC so
-  the overlay can show them to you. They are never sent anywhere. To survive a
+  the overlay can show them to you; while it is open it also reads which channel
+  Zeal says a line came from, on your PC, to sort it. They are never sent anywhere. To survive a
   restart they are saved to one **encrypted** file on your PC (AES-256-GCM, with
   a key Mimic keeps in your OS keychain — no key, no file), holding only the last
   24 hours of what the overlay shows. It is deleted when you sign out and do not
@@ -61,8 +62,12 @@ We would rather tell you than have you find out.
 
 - **Most data has no deletion date.** A few things expire (see *How long we keep
   it*); everything else is kept until someone asks us to remove it.
-- **There is no self-serve download or delete.** You ask an officer, and it is
-  done by hand.
+- **You can download or delete your data yourself** on your page, under Your
+  data (`/me#your-data`). Delete removes your own data and your sign-in; the
+  guild's raid records (parses, attendance, loot and DKP, raid sign-ups) stay
+  with the guild, unlinked from your Discord account. Ask an officer to remove
+  those. The download leaves out per-fight and per-minute streams that name
+  other players (including `/who` sightings); an officer pulls those on request.
 - **Opt-outs stop future uploads, not past ones.** Switching something off does
   not delete what was already collected.
 - **Other raiders' Mimic records you too.** Your own settings control your own
@@ -102,19 +107,46 @@ keyboard hook.
 - Uninstalling removes Mimic, not the changes above that you made in your EQ
   folder.
 
+**What Mimic keeps on your PC for you ("On this PC", Mimic 3.0).** None of this is
+uploaded, queued or relayed; it is read back by Mimic's own windows and nothing else.
+- **A recording of the raids you are in.** Every few seconds Mimic notes where the
+  raid-mates **your own client sees** stand and their health (from Zeal), and keeps
+  one row per minute **for 90 days on your PC**, then deletes it. A character you
+  have excluded from stats is never recorded, and nothing is recorded while one of
+  them is the character you are playing. It powers *My replay*.
+- **Rebuild from my logs.** Reads your old EverQuest log files, only when you start it,
+  and keeps your fights and bosses, raid sessions (who joined and left), zones,
+  deaths and loot on your PC. It uses the same filters as the live reader, so **tells,
+  group chat, officer chat and custom channels are never read into it**; a raid-say
+  line is used only to know who spoke, never its words. It has no age limit, only a
+  size cap per kind, and goes when you delete Mimic's `local` data folder.
+- **Your own fight history and the guild's record.** *My parses* lists the fights your
+  PC saw. When you are signed in, Mimic may also fetch the guild's merged record of the
+  same fights to show you the difference, and keeps a copy of those fields (no Discord
+  ids, no tells, no chat) for 120 days. Characters who opted out already arrive as
+  "Class number". With no sign-in, no such request is made.
+- **Raid codes.** If you join another group's raid with a code, the code is a six-hour
+  label on what your PC records meanwhile. **While it is active, Mimic holds back the
+  raid-wide uploads** (rosters, fights, kills, chat relay, trigger relay and similar)
+  so they reach no guild's server; the uploads about your own character carry on.
+  A code export is a file you save yourself: it holds fights, loot, deaths and
+  position rows for the last 30 days, keyed by a random per-install number, never your
+  Discord id or a character name as a key. Importing someone else's file merges it
+  into your own local copy.
+
 **Who Mimic talks to:** our guild's server; GitHub (updates for Mimic, and for
 Zeal and UI packs); public internet time servers (Microsoft, the NTP Pool and
 Cloudflare), so raid timers line up; and, only if you sign in to OpenDKP
 through it, Amazon's sign-in service, which OpenDKP uses.
 
-**Verify it yourself:** scan the installer on VirusTotal (an unsigned installer
+**Verify it yourself:** scan the installer on VirusTotal (a fresh installer
 can trip one or two over-cautious scanners); read the code; open the local
 dashboard, which shows how many items each stream is waiting to send. The
 pending-upload file is plain text you can open. Your live status goes out
 directly, so it never sits in that file.
 
-The **"unknown publisher"** warning means the installer isn't code-signed. That
-costs money we haven't spent; it says nothing about safety.
+The installer is **code-signed** (through Microsoft), so Windows shows a verified
+publisher rather than "unknown publisher".
 
 *The older standalone Parser (`Parser.bat`) works like Mimic, but keeps its token
 in a plain-text file in your EQ folder and sets itself up to start when you log
@@ -219,6 +251,41 @@ anyone else said goes with them. The PoP pages also read `/who`, which is
 already collected: if a raider's `/who` shows you inside a plane behind a gate,
 members see you counted as holding that gate (and the ones on the way in),
 marked as "seen on /who", whether or not you run Mimic (on the beta site first).
+
+**The server's `#popflags` command (beta Mimic).** The command prints your PoP flags
+as fixed lines ("Mavuin's case: Mavuin's case is complete", "Crypt of Decay access:
+Unlocked", "Xuzl: Complete" and the rest). Mimic lets a log line through only when
+it is **exactly** one of those lines, a table of about a hundred and twenty, built from the
+command's own text: not a line that merely starts like one, and never anything
+from chat, a tell, a group or guild channel or something you typed. What it sends
+is not the line: it is the flag step the line proves (for example `mavuin_3`), the
+time on the line and your character's name. The same table is used when you press
+"Sync from my logs" on wolfpack.quest, which asks your own Mimic to read the last
+few days of your logs for these lines and the PoP flag lines above (nothing else in
+the log is parsed for it), and answers with how many it found. A character you keep out of
+stats sends none of this. You can also paste the command's output into wolfpack.quest
+yourself; that is read in your browser and only the lines it understands are sent.
+
+**The PoP flags file Zeal saves (beta Mimic).** Zeal's "Export data on /camp" (and `/outputfile popflags`)
+asks the server for your flags and writes the reply to `<Your Character>-PoPFlags.txt` in your EverQuest
+folder, keeping it out of the chat window and so out of your log. Mimic reads that file the way it reads the
+log lines above: a line counts only when it is **exactly** one of the same table of about a hundred and twenty
+lines, and nothing else in the file is looked at. What it sends is the same thing: the flag steps the lines prove, your
+character's name, and the time written in the file's header (the clock of your own PC). The file itself, its
+other lines and its path never leave your PC. It is looked at about every ten minutes, only when it has changed, and
+the "Capture latest PoP flags" button below also reads the newest one for each character. A character you keep out of
+stats is never read, and nothing is sent in local mode or while the guild has paused the agent.
+
+**"Capture latest PoP flags, Seer and Maelin messages" (beta Mimic's Logsync tab).**
+The same read as "Sync from my logs", started from your own PC with a button: you pick
+a character (or all of them) and how many days back (up to 60). It looks only at the
+PoP flag lines described above: the Seer's recital sentences, the "You have received a
+... flag!" line with the one NPC line right before it, Maelin's included (it is sent
+only when it opens with her name or another flag NPC's, so a player's own words never
+leave with it), the Halls of Honor trial credit lines, and the exact `#popflags` lines.
+Nothing new leaves the machine for Maelin: her flags are those same grant lines. When
+the agent is in local mode, or the guild has paused it, the lines are still read and
+counted on your PC and nothing is sent. A character you keep out of stats is skipped.
 
 ## Exceptions: NPC speech that triggers can hear
 
@@ -438,8 +505,13 @@ Anything posted to Discord stays there until someone deletes it in Discord.
   yet show your email, page views, sign-in records, chat history, `/who`
   sightings, positions, hails, crash reports or feedback — ask and we'll pull
   them.
-- **Download:** no export yet. Ask.
-- **Remove:** ask an officer (or `#feedback`). We remove it from the live
+- **Download:** "Download my data" on `/me#your-data` builds one file of your
+  characters, tells, uploads, settings and the guild records that are yours
+  (once every 10 minutes). Code: `web/lib/selfData.ts`, `web/app/me/data/export/*`.
+- **Remove:** "Delete my account" on `/me#your-data` (typed confirm) removes
+  your own data and sign-in and unlinks your Discord id from the guild's raid
+  records (`member_self_delete`, `member_self_unlink_batch`). For anything it
+  does not cover, ask an officer (or `#feedback`). We remove it from the live
   database; the nightly backups age out within 30 days; the archive copy and
   anything already posted in Discord have to be cleaned up by hand, so say if
   you want those gone too.

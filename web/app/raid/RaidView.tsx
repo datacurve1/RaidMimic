@@ -14,8 +14,11 @@
 //   • DKP auction winner highlight (roadmap stage 4)
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import AlertFirst from '@/components/lab/raid-roster-calm/AlertFirst';
+import { calmViewFromRows } from '@/lib/raidRosterCalmView';
 import BuffLagButton from '@/components/BuffLagButton';
+import MoreInfo from '@/components/MoreInfo';
 import {
   CATEGORY_LABELS, ROLE_TARGETS, ROLE_LABELS, HP_SLOTS, HP_SLOT_LABELS,
   RESIST_TYPES, RESIST_LABELS, UPGRADE_CHAINS, chainPosition, hasteRank,
@@ -23,6 +26,7 @@ import {
   type BuffCategory, type Role, type HpSlotState, type ResistType,
 } from '@/lib/buffs';
 import { isRaidLeader, isGroupLeader } from '@/lib/raidGroups';
+import { inRaidWindow } from '@/lib/consoleHealth';
 
 // One tab per raid when two or more run at once; keyed by the raid's leader, not its position.
 export type RaidTab = { key: string; label: string };
@@ -254,15 +258,20 @@ export default function RaidView({
   // the group; toggle brings them back in case an officer needs to audit.
   const [showStale, setShowStale] = useState(false);
 
-  // Live page: re-runs the server component every 15s so freshly-cast buffs
+  // Live page: re-runs the server component every 60s so freshly-cast buffs
   // show without a manual reload. router.refresh() preserves client state
   // (selected raider, buffer class, view) — only the data props re-render.
-  // Paused while the tab is hidden.
+  // Paused while the tab is hidden, and outside raid hours. Each refresh is a
+  // server render billed against Vercel's monthly CPU allowance, and a tab left
+  // open at 15s was the likeliest cause of the 75% warning (the guild lead,
+  // 2026-10-25: pick A, "trim the waste"); Mimic's overlays stay live.
   const router = useRouter();
+  // ?v=a swaps the roster for the calm "alert first" view (design lab draft raid-roster-calm). Same data, same refresh.
+  const calmView = useSearchParams()?.get('v') === 'a';
   useEffect(() => {
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible') router.refresh();
-    }, 15_000);
+      if (document.visibilityState === 'visible' && inRaidWindow()) router.refresh();
+    }, 60_000);
     return () => clearInterval(t);
   }, [router]);
 
@@ -399,6 +408,29 @@ export default function RaidView({
         || a.name.localeCompare(b.name)),
     [manaList]);
 
+  if (calmView) {
+    return (
+      <div className="space-y-3">
+        {multiRaid && (
+          <div className="flex flex-wrap items-center gap-2">
+            {raidTabs.map((t) => (
+              <button key={t.key} type="button" onClick={() => setActiveRaid(t.key)}
+                className={`rounded border px-3 py-1.5 text-sm ${activeRaid === t.key ? 'border-blue bg-blue/20 text-blue' : 'border-border bg-panel text-text'}`}>{t.label}</button>
+            ))}
+          </div>
+        )}
+        <AlertFirst
+          view={calmViewFromRows(tabRows, ari)}
+          fullViewHref="/raid"
+          renderDetail={(c, close) => {
+            const row = rows.find((x) => x.name === c.name);
+            return row ? <CharacterDetail row={row} dsValues={dsValues} onClose={close} /> : null;
+          }}
+        />
+      </div>
+    );
+  }
+
   const focused = bufferClass !== '';
 
   return (
@@ -409,8 +441,6 @@ export default function RaidView({
           <h1 className="text-2xl text-gold">⚔️ Raid</h1>
           <p className="text-sm text-dim mt-1">
             Live operational view — built from the Zeal raid roster + every Mimic that&apos;s running.
-            {' '}
-            <span className="text-orange text-xs">[mockup — stage 1 of <code>docs/raid-hub-roadmap.md</code>]</span>
           </p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
@@ -428,12 +458,15 @@ export default function RaidView({
         <div className="bg-panel border border-orange/50 rounded-lg p-3 text-xs text-dim leading-relaxed">
           <span className="text-orange font-semibold">⚠ No Zeal raid roster is flowing.</span>{' '}
           The grouped view needs the <b className="text-text">Raid</b> data type from at least one raider&apos;s
-          Mimic. If people you expect are missing here (but their <b className="text-text">/who</b> or buffs still
-          show), it&apos;s almost always this. Two things to check on a raider whose Mimic is up:
-          {' '}(1) they&apos;re in an actual <b className="text-text">raid</b>, not just a group; and
-          {' '}(2) <b className="text-text">Raid</b> output is enabled in Zeal — the Mimic <b className="text-text">Zeal health</b> overlay
-          flags it as <span className="text-orange">&ldquo;Optional types missing: Raid&rdquo;</span> when it&apos;s off.
-          {' '}Anyone with live state still appears below under <b className="text-text">Not in raid</b>.
+          Mimic.
+          <MoreInfo>
+            If people you expect are missing here (but their <b className="text-text">/who</b> or buffs still
+            show), it&apos;s almost always this. Two things to check on a raider whose Mimic is up:
+            {' '}(1) they&apos;re in an actual <b className="text-text">raid</b>, not just a group; and
+            {' '}(2) <b className="text-text">Raid</b> output is enabled in Zeal — the Mimic <b className="text-text">Zeal health</b> overlay
+            flags it as <span className="text-orange">&ldquo;Optional types missing: Raid&rdquo;</span> when it&apos;s off.
+            {' '}Anyone with live state still appears below under <b className="text-text">Not in raid</b>.
+          </MoreInfo>
         </div>
       )}
 
@@ -657,10 +690,6 @@ export default function RaidView({
               >show</button>
             </section>
           )}
-
-          {/* Soon-but-not-yet feature teasers, all data-driven from what we
-              already have or know how to add. Visible so we keep momentum. */}
-          <ComingSoon />
         </div>
 
         {/* Side panel — character detail (real buffs/HP-slots/zone). Sticky on
@@ -1352,15 +1381,13 @@ function CharacterDetail({ row, dsValues, onClose }: { row: RaidRow; dsValues: R
 // night and the pitch writes itself.
 function CoverageUnlocks({ raidSize, mimicCovered }: { raidSize: number; mimicCovered: number }) {
   const pct = raidSize > 0 ? Math.round((mimicCovered / raidSize) * 100) : 0;
-  // Collapsed by default once we've passed the 50% mark — the pitch ladder has
-  // diminishing real-time value when most of the raid is already on Mimic, and
-  // the header card stays useful at a glance.
+  // Folded by default (the guild lead, DECISIONS §383: instruction text folds in place); the headline
+  // number and bar stay visible, and a raider who opened it keeps it open (the stored choice wins).
   const [collapsed, setCollapsed] = useState(() => {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return true;
     const v = window.localStorage.getItem('wp:raid:coverage:collapsed');
-    if (v === '1') return true;
     if (v === '0') return false;
-    return pct >= 50;
+    return true;
   });
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -1474,23 +1501,6 @@ function CoverageUnlocks({ raidSize, mimicCovered }: { raidSize: number; mimicCo
         </div>
       )}
       </>)}
-    </section>
-  );
-}
-
-function ComingSoon() {
-  return (
-    <section className="bg-panel border border-dashed border-border/60 rounded-lg p-3 text-[11px] text-dim">
-      <div className="text-orange text-xs mb-1">🛠️ wiring next (preview)</div>
-      <ul className="list-disc list-inside leading-6 space-y-0.5">
-        <li><b>Real buff timers</b> — once we track the cast → countdown bars per buff, the &quot;expiring soon&quot; tier becomes precise (instead of inferring from low-tick remaining).</li>
-        <li><b>Mass-buff cooldowns</b> — surface &quot;Aego MGB ready: Cordina · 2m · 12m · …&quot; so the raid lead can stagger casts.</li>
-        <li><b>Feral Avatar queue</b> — sorted by recent damage, with worn-attack-capped players skipped automatically (needs Quarmy AA + worn-item parser, in flight).</li>
-        <li><b>RaidHelper diff</b> — who signed up vs. who&apos;s actually here; which class slots are short.</li>
-        <li><b>DKP loop</b> — auction winner highlights on their row + a one-tap &quot;Add as looter&quot; that posts to OpenDKP.</li>
-        <li><b>Group regrouping</b> — &quot;Move Hopeya/Melting/Hitya into Grp 4 so Bardtholemu can MGB all three in one cast.&quot;</li>
-      </ul>
-      <div className="mt-2 text-dim/70">Full plan: <code>docs/raid-hub-roadmap.md</code></div>
     </section>
   );
 }

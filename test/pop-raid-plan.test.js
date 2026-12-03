@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, stripJs } from './_source-slice.js';
-import { PLAN, PREFLAGS, TRAVEL_BASICS, bossAnchor, loc, pickRaidEvent } from '../web/lib/raidPlan.ts';
+import { NOT_GOING, PLAN, PREFLAGS, TRAVEL_BASICS, bossAnchor, loc, pickRaidEvent, pickSignupCharacter } from '../web/lib/raidPlan.ts';
 import { POP_STEPS, STEP_IMPLIES, stepsHeld } from '../web/lib/popSteps.ts';
 
 const read = (p) => stripJs(fs.readFileSync(path.join(ROOT, p), 'utf8'));
@@ -84,7 +84,8 @@ describe('who is on the night', () => {
 });
 
 describe('the page', () => {
-  const page = read('web/app/pop/raid/page.tsx');
+  // The tier split (2026-11-16) moved the per-target section to PlanSectionView.tsx and the layout to TierPage.tsx.
+  const page = read('web/app/pop/raid/page.tsx') + read('web/app/pop/raid/PlanSectionView.tsx') + read('web/app/pop/raid/TierPage.tsx');
   // Who is going and who holds each flag moved to lib/raidPreflags.ts (shared with the /screen Overview).
   const preflags = read('web/lib/raidPreflags.ts');
   it('reads the sign-ups and expands flags with stepsHeld', () => {
@@ -95,10 +96,10 @@ describe('the page', () => {
     expect(preflags).toMatch(/pop_who_sightings/);
   });
   it('counts as going anyone whose status is not absent, declined, bench or tentative', () => {
-    expect(preflags).toContain('/absen|declin|bench|tentat/i');
+    expect(preflags).toMatch(/!NOT_GOING\.test\(String\(s\.status \|\| ''\)\) && !NOT_GOING\.test\(String\(s\.class_name \|\| ''\)\)/);
   });
   it('is members only and carries the beta tag', () => {
-    expect(page).toMatch(/redirect\('\/auth\/signin\?next=\/pop\/raid'\)/);
+    expect(page).toMatch(/if \(!user\) redirect\('\/auth\/signin\?next=' \+ encodeURIComponent\('\/pop\/raid'\)\)/);
     expect(page).toMatch(/<NewPageTag/);
     expect(page).toMatch(/dynamic = 'force-dynamic'/);
   });
@@ -109,10 +110,13 @@ describe('the page', () => {
     expect(sel.length).toBeGreaterThan(0);
     for (const s of sel) expect(s.split(/,\s*/)).not.toContain('level');
     expect(preflags).not.toMatch(/\.is\('main_name', null\)/);
-    expect(preflags).toMatch(/c\.main_name\.toLowerCase\(\) === c\.name\.toLowerCase\(\)/);
+    expect(preflags).toMatch(/pickSignupCharacter\(chars, signedClass\.get\(id\), RAIDER_RANKS\)/);
+    const own = { name: 'Zarrin', class: 'Druid', main_name: 'Zarrin', active: false, rank: null };
+    const alt = { name: 'Nyssara', class: 'Wizard', main_name: 'Zarrin', active: true, rank: 'Raid Pack' };
+    expect(pickSignupCharacter([alt, own], 'Bard', ['Raid Pack']).name).toBe('Zarrin');
   });
-  it('links the overview to each target and boss, the bosses to PQDI, and the loot to item cards', () => {
-    expect(page).toMatch(/href=\{`#\$\{bossAnchor\(s\.id, b\.npc\)\}`\}/);
+  it('anchors each boss, links the bosses to PQDI, and the loot to item cards', () => {
+    // The overview list of targets went with the tier split (2026-11-16): the plan sections fold inside their tier.
     expect(page).toMatch(/id=\{bossAnchor\(s\.id, b\.npc\)\}/);
     expect(page).toContain('https://www.pqdi.cc/npc/${b.npc}');
     expect(page).toContain('https://www.pqdi.cc/item/${d.item_id}');
@@ -120,19 +124,39 @@ describe('the page', () => {
     expect(page).toMatch(/<ItemHover card=\{loot\.cards\[d\.item_id\]\}/);
     expect(bossAnchor('innovation', 206053)).toBe('innovation-206053');
   });
-  it('folds the travel notes behind "Click here for more info"', () => {
-    expect(page).toMatch(/<details[^>]*>\s*<summary[^>]*>Click here for more info<\/summary>\s*<List items=\{TRAVEL_BASICS\.points\}/);
+  it('folds the travel notes behind "Travel basics"', () => {
+    expect(page).toMatch(/<summary[^>]*>Travel basics<\/summary>\s*<ul[^>]*>\{TRAVEL_BASICS\.points\.map/);
   });
-  it('never touches the Brewall layer', () => {
-    for (const f of ['web/app/pop/raid/page.tsx', 'web/app/pop/raid/walls.ts', 'web/app/pop/raid/ZoneSvg.tsx']) {
-      expect(read(f), f).not.toMatch(/brewall/i);
-    }
-  });
+  // (It used to assert the Brewall layer was never touched; the maps now draw it. The new guarantees, no partial
+  // zone_map_lines row and a server-only read, are in test/pop-raid-map.test.js.)
 });
 
 describe('popSteps on main', () => {
   it('exports stepsHeld, and the Justice flag carries its earlier steps', () => {
     expect(typeof stepsHeld).toBe('function');
     expect(stepsHeld(['mavuin_3']).has('mavuin_1')).toBe(true);
+  });
+});
+
+describe('a sign-up brings the character of the class it signed up as', () => {
+  const RANKS = ['Raid Pack'];
+  const ch = (name, cls, main_name = null, o = {}) => ({ name, class: cls, main_name, active: true, rank: 'Raid Pack', ...o });
+  const fam = [ch('Aldenmar', 'Warrior'), ch('Brackwyn', 'Cleric', 'Aldenmar', { rank: 'Raid Alt' }), ch('Corvale', 'Shadow Knight', 'Aldenmar')];
+  it('picks the alt when the sign-up is on the alt\'s class', () => {
+    expect(pickSignupCharacter(fam, 'Cleric', RANKS).name).toBe('Brackwyn');
+  });
+  it('reads Raid-Helper\'s "Shadowknight" as Shadow Knight', () => {
+    expect(pickSignupCharacter(fam, 'Shadowknight', RANKS).name).toBe('Corvale');
+  });
+  it('falls back to the main when no character has the class', () => {
+    expect(pickSignupCharacter(fam, 'Bard', RANKS).name).toBe('Aldenmar');
+    expect(pickSignupCharacter(fam, 'Late', RANKS).name).toBe('Aldenmar');
+  });
+  it('prefers the main when main and alt share the class', () => {
+    expect(pickSignupCharacter([ch('Rethlan', 'Cleric', 'Aldenmar'), ch('Aldenmar', 'Cleric')], 'Cleric', RANKS).name).toBe('Aldenmar');
+  });
+  it('treats status words Raid-Helper files as the class as not going', () => {
+    for (const c of ['Tentative', 'Absence', 'Bench']) expect(NOT_GOING.test(c)).toBe(true);
+    expect(NOT_GOING.test('Late')).toBe(false);
   });
 });

@@ -11,6 +11,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { userTz, fmtAbs } from '@/lib/timezone';
 import { fmtDmg, fmtDuration, cleanBossName } from '@/lib/format';
@@ -57,6 +58,7 @@ async function loadEncountersForNpc(sb: ReturnType<typeof supabaseAdmin>, q: str
   const { data: encs } = await sb
     .from('encounters')
     .select('id, npc_id, started_at, duration_sec, total_damage')
+    .eq('guild_id', GUILD_TAG)
     .in('npc_id', npcIds)
     .order('started_at', { ascending: false })
     .limit(25);
@@ -114,6 +116,7 @@ async function loadEncountersForNpc(sb: ReturnType<typeof supabaseAdmin>, q: str
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect('/auth/signin?next=/search');
+  await requireMember(user.id);
   const { q: qRaw } = await searchParams;
   const q = (qRaw || '').trim();
   const tz = await userTz();
@@ -188,7 +191,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       {encounters.length > 0 && (
         <section className="bg-panel border border-border rounded-lg p-4">
           <h2 className="text-sm text-orange mb-2">⚔️ Parses ({encounters.length})</h2>
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
             <thead>
               <tr className="text-dim text-xs text-left">
                 <th className="py-1 pr-3">Boss</th>
@@ -218,6 +222,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               ))}
             </tbody>
           </table>
+          </div>
           <p className="text-[11px] text-dim mt-2">Main Tank = the defender who engaged first (or took the most damage on older uploads). Click a boss to open the full parse.</p>
         </section>
       )}

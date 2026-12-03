@@ -39,8 +39,39 @@ const IS_BETA =
   process.env.VERCEL_GIT_COMMIT_REF === 'beta' ||
   process.env.WP_FORCE_BETA === '1';
 
+// `next/link` resolves to components/NoPrefetchLink.tsx: the same Link with automatic prefetching off. Prefetches were
+// ~80% of the signed-in requests spending Vercel's monthly CPU allowance (2026-10-25; that file says how it was measured).
+// Next maps `next/link` to `next/dist/api/link` inside its own per-layer module rules, which beat a top-level alias, so
+// the swap is made in those rules (and at the top level, for any layer without one). The wrapper imports
+// `next/dist/api/link`, which neither map touches. test/no-prefetch-link.test.js checks the build output uses it.
+const NO_PREFETCH_LINK = require('path').join(__dirname, 'components/NoPrefetchLink.tsx');
+function swapNextLink(rules) {
+  for (const rule of rules || []) {
+    if (!rule || typeof rule !== 'object') continue;
+    const alias = rule.resolve && rule.resolve.alias;
+    if (alias && !Array.isArray(alias)) {
+      // Next keys these by the resolved file path (<next>/link.js -> next/dist/api/link), not the package name.
+      for (const key of Object.keys(alias)) if (/(^|[\\/])next[\\/]link(\.js)?$/.test(key)) alias[key] = NO_PREFETCH_LINK;
+    }
+    swapNextLink(rule.oneOf);
+    swapNextLink(rule.rules);
+  }
+}
+
+// The browser's Supabase key is public by design; a secret one here ships to every visitor. Fail the build.
+const _publicKeyProblem = require('./lib/publicKeyGuard').publicKeyProblem(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+if (_publicKeyProblem) {
+  throw new Error(`NEXT_PUBLIC_SUPABASE_ANON_KEY must be the public (anon or sb_publishable_) key: ${_publicKeyProblem}. ` +
+    'It is inlined into the browser bundle. Put the service key in SUPABASE_SERVICE_ROLE_KEY only.');
+}
+
 module.exports = {
   reactStrictMode: true,
+  webpack(config) {
+    config.resolve.alias['next/link$'] = NO_PREFETCH_LINK;
+    swapNextLink(config.module.rules);
+    return config;
+  },
   env: {
     NEXT_PUBLIC_IS_BETA: IS_BETA ? '1' : '',
     // The guild kit's tag (web/lib/guild.ts). SUPABASE_GUILD_ID is server-only, so a deployment that sets only
@@ -87,9 +118,42 @@ module.exports = {
   // the page or its routes give (the routes also set it themselves; this covers errors and the 429 too).
   async headers() {
     const noindex = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' }];
+    // Standard browser security headers (2026-11-10), every route and host (wolfpack.quest, b., raidmimic.com).
+    // Framing is SAMEORIGIN, not DENY: the site frames its own pages (/pop/elementals.html, the /platform
+    // diagrams). No page of ours is framed by another origin (Mimic's iframes load local files / the local agent).
+    // The CSP is REPORT-ONLY: Next's inline bootstrap needs 'unsafe-inline' without nonces. Sources were
+    // inventoried from the code: Supabase (https + wss), Discord/PQDI images, YouTube/Medal embeds, Google Fonts
+    // (static /platform pages).
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' blob: https:",
+      "connect-src 'self' https://zhtoekwakucbckvatfky.supabase.co wss://zhtoekwakucbckvatfky.supabase.co",
+      "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://medal.tv",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join('; ');
+    const security = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+      { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+      { key: 'Content-Security-Policy-Report-Only', value: csp },
+    ];
     return [
+      { source: '/(.*)', headers: security },
       { source: '/share/:path*', headers: noindex },
       { source: '/api/share/:path*', headers: noindex },
+      // A guild's own address, <slug>.raidmimic.com (web/lib/guildHost.ts, DECISIONS §569), is never indexed: the home
+      // guild's is the same site as its own domain (duplicate content), and another guild's is signed-in pages only.
+      // Any subdomain matches (www only redirects, b is the beta mirror, already noindex); the apex has no dot before it.
+      { source: '/(.*)', has: [{ type: 'host', value: '[a-z0-9-]+\\.raidmimic\\.com' }], headers: noindex },
     ];
   },
   // /mimic/dirge: the Dirge Tactical Nuke demo, a static page built by scripts/build-dirge-demo.js

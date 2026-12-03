@@ -411,6 +411,7 @@ async function callHandler({ identity = { discord_id: 'u1' }, query = 'class=Cle
     './utils/range': rangeUtil,
     './utils/buffGroups': bg,
     // the bundle's coalescing cache and the shared roster/characters snapshots (real: they only call the fake client)
+    './utils/gzipReply': require('../utils/gzipReply.js'),
     './utils/ttlCache': require('../utils/ttlCache.js'),
     './utils/readSnapshots': require('../utils/readSnapshots.js'),
     // the live-state read goes to memory first; nothing is noted here, so it is cold and the fake client answers
@@ -428,6 +429,8 @@ async function callHandler({ identity = { discord_id: 'u1' }, query = 'class=Cle
     _applyCuredCounters: () => {},
     _cureStateFor: () => ({ state: 'none' }),
     _castingOnTarget: () => [],
+    _rebuffAfterDeath: () => false,
+    _rbqEtag: () => '"t"',
     _mgbTrainedSet: async () => new Set(),
     _buffDetailFor: () => null,
     require: (p) => { if (!(p in modules)) throw new Error('unstubbed require ' + p); return modules[p]; },

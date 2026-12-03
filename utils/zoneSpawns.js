@@ -15,6 +15,8 @@
 //   · zone_map_lines   one row, bands/segs/bounds ONLY               → the cached EQEmu wall layer
 //   · eqemu_zone_grids one row, only when a point has a pathgrid     → the pather routes (null if absent)
 //   · eqemu_spawngroup by id list, chunked → the name of each spawn group a point uses (`spawngroups`, null if a read fails)
+//   · utils/trapSpawns.js: eqemu_quest_scripts (the zone's encounters/traps.lua), eqemu_traps, and the names of what
+//     they spawn → `traps` and `point.trap`, omitted when the zone has none
 //   · eqemu_npc_faction / eqemu_faction_list_full / eqemu_faction_list_mod, by id list → each NPC's primary
 //     faction and its base + race / class / deity mods (`factions`, null if a read fails)
 //
@@ -28,8 +30,12 @@ const zlib = require('zlib');
 const mobSpecials = require('./mobSpecials');
 const { kosClass } = require('./factionCon');
 const namedBosses = require('./namedBosses');
+const trapSpawns = require('./trapSpawns');
+const splitSpawns = require('./splitSpawns');
 
-const ZONE_RE = /^[a-z0-9_]{1,32}$/;
+const EVENT_SPAWNS = require('../data/event-spawns.json');   // static; read once (never hot-reloaded)
+const EVENT_POINT_ID_BASE = 9_000_000;
+const ZONE_RE =/^[a-z0-9_]{1,32}$/;
 const MAP_SELECT = 'bands,segs,bounds';
 // eqemu_spawn2.respawntime of an instanced spawn point. Not a real timer: the point stays, the timer goes.
 const INSTANCE_SENTINEL_S = 1_700_000;
@@ -44,6 +50,8 @@ const NPC_SELECT = 'id,name,level,raid_target,see_invis,see_invis_undead,see_hid
 // radius and a faction in the data, so the Map drew them red (the guild lead, 2026-10-16: "These emotes show up as
 // red"). They get no aggro ring and no faction. Race 127 (Invisible Man) alone is NOT the test: real fighters use it.
 const HELPER_BODYTYPES = new Set([65, 66, 67]);
+// EQEmu BT_NoTarget (11) and BT_NoTarget2 (60): the client cannot target them. The Map draws their ring quiet (`untarget` on the row).
+const UNTARGETABLE_BODYTYPES = new Set([11, 60]);
 const ARTICLE_RE = /^(a|an|the)\s/i;
 
 // "Gram_Dunnar" / "#The_Final_Arbiter" → "Gram Dunnar" / "The Final Arbiter" (utils/supabase.js npcDisplayName).
@@ -83,10 +91,13 @@ const num = (v) => (Number.isFinite(Number(v)) && v != null ? Number(v) : null);
 // table: it answers 503 and nothing is cached.
 async function build(supabase, zone, bosses) {
   const zrows = await supabase.select('eqemu_zone',
-    `short_name=eq.${encodeURIComponent(zone)}&select=short_name,long_name&limit=1`);
+    `short_name=eq.${encodeURIComponent(zone)}&select=short_name,long_name,expansion&limit=1`);
   if (!Array.isArray(zrows)) return { status: 503 };
   if (!zrows.length) return { status: 400 };
   const longName = zrows[0].long_name || zone;
+  // A Planes of Power zone (eqemu_zone.expansion 4): while our guild's thread is in slow mode its kills respawn in
+  // 18 hours (utils/slowMode.js; FB-114). The agent lengthens its own Map timers when the zone says so.
+  const slowZone = num(zrows[0].expansion) === 4;
 
   const spawn2 = await supabase.selectAllPaged('eqemu_spawn2',
     `zone_short=eq.${encodeURIComponent(zone)}&enabled=eq.true&select=id,spawngroup_id,x,y,z,respawntime,variance,pathgrid`, 'id');
@@ -107,6 +118,23 @@ async function build(supabase, zone, bosses) {
   const npcIds = [...new Set([...entriesByGroup.values()].flat().map(e => e.npc_id).filter(i => i != null))];
   const npcs = new Map();
   for (const ids of chunks(npcIds, CHUNK)) {
+    const rows = await supabase.select('eqemu_npc_types', `id=in.(${ids.join(',')})&select=${NPC_SELECT}&limit=${CHUNK}`);
+    if (!Array.isArray(rows)) return { status: 503 };
+    for (const r of rows) npcs.set(r.id, r);
+  }
+
+  // Mobs a quest script spawns (data/event-spawns.json, from scripts/gen-event-spawns.js) have no spawn2 row, so they
+  // get their spots from the script: one point per spot, shaped like the spawn2 points. Their NPC rows are read with
+  // the others, so the factions below cover them too.
+  const eventSpots = new Map();   // "x|y|z" → { x, y, z, ids:Set, event }
+  for (const e of (EVENT_SPAWNS.zones[zone] || [])) {
+    if (e.x == null || e.y == null || e.z == null || e.npc_id == null) continue;
+    const k = `${e.x}|${e.y}|${e.z}`;
+    if (!eventSpots.has(k)) eventSpots.set(k, { x: e.x, y: e.y, z: e.z, ids: new Set(), event: e.event });
+    eventSpots.get(k).ids.add(e.npc_id);
+  }
+  const eventIds = [...new Set([...eventSpots.values()].flatMap(s => [...s.ids]))].filter(i => !npcs.has(i));
+  for (const ids of chunks(eventIds, CHUNK)) {
     const rows = await supabase.select('eqemu_npc_types', `id=in.(${ids.join(',')})&select=${NPC_SELECT}&limit=${CHUNK}`);
     if (!Array.isArray(rows)) return { status: 503 };
     for (const r of rows) npcs.set(r.id, r);
@@ -155,21 +183,20 @@ async function build(supabase, zone, bosses) {
     const h = Number(b && b.timerHours);
     if (b && b.lockout === false && b.name && h > 0) boardRespawn.set(String(b.name).toLowerCase(), Math.round(h * 3600));
   }
-  const points = [];
-  for (const sp of [...spawn2].sort((a, b) => a.id - b.id)) {
-    const entries = (entriesByGroup.get(sp.spawngroup_id) || [])
-      .slice().sort((a, b) => (Number(b.chance) || 0) - (Number(a.chance) || 0) || a.npc_id - b.npc_id);
-    const list = [];
-    for (const e of entries) {
-      const npc = npcs.get(e.npc_id);
-      if (!npc) continue;
+  // Trap spots and the server's trap table (utils/trapSpawns.js; the guild lead, 2026-10-23: "maps should show traps
+  // as well"). Decoration like the routes: it never throws, and a failed read leaves the layer smaller.
+  const { traps, trapOf } = await trapSpawns.build(supabase, zone, spawn2, entriesByGroup, npcs);
+  // Mobs that split on death (utils/splitSpawns.js; the guild lead, 2026-11-01: "some of these mobs split, we should
+  // denote it"). Read from the server's death scripts; decoration like the traps, so a failed read means no marks.
+  const splitMap = await splitSpawns.build(supabase, zone);
+  const rowFor = (npc, chance, groupSize) => {
       const name = cleanName(npc.name);
       const helper = HELPER_BODYTYPES.has(num(npc.bodytype));
-      list.push({
+      const row = {
         name,
         level: num(npc.level),
-        chance: num(e.chance),
-        named: isNamed({ npc, name, chance: e.chance, groupSize: entries.length, bossNames }),
+        chance: num(chance),
+        named: isNamed({ npc, name, chance, groupSize, bossNames }),
         raid_target: namedBosses.raidTarget(npc),
         badges: badgesFor(npc),
         // How close you can get before it aggros, in game units (eqemu_npc_types.aggroradius; median 60). The Map's
@@ -180,7 +207,28 @@ async function build(supabase, zone, bosses) {
         fac: !helper && num(npc.npc_faction_id) > 0 ? num(npc.npc_faction_id) : 0,
         assist: !helper && num(npc.assistradius) > 0 ? num(npc.assistradius) : null,
         pf: helper ? 0 : (pfOf.get(num(npc.npc_faction_id)) || 0),   // its primary faction: a key into the body's `factions`
-      });
+        ...(UNTARGETABLE_BODYTYPES.has(num(npc.bodytype)) ? { untarget: true } : {}),   // absent, not false, so every other row keeps its shape
+      };
+      // A mob that splits when it dies: what it breaks into and how many ({ into: [{ name, min, max }], at?, note? };
+      // max null = unknown). Only on the rows that split, so every other row keeps its shape; the badge lets an older
+      // Mimic that knows nothing of `splits` still spell it out in the hover card.
+      // A `unique` entry is a placeholder bringing up its named on death, not a split: it rides along without the badge.
+      const splits = splitSpawns.splitsFor(splitMap, npc);
+      if (splits) {
+        row.splits = splits;
+        if (splits.into.some(i => !i.unique)) row.badges.push('splits');
+      }
+      return row;
+  };
+
+  const points = [];
+  for (const sp of [...spawn2].sort((a, b) => a.id - b.id)) {
+    const entries = (entriesByGroup.get(sp.spawngroup_id) || [])
+      .slice().sort((a, b) => (Number(b.chance) || 0) - (Number(a.chance) || 0) || a.npc_id - b.npc_id);
+    const list = [];
+    for (const e of entries) {
+      const npc = npcs.get(e.npc_id);
+      if (npc) list.push(rowFor(npc, e.chance, entries.length));
     }
     if (!list.length) continue;   // a point nobody spawns at is not a point
     const mirrored = num(sp.respawntime);
@@ -193,6 +241,20 @@ async function build(supabase, zone, bosses) {
       grid: num(sp.pathgrid) > 0 ? num(sp.pathgrid) : null,   // 0 = stands still
       sg: num(sp.spawngroup_id),   // its spawn group: a key into the body's `spawngroups`
       npcs: list,
+      ...(trapOf.has(sp.id) ? { trap: trapOf.get(sp.id) } : {}),   // a trap spot: a key into the body's `traps.defs`
+    });
+  }
+  // The script-spawned points. `event: true` marks them; the ids sit far above any spawn2 id so a consumer keying on
+  // `id` never mixes the two. They have no respawn, route or spawn group: the script decides when they come.
+  let eventN = 0;
+  for (const s of [...eventSpots.values()].sort((a, b) => a.x - b.x || a.y - b.y || a.z - b.z)) {
+    const ids = [...s.ids].sort((a, b) => a - b).filter(i => npcs.has(i));
+    const list = ids.map(i => rowFor(npcs.get(i), 100, ids.length));
+    if (!list.length) continue;
+    points.push({
+      id: EVENT_POINT_ID_BASE + eventN++, x: s.x, y: s.y, z: s.z,
+      respawn_s: null, variance_s: null, grid: null, sg: null,
+      npcs: list, event: true, event_name: s.event,
     });
   }
   if (!points.length) return { status: 404 };
@@ -239,7 +301,7 @@ async function build(supabase, zone, bosses) {
   const m = mrows[0];
   const map = m ? { bands: m.bands, segs: m.segs, bounds: m.bounds } : null;
 
-  return { status: 200, degraded, payload: { zone, long_name: longName, generated_at: new Date().toISOString(), points, map, grids, factions, spawngroups } };
+  return { status: 200, degraded, payload: { zone, long_name: longName, generated_at: new Date().toISOString(), points, map, grids, factions, spawngroups, ...(traps ? { traps } : {}), ...(slowZone ? { slow_zone: true } : {}) } };
 }
 
 // A weak validator over the CONTENT (generated_at left out) so a rebuild of unchanged data keeps its ETag

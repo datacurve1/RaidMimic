@@ -48,7 +48,7 @@ export const CHANNELS: Channel[] = [
     name: 'Download miMIC',
     primary: true,
     glyph: <DownloadArrow className="scale-110" />,
-    title: "Wolf Pack miMIC — the all-in-one desktop client (bundles the wolfpack-logsync agent + DPS overlay, trigger TTS, charm tracker, /tells). Downloads the latest STABLE installer directly. SmartScreen will warn (not code-signed yet) — More info → Run anyway.",
+    title: "Wolf Pack miMIC — the all-in-one desktop client (bundles the wolfpack-logsync agent + DPS overlay, trigger TTS, charm tracker, /tells). Downloads the latest STABLE installer directly — code-signed, so Windows shows a verified publisher.",
   },
   {
     key: 'beta',
@@ -88,7 +88,7 @@ export function ChannelLink({ c, showLabel }: { c: Channel; showLabel: boolean }
           viewport: the labels are 45px across the three chips. */}
       {/* The label is the first casualty when the row is tight — the icon and
           the tooltip carry the meaning on their own. */}
-      {showLabel && <span className="hidden min-[1800px]:inline">{c.label}</span>}
+      {showLabel && <span className="hidden min-[1280px]:inline">{c.label}</span>}
     </a>
   );
 }

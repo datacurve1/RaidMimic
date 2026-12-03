@@ -13,10 +13,12 @@
 // every successful upload — first agent ping after deploy populates this.
 
 import Link from 'next/link';
+import MoreInfo from '@/components/MoreInfo';
 import { supabaseAdmin } from '@/lib/supabase';
 import { requireOfficer } from '@/lib/officer';
 import { selectAll } from '@/lib/selectAll';
 import { GUILD_TAG } from '@/lib/guild';
+import { shellOn } from '../shellOn';
 
 export const metadata = {
   title: 'Agent uploaders · Admin',
@@ -130,19 +132,20 @@ type MimicRelease = {
 async function loadMimicReleases(): Promise<MimicRelease[]> {
   try {
     const res = await fetch(
-      'https://api.github.com/repos/davehess/QuarmBossTracker/releases?per_page=20',
+      'https://api.github.com/repos/davehess/raidmimic/releases?per_page=20',
       { headers: { Accept: 'application/vnd.github+json' }, next: { revalidate: 300 } },
     );
     if (!res.ok) return [];
     const all = (await res.json()) as MimicRelease[];
     // Detect Mimic releases channel-agnostically by their installer asset
-    // name (Wolf-Pack-Mimic-Setup-*.exe). The pre-1.0.0 betas used a custom
+    // name (Raid-Mimic-Setup-*.exe, or Wolf-Pack-Mimic-Setup-*.exe before the
+    // 2026-10-21 rename — both count). The pre-1.0.0 betas used a custom
     // mimic-beta.yml channel manifest, but 1.0.0 graduated to the stable
     // latest.yml channel. The Setup .exe asset is the stable signal across
     // both eras — every Mimic release ever cut has one, no other release
     // type in this repo does.
     return all
-      .filter(r => r.assets.some(a => /^wolf-pack-mimic-setup-.*\.exe$/i.test(a.name)))
+      .filter(r => r.assets.some(a => /^(?:raid|wolf-pack)-mimic-setup-.*\.exe$/i.test(a.name)))
       .sort((a, b) => (b.published_at || '').localeCompare(a.published_at || ''));
   } catch {
     return [];
@@ -540,12 +543,23 @@ function fmtTs(iso: string | null): string {
   });
 }
 
-export default async function AdminAgentsPage() {
+export default async function AdminAgentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ character?: string; member?: string }>;
+}) {
   await requireOfficer();
-  const [{ stats, backfills, roster, members }, mimicReleases] = await Promise.all([
+  const { character: onlyCharacter, member: onlyMember } = await searchParams;
+  const [{ stats: allStats, backfills, roster, members }, mimicReleases] = await Promise.all([
     loadData(),
     loadMimicReleases(),
   ]);
+  // Smart links from the other officer pages (DECISIONS §493): `?character=` narrows the board to that character's
+  // rows, `?member=` (a Discord id) to what that player's installs uploaded. Neither set → every row, as before.
+  const stats = allStats.filter(r =>
+    (!onlyCharacter || (r.character ?? '').toLowerCase() === onlyCharacter.toLowerCase())
+    && (!onlyMember || r.uploaded_by_discord_id === onlyMember));
+  const narrowed = !!(onlyCharacter || onlyMember);
   // discord_id → display name, for naming a cross-account uploader.
   const memberName = new Map<string, string>(
     members.map(m => [m.discord_id, (m.nickname || m.global_name || m.discord_id)] as const),
@@ -638,6 +652,15 @@ export default async function AdminAgentsPage() {
         <Link href="/admin" className="text-blue hover:underline">← back to admin</Link>
       </div>
 
+      {narrowed && (
+        <p role="status" className="text-xs text-dim border border-blue/40 bg-blue/5 rounded px-3 py-2">
+          Showing {stats.length} upload row{stats.length === 1 ? '' : 's'} for{' '}
+          <b className="text-text">{onlyCharacter ? onlyCharacter : 'one player’s installs'}</b>.
+          Families quiet for over a week stay hidden below.{' '}
+          <Link href="/admin/agents" className="text-blue hover:underline">Show everyone</Link>
+        </p>
+      )}
+
       <section className="bg-panel border border-border rounded-lg p-6">
         <h2 className="text-xl text-gold mb-1">🛰️ Agent fleet</h2>
         <p className="text-sm text-dim leading-6">
@@ -679,18 +702,26 @@ export default async function AdminAgentsPage() {
         <h2 className="text-xl text-gold mb-1">🧿 Zeal</h2>
         <p className="text-sm text-dim leading-6">
           Zeal is the in-game DLL, not ours — it prints its version to the log at
-          zone-in, and the agent forwards whatever it sees. Counted in{' '}
-          <strong className="text-text">players</strong>, not characters: one person
-          runs several characters off one Zeal install, so a character count would
-          overstate this roughly tenfold.
+          zone-in, and the agent forwards whatever it sees.
         </p>
+        <MoreInfo>
+          <p className="text-sm text-dim leading-6 mt-1">
+            Counted in{' '}
+            <strong className="text-text">players</strong>, not characters: one person
+            runs several characters off one Zeal install, so a character count would
+            overstate this roughly tenfold.
+          </p>
+        </MoreInfo>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4 text-xs">
           <Stat label="Players active 24h" value={activeFamilies.length} />
           <Stat label="Reporting a Zeal version" value={zealPlayers.length} color="text-blue" />
           <Stat label="Proven spawn-id capable" value={capablePlayers.length} color={capablePlayers.length > 0 ? 'text-green' : 'text-dim'} />
         </div>
         <p className="text-xs text-dim leading-6 mt-4">
-          <strong className="text-orange">Capability is observed, never inferred from the version.</strong>{' '}
+          <strong className="text-orange">Capability is observed, never inferred from the version.</strong>
+        </p>
+        <MoreInfo>
+        <p className="text-xs text-dim leading-6 mt-1">
           Zeal <a href="https://github.com/CoastalRedwood/Zeal/pull/229" target="_blank" rel="noreferrer" className="text-blue hover:underline">PR #229</a>{' '}
           — which puts spawn ids on the pipe — is not in a numbered release yet, and a
           build carrying it reports the <em>same</em> version string as a stock build of the
@@ -704,6 +735,7 @@ export default async function AdminAgentsPage() {
           <code>/tag</code> as the accurate fallback — it broadcasts the same spawn id over
           chat, but a human has to target and tag each mob, against a server rate limit.
         </p>
+        </MoreInfo>
         {zealVersions.length > 0 && (
           <div className="text-xs text-dim mt-4">
             <span className="text-dim">Zeal versions in the active fleet:</span>
@@ -834,11 +866,13 @@ export default async function AdminAgentsPage() {
 
         <div className="mt-5 text-xs text-dim leading-6 border-t border-border/60 pt-4">
           <div className="text-text mb-1">Officer ops cheat-sheet</div>
-          <ul className="list-disc list-inside space-y-1">
+          <MoreInfo>
+          <ul className="list-disc list-inside space-y-1 mt-1">
             <li>Tester reports the engine won&apos;t start? The loading screen shows the agent log inline with a copy button — ask them to paste it.</li>
             <li>Tester stuck on a pre-1.0.0 beta? The old <code className="text-blue">mimic-beta</code> update channel was retired at 1.0.0, so beta installs won&apos;t auto-update across the switch. Have them grab a fresh installer from <a href="/mimic" target="_blank" rel="noreferrer" className="text-blue hover:underline">/mimic</a>; settings + state preserved across install. Once on 1.0.0+ everything auto-updates again.</li>
             <li>Per-tester fleet visibility (Mimic vs Parser.bat) requires the agent to identify itself in <code>agent_state</code>; planned for a follow-up. Until then this section is informational and the Active table below mixes both clients.</li>
           </ul>
+          </MoreInfo>
         </div>
       </section>
 
@@ -994,6 +1028,8 @@ function FamilyRow({ fam, stale = false }: { fam: Family; stale?: boolean }) {
   // A family that's just one character IS its own main — no point expanding to
   // a single identical row, but we still render the dropdown for consistency.
   const multi = fam.members.length > 1;
+  // The smart links to the lockouts and members pages (DECISIONS §493) show in the sidebar preview only.
+  const smart = shellOn();
   return (
     <details className="group border-b border-border/40 [&_summary::-webkit-details-marker]:hidden">
       <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-[#1a212c] select-none">
@@ -1083,6 +1119,13 @@ function FamilyRow({ fam, stale = false }: { fam: Family; stale?: boolean }) {
                       <Link href={`/character/${encodeURIComponent(s.character)}`} className="text-blue hover:underline">{s.character}</Link>
                     ) : (
                       <span className="text-dim">{s.character}</span>
+                    )}
+                    {smart && isRealCharacter(s.character) && (
+                      <span className="ml-1.5 text-[10px] text-dim align-middle">
+                        <Link href={`/admin/lockouts?character=${encodeURIComponent(s.character)}`} className="hover:text-blue">locks</Link>
+                        {' · '}
+                        <Link href={`/admin/members?character=${encodeURIComponent(s.character)}`} className="hover:text-blue">member</Link>
+                      </span>
                     )}
                     {multi && isMain && <span className="ml-1.5 text-[9px] uppercase tracking-widest text-gold border border-gold/40 rounded px-1 py-0.5 align-middle">main</span>}
                     {s.unrostered && (

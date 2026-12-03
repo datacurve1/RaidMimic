@@ -1,0 +1,15 @@
+/* The website's colour tokens (--wp-*). Every Tailwind colour (text-green, bg-panel, border-border...) reads one of these
+   variables, so without this import every themed colour on the local pages had no value and drew grey (the guild lead,
+   2026-11-16: "Where is the color on these local pages?"). */
+@import '../../app/tokens.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body { background: #0d1117; color: #c9d1d9; }
+  a { color: #58a6ff; }
+  a:hover { text-decoration: underline; }
+}
+/* In the dashboard's middle pane the rail is the navigation (layout.tsx sets html.wp-embed). */
+html.wp-embed .wp-local-head { display: none; }

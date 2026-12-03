@@ -11,11 +11,14 @@ import Link from 'next/link';
 import WolfPack from '@/components/WolfPack';
 import { IconParse, IconTimer, IconBlades, IconRank, IconMap, IconSpark } from '@/components/PlateIcons';
 import { PlatformMap, PlatformStats } from '@/components/PlatformMap';
+import DepartedMemberNotice from '@/components/DepartedMemberNotice';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { isGuildMember } from '@/lib/member';
 import { curatedNpcIds } from '@/lib/bossFilter';
 import { fmtDmg, fmtTime, dayKey, dayLabel, cleanBossName } from '@/lib/format';
 import { userTz } from '@/lib/timezone';
+import { GUILD_TAG } from '@/lib/guild';
 
 // The home page IS the site, so its title is the bare site name (no "Home · WolfPack.quest").
 export const metadata = {
@@ -41,6 +44,7 @@ async function loadRecent() {
     const { data } = await sb
       .from('encounters')
       .select('id, started_at, total_damage, eqemu_npc_types ( name )')
+      .eq('guild_id', GUILD_TAG)
       .gt('total_damage', 0)
       .in('npc_id', curated)
       .order('started_at', { ascending: false })
@@ -62,11 +66,12 @@ const SURFACES = [
 
 export default async function HomePage() {
   const { data: { user } } = await supabaseServer().auth.getUser();
-  const recent = user ? await loadRecent() : [] as RecentRow[];
+  const recent = user && await isGuildMember(user.id) ? await loadRecent() : [] as RecentRow[];
   const tz = await userTz();   // viewer's chosen zone (wp_tz cookie) → all times below
 
   return (
     <div className="[--wolf-line:#e8e2d4]">
+      <DepartedMemberNotice userId={user?.id} />
 
       {/* ── The plate ──────────────────────────────────────────────────── */}
       {/* The plate is symmetric and frontal, so the type is centred on its axis.
@@ -169,7 +174,7 @@ export default async function HomePage() {
                       {dayLabel(dayKey(r.started_at, tz), tz)} · {fmtTime(r.started_at, tz)}
                     </span>
                   </span>
-                  <span className="tnum whitespace-nowrap text-sm text-[#d29922]">{fmtDmg(r.total_damage)}</span>
+                  <span className="tnum whitespace-nowrap text-sm text-[#d29922]">{fmtDmg(r.total_damage)}<span className="ml-1 text-xs text-dim">damage</span></span>
                 </Link>
               </li>
             ))}

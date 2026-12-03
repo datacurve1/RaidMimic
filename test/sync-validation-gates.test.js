@@ -8,9 +8,8 @@
 // Neither was caught by CI, a healthcheck, or a human, because silence is what
 // success looks like too.
 //
-// pq-companion's data-release job runs row-count and FK checks that fail the
-// build (docs/pq-companion/06-data-provenance-and-gaps.md §6). These tests pin
-// our version of that: the floors exist, they cover the tables whose silent
+// Row-count and FK checks that fail the build. These tests pin
+// that: the floors exist, they cover the tables whose silent
 // emptiness would actually hurt, a MISSING table counts as failure rather than
 // an exemption, and a failure exits non-zero.
 //
@@ -63,7 +62,7 @@ describe('row-count floors', () => {
       eqemu_npc_spells: 1349, eqemu_npc_spells_entries: 4231,
       eqemu_merchantlist: 25875, eqemu_tradeskill_recipe: 7448,
       eqemu_tradeskill_recipe_entries: 54229, eqemu_npc_emotes: 4144,
-      eqemu_zone_points: 1360, eqemu_doors: 8205,
+      eqemu_zone_points: 1360, eqemu_doors: 8205, eqemu_traps: 83,
     };
     for (const [t, floor] of Object.entries(MIN)) {
       expect(observed[t], `no observed count recorded for ${t}`).toBeDefined();

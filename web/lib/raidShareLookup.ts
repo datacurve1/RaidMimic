@@ -9,7 +9,7 @@ import { anonLabels, exemptWinners, type AnonMap, type CharFlags } from './raidS
 import { loadWinnerKeys } from './raidSessionBids';
 import { selectAll } from './selectAll';
 
-const COLUMNS = 'id, guild_id, from_at, to_at, title, created_at, expires_at, revoked_at, view_count';
+const COLUMNS = 'id, guild_id, from_at, to_at, title, created_at, expires_at, revoked_at, view_count, group_ids';
 
 export type ResolvedShare = { row: ShareRow; win: ShareWindow };
 
@@ -17,7 +17,9 @@ export type ResolvedShare = { row: ShareRow; win: ShareWindow };
 // database read a minute rather than one a hit (the guild lead, 2026-10-17). A hit lasts 60 s and a miss 30 s,
 // which is also how long a revoke can take to bite on an instance the officer's click did not reach:
 // `invalidateShare` clears the instance that served it, the TTL bounds the rest. An expiry is judged against the
-// clock on every call, never against the memo, so a share never outlives its date.
+// clock on every call, never against the memo, so a share never outlives its date. The same goes for the window of
+// an OPEN share (it ends at the clock), and `invalidateShare` is also what an officer's end-time change calls so
+// the new window shows on the instance that took the click at once.
 const HIT_TTL_MS = 60_000;
 const MISS_TTL_MS = 30_000;
 const MEMO_CAP = 1000;
@@ -39,7 +41,12 @@ export async function resolveShare(sb: SupabaseClient, token: unknown, now = Dat
   const hit = memo.get(key);
   if (hit && now - hit.at < hit.ttl) {
     if (hit.value && shareStatus(hit.value.row, now) !== 'ok') return null;
-    return hit.value;
+    // The window is rebuilt on every call: an open share's end is the clock, and a memoised win would freeze it.
+    if (hit.value) {
+      const win = windowOfShare(hit.value.row, now);
+      return win ? { row: hit.value.row, win } : null;
+    }
+    return null;
   }
   const value = await readShare(sb, key, now);
   memo.delete(key);
@@ -56,7 +63,7 @@ async function readShare(sb: SupabaseClient, tokenHash: string, now: number): Pr
   if (error || !data) return null;
   const row = data as ShareRow;
   if (shareStatus(row, now) !== 'ok') return null;
-  const win = windowOfShare(row);
+  const win = windowOfShare(row, now);
   return win ? { row, win } : null;
 }
 
@@ -94,7 +101,13 @@ const OPT_TTL_MS = 60_000;
 let optCache: { at: number; guild: string; map: AnonMap } | null = null;
 
 /** The salt behind the label order and the bids handles. The demo-mode salt, so one secret covers both. */
-export const anonSalt = (): string => process.env.DEMO_OBFUSCATE_SALT || 'raid-anon';
+export const anonSalt = (): string => {
+  const s = process.env.DEMO_OBFUSCATE_SALT;
+  if (s) return s;
+  // Production fails closed: the fallback is public, so labels built from it would be reproducible by anyone.
+  if (process.env.NODE_ENV === 'production') throw new Error('DEMO_OBFUSCATE_SALT is not set');
+  return 'raid-anon';
+};
 
 /** Forgets the held opt-out labels (tests). */
 export function clearOptedOutCache() {

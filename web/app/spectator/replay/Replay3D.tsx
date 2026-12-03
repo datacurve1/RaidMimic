@@ -25,16 +25,23 @@
 // roofs left out), fetched as 'floors=only', which the Floors toggle hides without a refetch. Raiders and marks
 // draw last with the depth test OFF, so one standing under a roof, on a lower storey or behind a wall is still seen.
 // Sphere size follows camera distance so a dot stays about as big on screen as the 2D board's, wherever the camera is.
+// The raid's path arrives in the feed as `route` and is drawn by RouteLayer3D.ts, which this file
+// only asks to update before each render and to place its kill badges after; absent, nothing of it exists on screen.
+//
+// Figures: given a `figures` source (Mimic's local replay only; the website never passes one, DECISIONS §220), each
+// raider whose race is known and whose model this PC has built is drawn as that EverQuest model by Figures3D.ts, turned
+// by their heading, and their dot is squashed into a class-coloured disc at the feet. Everyone else stays a sphere.
 //
 // Following a raider moves the orbit TARGET and the camera by the same step, so the angle and the zoom the viewer
 // chose are kept. Only the offset between the camera's target and the raider decays (the glide to a newly picked
 // raider); the raider's own movement carries the camera with it, so playback has no lag. See lib/replayFollow.ts.
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
-  AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, InstancedMesh, Matrix4, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PerspectiveCamera, Quaternion, Scene, SphereGeometry,
-  SRGBColorSpace, Vector3, WebGLRenderer,
+  AmbientLight, BufferAttribute, BufferGeometry, CircleGeometry, Color, DirectionalLight, DoubleSide, InstancedMesh, Matrix4, Mesh,
+  Line, LineBasicMaterial, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PerspectiveCamera, Quaternion,
+  RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
+import { GUIDE_ALPHA, healLabel, labelledArcs, landPulse, type Arc } from '@/lib/replayHeals';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { classAbbr, classColor } from '@/lib/spectator';
 import { heightHue, positionsToThree, serverToThree, unpackMesh, type UnpackedMesh } from '@/lib/zoneMesh';
@@ -45,8 +52,11 @@ import {
   boundsFromServer, buildTriGrid, constrainCamera, desiredRig, easeRig, raidFocus,
   type Bounds3, type TriGrid, type V3,
 } from '@/lib/replayCamera';
+import type { RouteFeed } from '@/lib/replayPath';
+import { RouteLayer3D } from './RouteLayer3D';
+import type { FigureLayer, FigureSource } from './Figures3D';
 
-export type Placed3D = { name: string; cls: string | null; hp: number | null; x: number; y: number; z: number };   // server frame
+export type Placed3D = { name: string; cls: string | null; hp: number | null; x: number; y: number; z: number; h?: number | null };   // server frame; h: heading 0-512
 export type PlacedTarget3D = { name: string; n: number; x: number; y: number; z: number; boss?: boolean };
 export type PlacedSpawn3D = { name: string; x: number; y: number; z: number };
 export type Feed3D = {
@@ -55,12 +65,18 @@ export type Feed3D = {
   targets: PlacedTarget3D[];
   spawns: PlacedSpawn3D[];
   snap: boolean;                        // the playhead jumped (a scrub or a new session): frame the raid at once
+  route?: RouteFeed | null;             // the raid's path; null or absent (the Path toggle off): nothing drawn
+  me?: ReadonlySet<string>;             // lower-case names of the member's own characters: an always-on ring
+  ma?: string | null;                   // lower-case name of the declared main assist: an "MA" tag
+  arcs?: Arc[];                         // heal casts under way in this zone: a green arch, healer to target
 };
 export type Bridge3D = {
   feed: (zone: string | null, raiders: Placed3D[], extra: Feed3D) => void;
   zoom: (factor: number) => void;
   fitRaid: () => void;
   fitZone: () => void;
+  /** A deliberate view of a server-frame box (the path's "Fit path"): the viewer has the camera until Fit raid. */
+  fitBox: (box: { minX: number; maxX: number; minY: number; maxY: number; z: number }) => void;
 };
 type Props = {
   zone: string | null;
@@ -74,6 +90,8 @@ type Props = {
   onPanAway: () => void;                    // the viewer panned: they have taken the camera back from a follow
   onKeyDown: (e: React.KeyboardEvent) => void;
   label: string;
+  /** Raiders as their race and gender model (Mimic's local replay only, see Figures3D.ts). Absent: spheres, as on the website. */
+  figures?: FigureSource | null;
 };
 
 const BG = 0x0d1117;
@@ -89,18 +107,28 @@ const REACH = { mouse: 12, touch: 22 };
 const PALETTE = 64;
 const FOLLOW_SPAN = 700;          // how much ground a fresh fit on a followed raider shows
 const TARGET_RED = 0xef4444;
+const HEAL_GREEN = 0x56d364;      // a heal being cast (--wp-green, the 2D board's green)
+const ME_RING = 0xd29922;         // the member's own character
+const MAX_ARCS3 = 32;             // arches drawn at once
+const ARC_PTS = 18;               // points along one arch
+const ARC_LIFT = 0.3;             // how high an arch peaks, as a share of its length
 const BOSS_SCALE = 3.2;           // a killed boss (or its spawn point) is a big red sphere, × a raider dot
 const EDGE_NDC = 0.94;            // a raider past this (of the -1..1 screen) counts as outside the picture
+const FIG_MIN_H = 0.075;          // a figure is never shorter than this share of the camera distance (~35 px on 500)
+const DISC_R = 0.75;              // a figure's class disc: radius as a share of half its drawn height
 const MIN_ORBIT = 25;
 const MAX_ORBIT = 8000;           // until a mesh says how big the zone is
 
 type Status = 'idle' | 'loading' | 'ready' | 'none' | 'error';
-type Kind = 'pick' | 'hover' | 'target' | 'spawn';
+type Kind = 'pick' | 'hover' | 'target' | 'spawn' | 'ma' | 'heal';
 type Ctx = {
   renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera; controls: OrbitControls;
   inst: InstancedMesh; halo: InstancedMesh; tgt: InstancedMesh; bossDot: InstancedMesh; spawn: InstancedMesh;
   wall: Mesh | null; floor: Mesh | null; tags: HTMLDivElement[];
   raiders: Placed3D[]; targets: PlacedTarget3D[]; spawns: PlacedSpawn3D[]; hl: ReadonlySet<string>;
+  me: ReadonlySet<string>; ma: string | null; arcs: Arc[]; ring: InstancedMesh; arcLines: Line[];
+  healDots: InstancedMesh; pulses: InstancedMesh;     // the dot riding each arch, and the ring where one lands
+  route: RouteFeed | null; routes: RouteLayer3D;
   followName: string | null; kick: boolean; off: Vector3; lastDraw: number;
   feedZone: string | null; fitted: 'none' | 'mesh' | 'raid'; moved: boolean; hover: string | null;
   box: { cx: number; cy: number; cz: number; span: number } | null;     // the wall mesh, three frame
@@ -108,6 +136,7 @@ type Ctx = {
   snap: boolean;                                                       // frame the raid at once on the next draw
   goal: { target: V3; pos: V3 } | null;                                // the glide under way, if any
   w: number; h: number; raf: number; dead: boolean;
+  figs: FigureLayer | null;                                            // loaded only when a figure source is given
   request: () => void; fitTo: (cx: number, cz: number, y: number, span: number) => void;
 };
 
@@ -117,6 +146,7 @@ const tmpQ = new Quaternion();
 const tmpS = new Vector3();
 const tmpC = new Color();
 const bgColor = new Color(BG);
+const WHITE = new Color(1, 1, 1);
 const colorCache = new Map<string, Color>();
 const colorOf = (cls: string | null) => {
   const k = classColor(cls);
@@ -132,10 +162,22 @@ const TAG_LOOK: Record<Kind, string> = {
   hover: 'color:#c9d1d9;background:#161b22;border:1px solid #30363d',
   target: 'color:#fecaca;background:#2a1215;border:1px solid #ef4444',
   spawn: 'color:#fecaca;background:#161b22;border:1px dashed #ef4444;opacity:0.9',
+  ma: 'color:rgb(var(--wp-bg));background:rgb(var(--wp-gold));border:1px solid rgb(var(--wp-gold));font-weight:700',
+  heal: 'color:rgb(var(--wp-green));background:rgb(var(--wp-bg));border:1px solid rgb(var(--wp-green));padding:0 4px',
 };
 
+/** A point on an arch in the server frame at fraction `u`, peaking above the chord (the lines use the same shape). */
+function archAt(a: Arc, u: number) {
+  const lift = Math.hypot(a.to.x - a.from.x, a.to.y - a.from.y, a.to.z - a.from.z) * ARC_LIFT;
+  return {
+    x: a.from.x + (a.to.x - a.from.x) * u,
+    y: a.from.y + (a.to.y - a.from.y) * u,
+    z: a.from.z + (a.to.z - a.from.z) * u + 4 * lift * u * (1 - u),
+  };
+}
+
 /** The walls of an unpacked mesh as a flat-shaded, height-tinted, see-through mesh. */
-function buildMesh(u: UnpackedMesh): Mesh {
+export function buildMesh(u: UnpackedMesh): Mesh {
   const pos = positionsToThree(u.pos);
   const lo = u.min[2], span = Math.max(1, u.max[2] - u.min[2]);
   const ramp = Array.from({ length: PALETTE }, (_, i) =>
@@ -163,7 +205,7 @@ function buildMesh(u: UnpackedMesh): Mesh {
  * (lib/zoneFloor.ts): height ramp x slope x a north-west light. Roofs are left out (a cave roof would hide the
  * cave from above); the camera still treats them as solid through `grid`, which is built from every triangle.
  */
-function buildFloorMesh(u: UnpackedMesh): { mesh: Mesh | null; grid: TriGrid | null } {
+export function buildFloorMesh(u: UnpackedMesh): { mesh: Mesh | null; grid: TriGrid | null } {
   const all = positionsToThree(u.pos);
   const grid = buildTriGrid(all);
   const fs = shadeFloors(u.pos);
@@ -193,7 +235,7 @@ function disposeMesh(c: Ctx, m: Mesh | null) {
   (m.material as MeshLambertMaterial | MeshBasicMaterial).dispose();
 }
 
-export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, onFail, onPick, onPanAway, onKeyDown, label }: Props) {
+export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, onFail, onPick, onPanAway, onKeyDown, label, figures }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<Ctx | null>(null);
   const [status, setStatus] = useState<Status>('idle');
@@ -204,6 +246,8 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
   const pickRef = useRef(onPick);
   const panRef = useRef(onPanAway);
   const floorsRef = useRef(floors);
+  const figuresRef = useRef(figures ?? null);
+  figuresRef.current = figures ?? null;
   readyRef.current = onReady;
   failRef.current = onFail;
   pickRef.current = onPick;
@@ -263,6 +307,17 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
     halo.renderOrder = 2;
     scene.add(halo);
 
+    // Under each figure (Mimic's local replay only): a flat class-coloured disc on the ground. Depth-tested, so the body
+    // in front of it hides it; nothing on the website draws one.
+    const discGeo = new CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+    const discMat = new MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false });
+    const discs = new InstancedMesh(discGeo, discMat, MAX_RAIDERS);
+    discs.count = 0;
+    discs.frustumCulled = false;
+    discs.renderOrder = 2;
+    discs.setColorAt(0, WHITE);
+    scene.add(discs);
+
     // Targets: solid red diamonds; a killed boss is a big solid red sphere. Spawn points: big red WIREFRAME spheres,
     // dimmer, so they read as "here is where it spawns", not where the raid fought it.
     const diaGeo = new OctahedronGeometry(1);
@@ -284,12 +339,50 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
     spawn.renderOrder = 3;
     scene.add(spawn);
 
+    // The member's own characters: a gold ring that always faces the camera, on top of everything.
+    const ringGeo = new RingGeometry(0.82, 1, 28);
+    const ringMat = new MeshBasicMaterial({ color: ME_RING, side: DoubleSide, transparent: true, depthTest: false });
+    const ring = new InstancedMesh(ringGeo, ringMat, MAX_RAIDERS);
+    ring.count = 0;
+    ring.frustumCulled = false;
+    ring.renderOrder = 4;
+    scene.add(ring);
+
+    // Heal arches: a pool of lines, one per cast under way. Each draws only as far as the cast has filled.
+    const arcLines: Line[] = [];
+    for (let i = 0; i < MAX_ARCS3; i++) {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(ARC_PTS * 3), 3));
+      const l = new Line(g, new LineBasicMaterial({ color: HEAL_GREEN, transparent: true, depthTest: false }));
+      l.visible = false;
+      l.frustumCulled = false;
+      l.renderOrder = 4;
+      scene.add(l);
+      arcLines.push(l);
+    }
+
+    // The heal itself: a small green sphere riding each arch, and a green ring (the member ring's shape) where one lands.
+    const healMat = new MeshBasicMaterial({ color: HEAL_GREEN, transparent: true, depthTest: false });
+    const healDots = new InstancedMesh(dotGeo, healMat, MAX_ARCS3);
+    healDots.count = 0;
+    healDots.frustumCulled = false;
+    healDots.renderOrder = 5;
+    scene.add(healDots);
+    const pulseMat = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide, transparent: true, depthTest: false });
+    const pulses = new InstancedMesh(ringGeo, pulseMat, MAX_ARCS3);
+    pulses.count = 0;
+    pulses.frustumCulled = false;
+    pulses.renderOrder = 5;
+    pulses.setColorAt(0, tmpC.set(HEAL_GREEN));
+    scene.add(pulses);
+
     const c: Ctx = {
       renderer, scene, camera, controls, inst, halo, tgt, bossDot, spawn, wall: null, floor: null, tags: [],
-      raiders: [], targets: [], spawns: [], hl: new Set(), followName: null, kick: false, off: new Vector3(), lastDraw: 0,
+      ring, arcLines, healDots, pulses, me: new Set(), ma: null, arcs: [],
+      raiders: [], targets: [], spawns: [], hl: new Set(), route: null, routes: new RouteLayer3D(scene, camera, host), followName: null, kick: false, off: new Vector3(), lastDraw: 0,
       feedZone: null, fitted: 'none', moved: false, hover: null, box: null,
       bounds: null, wallGrid: null, floorGrid: null, snap: false, goal: null,
-      w: 0, h: 0, raf: 0, dead: false,
+      w: 0, h: 0, raf: 0, dead: false, figs: null,
       request: () => {
         if (c.raf || c.dead) return;
         c.raf = requestAnimationFrame(() => { c.raf = 0; draw(); });
@@ -309,6 +402,8 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
     const radiusAt = (p: Vector3) => Math.max(MIN_DOT, camera.position.distanceTo(p) * DOT_PX);
     const lower = (s: string) => s.toLowerCase();
     const picked = (name: string) => c.hl.has(lower(name));
+    // How far above the feet a raider's middle is: the dot's lift, or half a figure's drawn height.
+    const midLift = (name: string) => c.figs?.halfHeight(lower(name)) ?? LIFT;
     const followed = () => {
       const f = c.followName ? lower(c.followName) : null;
       return f ? c.raiders.find(r => lower(r.name) === f) ?? null : null;
@@ -346,8 +441,23 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       for (const p of c.raiders) {
         const pick = picked(p.name);
         if (!pick && p.name !== c.hover) continue;
-        put(`${p.name} · ${classAbbr(p.cls)}${p.hp != null ? ` · ${p.hp}%` : ''}`, pick ? 'pick' : 'hover', p.x, p.y, p.z + LIFT);
+        const note = c.figs?.note(lower(p.name));
+        const half = c.figs?.halfHeight(lower(p.name));   // a figure's tag sits at its head, a dot's just above it
+        put(`${p.name} · ${classAbbr(p.cls)}${p.hp != null ? ` · ${p.hp}%` : ''}${note ? ` · ${note}` : ''}`, pick ? 'pick' : 'hover',
+          p.x, p.y, p.z + (half != null ? half * 2 : LIFT));
       }
+      if (c.ma) {
+        const m = c.raiders.find(r => lower(r.name) === c.ma);
+        if (m) put('MA', 'ma', m.x, m.y, m.z + LIFT + 6);
+      }
+      // The seconds left on the heal nearest to landing, per target, riding with its dot.
+      const lab = labelledArcs(c.arcs);
+      c.arcs.forEach((a, i) => {
+        const text = lab.has(i) && landPulse(a.since) === null ? healLabel(a.left) : null;
+        if (!text) return;
+        const d = archAt(a, a.p);
+        put(text, 'heal', d.x, d.y, d.z + LIFT + 2);
+      });
       for (const t of c.targets.slice(0, MAX_MARKS)) put(`${t.name}${t.n > 1 ? ` ×${t.n}` : ''}`, 'target', t.x, t.y, t.z + LIFT);
       for (const s of c.spawns.slice(0, MAX_MARKS)) put(`${s.name} (spawn point)`, 'spawn', s.x, s.y, s.z + LIFT);
       for (let i = used; i < c.tags.length; i++) c.tags[i].style.display = 'none';
@@ -428,24 +538,106 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
 
       const any = c.hl.size > 0;
       const n = Math.min(c.raiders.length, MAX_RAIDERS);
-      let halos = 0;
+      // Figures (Mimic's local replay): every raider with a known race and a built model is drawn as that model; its
+      // dot becomes a flat class-coloured disc at the feet, so class colour, picking and dimming still read.
+      const src = figuresRef.current;
+      const figured = c.figs && src
+        ? c.figs.update(src, n < c.raiders.length ? c.raiders.slice(0, n) : c.raiders, {
+          dt, now, dim: nm => any && !c.hl.has(nm), minHeight: v => camera.position.distanceTo(v) * FIG_MIN_H,
+        })
+        : null;
+      if (figured?.animating) c.request();
+      let halos = 0, nd = 0;
       for (let i = 0; i < n; i++) {
         const p = c.raiders[i];
+        const pick = any && picked(p.name);
+        const color = any && !pick ? tmpC.copy(colorOf(p.cls)).lerp(bgColor, 0.7) : colorOf(p.cls);
+        const half = figured?.drawn.has(lower(p.name)) ? c.figs?.halfHeight(lower(p.name)) : null;
+        if (half != null) {
+          // A figure: no sphere; a class-coloured disc on the ground under it, sized to it, hidden where the body is in front.
+          const [X, Y, Z] = serverToThree(p.x, p.y, p.z + 0.2);
+          tmpV.set(X, Y, Z);
+          const r = half * DISC_R * (pick ? 1.45 : p.name === c.hover ? 1.2 : 1);
+          discs.setMatrixAt(nd, tmpM.compose(tmpV, tmpQ, tmpS.set(r, r, r)));
+          discs.setColorAt(nd++, pick ? tmpC.copy(colorOf(p.cls)).lerp(WHITE, 0.35) : color);
+          inst.setMatrixAt(i, tmpM.compose(tmpV, tmpQ, tmpS.set(0, 0, 0)));
+          inst.setColorAt(i, color);
+          continue;
+        }
         const [X, Y, Z] = serverToThree(p.x, p.y, p.z + LIFT);
         tmpV.set(X, Y, Z);
-        const pick = any && picked(p.name);
         const base = radiusAt(tmpV);
         const s = base * (pick ? 1.5 : p.name === c.hover ? 1.3 : 1);
         inst.setMatrixAt(i, tmpM.compose(tmpV, tmpQ, tmpS.set(s, s, s)));
         // Everyone else dims toward the background while anyone is picked.
-        inst.setColorAt(i, any && !pick ? tmpC.copy(colorOf(p.cls)).lerp(bgColor, 0.7) : colorOf(p.cls));
+        inst.setColorAt(i, color);
         if (pick) halo.setMatrixAt(halos++, tmpM.compose(tmpV, tmpQ, tmpS.set(s * 1.9, s * 1.9, s * 1.9)));
       }
+      discs.count = nd;
+      discs.instanceMatrix.needsUpdate = true;
+      if (discs.instanceColor) discs.instanceColor.needsUpdate = true;
       inst.count = n;
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
       halo.count = halos;
       halo.instanceMatrix.needsUpdate = true;
+
+      // The member's own characters: a gold ring facing the camera, always on.
+      let rings = 0;
+      if (c.me.size) {
+        tmpQ.copy(camera.quaternion);
+        for (let i = 0; i < n; i++) {
+          const p = c.raiders[i];
+          if (!c.me.has(lower(p.name))) continue;
+          const [X, Y, Z] = serverToThree(p.x, p.y, p.z + LIFT);
+          tmpV.set(X, Y, Z);
+          const s = radiusAt(tmpV) * 2.6;
+          ring.setMatrixAt(rings++, tmpM.compose(tmpV, tmpQ, tmpS.set(s, s, s)));
+        }
+        tmpQ.identity();
+      }
+      ring.count = rings;
+      ring.instanceMatrix.needsUpdate = true;
+
+      // Heal arches, from the healer to the target, peaking above the chord: a faint full-length guide, with a dot
+      // riding it (position = cast progress) and a ring on the target when it lands.
+      const na = Math.min(c.arcs.length, MAX_ARCS3);
+      let dots = 0, pulsing = 0;
+      tmpQ.copy(camera.quaternion);
+      for (let i = 0; i < MAX_ARCS3; i++) {
+        const line = c.arcLines[i];
+        if (i >= na) { line.visible = false; continue; }
+        const a = c.arcs[i];
+        const [AX, AY, AZ] = serverToThree(a.from.x, a.from.y, a.from.z + LIFT);
+        const [BX, BY, BZ] = serverToThree(a.to.x, a.to.y, a.to.z + LIFT);
+        const lift = Math.hypot(BX - AX, BY - AY, BZ - AZ) * ARC_LIFT;
+        const pos = line.geometry.getAttribute('position') as BufferAttribute;
+        for (let k = 0; k < ARC_PTS; k++) {
+          const uu = k / (ARC_PTS - 1);
+          pos.setXYZ(k, AX + (BX - AX) * uu, AY + (BY - AY) * uu + 4 * lift * uu * (1 - uu), AZ + (BZ - AZ) * uu);
+        }
+        pos.needsUpdate = true;
+        line.visible = true;
+        (line.material as LineBasicMaterial).opacity = GUIDE_ALPHA * a.alpha;
+        const pulse = landPulse(a.since);
+        if (pulse !== null) {
+          tmpV.set(BX, BY, BZ);
+          const s = radiusAt(tmpV) * (2 + pulse * 3);
+          pulses.setMatrixAt(pulsing, tmpM.compose(tmpV, tmpQ, tmpS.set(s, s, s)));
+          pulses.setColorAt(pulsing++, tmpC.set(HEAL_GREEN).multiplyScalar(1 - pulse));   // fades into the dark scene
+        } else {
+          const u = a.p;
+          tmpV.set(AX + (BX - AX) * u, AY + (BY - AY) * u + 4 * lift * u * (1 - u), AZ + (BZ - AZ) * u);
+          const s = radiusAt(tmpV) * 0.8;
+          healDots.setMatrixAt(dots++, tmpM.compose(tmpV, tmpQ, tmpS.set(s, s, s)));
+        }
+      }
+      tmpQ.identity();
+      healDots.count = dots;
+      healDots.instanceMatrix.needsUpdate = true;
+      pulses.count = pulsing;
+      pulses.instanceMatrix.needsUpdate = true;
+      if (pulses.instanceColor) pulses.instanceColor.needsUpdate = true;
 
       let nt = 0, nb = 0;
       for (const t of c.targets.slice(0, MAX_MARKS)) {
@@ -456,7 +648,9 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
           bossDot.setMatrixAt(nb++, tmpM.compose(tmpV, tmpQ, tmpS.set(r, r, r)));
           continue;
         }
-        const r = radiusAt(tmpV) * 1.8 * (1 + Math.min(t.n, 8) * 0.18);
+        // About a raider dot, a little bigger per raider on it (the guild lead, 2026-11-19: "the diamonds for the
+        // targets are huge and can't really be seen"); the name label carries the rest.
+        const r = radiusAt(tmpV) * 1.05 * (1 + Math.min(t.n, 8) * 0.05);
         tgt.setMatrixAt(nt++, tmpM.compose(tmpV, tmpQ, tmpS.set(r, r * 1.5, r)));
       }
       tgt.count = nt;
@@ -474,8 +668,10 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       spawn.count = ns;
       spawn.instanceMatrix.needsUpdate = true;
 
+      c.routes.update(c.route);
       renderer.render(scene, camera);
       placeLabels();
+      c.routes.place(project, c.w, c.h);
     }
 
     const size = () => {
@@ -483,6 +679,7 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       c.w = Math.max(1, Math.floor(r.width));
       c.h = Math.max(1, Math.floor(r.height));
       renderer.setSize(c.w, c.h, false);
+      c.routes.setSize(c.w, c.h);
       camera.aspect = c.w / c.h;
       camera.updateProjectionMatrix();
       c.request();
@@ -499,7 +696,7 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       let best: string | null = null;
       let bd = reach * reach;
       for (const p of c.raiders) {
-        const s = project(p.x, p.y, p.z + LIFT);
+        const s = project(p.x, p.y, p.z + midLift(p.name));
         if (!s) continue;
         const q = (s.px - x) ** 2 + (s.py - y) ** 2;
         if (q <= bd) { bd = q; best = p.name; }
@@ -561,6 +758,10 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
         c.targets = extra.targets;
         c.spawns = extra.spawns;
         c.hl = extra.hl;
+        c.me = extra.me ?? new Set();
+        c.ma = extra.ma ?? null;
+        c.arcs = extra.arcs ?? [];
+        c.route = extra.route ?? null;
         if (extra.snap) { c.snap = true; c.goal = null; }
         if (extra.follow !== c.followName) { c.followName = extra.follow; c.kick = !!extra.follow; }
         c.request();
@@ -575,6 +776,12 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       },
       fitRaid: () => { c.moved = false; c.goal = null; fitRaid(); },
       fitZone: () => { if (c.box) { c.moved = true; c.goal = null; c.fitTo(c.box.cx, c.box.cz, c.box.cy, c.box.span); } },
+      fitBox: b => {
+        const [cx, cy, cz] = serverToThree((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, b.z);
+        c.moved = true;
+        c.goal = null;
+        c.fitTo(cx, cz, cy, Math.max(b.maxX - b.minX, b.maxY - b.minY));
+      },
     };
     readyRef.current();
 
@@ -591,11 +798,25 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       controls.dispose();
       disposeMesh(c, c.wall);
       disposeMesh(c, c.floor);
+      c.routes.dispose();
+      c.figs?.dispose();
+      c.figs = null;
+      discs.dispose();
+      discGeo.dispose();
+      discMat.dispose();
       inst.dispose();
       halo.dispose();
       tgt.dispose();
       bossDot.dispose();
       spawn.dispose();
+      ring.dispose();
+      ringGeo.dispose();
+      ringMat.dispose();
+      healDots.dispose();
+      pulses.dispose();
+      healMat.dispose();
+      pulseMat.dispose();
+      for (const l of arcLines) { scene.remove(l); l.geometry.dispose(); (l.material as LineBasicMaterial).dispose(); }
       dotGeo.dispose();
       diaGeo.dispose();
       dotMat.dispose();
@@ -608,6 +829,20 @@ export default function Replay3D({ zone, floors, meshUrl, bridgeRef, onReady, on
       for (const t of c.tags) t.remove();
     };
   }, [bridgeRef]);
+
+  // ── the figures, only when a source is given (Mimic's local replay): the glTF loader is fetched then, never on the website
+  const wantFigures = !!figures;
+  useEffect(() => {
+    const c = ctxRef.current;
+    if (!c || !wantFigures || c.figs) return;
+    let off = false;
+    import('./Figures3D')
+      .then(m => { if (off || c.dead || c.figs) return; c.figs = new m.FigureLayer(c.scene, c.request); c.request(); })
+      .catch(() => { /* no figures: the spheres stay */ });
+    return () => { off = true; };
+  }, [wantFigures]);
+  // New looks (a /who or a Build all since the page opened): draw again with them.
+  useEffect(() => { ctxRef.current?.request(); }, [figures]);
 
   // ── the walls, per zone ────────────────────────────────────────────────────
   useEffect(() => {

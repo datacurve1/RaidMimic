@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>overlay</title>
+<link rel="stylesheet" href="theme.css">
 <style>
   /* Transparent always-on-top overlay. The window itself is frameless +
      transparent (set in main.js); this just paints a translucent HUD. */
@@ -10,7 +11,7 @@
     font-family:ui-monospace,Menlo,Consolas,monospace;color:#e6edf3;user-select:none}
   .hud{background:rgb(14 17 22 / var(--bg-alpha));border:1px solid rgba(88,166,255,0.4);
     border-radius:8px;margin:4px;padding:8px 10px;backdrop-filter:blur(2px)}
-  .title{font-size:10px;color:#58a6ff;letter-spacing:0.1em;text-transform:uppercase;
+  .title{font-size:10px;color:var(--wp-blue);letter-spacing:0.1em;text-transform:uppercase;
     display:flex;justify-content:space-between}
   /* DPS / Tank tabs — ported from mobinfo.html so the surface reads the
      same across overlays. Same margin-right:28px clears the ✕ hide
@@ -21,8 +22,8 @@
      a narrow overlay's space, so it stays a size DOWN from the row text. */
   .tab{background:rgba(255,255,255,0.05);color:#9aa4ad;border:1px solid rgba(255,255,255,0.10);
        border-radius:3px;padding:0 5px;font-size:9px;line-height:14px;cursor:pointer;font-family:inherit;letter-spacing:0.3px}
-  .tab:hover{color:#fff;border-color:#a371f7}
-  .tab.on{background:#2a1d3d;color:#d2a8ff;border-color:#a371f7}
+  .tab:hover{color:#fff;border-color:var(--wp-purple)}
+  .tab.on{background:#2a1d3d;color:#d2a8ff;border-color:var(--wp-purple)}
   .tab .beta{font-size:8px;color:#1f1300;background:#f0b429;border-radius:2px;padding:0 3px;margin-left:3px;font-weight:600}
   /* DPS over Tank, one column (the guild lead, 2026-09-25: "stack DPS and Tank
      on top of each other and make more horizontal room") — the boss name
@@ -55,10 +56,10 @@
   li .obs, .colhdr .obs{display:none}
   .obs-inline{color:#8b949e;font-size:9px}
   li .r{color:#6b7280;text-align:right}
-  li .n{color:#c9d1d9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  li .n{color:var(--wp-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   li .p{color:#6b7280;text-align:right;font-size:10px}
-  li .d{color:#56d364;text-align:right;font-variant-numeric:tabular-nums}
-  li .dps{color:#58a6ff;text-align:right;font-variant-numeric:tabular-nums}
+  li .d{color:var(--wp-green);text-align:right;font-variant-numeric:tabular-nums}
+  li .dps{color:var(--wp-blue);text-align:right;font-variant-numeric:tabular-nums}
   li .sec{color:#6b7280;text-align:right;font-variant-numeric:tabular-nums;font-size:10px}
   li.me .n{color:#f6c365;font-weight:600}
   /* Your row stands out as a whole band, not just a gold name (the guild lead,
@@ -89,13 +90,20 @@
   /* Mob-total footer (EQLogParser's bottom line): solid rule, bold numbers. */
   li.total{border-top:1px solid rgba(110,118,129,0.4);margin-top:2px;padding-top:3px}
   li.total .n{color:#f6c365;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  li.total .d{color:#56d364;font-weight:600}
-  li.total .dps{color:#58a6ff;font-weight:600}
+  li.total .d{color:var(--wp-green);font-weight:600}
+  li.total .dps{color:var(--wp-blue);font-weight:600}
   li.total .sec{color:#9aa4ad}
   /* Row-count stepper in the title bar (− N +). */
   .rowcfg{display:flex;align-items:center;gap:1px;margin-left:auto}
   .rowsn{font-size:9px;color:#9aa4ad;min-width:15px;text-align:center;font-variant-numeric:tabular-nums}
   .maxhit{font-size:9px;color:#f87171;font-weight:500;margin-left:4px}
+  /* Tank History: the damage shield this tank dealt back, beside the biggest hit (blue: it is dealt, not taken). */
+  .dsret{font-size:9px;color:#79c0ff;font-weight:500;margin-left:4px}
+  /* Party view: a dot before each name says how fresh that player's number is (the merged view keeps the age of the
+     report that held the winning value). Three buckets, not seconds, so the row HTML stays byte-stable between polls. */
+  .adot{display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:4px;vertical-align:middle;background:var(--wp-dim)}
+  .adot.a1{background:var(--wp-green)}
+  .adot.a2{background:var(--wp-gold)}
   .colhdr{display:grid;grid-template-columns:24px minmax(0,1fr) 38px 50px 42px 32px;
      gap:6px;font-size:9px;color:#6b7280;letter-spacing:0.05em;
      text-transform:uppercase;padding:2px 0 1px;border-bottom:1px solid rgba(110,118,129,0.18);margin-bottom:2px}
@@ -130,21 +138,23 @@
      growing the window past the screen (the hover handshake on #histList makes the wheel work
      while the overlay is locked). */
   body.hist .histlist{display:block;border-left:1px solid rgba(110,118,129,0.25);padding-left:6px;
-    max-height:320px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+    max-height:320px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(110,118,129,0.55) transparent}
   body.hist .histwrap:has(> .histlist:empty){display:block}   /* no fights yet: no empty column */
   body.hist .histlist:empty{display:none}
   .histlist > li{display:block;padding:0;margin:0 0 2px}
-  .hitem{display:block;width:100%;text-align:left;background:rgba(255,255,255,0.03);color:#c9d1d9;
+  /* Mine / Raid, first row of the list (the guild lead, 2026-11-01). Two .tab buttons; the list's hover handshake covers them. */
+  .histlist > li.histsw{display:flex;gap:2px;margin:0 0 3px}
+  .histsw .tab{flex:1;text-align:center;line-height:12px}  .hitem{display:block;width:100%;text-align:left;background:rgba(255,255,255,0.03);color:var(--wp-text);
     border:1px solid rgba(255,255,255,0.08);border-radius:3px;padding:2px 5px;cursor:pointer;font-family:inherit}
-  .hitem:hover{border-color:#a371f7}
-  .hitem.on{background:#2a1d3d;border-color:#a371f7}
+  .hitem:hover{border-color:var(--wp-purple)}
+  .hitem.on{background:#2a1d3d;border-color:var(--wp-purple)}
   .hitem .hb{display:block;font-size:10px;color:#f6c365;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hitem .hm{display:block;font-size:9px;color:#8b949e;font-variant-numeric:tabular-nums}
-  .hitem .hs-synced{color:#56d364}
-  .hitem .hs-local{color:#d29922}
+  .hitem .hs-synced{color:var(--wp-green)}
+  .hitem .hs-local{color:var(--wp-gold)}
   .dim{color:#6b7280;font-size:10px}
   .conn{font-size:9px}
-  .conn.ok{color:#56d364}
+  .conn.ok{color:var(--wp-green)}
   .conn.bad{color:#f87171}
   /* Move-handle ✥ button + lock — visible only when overlays are UNLOCKED.
      The handle is the EXPLICIT drag affordance: mousedown sends IPC to
@@ -198,7 +208,7 @@
     display:flex;align-items:center;justify-content:center;border-radius:4px;
     background:rgba(14,17,22,0.6);color:#6b7280;border:1px solid rgba(110,118,129,0.3);
     font-size:11px;line-height:1;cursor:move;opacity:0.45;transition:opacity .12s}
-  #move-btn:hover{opacity:1;color:#58a6ff;border-color:#58a6ff}
+  #move-btn:hover{opacity:1;color:var(--wp-blue);border-color:var(--wp-blue)}
   /* ▭ Mini — option B "Me and my neighbours" (the guild vote, 2026-09-17).
      Three rows: the player I am chasing, me, the player chasing me. Every
      rule is scoped to body.wp-mini, so full mode is exactly what it was. */
@@ -214,10 +224,10 @@
   body.wp-mini #deeps li.mrow .v{text-align:right;white-space:nowrap}
   body.wp-mini #deeps li.mrow .v .dps{font-size:10px}
   .mbar{grid-column:2 / -1;background:rgba(255,255,255,0.08);overflow:hidden}
-  .mbar i{display:block;height:100%;background:#a371f7}
+  .mbar i{display:block;height:100%;background:var(--wp-purple)}
   /* The tab strip is hidden in mini, so the bar says which tab this is:
      red on Tank, where the number is damage TAKEN. */
-  li.mrow.tk .mbar i{background:#f85149}
+  li.mrow.tk .mbar i{background:var(--wp-red)}
   /* On the Timers canvas (the guild lead, 2026-10-03: "the margins around the actual data is too large"): the
      panel owns ✥ and ✕ — the preload hides this page's — so the margin, the padding and the gutter kept clear
      of them go, and the card sits at the panel's edge. */
@@ -245,14 +255,14 @@
   .tnone{color:#8b949e;font-size:11px;padding:6px 0}
   .trows{margin-top:5px}
   .trow{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;width:100%;box-sizing:border-box;
-    text-align:left;background:transparent;border:0;border-radius:2px;color:#c9d1d9;font:inherit;font-size:11px;
+    text-align:left;background:transparent;border:0;border-radius:2px;color:var(--wp-text);font:inherit;font-size:11px;
     padding:1px 2px 4px;cursor:pointer}
   .trow:hover{background:rgba(163,113,247,0.10)}
   .trow .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .trow .tv{color:#d2a8ff;font-variant-numeric:tabular-nums}
   .trow .tb{position:absolute;left:2px;right:2px;bottom:1px;height:2px;background:rgba(255,255,255,0.06);border-radius:1px}
   .trow .tb i{display:block;height:100%;background:rgba(163,113,247,0.6);border-radius:1px}
-  .trow.new .tb i{background:#a371f7}
+  .trow.new .tb i{background:var(--wp-purple)}
 </style></head>
 <body>
   <button id="move-btn" title="Drag from this icon to move the overlay (top-left corner — same on every overlay)">✥</button>
@@ -271,7 +281,7 @@
   <div class="hud">
     <div class="title">
       <span id="conn" class="conn bad">○</span>
-      <span>⚔️ <span id="boss-name">Damage</span></span>
+      <span data-wp-name>⚔️ <span id="boss-name">Damage</span></span>
       <!-- 📋 → /rs — one-click copy of this fight's parse as an EQLogParser-
            convention line the guild recognizes (bot re-ingests it as a
            chat-extracted parse via utils/parseEqLog.js). Sits right of the
@@ -291,12 +301,16 @@
           <button id="rowsDown" class="tab" type="button" title="Show fewer rows">−</button>
           <span id="rowsN" class="rowsn">10</span>
           <button id="rowsUp" class="tab" type="button" title="Show more rows">+</button>
+          <!-- Party: shown only while you are in a Raid Mimic party. On, DPS and Tank list the party's merged numbers
+               (the highest each player was seen at by anyone in the party, never a sum) instead of only your own log's. -->
+          <button id="tabParty" class="tab" type="button" style="display:none;margin-left:3px"
+                  title="Show the whole party's merged numbers instead of only what your log saw. The dot before a name is how fresh that number is.">Party</button>
         </span>
         <!-- History and Trend share the row under the stepper. Trend is YOUR damage per fight as a
              line (the guild lead, 2026-10-06), read from the same fight ring History lists. -->
         <span class="tabrow">
           <button id="tabHist" class="tab"    type="button"
-                  title="The guild's numbers for the last few mobs, once every client has reported">History</button>
+                  title="The guild's numbers for the last few mobs, once every client has reported. In History, DPS shows the fight's damage and Tank its damage taken; click History again to go back to the live board">History</button>
           <button id="tabTrend" class="tab"   type="button"
                   title="Your own damage per fight, tonight or over 7 days, as a line">Trend</button>
         </span>
@@ -484,13 +498,29 @@
   // persisted: after a restart "the fight I was looking at" no longer means
   // anything, and the history ring itself lives in the agent's memory.
   var HIST_IDX = 0;
+  // Same list, both tabs (the guild lead, Decision Desk 2026-10-19): while History is open the DPS and Tank buttons
+  // choose how the fight picked there is shown: DPS = damage dealt, Tank = damage taken, the biggest hit and the
+  // damage shield. HIST_VIEW is that choice (kept across a restart); History itself, clicked again, goes back to
+  // the live tab it came from (LIVE_TAB).
+  var HIST_VIEW_KEY = 'wp.damageHistView';
+  var HIST_VIEW = 'dps';
+  try { if (localStorage.getItem(HIST_VIEW_KEY) === 'tank') HIST_VIEW = 'tank'; } catch (e) {}
+  var LIVE_TAB = TAB_MODE === 'tank' ? 'tank' : 'dps';
+  // History's two lists (the guild lead, 2026-11-01: "B, and merged after each fight ends"): Mine = the fights this
+  // machine's own log saw (the ring, as ever); Raid = every fight the guild uploaded tonight, each once, with every
+  // client's numbers merged. The choice is kept across a restart; the Raid pick (by fight id) is not.
+  var HIST_SRC_KEY = 'wp.histSource';
+  var HIST_SRC = 'mine';
+  try { if (localStorage.getItem(HIST_SRC_KEY) === 'raid') HIST_SRC = 'raid'; } catch (e) {}
+  var RAID_SEL = null;     // the Raid fight picked (its id); null follows the newest
   // `idx` is a ring index (newest first): a Trend row opens History on the fight it drew.
   function _setTab(mode, idx) {
+    if (TAB_MODE === 'dps' || TAB_MODE === 'tank') LIVE_TAB = TAB_MODE;    // before it changes: where History returns to
     TAB_MODE = mode;
     if (mode === 'history') HIST_IDX = idx > 0 ? idx : 0;    // otherwise always open on the latest kill
     try { localStorage.setItem(TAB_MODE_KEY, mode); } catch (e) {}
-    if (tabDpsBtn)  tabDpsBtn .classList.toggle('on', mode === 'dps');
-    if (tabTankBtn) tabTankBtn.classList.toggle('on', mode === 'tank');
+    if (tabDpsBtn)  tabDpsBtn .classList.toggle('on', mode === 'dps' || (mode === 'history' && HIST_VIEW === 'dps'));
+    if (tabTankBtn) tabTankBtn.classList.toggle('on', mode === 'tank' || (mode === 'history' && HIST_VIEW === 'tank'));
     if (tabHistBtn) tabHistBtn.classList.toggle('on', mode === 'history');
     if (tabTrendBtn) tabTrendBtn.classList.toggle('on', mode === 'trend');
     document.body.classList.toggle('trendmode', mode === 'trend');   // shows the Trend panel in place of the board
@@ -508,6 +538,9 @@
     if (TAB_MODE === 'history') {
       if (tabHistBtn) tabHistBtn.classList.add('on');
       document.body.classList.add('hist');
+      // History keeps one of the two buttons lit: the view it shows the fight in.
+      if (HIST_VIEW === 'dps' && tabDpsBtn) tabDpsBtn.classList.add('on');
+      if (HIST_VIEW === 'tank' && tabTankBtn) tabTankBtn.classList.add('on');
     }
     if (TAB_MODE === 'trend') {
       if (tabTrendBtn) tabTrendBtn.classList.add('on');
@@ -521,19 +554,55 @@
   // The fight list is one element with a delegated click, so the handshake
   // covers every row it will ever hold — rows are rebuilt as fights end.
   var histListEl = document.getElementById('histList');
+  // Party view (Raid Mimic party): a switch over DPS and Tank, not a tab of its own. Only offered while a party exists
+  // (tick shows the button); kept across a restart. The rows it shows come from /api/state `partyView`.
+  var PARTY_KEY = 'wp.damagePartyView';
+  var PARTY_ON = false;
+  try { PARTY_ON = localStorage.getItem(PARTY_KEY) === '1'; } catch (e) {}
+  var tabPartyBtn = document.getElementById('tabParty');
+  function _paintPartyBtn() { if (tabPartyBtn) tabPartyBtn.classList.toggle('on', PARTY_ON); }
+  _paintPartyBtn();
+  if (tabPartyBtn) tabPartyBtn.addEventListener('click', function(){
+    PARTY_ON = !PARTY_ON;
+    try { localStorage.setItem(PARTY_KEY, PARTY_ON ? '1' : '0'); } catch (e) {}
+    _paintPartyBtn();
+    tick().catch(function(){});
+  });
+  // The Party switch is a locked-overlay button too: same handshake as the tabs, so a click lands instead of falling through to EQ.
+  if (tabPartyBtn) {
+    tabPartyBtn.addEventListener('mouseenter', function(){ try { window.mimic.overlayHoverInteractive(true); } catch (e) {} });
+    tabPartyBtn.addEventListener('mouseleave', function(){ try { window.mimic.overlayHoverInteractive(false); } catch (e) {} });
+  }
   [tabDpsBtn, tabTankBtn, tabHistBtn, histListEl].forEach(function(btn){
     if (!btn) return;
     btn.addEventListener('mouseenter', function(){ try { window.mimic.overlayHoverInteractive(true); } catch (e) {} });
     btn.addEventListener('mouseleave', function(){ try { window.mimic.overlayHoverInteractive(false); } catch (e) {} });
   });
-  if (tabDpsBtn)  tabDpsBtn .addEventListener('click', function(){ _setTab('dps'); });
-  if (tabTankBtn) tabTankBtn.addEventListener('click', function(){ _setTab('tank'); });
-  if (tabHistBtn) tabHistBtn.addEventListener('click', function(){ _setTab('history'); });
+  // In History, DPS / Tank pick how the fight is shown and stay in History; History again returns to the live tab.
+  function _setHistView(view) {
+    HIST_VIEW = view === 'tank' ? 'tank' : 'dps';
+    try { localStorage.setItem(HIST_VIEW_KEY, HIST_VIEW); } catch (e) {}
+    if (tabDpsBtn)  tabDpsBtn .classList.toggle('on', HIST_VIEW === 'dps');
+    if (tabTankBtn) tabTankBtn.classList.toggle('on', HIST_VIEW === 'tank');
+    tick().catch(function(){});
+  }
+  if (tabDpsBtn)  tabDpsBtn .addEventListener('click', function(){ if (TAB_MODE === 'history') _setHistView('dps'); else _setTab('dps'); });
+  if (tabTankBtn) tabTankBtn.addEventListener('click', function(){ if (TAB_MODE === 'history') _setHistView('tank'); else _setTab('tank'); });
+  if (tabHistBtn) tabHistBtn.addEventListener('click', function(){ _setTab(TAB_MODE === 'history' ? LIVE_TAB : 'history'); });
   if (tabTrendBtn) tabTrendBtn.addEventListener('click', function(){ _setTab('trend'); });
   // A row's index is its place in the ring, newest first (0 = the last kill).
+  function _setHistSrc(src) {
+    HIST_SRC = src === 'raid' ? 'raid' : 'mine';
+    RAID_SEL = null; HIST_IDX = 0;
+    try { localStorage.setItem(HIST_SRC_KEY, HIST_SRC); } catch (e) {}
+    tick().catch(function(){});
+  }
   if (histListEl) histListEl.addEventListener('click', function(e){
+    var sw = e.target && e.target.closest ? e.target.closest('.hsw') : null;
+    if (sw) { _setHistSrc(sw.getAttribute('data-src')); return; }
     var b = e.target && e.target.closest ? e.target.closest('.hitem') : null;
     if (!b) return;
+    if (b.getAttribute('data-rid') != null) { RAID_SEL = b.getAttribute('data-rid'); tick().catch(function(){}); return; }
     HIST_IDX = parseInt(b.getAttribute('data-i'), 10) || 0;
     tick().catch(function(){});
   });
@@ -584,6 +653,26 @@
       + '<span class="hb">' + esc(h.boss) + (st === 'sent' ? ' …' : '') + '</span>'
       + '<span class="hm">' + dur + agoTxt + ' · <span class="hs-' + st + '">' + st + '</span></span></button></li>';
   }
+  // The Mine / Raid switch: the first row of the list, in both lists (an empty Mine still has to reach Raid).
+  function histSwitchHtml(src) {
+    return '<li class="histsw">'
+      + '<button type="button" class="tab hsw' + (src === 'mine' ? ' on' : '') + '" data-src="mine" title="Fights this machine saw">Mine</button>'
+      + '<button type="button" class="tab hsw' + (src === 'raid' ? ' on' : '') + '" data-src="raid" title="Every fight the guild uploaded tonight, whether you were in it or not">Raid</button></li>';
+  }
+  // One Raid row (a fight from GET /api/raid-fights): the mob, "m:ss · Nm ago", and how many clients reported it.
+  function raidItemHtml(f, on, nowMs) {
+    var d = Math.round(Number(f.duration_s) || 0);
+    var dur = d ? Math.floor(d / 60) + ':' + String(d % 60).padStart(2, '0') : '—';
+    var ended = Date.parse(f.ended_at);
+    var ago = ended ? Math.max(0, Math.round((nowMs - ended) / 60000)) : null;
+    var agoTxt = ago == null ? '' : (ago < 1 ? ' · now' : (ago < 60 ? ' · ' + ago + 'm ago' : ' · ' + Math.floor(ago / 60) + 'h ago'));
+    var n = Number(f.clients) || 0;
+    return '<li><button type="button" class="hitem' + (on ? ' on' : '') + '" data-rid="' + esc(String(f.id)) + '"'
+      + ' title="' + esc(f.name) + (f.wipe ? ' — wipe' : '') + ' — ' + n + ' client' + (n === 1 ? '' : 's') + ' reported this fight">'
+      + '<span class="hb">' + esc(f.name) + '</span>'
+      + '<span class="hm">' + dur + agoTxt + '</span>'
+      + '<span class="hm">' + n + ' client' + (n === 1 ? '' : 's') + '</span></button></li>';
+  }
 
   // ▭ Mini — option B "Me and my neighbours" (the guild vote, 2026-09-17:
   // "Mini focuses on the user directly"). The player just above me, me, and
@@ -621,6 +710,13 @@
     return fightSecs > 0 ? Math.min(s, fightSecs) : s;
   }
   // The Sec and DPS a row shows. Tank tab rows keep the fight's seconds: the span stamps damage DEALT.
+  // Party view: the dot before a name. Three buckets (fresh / a few seconds / stale), so a row's HTML does not change
+  // between polls just because a report got two seconds older.
+  function _ageDot(ms) {
+    if (typeof ms !== 'number') return '';
+    var c = ms < 6000 ? 'a1' : ms < 16000 ? 'a2' : 'a3';
+    return '<i class="adot ' + c + '" title="' + (c === 'a1' ? 'fresh' : c === 'a2' ? 'a few seconds old' : 'stale: that player has stopped reporting') + '"></i>';
+  }
   function _rowTiming(row, fightSecs, tank, endMs) {
     var secs = tank ? fightSecs : _rowSecs(row, fightSecs, endMs);
     return { secs: secs, dps: secs > 0 ? Math.round((row[1] || 0) / secs) : 0 };
@@ -746,7 +842,8 @@
         if (!owner || owner === r) { _folded.push(r); return; }
         owner[1] += (r[1] || 0);
         owner[2]  = Math.max(owner[2] || 0, r[2] || 0);
-        owner[8]  = true;                       // index 8 = absorbed a pet → "+pet"
+        owner[13] = (owner[13] || 0) + (r[13] || 0);   // index 13 = damage shield dealt back (Tank History)
+        owner[8]  = true;                      // index 8 = absorbed a pet → "+pet"
                                                 // (7 is localDmg once the guild merge runs)
         // index 11 / 12 = first / last damage time: the owner's span grows to cover the pet's, so
         // "owner +pet" is timed from the first swing of either to the last of either.
@@ -807,6 +904,19 @@
     return merged.sort(function(a,b){ return (b[1]||0) - (a[1]||0); });
   }
 
+  // The rows for ONE History fight on the Tank view: damage TAKEN, the biggest single hit, and the damage shield
+  // dealt back, in the live board's tuple shape (index 13 is the shield). This machine's view only: damage taken
+  // is read off this machine's own log and the guild's numbers carry none. Pets are folded into their owner the
+  // way the DPS rows are, and a fight stored before the agent kept `took` has no rows.
+  function _histTankRows(HIST) {
+    var rows = (HIST.local || []).map(function(p){
+      return [p.character, p.took || 0, p.tookMax || 0, p.pet_owner || null, 0, 0,
+              p.pet_charm || (p.pet_summoned ? 'pet' : false), undefined, false, p.pet_spawn_id || null,
+              undefined, null, null, p.ds || 0];
+    }).filter(function(x){ return x[0] && (!/\s/.test(x[0]) || x[3] || x[6]) && x[1] > 0; });
+    return _foldPetsIntoOwners(rows);
+  }
+
   // ── The /rs parse line (📋) ─────────────────────────────────────────────────
   // FB-22: the copied line left pets out of the current fight altogether and, from History, did not
   // say whose they were. Both copies now build from rows that have been through _foldPetsIntoOwners,
@@ -846,6 +956,52 @@
       })
       .filter(function(x){ return x[0] && (!/\s/.test(x[0]) || x[3] || x[6]) && x[1] > 0; });
     return _foldPetsIntoOwners(rows);
+  }
+
+  // ── History → Raid: the guild's fights of tonight ───────────────────────────
+  // The agent asks the bot (at most every 30 s) and serves the list at GET /api/raid-fights, and one fight's board at
+  // GET /api/raid-fights/board; both are read only while History is on screen with Raid picked. An older bot answers the
+  // list with state 'old_bot': the list says so quietly and the agent does not ask again for ten minutes.
+  var _raidList = { state: 'idle', fights: [] };
+  async function _raidFights(){
+    try {
+      var r = await fetch('http://127.0.0.1:'+PORT+'/api/raid-fights', {cache:'no-store'});
+      if (r.ok) {
+        var j = await r.json();
+        if (j && Array.isArray(j.fights)) _raidList = { state: j.state || 'ok', fights: j.fights };
+      } else if (r.status === 404) _raidList = { state: 'old_agent', fights: [] };
+    } catch (e) { /* keep what was last seen */ }
+    return _raidList;
+  }
+  // A fight's board is asked for once it is picked: kept 5 minutes when it has numbers, 20 seconds when it came back empty.
+  var _raidBoards = {};
+  async function _raidBoard(f){
+    var now = Date.now(), c = _raidBoards[f.id];
+    if (c && now - c.at < (c.board.players.length ? 300000 : 20000)) return c.board;
+    var board = c ? c.board : { players: [], uploaders: 0, total: 0 };
+    try {
+      var r = await fetch('http://127.0.0.1:'+PORT+'/api/raid-fights/board?boss=' + encodeURIComponent(f.name)
+        + '&fight_start=' + encodeURIComponent(f.started_at), {cache:'no-store'});
+      if (r.ok) {
+        var j = await r.json();
+        if (j && Array.isArray(j.players)) board = { players: j.players, uploaders: j.uploaders || 0, total: j.total || 0 };
+      }
+    } catch (e) { /* keep what was last seen */ }
+    if (Object.keys(_raidBoards).length > 80) _raidBoards = {};
+    _raidBoards[f.id] = { at: now, board: board };
+    return board;
+  }
+  // A Raid fight in the shape History's board reads. No local rows: this is the guild's merged view, never this machine's.
+  function _raidEntry(f, board){
+    return { boss: f.name, durationSec: Math.round(Number(f.duration_s) || 0), endedMs: Date.parse(f.ended_at) || 0, local: [],
+             players: board.players, uploaders: board.uploaders || Number(f.clients) || 0, settled: true, raid: true, wipe: !!f.wipe };
+  }
+  function _raidEmptyText(state){
+    return state === 'old_bot' ? 'Raid list needs the newer bot'
+      : state === 'old_agent' ? 'Raid list needs the newer Mimic'
+      : state === 'offline' ? 'Raid list needs this machine signed in'
+      : state === 'error' ? 'Raid list unavailable — trying again'
+      : 'no raid fights yet tonight';
   }
 
   // ── Poll loop ───────────────────────────────────────────────────────────────
@@ -899,26 +1055,39 @@
       // So the fix is about WHEN the number is shown, not whether it works.
       var HISTLIST = [];
       var HIST = null;
+      // The Tank view: the Tank tab, or History with its Tank button lit (damage taken for the fight picked).
+      var isTank = TAB_MODE === 'tank' || (TAB_MODE === 'history' && HIST_VIEW === 'tank');
       // The one place the ring is read. Trend draws from it too (it is the same fights), so it asks
       // here, with the same revision, and only while it is on screen: a mini keeps the scoreboard.
       var _trendShown = TAB_MODE === 'trend' && !document.body.classList.contains('wp-mini');
-      if (TAB_MODE === 'history' || _trendShown) {
+      // History's Raid list (not on a mini, which has no list to pick from) has its own read, and does not touch the ring.
+      var _raidShown = TAB_MODE === 'history' && HIST_SRC === 'raid' && !document.body.classList.contains('wp-mini');
+      var RAIDLIST = null;
+      if (_raidShown) {
+        RAIDLIST = await _raidFights();
+      } else if (TAB_MODE === 'history' || _trendShown) {
         HISTLIST = await _histFights(s);
       }
-      if (TAB_MODE === 'history') {
+      // 100 rows scroll (see .histlist): a rewrite must not throw you back to the top.
+      var _paintList = function(listHtml){
+        if (histListEl && histListEl.__wpHtml !== listHtml) {
+          var _hTop = histListEl.scrollTop;
+          histListEl.innerHTML = listHtml; histListEl.__wpHtml = listHtml;
+          histListEl.scrollTop = _hTop;
+        }
+      };
+      if (_raidShown) {
+        var rfs = RAIDLIST.fights;
+        var rSel = (RAID_SEL != null && rfs.filter(function(x){ return String(x.id) === RAID_SEL; })[0]) || rfs[0] || null;
+        if (rSel) { HIST = _raidEntry(rSel, await _raidBoard(rSel)); boss = HIST.boss; }
+        var _rNow = Date.now();
+        _paintList(histSwitchHtml('raid') + rfs.map(function(f){ return raidItemHtml(f, f === rSel, _rNow); }).join(''));
+      } else if (TAB_MODE === 'history') {
         if (HIST_IDX > HISTLIST.length - 1) HIST_IDX = Math.max(0, HISTLIST.length - 1);
         HIST = HISTLIST[HIST_IDX] || null;
         if (HIST) boss = HIST.boss;
-        if (histListEl) {
-          var _hNow = Date.now();
-          var listHtml = HISTLIST.map(function(h, i){ return histItemHtml(h, i, i === HIST_IDX, _hNow); }).join('');
-          // 100 rows scroll (see .histlist): a rewrite must not throw you back to the top.
-          if (histListEl.__wpHtml !== listHtml) {
-            var _hTop = histListEl.scrollTop;
-            histListEl.innerHTML = listHtml; histListEl.__wpHtml = listHtml;
-            histListEl.scrollTop = _hTop;
-          }
-        }
+        var _hNow = Date.now();
+        _paintList(histSwitchHtml('mine') + HISTLIST.map(function(h, i){ return histItemHtml(h, i, i === HIST_IDX, _hNow); }).join(''));
       }
       document.getElementById('boss-name').textContent = boss ? boss : 'Damage — this fight';
       // Tell the user when an OTHER character's fight is being hidden, so the
@@ -933,8 +1102,11 @@
       var emptyHint = document.getElementById('empty');
       if (emptyHint) {
         var focused = s.activeCharacter || null;
-        emptyHint.textContent = (TAB_MODE === 'history')
-          ? (HISTLIST.length ? 'no damage recorded for that fight' : 'no fights yet this session')
+        emptyHint.textContent = _raidShown
+          ? (!RAIDLIST.fights.length ? _raidEmptyText(RAIDLIST.state)
+            : (isTank ? 'damage taken is read from your own log: pick Mine' : 'no numbers for this fight yet'))
+          : (TAB_MODE === 'history')
+          ? (HISTLIST.length ? (isTank ? 'no damage taken recorded for that fight' : 'no damage recorded for that fight') : 'no fights yet this session')
           : (_otherCharFight
             ? (focused ? 'waiting on ' + focused + '’s combat…' : 'waiting for combat…')
             : 'waiting for combat…');
@@ -990,6 +1162,7 @@
       // legitimately doubling damage." Do not re-point this at s.guildDamage
       // without solving the settling problem first.
       var GUILD = null;
+      var histDmgRows = [];   // the fight's damage rows, whichever view is showing (the /rs line is always a damage parse)
       try {
         if (HIST) {
           // The history entry carries its own local view — the live encounter
@@ -997,12 +1170,30 @@
           // _histRows builds it (pets folded, as the live board does) and, settled,
           // merges the guild's numbers over it; before that, or with a bot too old to
           // serve them, it is what this machine saw rather than an empty tab.
-          allRows = _histRows(HIST);
-          if (HIST && Array.isArray(HIST.players) && HIST.players.length) GUILD = HIST;
+          histDmgRows = _histRows(HIST);
+          // Tank view: damage taken, this machine's only (the guild's numbers are damage dealt), so no guild merge.
+          allRows = isTank ? _histTankRows(HIST) : histDmgRows;
+          if (!isTank && HIST && Array.isArray(HIST.players) && HIST.players.length) GUILD = HIST;
         } else if (TAB_MODE === 'history') {
           allRows = [];
         }
       } catch (e) { GUILD = null; }
+
+      // ── Party view (Raid Mimic party) ──────────────────────────────────────
+      // On the live DPS / Tank board, with the Party switch on and a party present, the rows are the party's merged
+      // view: per player the HIGHEST value any member saw (the relay never sums), each with the age of the report that
+      // held it (index 14, drawn as a dot). Damage and Tank read dmg / took. Without a party the switch is ignored
+      // and the board stays this machine's own, so leaving a party never blanks the meter.
+      var PV = s.partyView || null;
+      var _partyRows = !!(PARTY_ON && PV && !HIST && (TAB_MODE === 'dps' || TAB_MODE === 'tank'));
+      if (tabPartyBtn) tabPartyBtn.style.display = PV ? '' : 'none';
+      if (_partyRows) {
+        var _pf = isTank ? 'took' : 'dmg';
+        allRows = (Array.isArray(PV.players) ? PV.players : [])
+          .map(function(p){ return [p.name, p[_pf] || 0, 0, null, 0, false, false, undefined, false, null, undefined, null, null, undefined, (p.age_ms || {})[_pf]]; })
+          .filter(function(x){ return x[0] && x[1] > 0; })
+          .sort(function(a, b){ return (b[1] || 0) - (a[1] || 0); });
+      }
 
       const totalDmg = allRows.reduce((s, r) => s + r[1], 0);
       allRows.forEach(function(r, i){ r[4] = i + 1; });            // true rank
@@ -1051,8 +1242,10 @@
         // every tick and nulled first, so paging to a fight with no data
         // can't leave the previous fight's line copyable.
         _histParseLine = null;
-        if (HIST && boss && secs > 0 && allRows.length && totalDmg > 0) {
-          _histParseLine = _rsLine(boss, secs, totalDmg, allRows);
+        // On the Tank view allRows holds damage TAKEN, so the line is built from the damage rows (histDmgRows).
+        var histDmgTotal = histDmgRows.reduce(function(a, x){ return a + x[1]; }, 0);
+        if (HIST && boss && secs > 0 && histDmgRows.length && histDmgTotal > 0) {
+          _histParseLine = _rsLine(boss, secs, histDmgTotal, histDmgRows);
         }
         // ⚠ `!HIST` is load-bearing: on the History tab `boss` and `secs`
         // describe the fight being BROWSED while et.perPlayer is still the live
@@ -1074,7 +1267,7 @@
         var n = row[0], d = row[1], mx = row[2], petOwner = row[3], rank = row[4], extra = row[5], petCharm = row[6];
         var pct = totalDmg > 0 ? (d / totalDmg) * 100 : 0;
         // DPS tab: this row's own active seconds. Tank tab: the fight's (_rowTiming).
-        var rt = _rowTiming(row, secs, TAB_MODE === 'tank', _fightEndMs(allRows));
+        var rt = _rowTiming(row, secs, isTank, _fightEndMs(allRows));
         var rsecs = rt.secs, dps = rt.dps;
         var isMe = me && n.toLowerCase() === me.toLowerCase();
         // Pet rows carry their owner in dim parens — same convention as the
@@ -1087,7 +1280,7 @@
         var petKey = String(n).toLowerCase();
         var petOpen = !!(pets && _petOpen.has(petKey));
         var petHtml = row[8]
-          ? ' <span class="petx" data-owner="' + esc(petKey) + '" title="Includes this player\'s pet damage: the orange end of the bar. Click for the pet\'s name, damage and spawn id; click again to close.">+pet</span>'
+          ? ' <span class="petx" data-wp-interact data-owner="' + esc(petKey) + '" title="Includes this player\'s pet damage: the orange end of the bar. Click for the pet\'s name, damage and spawn id; click again to close.">+pet</span>'
           : '';
         var ownerHtml = petOwner
           ? ' <span style="color:#8b949e;font-size:9px;font-style:italic">(' + esc(petOwner) + ')</span>'
@@ -1101,11 +1294,13 @@
         // damage stand out vs the running total. Suppressed in DPS mode
         // since outbound max-hit isn't tracked (would require another
         // per-attacker bucket).
-        var maxHitHtml = (TAB_MODE === 'tank' && mx > 0)
+        var maxHitHtml = (isTank && mx > 0)
           ? ' <span class="maxhit" title="biggest single hit absorbed">·' + fmt(mx) + '</span>'
           : '';
-        var cls = 'pbrow' + (TAB_MODE === 'tank' ? ' tkrow' : '') + (isMe ? ' me' : '') + (extra ? ' me-extra' : '');
-        var _obsDiffers = !!(GUILD && row[7] !== undefined && row[7] !== d);
+        // Tank History also names the damage shield this tank dealt back (index 13, kept in History only).
+        if (isTank && row[13] > 0) maxHitHtml += ' <span class="dsret" title="damage shield dealt back to the mob">DS ' + fmt(row[13]) + '</span>';
+        var cls = 'pbrow' + (isTank ? ' tkrow' : '') + (isMe ? ' me' : '') + (extra ? ' me-extra' : '');
+        var _obsDiffers = !!(GUILD && !(HIST && HIST.raid) && row[7] !== undefined && row[7] !== d);   // a Raid fight has no "what this machine saw"
         var barW = topDmg > 0 ? Math.min(100, (d / topDmg) * 100) : 0;
         var petW = (petSum > 0 && d > 0) ? barW * Math.min(1, petSum / d) : 0;
         // One line per pet under its owner once +pet is clicked. The spawn id is
@@ -1118,7 +1313,7 @@
         }).join('') : '';
         return '<li class="' + cls + '">'
              + '<span class="r">' + (typeof rank === 'number' ? rank + '.' : rank) + '</span>'
-             + '<span class="n">' + esc(n) + petHtml + ownerHtml + maxHitHtml + '</span>'
+             + '<span class="n">' + (_partyRows ? _ageDot(row[14]) : '') + esc(n) + petHtml + ownerHtml + maxHitHtml + '</span>'
              + '<span class="p">' + fmtPct(pct) + '</span>'
              + '<span class="d">' + fmt(d)
                // Narrow layout only — the same value moves to the Obs column at
@@ -1139,7 +1334,7 @@
       // duration, scored over EVERY witnessed player this fight.
       if (rows.length && totalDmg > 0) {
         var totalDps = secs > 0 ? Math.round(totalDmg / secs) : 0;
-        var totLabel = boss || (TAB_MODE === 'tank' ? 'Raid taken' : 'Mob total');
+        var totLabel = boss || (isTank ? 'Raid taken' : 'Mob total');
         bodyHtml += '<li class="total">'
              + '<span class="r"></span>'
              + '<span class="n">' + esc(totLabel) + '</span>'
@@ -1158,7 +1353,7 @@
         // Mini keeps you in its three rows too: at zero when you did nothing yet.
         var miniRows = (me && allRows.length && !allRows.some(function(r){ return String(r[0]).toLowerCase() === me.toLowerCase(); }))
           ? allRows.concat([[me, 0, 0, null, '—', true, false, 0, false]]) : allRows;
-        bodyHtml = miniRowsHtml(miniWindow(miniRows, me), me, totalDmg, secs, TAB_MODE === 'tank', _fightEndMs(allRows));
+        bodyHtml = miniRowsHtml(miniWindow(miniRows, me), me, totalDmg, secs, isTank, _fightEndMs(allRows));
       }
       // Byte-stability guard (2026-07-07 review): identical HTML -> skip the
       // innerHTML re-layout.
@@ -1181,17 +1376,26 @@
       // even without looking at the tab buttons (e.g. screenshots).
       var colD   = document.getElementById('colD');
       var colDps = document.getElementById('colDps');
-      if (colD)   colD  .textContent = TAB_MODE === 'tank' ? 'Taken'
+      if (colD)   colD  .textContent = isTank ? 'Taken'
                                      : (TAB_MODE === 'history' ? 'Guild' : 'Damage');
-      if (colDps) colDps.textContent = TAB_MODE === 'tank' ? 'DTPS'  : 'DPS';
+      if (colDps) colDps.textContent = isTank ? 'DTPS'  : 'DPS';
       // A history entry that hasn't heard back from the bot yet is showing THIS
       // machine's view only. Say so — an unlabelled small number reads as the
       // guild's answer, which is exactly the misreading this tab exists to stop.
       var hdrEl = document.getElementById('boss-name');
       if (hdrEl && TAB_MODE === 'history' && HIST) {
-        hdrEl.textContent = HIST.boss + (HIST.settled
+        hdrEl.textContent = HIST.boss + (isTank
+          ? ' · this machine'  // damage taken is read off this machine's own log: nothing to wait on or merge
+          : HIST.settled
           ? (GUILD ? ' · ' + (HIST.uploaders || 0) + ' clients' : ' · this machine')   // settled with no guild rows: a restored fight the bot could no longer be asked about
           : ' · settling…');
+        // A Raid fight is the guild's merged view alone: nothing of this machine's is in it, so never "this machine".
+        if (HIST.raid) hdrEl.textContent = HIST.boss + (GUILD ? ' · ' + (HIST.uploaders || 0) + ' clients' : '');
+      }
+      // Party view: say whose numbers these are, and whether anyone is still reporting.
+      if (_partyRows) {
+        if (hdrEl) hdrEl.textContent = (boss || 'Party') + ' · party of ' + (PV.members || 1) + (PV.stale ? ' · stale' : '');
+        if (emptyHint) emptyHint.textContent = PV.status === 'joined' ? 'waiting for the party’s numbers…' : (PV.paused_text || 'connecting to the party…');
       }
     }catch(e){
       const c=document.getElementById('conn'); c.className='conn bad'; c.textContent='○';
@@ -1210,7 +1414,7 @@
   //     (the agent's avg_dps), not the mean of the dots.
   //   • "tonight" cuts at 6am local, as the agent's _meNightKey does.
   // ── Trend: the pure parts (begin) ──
-  var TREND_COL = '#a371f7';
+  var TREND_COL = 'var(--wp-purple)';
   var TREND_ROWS = 8;
   var TREND_WEEK_MS = 7 * 24 * 3600 * 1000;
   function _trendNightKey(ms) {

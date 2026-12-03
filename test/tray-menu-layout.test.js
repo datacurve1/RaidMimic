@@ -24,7 +24,36 @@ const HEADERS = ['Behaviour', 'Mode', 'Account'];
 const UPDATES_LABEL = /^Updates( — v\S+ ready)?$/;
 // '🗂 Overlay sets' came over from alpha after layout B (the guild lead, 2026-10-14): a new submenu, not a moved item.
 const CONTAINERS = ['Settings', 'Updates', 'Open', 'Help', '🗂 Overlay sets'];
+// Items added since the snapshot that are features, not structure: "Span all screens" under the Canvas entry (2026-10-19).
+// ... and the setup walkthrough: one plain item on every build (the trail was picked, 2026-10-19, DECISIONS §383).
+// ... and "Take the tour again" beside it (the guild lead, 2026-10-21), the same call as the dashboard's button.
+// ... and the EQ file-date repair beside them (the guild lead, 2026-11-03), the tray door to Settings' card.
+// ... and the local-site doors under Open and the raid-code join (the local site and raid codes shipped with Mimic 3.0).
+const NEW_ITEMS = [/^ {2}↳ Span all screens/, /^✨ Setup walkthrough$/, /^🧭 Take the tour again$/, /^Fix EQ file dates \(time-zone crash\)…$/,
+  /^🎒 Inventory \(on this PC\)$/, /^🗺️ PoP flags \(on this PC\)$/, /^📊 My fights \(on this PC\)$/, /^🎬 My replay \(on this PC\)$/, /^🎟 Join a raid with a code…$/,
+  // ... and the Raid Mimic party's door to the dashboard card (the party relay client, 2026-11-15).
+  /^🐺 Raid Mimic party…$/,
+  // ... and its checkbox, "Share with my in-game group and raid" (party auto mode, 2026-11-15; default off).
+  /^🐺 Share with my in-game group and raid$/,
+  // ... and the Models window beside Resource use (old and new race models, built from the player's EQ folder).
+  /^🧍 Models — every race, old and new looks$/];
+// Items still in the menu, same label, whose handler or state was changed on purpose after the snapshot was taken (the
+// snapshot is left as it was). They are compared by label only, so each must still exist; every other item is compared whole.
+//   Arrange the canvas: enabled follows hideOverlays, and it asks first when the Canvas is off;
+//   Send feedback: opens the in-app feedback window first, the browser route is the fallback;
+//   Revert to stable: visible only while on a beta/alpha track.
+const EVOLVED = ['  ↳ Arrange the canvas…', 'Send feedback — bug or idea', '↩ Revert to stable…'];
+const EVOLVED_NORM = (s) => { const l = JSON.parse(s).label; return EVOLVED.includes(l) ? JSON.stringify({ label: l, evolved: true }) : s; };
+// Items the snapshot has that were removed on purpose: the beta-only A / B layout submenu for that walkthrough.
+const REMOVED = [
+  '{"label":"A · one step at a time","click":"() => openWelcome(\'a\')"}',
+  '{"label":"B · essentials, then unlocks","click":"() => openWelcome(\'b\')"}',
+  '{"label":"✨ Setup walkthrough","submenu":true}',
+];
 const isContainer = (label) => CONTAINERS.includes(label) || UPDATES_LABEL.test(label);
+// The product was renamed from "Wolf Pack Mimic" to "Raid Mimic" on 2026-10-21 (the guild lead). The snapshot predates
+// it and is left as it was taken; a label that carried the old name is compared under the new one.
+const RENAMED = (s) => s.replace(/Wolf Pack Mimic/g, 'Raid Mimic');
 
 const shown = (items) => items.filter((i) => i.type !== 'separator' && i.visible !== false);
 const labelsOf = (items) => shown(items).map((i) => i.label);
@@ -46,7 +75,7 @@ describe('top level is layout B', () => {
   it('full Mimic', () => {
     const t = top('win32 full, stable, flags on');
     expect(labelsOf(t)).toEqual([
-      '🐺 Wolf Pack Mimic v2.7.7 — Connected · :7777',
+      '🐺 Raid Mimic v2.7.7 — Connected · :7777',
       'Show dashboard',
       'Overlays',
       '🗂 Overlay sets',
@@ -61,7 +90,7 @@ describe('top level is layout B', () => {
   });
   it('agent only keeps the spoken-callouts toggle where Overlays would be, and drops Rescue', () => {
     expect(labelsOf(top('win32 agent only'))).toEqual([
-      '🐺 Wolf Pack Mimic v2.7.7 — Connected · :7777',
+      '🐺 Raid Mimic v2.7.7 — Connected · :7777',
       'Show dashboard',
       'Spoken trigger callouts (TTS)',
       '🔇 Quiet mode — no TTS audio or sounds (overlays still show)',
@@ -74,7 +103,7 @@ describe('top level is layout B', () => {
   });
   it('local mode changes only the status line (and the Updates label while an update is pending)', () => {
     const l = labelsOf(top('win32 beta build, local only, update pending, no uninstaller'));
-    expect(l[0]).toBe('🐺 Wolf Pack Mimic v3.0.0-beta.4 — Local only · :7777');
+    expect(l[0]).toBe('🐺 Raid Mimic v3.0.0-beta.4 — Local only · :7777');
     const rest = labelsOf(top('win32 full, stable, flags on')).slice(1);
     expect(l.slice(1)).toEqual(rest.map((x) => (x === 'Updates' ? 'Updates — v9.9.9 ready' : x)));
   });
@@ -125,7 +154,7 @@ describe('the groups behind the submenus', () => {
       { header: null, items: ['Share crash reports with the guild (opt-in)'] },
       { header: 'Account', items: [
         'Disconnect (revert to local only)',
-        'Uninstall Wolf Pack Mimic…',
+        'Uninstall Raid Mimic…',
       ] },
       { header: null, items: ['Settings…'] },
     ]);
@@ -169,27 +198,36 @@ describe('the groups behind the submenus', () => {
   it('Open ›', () => {
     expect(labelsOf(sub(top('win32 full, stable, flags on'), 'Open'))).toEqual([
       '📈 My parses',
+      '🎒 Inventory (on this PC)',
+      '🗺️ PoP flags (on this PC)',
+      '📊 My fights (on this PC)',
+      '🎬 My replay (on this PC)',
+      '🎟 Join a raid with a code…',
+      '🐺 Raid Mimic party…',
+      '🐺 Share with my in-game group and raid',
       'Open wolfpack.quest ↗',
       'Open dashboard in browser',
       'Open my sounds folder (add your own trigger sounds)',
       'Show agent log…',
       'UI Studio — rescale EQ UI for a new resolution',
       'Resource use — what Mimic costs this machine',
+      '🧍 Models — every race, old and new looks',
     ]);
   });
-  it('Help › — the setup walkthrough only on beta / alpha builds', () => {
-    expect(labelsOf(sub(top('win32 full, stable, flags on'), 'Help'))).toEqual([
-      'Send feedback — bug or idea', 'Restart agent',
-    ]);
-    const beta = sub(top('win32 beta build, local only, update pending, no uninstaller'), 'Help');
-    expect(labelsOf(beta)).toEqual(['✨ Setup walkthrough', 'Send feedback — bug or idea', 'Restart agent']);
-    expect(labelsOf(beta[0].submenu)).toEqual(['A · one step at a time', 'B · essentials, then unlocks']);
+  it('Help › — the setup walkthrough is one plain item on stable and beta alike', () => {
+    for (const name of ['win32 full, stable, flags on', 'win32 beta build, local only, update pending, no uninstaller']) {
+      const help = sub(top(name), 'Help');
+      expect(labelsOf(help)).toEqual(['✨ Setup walkthrough', '🧭 Take the tour again', 'Send feedback — bug or idea', 'Fix EQ file dates (time-zone crash)…', 'Restart agent']);
+      expect(help[0].submenu).toBeUndefined();   // no A / B layout pick any more
+      expect(describeItem(help[0]).click).toBe("() => openWelcome()");
+      expect(describeItem(help[1]).click).toBe("() => openTour()");
+    }
   });
   it('the dynamic conditionals still follow their inputs', () => {
     const pend = sub(top('win32 beta build, local only, update pending, no uninstaller'), 'Settings');
     const names = labelsOf(pend);
     expect(names).toContain('Connect to Wolf Pack…');
-    expect(names).not.toContain('Uninstall Wolf Pack Mimic…');
+    expect(names).not.toContain('Uninstall Raid Mimic…');
     // agent only hides the overlay-only items; Linux drops the Windows-only block
     const agent = labelsOf(sub(top('win32 agent only'), 'Settings'));
     expect(agent).toContain('🪟 Switch to full Mimic (overlays)…');
@@ -204,22 +242,24 @@ describe('the groups behind the submenus', () => {
 describe('nothing lost, nothing changed, nothing sneaked in', () => {
   for (const name of Object.keys(SCENARIOS)) {
     it(name, () => {
-      const now = flatten(top(name));
-      const before = BEFORE[name].items;
+      const now = flatten(top(name)).map(EVOLVED_NORM);
+      const before = BEFORE[name].items.map(RENAMED).map(EVOLVED_NORM);
       // every old item (same type / checked / enabled / visible / handler) is still there ...
-      const missing = before.filter((x) => !now.includes(x));
+      const missing = before.filter((x) => !now.includes(x) && !REMOVED.includes(x));
       expect(missing).toEqual([]);
+      const removed = before.filter((x) => REMOVED.includes(x)).length;
       // ... and the only additions are the new structure
       const extra = now.filter((x) => !before.includes(x)).map((x) => JSON.parse(x));
       for (const e of extra) {
         // Deck line only (FB-66): Linux polls for EverQuest too, so its tray shows the EQ-down switch the
         // beta snapshot hides off Windows. Nothing else may differ.
         if (name === 'linux full' && e.label === "Hide overlays when EverQuest isn't running") continue;
+        if (NEW_ITEMS.some((rx) => rx.test(e.label))) continue;
         expect(HEADERS.includes(e.label) || isContainer(e.label)).toBe(true);
         if (HEADERS.includes(e.label)) expect(e).toEqual({ label: e.label, enabled: false });
         else expect(e).toEqual({ label: e.label, submenu: true });
       }
-      expect(now.length - before.length).toBe(extra.length);
+      expect(now.length - before.length + removed).toBe(extra.length);
     });
   }
   it('the snapshot itself is the old top level (sanity: ~30 lines)', () => {

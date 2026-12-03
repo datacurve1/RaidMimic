@@ -5,8 +5,10 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { fmtDmg, fmtDuration, fmtTime, dayKey, dayLabel } from '@/lib/format';
 import { userTz } from '@/lib/timezone';
+import { GUILD_TAG } from '@/lib/guild';
 
 import { pageMetadata } from '@/lib/pageMetaData';
 
@@ -48,6 +50,7 @@ async function load(npcIdRaw: string) {
         id, started_at, duration_sec, total_damage, total_dps,
         encounter_players ( character_name, total_damage, dps, rank )
       `)
+      .eq('guild_id', GUILD_TAG)
       .eq('npc_id', npcId)
       .gt('total_damage', 0)
       .order('started_at', { ascending: false })
@@ -71,6 +74,7 @@ export default async function BossPage({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect(`/auth/signin?next=/boss/${encodeURIComponent(id)}`);
+  await requireMember(user.id);
 
   const data = await load(id);
   const tz = await userTz();
@@ -137,14 +141,15 @@ export default async function BossPage({ params }: { params: Promise<{ id: strin
           <span aria-hidden>👑</span>
           <span>All-time top damage on {boss.name}</span>
         </h3>
-        <table className="w-full text-xs">
+        <div className="overflow-auto max-h-[80vh]">
+          <table className="w-full text-xs">
           <thead className="text-dim text-left">
             <tr className="border-b border-border">
-              <th className="py-1 pr-2 w-8">#</th>
-              <th className="py-1 pr-2">Character</th>
-              <th className="py-1 pr-2 text-right">Damage</th>
-              <th className="py-1 pr-2 text-right">DPS</th>
-              <th className="py-1 pr-2">When</th>
+              <th className="sticky top-0 z-10 bg-panel py-1 pr-2 w-8">#</th>
+              <th className="sticky top-0 z-10 bg-panel py-1 pr-2">Character</th>
+              <th className="sticky top-0 z-10 bg-panel py-1 pr-2 text-right">Damage</th>
+              <th className="sticky top-0 z-10 bg-panel py-1 pr-2 text-right">DPS</th>
+              <th className="sticky top-0 z-10 bg-panel py-1 pr-2">When</th>
             </tr>
           </thead>
           <tbody>
@@ -170,6 +175,7 @@ export default async function BossPage({ params }: { params: Promise<{ id: strin
             )}
           </tbody>
         </table>
+        </div>
       </section>
 
       {/* Recent kills of this boss */}

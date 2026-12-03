@@ -18,6 +18,9 @@ const supabase                              = require('../utils/supabase');
 const { encryptBid, decryptBid, isEncryptionEnabled } = require('../utils/bidCrypto');
 const { getCharacter, getAllNames }         = require('../utils/roster');
 const { hasAllowedRole }                   = require('../utils/roles');
+const { discordOwnership }                 = require('../utils/characterOwner');
+const { bustWishlist }                     = require('../utils/hotReadCache');
+const rules                                = require('../utils/wishlistRules'); // shared with the web's add (utils/webWishlist.js)
 
 // ── Item resolution ─────────────────────────────────────────────────────────
 // Two ways to specify an item:
@@ -64,7 +67,7 @@ async function _add(interaction) {
   const characterArg = interaction.options.getString('character');
   const itemQuery    = interaction.options.getString('item');
   const bidAmount    = interaction.options.getInteger('bid_amount') ?? null;
-  const priority     = interaction.options.getInteger('priority') ?? 5;
+  const priority     = interaction.options.getInteger('priority') ?? rules.PRIORITY_DEFAULT;
   const note         = interaction.options.getString('note') ?? null;
 
   // Validate character against roster
@@ -109,6 +112,7 @@ async function _add(interaction) {
   };
 
   const result = await supabase.upsert('wishlists', [row], 'character_name,item_id');
+  bustWishlist(rosterChar.name);
   if (!result) {
     return interaction.editReply({
       content: '⚠️ Supabase write failed. Check bot logs.',
@@ -181,6 +185,7 @@ async function _remove(interaction) {
 
   const query = `character_name=eq.${encodeURIComponent(rosterChar.name)}&item_id=eq.${itemId}`;
   await supabase.del('wishlists', query);
+  bustWishlist(rosterChar.name);
   // del() returns null on failure (already logged) — treat as best-effort
 
   return interaction.editReply({
@@ -235,8 +240,12 @@ async function _show(interaction) {
   // Member viewing ANOTHER member's character → item list only (no bids).
   const selfDisplayName = (interaction.member?.displayName || interaction.user.username).toLowerCase();
   const selfChar  = getCharacter(selfDisplayName);
-  const isSelf    = selfChar?.name?.toLowerCase() === rosterChar.name.toLowerCase()
-                 || selfDisplayName === rosterChar.name.toLowerCase();
+  // Sealed bid values are the character's owner's: a linked character is judged by who owns it (the caller's
+  // household); the display-name match is only the stand-in for a character nobody is linked to yet.
+  const own       = await discordOwnership(interaction.user.id, rosterChar.name);
+  const isSelf    = own === 'owner'
+                 || (own === 'unlinked' && (selfChar?.name?.toLowerCase() === rosterChar.name.toLowerCase()
+                 || selfDisplayName === rosterChar.name.toLowerCase()));
   const isOfficer = hasAllowedRole(interaction.member);
   const showBids  = isSelf || isOfficer;
 
@@ -294,9 +303,9 @@ module.exports = {
         .setDescription('Add an item to a character\'s wishlist')
         .addStringOption(o => o.setName('character').setDescription('Character name').setRequired(true).setAutocomplete(true))
         .addStringOption(o => o.setName('item').setDescription('Item name or 7-digit ID').setRequired(true))
-        .addIntegerOption(o => o.setName('bid_amount').setDescription('EXACT DKP to bid (closed/sealed). Omit = bot bids 1 DKP only. No escalation.').setRequired(false).setMinValue(1).setMaxValue(50000))
-        .addIntegerOption(o => o.setName('priority').setDescription('1=top BIS, 10=nice-to-have (default 5)').setMinValue(1).setMaxValue(10))
-        .addStringOption(o => o.setName('note').setDescription('Optional note (e.g. "BIS for raids"; "weekend only")').setMaxLength(200))
+        .addIntegerOption(o => o.setName('bid_amount').setDescription('EXACT DKP to bid (closed/sealed). Omit = bot bids 1 DKP only. No escalation.').setRequired(false).setMinValue(rules.BID_MIN).setMaxValue(rules.BID_MAX))
+        .addIntegerOption(o => o.setName('priority').setDescription('1=top BIS, 10=nice-to-have (default 5)').setMinValue(rules.PRIORITY_MIN).setMaxValue(rules.PRIORITY_MAX))
+        .addStringOption(o => o.setName('note').setDescription('Optional note (e.g. "BIS for raids"; "weekend only")').setMaxLength(rules.NOTE_MAX))
     )
     .addSubcommand(sub =>
       sub.setName('remove')

@@ -3,11 +3,16 @@
 // already cover it, revoke one. Rendered only for officers (the page checks), and the routes check again
 // (/api/raid/shares). A link's address is shown ONCE, here, when it is made: the server keeps only a hash.
 import { useCallback, useEffect, useState } from 'react';
+import { endAfterStart } from '@/lib/raidSplit';
 
 type ShareView = {
   id: string; title: string; from_at: string; to_at: string; created_at: string; expires_at: string;
-  revoked_at: string | null; view_count: number; status: 'ok' | 'expired' | 'revoked';
+  revoked_at: string | null; view_count: number; status: 'ok' | 'expired' | 'revoked'; open?: boolean;
+  /** Present when the link is limited to chosen raids: their names, as the review labels them. */
+  group_ids?: string[] | null; group_labels?: string[];
 };
+/** The raids a new link would be limited to (the review is narrowed to them): ids for the request, labels for the panel. */
+export type ShareGroups = { ids: string[]; labels: string[] };
 type Made = { url: string; canonical: string };
 
 const chip = 'rounded border px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors '
@@ -15,11 +20,70 @@ const chip = 'rounded border px-2.5 py-1.5 text-xs whitespace-nowrap transition-
 const chipIdle = 'border-border bg-panel text-text hover:bg-[#21262d]';
 const chipOn = 'border-accent bg-accent text-white';
 const day = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' });
+const stamp = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// A <input type="datetime-local"> value ("2026-10-21T22:30") is the viewer's own clock, which Date reads the same way.
+const localValue = (ms: number) => {
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
+  return d.toISOString().slice(0, 16);
+};
 
-export default function ShareControls({ fromIso, toIso, defaultTitle }: { fromIso: string; toIso: string; defaultTitle: string }) {
+type Change = { from?: string; to?: string; open?: boolean };
+
+/**
+ * One link's window controls: set the end, extend to now, follow the raid or close it; and move the START (to a time,
+ * or to the page's split suggestion). An open link keeps following the raid when only its start moves.
+ */
+function EndControls({ s, splitAtMs, onChange }: { s: ShareView; splitAtMs?: number | null; onChange: (body: Change) => void }) {
+  const [val, setVal] = useState(() => localValue(Date.parse(s.open ? s.from_at : s.to_at)));
+  const [startVal, setStartVal] = useState(() => localValue(Date.parse(s.from_at)));
+  const splitInside = splitAtMs != null && splitAtMs > Date.parse(s.from_at) && (s.open || splitAtMs < Date.parse(s.to_at));
+  return (
+    <div className="flex w-full flex-col gap-1.5 pt-1">
+      <div className="flex w-full flex-wrap items-center gap-2">
+        <span className="text-dim">{s.open ? 'Follows the raid (up to 24 h from the start)' : `Ends ${stamp.format(Date.parse(s.to_at))} ET`}</span>
+        <input type="datetime-local" value={val} onChange={e => setVal(e.target.value)} aria-label="New end time"
+          className="rounded border border-border bg-bg px-2 py-1 text-xs text-text" />
+        <button type="button" className={`${chip} ${chipIdle}`} disabled={!val}
+          onClick={() => onChange({ to: new Date(endAfterStart(Date.parse(val), Date.parse(s.from_at))).toISOString() })}>Set end</button>
+        <button type="button" className={`${chip} ${chipIdle}`} onClick={() => onChange({ to: new Date().toISOString() })}>Extend to now</button>
+        {s.open
+          ? <button type="button" className={`${chip} ${chipIdle}`} onClick={() => onChange({ open: false })}>Close</button>
+          : <button type="button" className={`${chip} ${chipIdle}`} onClick={() => onChange({ open: true })}>Follow the raid</button>}
+      </div>
+      <div className="flex w-full flex-wrap items-center gap-2">
+        <span className="text-dim">Starts {stamp.format(Date.parse(s.from_at))} ET</span>
+        <input type="datetime-local" value={startVal} onChange={e => setStartVal(e.target.value)} aria-label="New start time"
+          className="rounded border border-border bg-bg px-2 py-1 text-xs text-text" />
+        <button type="button" className={`${chip} ${chipIdle}`} disabled={!startVal}
+          onClick={() => onChange({ from: new Date(startVal).toISOString() })}>Set start</button>
+        <button type="button" className={`${chip} ${chipIdle}`} disabled={!startVal || !val}
+          onClick={() => onChange({ from: new Date(startVal).toISOString(), to: new Date(endAfterStart(Date.parse(val), Date.parse(startVal))).toISOString() })}>Set start and end</button>
+        {splitInside && (
+          <button type="button" className={`${chip} ${chipIdle}`} title="The raid changes here: a different group takes over"
+            onClick={() => onChange({ from: new Date(splitAtMs as number).toISOString() })}>
+            Start this share at the split ({stamp.format(splitAtMs as number)} ET)
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ShareControls({ fromIso, toIso, defaultTitle, defaultFollow = false, lead, splitAtMs = null, groups = null }: {
+  fromIso: string; toIso: string; defaultTitle: string;
+  /** The review is narrowed to these raids: the link made here shows only them (raid_shares.group_ids). */
+  groups?: ShareGroups | null;
+  /** The split panel's still-running half: "follow the raid" starts ticked. */
+  defaultFollow?: boolean;
+  /** The split panel puts its Open link on the same line as the Share… button. */
+  lead?: React.ReactNode;
+  /** Where the page's raid-change suggestion falls (lib/raidSplit.ts detectRaidChange), for "Start this share at the split". */
+  splitAtMs?: number | null;
+}) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(defaultTitle);
   const [days, setDays] = useState(30);
+  const [follow, setFollow] = useState(defaultFollow);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [made, setMade] = useState<Made | null>(null);
@@ -41,7 +105,7 @@ export default function ShareControls({ fromIso, toIso, defaultTitle }: { fromIs
     try {
       const res = await fetch('/api/raid/shares', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromIso, to: toIso, title, days }),
+        body: JSON.stringify({ from: fromIso, to: toIso, title, days, open: follow, ...(groups ? { group_ids: groups.ids } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j?.error || 'failed');
@@ -62,20 +126,42 @@ export default function ShareControls({ fromIso, toIso, defaultTitle }: { fromIs
     } catch { setErr('Could not revoke that link. Try again.'); }
   };
 
+  const change = async (id: string, body: Change) => {
+    setErr(null);
+    try {
+      const res = await fetch(`/api/raid/shares/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j?.error || 'failed');
+      void load();
+    } catch (e) {
+      setErr(e instanceof Error && e.message ? `Could not change the window: ${e.message}.` : 'Could not change the window.');
+    }
+  };
+
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
   };
 
+  const toggle = (
+    <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)} className={`${chip} ${open ? chipOn : chipIdle}`}>
+      Share…
+    </button>
+  );
   return (
     <div>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)} className={`${chip} ${open ? chipOn : chipIdle}`}>
-        Share…
-      </button>
+      {lead ? <div className="flex flex-wrap items-center gap-2">{lead}{toggle}</div> : toggle}
       {open && (
         <div className="mt-2 rounded-md border border-border bg-panel p-3 text-sm">
           <p className="text-xs text-dim">
             Makes a public link to this window only: the replay, who was there, the kills, the loot and the rolls. Anyone with the
             link can read it without signing in, until it expires or you revoke it. Characters who opted out are left out.
+          </p>
+          <p className="mt-1.5 text-xs text-text">
+            {groups
+              ? <>Shares only: {groups.labels.join(', ')}. Everyone else recorded in this window, and the window&apos;s ticks, rolls and bids, stay out of the link.</>
+              : 'Shares everyone recorded in this window. To share only some of its raids, pick them under "raids at once" or in the raids bar first.'}
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-xs text-dim">
@@ -94,6 +180,11 @@ export default function ShareControls({ fromIso, toIso, defaultTitle }: { fromIs
               {busy ? 'Making…' : 'Make the link'}
             </button>
           </div>
+
+          <label className="mt-2 flex items-center gap-2 text-xs text-dim">
+            <input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} />
+            Follow until the raid ends (the link keeps showing new minutes, up to 24 h from the start, until you close it)
+          </label>
 
           {made && (
             <div className="mt-3 rounded border border-gold/50 bg-gold/10 p-2.5" role="status">
@@ -121,6 +212,7 @@ export default function ShareControls({ fromIso, toIso, defaultTitle }: { fromIs
                   <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 py-1.5 text-xs">
                     <span>
                       <span className="text-text">{s.title || 'Untitled'}</span>
+                      {s.group_labels?.length ? <span className="text-gold"> · only {s.group_labels.join(', ')}</span> : null}
                       <span className="text-dim"> · made {day.format(Date.parse(s.created_at))} · {s.view_count} {s.view_count === 1 ? 'view' : 'views'} · </span>
                       <span className={s.status === 'ok' ? 'text-green' : 'text-dim'}>
                         {s.status === 'ok' ? `live until ${day.format(Date.parse(s.expires_at))}` : s.status === 'revoked' ? 'revoked' : 'expired'}
@@ -129,6 +221,7 @@ export default function ShareControls({ fromIso, toIso, defaultTitle }: { fromIs
                     {s.status === 'ok' && (
                       <button type="button" onClick={() => revoke(s.id)} className={`${chip} ${chipIdle}`}>Revoke</button>
                     )}
+                    {s.status === 'ok' && <EndControls key={`${s.id}|${s.from_at}|${s.to_at}`} s={s} splitAtMs={splitAtMs} onChange={b => change(s.id, b)} />}
                   </li>
                 ))}
               </ul>

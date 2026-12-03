@@ -68,6 +68,7 @@ function rig({ hideGate = false } = {}) {
     const _live = (w) => !!w && !w.destroyed;
     const loadConfig = () => h.cfg;
     const _overlayEntries = () => h.wins.map(w => [w.name, w]);
+    const _holdForMove = (w) => !!w && w.__wpDragging === true;   // the real one is tested in mimic-window-move.test.js
     const _inSingleSetup = () => false;
     const _eqWindowGeometry = () => Promise.resolve([]);
     // What applyAllVisibility does to a window under the hide option: show it when focused, hide it when not.
@@ -160,7 +161,8 @@ describe('the overlay pages keep their state when they become visible or focused
     }
     expect(listeners).toEqual(['map.html']);
     const map = stripJs(fs.readFileSync(path.join(MIMIC_DIR, 'map.html'), 'utf8'));
-    expect(map).toMatch(/visibilitychange', function \(\) \{ if \(!document\.hidden\) \{ poll\(\); kickAnim\(\); \} \}\)/);
+    // kickRadar: the blind radar's own frame loop (radar styles, 2026-11-25) restarts too; it draws, it does not rebuild.
+    expect(map).toMatch(/visibilitychange', function \(\) \{ if \(!document\.hidden\) \{ poll\(\); kickAnim\(\); kickRadar\(\); \} \}\)/);
   });
 });
 

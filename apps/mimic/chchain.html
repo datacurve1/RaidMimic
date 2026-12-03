@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>ch chain</title>
+<link rel="stylesheet" href="theme.css">
 <style>
   /* CH Chain overlay — cleric Complete Heal rotation, read from the zone-
      visible shout/raid callouts ("004 - CH - Drayvon - Mana: 52%" /
@@ -23,7 +24,7 @@
   .head .tgt{color:#f6c365;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
   .head .beat{color:#9aa4ad;font-size:10px;font-variant-numeric:tabular-nums;flex-shrink:0}
   .head .conn{font-size:11px;flex-shrink:0}
-  .conn.ok{color:#56d364} .conn.bad{color:#8b949e}
+  .conn.ok{color:var(--wp-green)} .conn.bad{color:#8b949e}
   .rows{display:flex;flex-direction:column;gap:2px;background:rgb(0 0 0 / var(--bg-alpha));
     border-radius:5px;padding:5px 6px}
   .row{position:relative;display:grid;
@@ -59,15 +60,15 @@
   /* Tag on an auto-slotted row folded in from a non-cleric CH-equivalent
      cast (e.g. a druid's Tunare's Renewal) — see CH_EQUIVALENT_SPELLS in
      the agent. Distinguishes it from an ordinary numbered cleric slot. */
-  .row .nm .slot-kind{color:#a371f7;font-size:9px;font-style:italic;font-weight:500;margin-left:4px}
+  .row .nm .slot-kind{color:var(--wp-purple);font-size:9px;font-style:italic;font-weight:500;margin-left:4px}
   .row .mana{font-variant-numeric:tabular-nums;font-weight:600;text-align:right;font-size:11px}
-  .mana.hi{color:#56d364} .mana.mid{color:#f0b429} .mana.lo{color:#f87171} .mana.unk{color:#6e7681}
+  .mana.hi{color:var(--wp-green)} .mana.mid{color:#f0b429} .mana.lo{color:#f87171} .mana.unk{color:var(--wp-dim)}
   .row .stat{color:#8b949e;font-size:10px;font-variant-numeric:tabular-nums;text-align:right;min-width:3.4em}
   /* Casting row — BLUE accent + a 10s CH cast bar that fills RIGHT-TO-LEFT
      (the guild lead, 2026-08-11: every countdown fills left-to-right, so the cast bar
      runs the other way and in its own color — one glance tells a cast from a
      countdown). GO stays green (green = go), interrupted stays red-frozen. */
-  .row.casting{background:rgba(88,166,255,0.12);border-left-color:#58a6ff}
+  .row.casting{background:rgba(88,166,255,0.12);border-left-color:var(--wp-blue)}
   .row.casting .nm{color:#79c0ff}
   .row.casting .stat{color:#79c0ff;font-weight:600}
   /* Next-up row — amber accent, like the GO call it's about to get. */
@@ -96,7 +97,7 @@
      Left to Right, then say GO on the right when its time, then right to left
      in blue when casting"). The in-flight cast bar re-anchors right below, so
      the two read as opposite motions at a glance. */
-  .bar .fill{height:100%;background:#58a6ff;transition:width 120ms linear;
+  .bar .fill{height:100%;background:var(--wp-blue);transition:width 120ms linear;
     position:absolute;top:0;left:0}
   /* The cast itself drains RIGHT→LEFT, blue — the opposite direction from the
      amber countdown that preceded it. Interrupted inherits the anchor so a
@@ -150,7 +151,7 @@
      end up underneath it. */
   .row .rmv{position:absolute;right:2px;top:1px;z-index:3;
     color:#8b949e;font-size:11px;font-weight:700;line-height:1;cursor:pointer;
-    padding:2px 4px;border-radius:3px;background:rgba(13,17,23,0.85);
+    padding:2px 4px;border-radius:3px;background:rgba(var(--wp-bg-rgb),0.85);
     opacity:0.30;transition:opacity 120ms ease,color 120ms ease}
   .row:hover .rmv{opacity:0.75}
   .row .rmv:hover{opacity:1;color:#f87171;background:rgba(220,38,38,0.25)}
@@ -240,9 +241,9 @@
     text-shadow:0 1px 2px #000;color:#f6c365;letter-spacing:0.03em}
   .gaprow.show{display:flex}
   .gaprow .label{color:#f6c365}
-  .gaprow .sep{color:#6e7681;font-weight:400}
+  .gaprow .sep{color:var(--wp-dim);font-weight:400}
   .gaprow .tank{color:#fde68a}
-  .gaprow .cleric{color:#c9d1d9;font-weight:600}
+  .gaprow .cleric{color:var(--wp-text);font-weight:600}
   /* Chain-integrity banner — trust indicator for the DATA FEED itself, as
      opposed to gaprow (chain healthy, a cleric is late) and pivotrow (chain
      healthy, a slot slipped). Amber = calls stopped mid-fight, verify
@@ -289,7 +290,7 @@
     font-size:10px;line-height:1;cursor:pointer;opacity:0.6;transition:opacity .12s}
   #go-btn:hover{opacity:1;color:#7ee787;border-color:#7ee787}
   #go-btn.on{color:#7ee787;border-color:rgba(126,231,135,0.6);opacity:0.9}
-  #go-btn.off{color:#6e7681}
+  #go-btn.off{color:var(--wp-dim)}
   body.setup #go-btn{top:30px}
   /* DDR grading toggle (the guild lead, 2026-07-31). Furthest LEFT of the button row
      (right:86px) so it stays well clear of the ✕ at right:6 and its ~30px
@@ -300,22 +301,27 @@
     font-size:10px;line-height:1;cursor:pointer;opacity:0.6;transition:opacity .12s}
   #ddr-btn:hover{opacity:1;color:#f6c365;border-color:#f6c365}
   #ddr-btn.on{color:#f6c365;border-color:rgba(246,195,101,0.6);opacity:0.9}
-  #ddr-btn.off{color:#6e7681}
+  #ddr-btn.off{color:var(--wp-dim)}
   body.setup #ddr-btn{top:30px}
   /* Inline settings panel — appears when the ⚙ button is clicked. Currently
      just the lead-time slider; room to grow for future knobs. Sits at the
      top of #wrap so it pushes the rotation down instead of overlapping. */
   #cfg-panel{display:none;background:rgba(13,17,22,0.92);
-    border:1px solid var(--border, #30363d);border-radius:5px;padding:6px 8px;
-    margin-bottom:5px;font-size:10px;color:#c9d1d9}
+    border:1px solid var(--border, var(--wp-border));border-radius:5px;padding:6px 8px;
+    margin-bottom:5px;font-size:10px;color:var(--wp-text)}
   #cfg-panel.show{display:block}
+  #cfg-panel input[type=number]{background:rgba(255,255,255,0.06);color:inherit;border:1px solid rgba(255,255,255,0.15);border-radius:3px;font:inherit;font-size:10px;padding:1px 3px}
+  /* ♩ Metronome line (see metroUpdate): waiting, counting down, GO. */
+  .metro{margin:2px 0 4px;padding:2px 6px;border-radius:4px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--wp-dim);font-size:11px}
+  .metro.count{color:var(--wp-gold);background:rgba(210,153,34,0.12);font-size:14px}
+  .metro.go{color:var(--wp-bg);background:var(--wp-green);font-size:16px;text-align:center}
   #cfg-panel .row{display:flex;align-items:center;gap:6px}
   #cfg-panel label{color:#8b949e;font-size:10px;white-space:nowrap}
   #cfg-panel label input[type=checkbox]{vertical-align:middle;margin-right:2px;cursor:pointer}
   #cfg-panel input[type=range]{flex:1;cursor:pointer}
   #cfg-panel input[type=range]:disabled{opacity:0.4;cursor:default}
   #cfg-panel .val{color:#f6c365;font-variant-numeric:tabular-nums;min-width:3.6em;text-align:right;font-weight:600}
-  #cfg-panel .hint{color:#6e7681;font-size:9px;margin-top:3px;line-height:1.3}
+  #cfg-panel .hint{color:var(--wp-dim);font-size:9px;margin-top:3px;line-height:1.3}
   #empty{color:rgba(255,255,255,0.5);font-size:11px;text-shadow:0 1px 2px #000;padding:4px 0;text-align:center;font-style:italic}
   /* Chain idle (no call in 60s+) — dim so post-fight numbers read as stale. */
   .rows.stale,.nextrow.stale{opacity:0.5}
@@ -334,7 +340,7 @@
   /* HP% of the candidate (who needs an off-heal) — colored by severity, not
      seconds-under-fire (a member, 2026-07-06: "we should see their percentage"). */
   .offheal-row .oh-hp{font-variant-numeric:tabular-nums;font-weight:700;flex-shrink:0}
-  .oh-hp.hi{color:#56d364} .oh-hp.mid{color:#f0b429} .oh-hp.lo{color:#f87171} .oh-hp.unk{color:#6e7681}
+  .oh-hp.hi{color:var(--wp-green)} .oh-hp.mid{color:#f0b429} .oh-hp.lo{color:#f87171} .oh-hp.unk{color:var(--wp-dim)}
   /* DI readiness chips — green ✓ = on the spell gems and ready, amber = recast countdown, grey ? = not
      confirmed on their gems (no tick). When only ONE cleric has DI up (and none is "?") the whole
      section gets the gold "save it" outline. */
@@ -368,8 +374,43 @@
     border-radius:3px;padding:0 3px}
   .dicall-chip.ok{color:#7ee787;border-color:rgba(86,211,100,0.6)}
   .dicall-chip.unk{color:#f0b429;border-color:rgba(240,180,41,0.5)}
-  .dicall-or{color:#6e7681;font-size:10px;align-self:center}
+  .dicall-or{color:var(--wp-dim);font-size:10px;align-self:center}
   .dicall-note{font-size:9px;color:#f0b429;margin-top:2px;text-shadow:0 1px 2px #000}
+  /* Learn a CH call — SETUP MODE ONLY (2026-10-23). Other guilds' chain macros read differently from ours; the
+     built-in matchers cover the common shapes and this panel teaches the tracker the rest from one example line.
+     Hidden outside setup, and under mini, so a raid never sees it. */
+  #learnhint,#learn-panel,#learn-btn{display:none}
+  body.setup #learn-btn{display:inline-block}
+  body.setup #learnhint.show{display:flex}
+  body.setup #learn-panel.show{display:block}
+  body.wp-mini #learnhint,body.wp-mini #learn-panel{display:none !important}
+  #learnhint{align-items:center;gap:6px;background:rgba(246,195,101,0.16);border:1px solid rgba(246,195,101,0.6);
+    color:#f6c365;border-radius:4px;padding:4px 7px;font-size:10px;font-weight:600;margin-bottom:5px}
+  #learnhint span{flex:1}
+  #learn-panel{background:rgba(13,17,22,0.94);border:1px solid var(--wp-border);border-radius:5px;padding:6px 8px;
+    margin-bottom:5px;font-size:10px;color:var(--wp-text)}
+  #learn-panel .lp-hd{color:#9aa4ad;text-transform:uppercase;letter-spacing:0.5px;font-size:9px;margin:5px 0 3px}
+  #learn-panel .lp-hd:first-child{margin-top:0}
+  #learn-panel .lp-none{color:var(--wp-dim);font-style:italic}
+  #learn-panel .lp-tpl{display:flex;align-items:center;gap:6px;line-height:1.7}
+  #learn-panel .lp-ex{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e6edf3}
+  #learn-panel .lp-kind{color:var(--wp-dim)}
+  #learn-panel select,#learn-panel input[type=text]{width:100%;box-sizing:border-box;background:var(--wp-bg);color:var(--wp-text);
+    border:1px solid var(--wp-border);border-radius:3px;font-size:10px;padding:2px 4px;margin-bottom:3px}
+  #learn-panel button,#learnhint button,#learn-btn{background:#21262d;color:var(--wp-text);border:1px solid #484f58;
+    border-radius:3px;font-size:10px;padding:1px 6px;cursor:pointer}
+  #learn-panel button:hover,#learnhint button:hover,#learn-btn:hover{border-color:#79c0ff;color:#79c0ff}
+  #lp-chips{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0}
+  #lp-chips button{border-width:2px;padding:1px 5px}
+  #lp-chips .r-lit{border-color:#484f58}
+  #lp-chips .r-SLOT{border-color:#f6c365;color:#f6c365}
+  #lp-chips .r-TARGET{border-color:#7ee787;color:#7ee787}
+  #lp-chips .r-MANA{border-color:#79c0ff;color:#79c0ff}
+  #lp-chips .r-TAG{border-color:#d2a8ff;color:#d2a8ff}
+  #lp-chips .r-skip{border-color:var(--wp-border);color:var(--wp-dim);text-decoration:line-through}
+  #lp-read{min-height:13px;color:#7ee787}
+  #lp-read.bad{color:#f87171}
+  #learn-panel .lp-legend{color:var(--wp-dim);font-size:9px;line-height:1.4}
   /* drag/lock/setup chrome — same pattern as every other overlay. */
   #drag-controls{display:none;position:fixed;top:4px;left:4px;gap:4px;z-index:60}
   body.unlocked #drag-controls{display:flex}
@@ -424,32 +465,32 @@
     border-radius:2px;overflow:hidden}
   .chmini .mt-bar i{display:block;height:100%;transition:width 120ms linear}
   .chmini .mt-nm{flex:0 1 auto;color:#e6edf3;font-weight:600}
-  .chmini .mt-tag{flex:0 0 auto;color:#6e7681;font-size:9px}
-  .mt-pct.hi{color:#56d364} .mt-pct.mid{color:#f0b429} .mt-pct.lo{color:#f85149} .mt-pct.unk{color:#6e7681}
-  .mt-bar i.hi{background:#56d364} .mt-bar i.mid{background:#f0b429} .mt-bar i.lo{background:#f85149}
+  .chmini .mt-tag{flex:0 0 auto;color:var(--wp-dim);font-size:9px}
+  .mt-pct.hi{color:var(--wp-green)} .mt-pct.mid{color:#f0b429} .mt-pct.lo{color:var(--wp-red)} .mt-pct.unk{color:var(--wp-dim)}
+  .mt-bar i.hi{background:var(--wp-green)} .mt-bar i.mid{background:#f0b429} .mt-bar i.lo{background:var(--wp-red)}
   /* Axis and lanes share one grid at 10px, so the 9ch name column lines up
      (ch resolves against each element's own font size, and the axis text is
      smaller). */
   .chmini .axis,.chmini .lane{display:grid;grid-template-columns:9ch minmax(0,1fr);gap:6px;
     align-items:center;font-size:10px}
   .chmini .axis{height:11px}
-  .chmini .ax{display:flex;font-size:8px;color:#6e7681;letter-spacing:0.06em;
+  .chmini .ax{display:flex;font-size:8px;color:var(--wp-dim);letter-spacing:0.06em;
     text-transform:uppercase;white-space:nowrap}
   .chmini .ax > span{flex:1 1 0;min-width:0}
   .chmini .ax-r{display:flex;justify-content:space-between}
   .chmini .ax-c{margin-left:-0.5ch}
   .chmini .lane{height:15px}
   .chmini .lnm{font-weight:600}
-  .chmini .cQ{color:#ffa657} .chmini .cC{color:#79c0ff} .chmini .cX{color:#fca5a5}
-  .chmini .cL{color:#7ee787} .chmini .cI{color:#6e7681}
+  .chmini .cQ{color:var(--wp-orange)} .chmini .cC{color:#79c0ff} .chmini .cX{color:#fca5a5}
+  .chmini .cL{color:#7ee787} .chmini .cI{color:var(--wp-dim)}
   .chmini .trk{position:relative;height:8px;background:rgba(255,255,255,0.06);border-radius:2px}
   .chmini .trk::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;
     background:rgba(255,255,255,0.55)}
   .chmini .blk{position:absolute;top:0;height:100%;border-radius:2px;
     transition:left 100ms linear,width 100ms linear}
-  .chmini .bQ{background:#ffa657} .chmini .bC{background:#58a6ff}
-  .chmini .bX{background:#f85149;transition:none}
-  .chmini .bL{background:#56d364;box-shadow:0 0 6px rgba(86,211,100,0.8)}
+  .chmini .bQ{background:var(--wp-orange)} .chmini .bC{background:var(--wp-blue)}
+  .chmini .bX{background:var(--wp-red);transition:none}
+  .chmini .bL{background:var(--wp-green);box-shadow:0 0 6px rgba(86,211,100,0.8)}
   .chmini.stale #miniLanes{opacity:0.5}
   @media (prefers-reduced-motion: reduce){
     .chmini .blk,.chmini .mt-bar i{transition:none}
@@ -474,13 +515,14 @@
   <div id="setupbar">
     <span>🛠 CH Chain</span>
     <span>opacity</span><input id="opacitySlider" type="range" min="0.15" max="1" step="0.05" value="1" /><span id="opacityVal">100%</span>
+    <span data-wp-opt style="display:contents"><button id="learn-btn" title="Teach the tracker another guild's CH call format from one example line">Learn a CH call</button></span>
     <button id="exitSetupBtn">Done</button>
   </div>
   <div id="wrap">
     <div id="conflictbanner">ORDER CONFLICT</div>
     <div class="head">
       <span id="conn" class="conn bad">○</span>
-      <span class="icon">⛑</span>
+      <span class="icon" data-wp-name>⛑</span>
       <span class="tgt" id="tgt">CH chain</span>
       <span class="beat" id="beat"></span>
     </div>
@@ -491,7 +533,31 @@
         <input id="leadSlider" type="range" min="0.3" max="3.0" step="0.1" value="1.5" />
         <span class="val" id="leadVal">1.5s</span>
       </div>
+      <div class="row" title="Metronome: when the number you follow calls, it clicks each second of your wait and says GO at the end.">
+        <label for="metroOn"><input id="metroOn" type="checkbox" /> Metronome</label>
+        <label for="metroAfter">after #</label>
+        <input id="metroAfter" type="number" min="1" max="999" step="1" value="1" style="width:3.2em" title="The number you follow: 4, or 444 as the chain calls it" />
+        <label for="metroWait">wait</label>
+        <input id="metroWait" type="number" min="0" max="15" step="0.5" value="3" style="width:3.6em" />
+        <span class="val">s</span>
+      </div>
       <div class="hint"><b>Auto</b> (default) tracks this chain's own measured beat — the gap between callouts — and sets the lead to ~25% of it, so a tight 2-4s chain doesn't fire <b>CH GAP SOON</b> on nearly every single call. Drag the slider to pin a manual value instead (switches off Auto). Persists per-machine.</div>
+    </div>
+    <!-- Learn a CH call (setup mode only). Hint: a chat line looked like a CH call but matched nothing. Panel:
+         the templates already taught (✕ removes one), a list of recent unread CH lines or a paste box, then
+         the line as clickable words — click a word to mark it slot / target / mana / tag / ignore. -->
+    <div id="learnhint"><span>Unrecognised CH call — teach it?</span>
+      <button id="lh-teach">Teach it</button><button id="lh-x" title="Dismiss">✕</button></div>
+    <div id="learn-panel">
+      <div class="lp-hd">Taught calls (used alongside the built-in ones)</div>
+      <div id="lp-active"></div>
+      <div class="lp-hd">Teach a new one</div>
+      <select id="lp-recent"></select>
+      <input id="lp-paste" type="text" placeholder="…or paste a raid / shout line here" maxlength="200" />
+      <div class="lp-legend">Click a word to mark it: slot → target → mana → tag → ignore → plain.</div>
+      <div id="lp-chips"></div>
+      <div id="lp-read"></div>
+      <button id="lp-save" disabled>Save this call</button>
     </div>
     <!-- Chain-integrity banner — is the DATA FEED itself trustworthy? Sits
          above every other alert because it invalidates them: a gap/pivot
@@ -524,11 +590,12 @@
         <span class="dicall-lbl">🛡 D.I. DOWN</span>
         <span class="dicall-tank" id="dicallTank"></span>
         <span class="dicall-cd" id="dicallCd"></span>
-        <span class="dicall-x" id="dicallX" title="Dismiss this callout">✕</span>
+        <span class="dicall-x" id="dicallX" data-wp-interact title="Dismiss this callout">✕</span>
       </div>
       <div id="dicallNames" class="dicall-names"></div>
       <div id="dicallNote" class="dicall-note" style="display:none"></div>
     </div>
+    <div id="metro" class="metro" style="display:none"></div>
     <div id="rows" class="rows"></div>
     <!-- ▭ Mini, variant B "Timeline lanes" (the guild vote, 2026-09-17). Shown
          only under body.wp-mini while a chain exists; filled by renderMini().
@@ -723,6 +790,82 @@
   // lead is ~20-25%), applied uniformly so it scales with however tight
   // THIS chain actually runs. Dragging the slider is an explicit manual
   // override that turns Auto off; both states persist in localStorage.
+  // ♩ Metronome (the guild lead, 2026-11-25: "implement a metronome for the CH overlay so that I can set what the delay is and a
+  // metronome watching for the previous number"). ⚙ → Metronome, after #N, wait S seconds: when slot N's call lands (its
+  // lastAtMs changes), it clicks once per second of the wait and gives a high tone and GO at the end; GO shows for 2 s. A
+  // call older than the wait + 1 s when first seen (an old call at load) starts nothing. Saved on this machine.
+  // metroPhase(startAt, waitMs, now) -> { phase: 'wait' | 'count' | 'go', remMs, sec } (sec = whole seconds left, for clicks).
+  var METRO_GO_SHOW_MS = 2000;
+  function metroPhase(startAt, waitMs, now) {
+    if (!startAt) return { phase: 'wait', remMs: null, sec: null };
+    var rem = startAt + waitMs - now;
+    if (rem > 0) return { phase: 'count', remMs: rem, sec: Math.ceil(rem / 1000) };
+    if (-rem < METRO_GO_SHOW_MS) return { phase: 'go', remMs: 0, sec: 0 };
+    return { phase: 'wait', remMs: null, sec: null };
+  }
+  // What you type in "after #" -> a slot: "4", "04", and the way chains call it, "444" or "44" (repeated digit) -> 4.
+  function metroSlot(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (/^(\d)\1{1,2}$/.test(s) && s[0] !== '0') return parseInt(s[0], 10);
+    var n = parseInt(s, 10);
+    return /^\d{1,3}$/.test(s) && n >= 1 && n <= 30 ? n : null;
+  }
+  var M = { on: false, after: 1, waitMs: 3000, startAt: 0, seenAt: 0, lastSec: null, went: false };
+  try {
+    M.on = localStorage.getItem('chchain_metro_on') === '1';
+    var _ma = parseInt(localStorage.getItem('chchain_metro_after'), 10); if (_ma >= 1 && _ma <= 99) M.after = _ma;
+    var _mw = parseFloat(localStorage.getItem('chchain_metro_wait')); if (_mw >= 0 && _mw <= 15) M.waitMs = Math.round(_mw * 1000);
+  } catch (e) {}
+  var _metroAudio = null;
+  function metroClick(hz, ms) {
+    try {
+      _metroAudio = _metroAudio || new (window.AudioContext || window.webkitAudioContext)();
+      var o = _metroAudio.createOscillator(), g = _metroAudio.createGain(), t = _metroAudio.currentTime;
+      o.frequency.value = hz; o.connect(g); g.connect(_metroAudio.destination);
+      g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + ms / 1000);
+      o.start(t); o.stop(t + ms / 1000);
+    } catch (e) {}
+  }
+  function metroUpdate(c, now) {
+    var el = document.getElementById('metro');
+    if (!el) return;
+    if (!M.on) { el.style.display = 'none'; return; }
+    var s = c && c.slots ? c.slots[M.after] : null, at = s && s.lastAtMs ? s.lastAtMs : 0;
+    if (at && at !== M.seenAt) {
+      M.seenAt = at;
+      if (now - at < M.waitMs + 1000) { M.startAt = at; M.lastSec = null; M.went = false; }
+    }
+    var p = metroPhase(M.startAt, M.waitMs, now);
+    el.style.display = 'block';
+    if (p.phase === 'count') {
+      if (p.sec !== M.lastSec) { M.lastSec = p.sec; metroClick(880, 60); }
+      el.className = 'metro count'; el.textContent = '♩ #' + M.after + ' called · ' + (p.remMs / 1000).toFixed(1) + 's';
+    } else if (p.phase === 'go') {
+      if (!M.went) { M.went = true; metroClick(1760, 220); }
+      el.className = 'metro go'; el.textContent = 'GO';
+    } else {
+      el.className = 'metro'; el.textContent = '♩ waiting for #' + M.after + ' · ' + (M.waitMs / 1000).toFixed(1) + 's after';
+    }
+  }
+  (function () {
+    var on = document.getElementById('metroOn'), af = document.getElementById('metroAfter'), wt = document.getElementById('metroWait');
+    if (!on || !af || !wt) return;
+    on.checked = M.on; af.value = String(M.after); wt.value = String(M.waitMs / 1000);
+    [on, af, wt].forEach(function (el) {
+      el.addEventListener('mouseenter', function(){ try { window.mimic.overlayHoverInteractive(true); } catch (e) {} });
+      el.addEventListener('mouseleave', function(){ try { window.mimic.overlayHoverInteractive(false); } catch (e) {} });
+    });
+    on.addEventListener('change', function () { M.on = !!on.checked; try { localStorage.setItem('chchain_metro_on', M.on ? '1' : '0'); } catch (e) {} });
+    af.addEventListener('change', function () {
+      var v = metroSlot(af.value); if (v == null) { af.value = String(M.after); return; }
+      af.value = String(v);
+      M.after = v; M.startAt = 0; M.seenAt = 0; try { localStorage.setItem('chchain_metro_after', String(v)); } catch (e) {}
+    });
+    wt.addEventListener('change', function () {
+      var v = parseFloat(wt.value); if (!(v >= 0 && v <= 15)) { wt.value = String(M.waitMs / 1000); return; }
+      M.waitMs = Math.round(v * 1000); try { localStorage.setItem('chchain_metro_wait', String(v)); } catch (e) {}
+    });
+  })();
   var LEAD_AUTO_RATIO = 0.25;
   var _leadAuto = true;
   var _leadSec  = 1.5;   // effective lead; recomputed from beat_ms each render while auto
@@ -824,6 +967,126 @@
     try { if (_setupScope === 'this') window.mimic.setSetupModeThis(false); else window.mimic.setSetupMode(false); } catch (e) {}
     _setupScope = null;
   });
+
+  // ── Learn a CH call (setup mode) ───────────────────────────────────────────────────────────────
+  // The agent owns the templates (logsync.prefs.json) and every parse; this is only the editor. One example
+  // line, split into words; each word cycles through a role. /api/chchain/learn { dry } reads the line back so
+  // the user sees "slot 3 · target Aldenmar · mana 61%" before saving.
+  var LEARN_ROLES = ['lit', 'SLOT', 'TARGET', 'MANA', 'TAG', 'skip'];
+  var _learn = null, _learnKey = '', _lpExample = '', _lpRoles = [], _hintState = 0, _lpOk = false;
+  function learnUrl(p){ return 'http://127.0.0.1:' + PORT + '/api/chchain/learn' + (p || ''); }
+  function learnPost(p, body){
+    return fetch(learnUrl(p), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function(r){ return r.json(); });
+  }
+  function learnFetch(){
+    if (!document.body.classList.contains('setup')) return;
+    fetch(learnUrl(), { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(s){
+      _learn = s; paintLearn();
+    }).catch(function(){});
+  }
+  function paintLearn(){
+    if (!_learn) return;
+    var key = JSON.stringify([_learn.templates, _learn.recent, !!_learn.unrecognised]);
+    // Once per session: the hint appears the first time something unreadable shows up and is never shown again after
+    // the user acts on it, dismisses it or leaves setup.
+    var hint = document.getElementById('learnhint');
+    if (_hintState === 0 && _learn.unrecognised) _hintState = 1;
+    if (hint) hint.classList.toggle('show', _hintState === 1 && !!_learn.unrecognised);
+    if (key === _learnKey) return;
+    _learnKey = key;
+    var act = document.getElementById('lp-active');
+    if (act) act.innerHTML = (_learn.templates || []).length ? (_learn.templates || []).map(function(t){
+      return '<div class="lp-tpl"><span class="lp-ex" title="' + esc(t.example) + '">' + esc(t.example) + '</span>'
+        + '<span class="lp-kind">' + (t.kind === 'go' ? 'go cue' : 'CH call') + '</span>'
+        + '<button class="lp-rm" data-id="' + esc(t.id) + '" title="Stop using this call">✕</button></div>';
+    }).join('') : '<div class="lp-none">none yet — only the built-in call shapes are read</div>';
+    var sel = document.getElementById('lp-recent');
+    if (sel) {
+      var cur = sel.value;
+      sel.innerHTML = '<option value="">' + ((_learn.recent || []).length ? 'Recent lines I could not read…' : 'No unread CH lines yet') + '</option>'
+        + (_learn.recent || []).map(function(e){ return '<option value="' + esc(e.text) + '">' + esc(e.text) + '</option>'; }).join('');
+      sel.value = cur;
+    }
+  }
+  function pickExample(text){
+    _lpExample = String(text || '').trim().replace(/\s+/g, ' ');
+    _lpRoles = []; _lpOk = false;
+    if (!_lpExample) { paintChips(); return; }
+    learnPost('', { guess: true, example: _lpExample }).then(function(o){
+      _lpRoles = (o && o.roles) || _lpExample.split(' ').map(function(){ return 'lit'; });
+      paintChips(); previewLearn();
+    }).catch(function(){});
+  }
+  function paintChips(){
+    var el = document.getElementById('lp-chips'); if (!el) return;
+    var words = _lpExample ? _lpExample.split(' ') : [];
+    el.innerHTML = words.map(function(w, i){
+      return '<button class="r-' + esc(_lpRoles[i] || 'lit') + '" data-i="' + i + '" title="' + esc(_lpRoles[i] || 'lit') + '">' + esc(w) + '</button>';
+    }).join('');
+    if (!words.length) { var rd = document.getElementById('lp-read'); if (rd) rd.textContent = ''; var sv = document.getElementById('lp-save'); if (sv) sv.disabled = true; }
+  }
+  function previewLearn(){
+    learnPost('', { dry: true, example: _lpExample, roles: _lpRoles }).then(function(o){
+      var rd = document.getElementById('lp-read'), sv = document.getElementById('lp-save');
+      _lpOk = !!(o && o.ok);
+      if (rd) {
+        rd.className = _lpOk ? '' : 'bad';
+        rd.textContent = _lpOk
+          ? ('Reads: slot ' + o.read.slot + (o.read.target ? ' · target ' + o.read.target : ' · go cue') + (o.read.mana != null ? ' · mana ' + o.read.mana + '%' : ''))
+          : ((o && o.error) || '');
+      }
+      if (sv) sv.disabled = !_lpOk;
+    }).catch(function(){});
+  }
+  (function wireLearn(){
+    var panel = document.getElementById('learn-panel');
+    function openPanel(text){
+      if (panel) panel.classList.add('show');
+      _hintState = 2; var h = document.getElementById('learnhint'); if (h) h.classList.remove('show');
+      learnFetch();
+      if (text) { var p = document.getElementById('lp-paste'); if (p) p.value = text; pickExample(text); }
+    }
+    var lb = document.getElementById('learn-btn');
+    if (lb) lb.addEventListener('click', function(){ if (panel && panel.classList.contains('show')) panel.classList.remove('show'); else openPanel(); });
+    var th = document.getElementById('lh-teach');
+    if (th) th.addEventListener('click', function(){ openPanel(_learn && _learn.unrecognised && _learn.unrecognised.text); });
+    var hx = document.getElementById('lh-x');
+    if (hx) hx.addEventListener('click', function(){ _hintState = 2; var h = document.getElementById('learnhint'); if (h) h.classList.remove('show'); });
+    var sel = document.getElementById('lp-recent');
+    if (sel) sel.addEventListener('change', function(){ var p = document.getElementById('lp-paste'); if (p) p.value = ''; pickExample(sel.value); });
+    var paste = document.getElementById('lp-paste');
+    if (paste) paste.addEventListener('change', function(){ if (sel) sel.value = ''; pickExample(paste.value); });
+    var chips = document.getElementById('lp-chips');
+    if (chips) chips.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('button[data-i]') : null; if (!b) return;
+      var i = parseInt(b.getAttribute('data-i'), 10); if (isNaN(i)) return;
+      var next = LEARN_ROLES[(LEARN_ROLES.indexOf(_lpRoles[i] || 'lit') + 1) % LEARN_ROLES.length];
+      // One slot, one target, one mana, one tag: choosing a role again moves it rather than doubling it.
+      if (next !== 'lit' && next !== 'skip') _lpRoles = _lpRoles.map(function(r){ return r === next ? 'lit' : r; });
+      _lpRoles[i] = next;
+      paintChips(); previewLearn();
+    });
+    var act = document.getElementById('lp-active');
+    if (act) act.addEventListener('click', function(e){
+      var b = e.target && e.target.closest ? e.target.closest('button[data-id]') : null; if (!b) return;
+      learnPost('/remove', { id: b.getAttribute('data-id') }).then(learnFetch).catch(function(){});
+    });
+    var sv = document.getElementById('lp-save');
+    if (sv) sv.addEventListener('click', function(){
+      if (!_lpOk) return;
+      learnPost('', { example: _lpExample, roles: _lpRoles }).then(function(o){
+        var rd = document.getElementById('lp-read');
+        if (o && o.ok) { _lpExample = ''; _lpRoles = []; _lpOk = false; paintChips(); var p = document.getElementById('lp-paste'); if (p) p.value = ''; if (sel) sel.value = ''; learnFetch(); if (rd) { rd.className = ''; rd.textContent = 'Saved. The tracker reads this call from now on.'; } }
+        else if (rd) { rd.className = 'bad'; rd.textContent = (o && o.error) || 'Could not save'; }
+      }).catch(function(){});
+    });
+    // Poll only while in setup; leaving setup ends the hint's one showing.
+    setInterval(function(){
+      if (document.body.classList.contains('setup')) learnFetch();
+      else { if (_hintState === 1) _hintState = 2; if (panel) panel.classList.remove('show'); }
+    }, 2500);
+  })();
 
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
   function pad3(n){ return String(n).padStart(3, '0'); }
@@ -1120,7 +1383,7 @@
   // data attribute so a CONTESTED slot removes the right claimant — see
   // removeChChainSlot in the agent.
   function rmvBtn(n, name){
-    return '<span class="rmv" data-num="' + n + '" data-name="' + esc(name || '') + '"'
+    return '<span class="rmv" data-wp-interact data-num="' + n + '" data-name="' + esc(name || '') + '"'
       + ' title="Take ' + esc(name || 'this healer') + ' off the chain">&#10006;</span>';
   }
   // Delegated, because the rows' innerHTML is rebuilt on every paint — a
@@ -1395,6 +1658,7 @@
   // atMs, which changes on every new personal-macro heal the agent reports).
   var _lastSpotHealKey = null;
   function render(){
+    metroUpdate(_last, Date.now());   // ♩ the metronome runs on the render clock (150 ms) so its clicks land on the second
     renderOffHeal();
     renderDi();
     renderDiCallout();
@@ -1479,7 +1743,8 @@
     var stale = (now - (c.updated_at || 0)) > STALE_MS;
     tgtEl.textContent = c.target ? ('CH → ' + c.target) : 'CH chain';
     var beatSecs = c.beat_ms ? (c.beat_ms / 1000) : null;
-    beatEl.textContent = beatSecs ? ('beat ' + beatSecs.toFixed(1) + 's') : '';
+    beatEl.textContent = beatSecs ? ('beat ' + beatSecs.toFixed(1) + 's'
+      + (c.declared_beat_ms && c.beat_ms === c.declared_beat_ms ? ' (set)' : '')) : '';
     // Auto lead tracks the measured beat live — as the chain's actual
     // cadence firms up (or a different chain with a different beat starts),
     // the SOON threshold rescales with it instead of staying pinned to

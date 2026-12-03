@@ -43,7 +43,10 @@ function mainEnv({ growsUp = false, work = { x: 0, y: 0, width: 1920, height: 10
     const _heightFloorFor = () => ${floor};
     const _setupChromeFor = () => 0;
     const _overlayGrowsUp = () => ${growsUp};
+    const _boundsKeyForWindow = () => 'commandBounds';   // overlay-auto-height asks (🔒 Lock size is the alerts window's alone)
+    const loadConfig = () => ({});
     const _overlayEntries = () => [];
+    const _holdForMove = (w) => !!(w && w.__wpDragging);   // the real one is tested in mimic-window-move.test.js
     const _GROW_UP_DEFAULT_KEYS = new Set();
     const appendAgentLog = () => {};
     ${fitBlock}
@@ -349,11 +352,15 @@ describe('Canvas: sanitize keeps what an item chose, and adds nothing to what it
 
 // ── the live fit: fitStep, run against fake panels ──────────────────────────────────────────────────────────
 const fitCode = sliceBlock(CANVAS, '  var FIT_POLL_MS = 300', '  setInterval(fitStep, FIT_POLL_MS);');
+// fitStep keeps an item on the screen it is on (Span all screens); with one screen that is the whole window.
+const screensCode = sliceBlock(CANVAS, '  var _screens = null, _conv', '  // ── Routing: which panel shows a countdown');
 
 function canvasEnv(panels, { H = 1000 } = {}) {
   const E = new Function(`
     var window = { innerHeight: ${H}, innerWidth: 1920 };
     ${pure}
+    function num(v, lo, hi, d) { v = Number(v); return (isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d); }
+    ${screensCode}
     var _layout = { panels: [] }, _els = {}, _widen = {}, _fitAdd = {}, _fitEmpty = {}, _drag = null, _menuFor = null, PICKER = '__picker';
     var saves = 0, placed = [], intervals = [];
     function setInterval(f, ms) { intervals.push([f, ms]); }
@@ -364,6 +371,7 @@ function canvasEnv(panels, { H = 1000 } = {}) {
     function placeGbox() {} function placeMenu() {}
     function save() { saves++; }
     function embedWant() { return null; }
+    function isMin() { return false; }   // ▭ Minimize: fitStep leaves a collapsed strip alone
     ${fitCode}
     return { window: window, layout: _layout, els: _els, set: function (k, v) { eval(k + ' = v'); }, fitStep: fitStep, saves: function () { return saves; }, placed: placed,
       empty: _fitEmpty, intervals: intervals, widen: _widen, fitAdd: _fitAdd };

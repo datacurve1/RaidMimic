@@ -11,6 +11,7 @@ import type { Metadata } from 'next';
 import WpDbLink from '@/components/WpDbLink';
 import { notFound, redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { isOfficer } from '@/lib/officer';
 import { fmtDmg, fmtDuration, fmtTime, dayKey, dayLabel, cleanBossName } from '@/lib/format';
@@ -21,14 +22,20 @@ import { FightEventLog } from '@/components/FightEventLog';
 import { DamageCurve } from '@/components/DamageCurve';
 import { buildFightCurve, observedHpSeries } from '@/lib/fightCurve';
 import { selectAll } from '@/lib/selectAll';
+import { resolveClasses, realClass, classBucket } from '@/lib/parseClasses';
 import { loadAgentVersionsAround, loadEncounterEvents } from '@/lib/fullReads';
-import { classifyEncounter, clearClassification, markDeathIntentional, unmarkDeathIntentional } from '../actions';
+import { classifyEncounter, clearClassification, toggleWipe, markDeathIntentional, unmarkDeathIntentional } from '../actions';
+import { shownActor } from '@/lib/actorName';
+import { isWipe } from '@/lib/encounterMarks';
 import { GUILD_TAG } from '@/lib/guild';
+import { IconDeath, IconReplay, IconTarget, ICON_INLINE } from '@/components/PlateIcons';
+import { toResultView } from '@/lib/parseResultFirstView';
+import TabbedResult from '@/components/parse-result/TabbedResult';
 
 export const dynamic = 'force-dynamic';
 
-type NpcRef     = { id: number; name: string; zone_short: string | null };
-type ZoneRow    = { short_name: string; long_name: string };
+type NpcRef     = { id: number; name: string; zone_short: string | null; hp: number | null };
+type ZoneRow    = { short_name: string; long_name: string; zone_id: number | null };
 type PlayerRow  = {
   character_name: string;
   total_damage: number;
@@ -149,12 +156,14 @@ function cmpVer(a: string | null | undefined, b: string | null | undefined): num
 type EncounterDetail = {
   id: string;
   started_at: string;
+  ended_at: string | null;
   duration_sec: number | null;
   total_damage: number;
   total_dps: number;
   zone_short: string | null;
   npc_id: number | null;
   classification: string | null;
+  is_wipe: boolean | null;
   classification_reason: string | null;
   classification_by: string | null;
   // #83 — Discord jump link of this fight's parse card in the Parses Log thread,
@@ -182,13 +191,14 @@ async function load(id: string) {
     const { data: enc, error: encErr } = await sb
       .from('encounters')
       .select(`
-        id, started_at, duration_sec, total_damage, total_dps, zone_short, npc_id,
-        classification, classification_reason, classification_by, discord_msg_link,
-        eqemu_npc_types ( id, name, zone_short ),
+        id, started_at, ended_at, duration_sec, total_damage, total_dps, zone_short, npc_id,
+        classification, is_wipe, classification_reason, classification_by, discord_msg_link,
+        eqemu_npc_types ( id, name, zone_short, hp ),
         encounter_players ( character_name, total_damage, dps, duration_sec, rank, has_pets )
       `)
       .eq('id', id)
-      .single();
+      .eq('guild_id', GUILD_TAG)
+      .maybeSingle();
 
     // Fight damage curve (docs/DESIGN-fight-timeline.md). encounter_timeline()
     // is a FUNCTION, not a view, so the encounter filter lands before the jsonb
@@ -234,11 +244,15 @@ async function load(id: string) {
     // left the newest version out: uploaders on 3.7.75 read as current while peers
     // were on 3.7.78. SQL now returns just the DISTINCT versions (49 in that
     // window) and the compare below picks the highest.
+    // The window ENDS at the fight (its end plus 30 min of upload lag), never after it: a version released the next
+    // day did not exist when the fight was parsed (the guild lead, 2026-10-23: "A parse from last night should not
+    // report stale if it was up to date at the time"; the old window ran 7 days past the fight).
     let latestAtTime: string | null = null;
     if (enc?.started_at) {
-      const t = new Date((enc as { started_at: string }).started_at).getTime();
+      const e = enc as { started_at: string; duration_sec: number | null };
+      const t = new Date(e.started_at).getTime();
       const lo = new Date(t - 7 * 86400_000).toISOString();
-      const hi = new Date(t + 7 * 86400_000).toISOString();
+      const hi = new Date(t + Math.max(0, e.duration_sec ?? 0) * 1000 + 30 * 60_000).toISOString();
       for (const v of await loadAgentVersionsAround(sb, lo, hi)) {
         if (cmpVer(v, latestAtTime) > 0) latestAtTime = v;
       }
@@ -246,7 +260,7 @@ async function load(id: string) {
 
     const { data: zoneRows } = await sb
       .from('eqemu_zone')
-      .select('short_name, long_name');
+      .select('short_name, long_name, zone_id');
     const zones = new Map<string, ZoneRow>(
       (zoneRows ?? []).map((z: ZoneRow) => [z.short_name, z]),
     );
@@ -282,42 +296,56 @@ async function load(id: string) {
       icon: typeof l.game_item_id === 'number' ? iconById.get(l.game_item_id) ?? null : null,
     }));
 
-    // Class lookup comes from the OpenDKP roster mirror (characters table) —
-    // the authoritative source. who_observations is too noisy and depends on
-    // someone actually /who'ing the character in-zone. We include all players
-    // in the encounter so the damage table and the by-class roll-up resolve
-    // class consistently.
+    // Class per player, strongest source first (lib/parseClasses.ts): the OpenDKP mirror (`characters`), then the
+    // latest /who sighting, then the live Zeal raid roster. Each source is asked only about the names the earlier
+    // ones could not place, and a sentinel ('UNKNOWN') is no answer — it used to count as one and block the /who
+    // lookup (the guild lead, 2026-10-26). A foreign guild's raiders are mostly in /who and not in `characters`.
+    // Spell/ability inference is NOT used here: the only class-from-ability helper (`inferClassFromAbility`) lives
+    // in the agent and writes into /who rows, so it already reaches us through who_observations.
     const charNames = (encTyped.encounter_players ?? []).map(p => p.character_name);
-    let charRows: { name: string; class: string | null; race: string | null; rank: string | null }[] = [];
-    if (charNames.length > 0) {
-      const { data } = await sb
-        .from('characters')
-        .select('name, class, race, rank')
-        .in('name', charNames);
-      charRows = (data ?? []) as typeof charRows;
-    }
-    // Build the class map, OpenDKP roster first. For any player the roster
-    // doesn't cover (alts not synced, or a roster gap), fall back to the most
-    // recent /who observation that carried a class. who_observations is
-    // noisier but it's better than "Unknown" for a known raider.
-    const whoMap = new Map<string, { character: string; class: string | null; race: string | null; level: number | null }>();
-    for (const c of charRows) {
-      whoMap.set(c.name.toLowerCase(), { character: c.name, class: c.class, race: c.race, level: null });
-    }
-    const missing = charNames.filter(n => !whoMap.get(n.toLowerCase())?.class);
-    if (missing.length > 0) {
-      const { data: obs } = await sb
-        .from('who_observations')
-        .select('character, class, race, level, observed_at')
-        .in('character', missing)
-        .not('class', 'is', null)
-        .order('observed_at', { ascending: false });
-      for (const o of (obs ?? []) as { character: string; class: string | null; race: string | null; level: number | null }[]) {
-        const k = o.character.toLowerCase();
-        if (!whoMap.get(k)?.class) {
-          whoMap.set(k, { character: o.character, class: o.class, race: o.race, level: o.level });
+    const classByName = await resolveClasses(charNames, [
+      async (missing) => {
+        const { data } = await sb.from('characters').select('name, class').in('name', missing);
+        return new Map((data ?? []).map((r: { name: string; class: string | null }) => [r.name.toLowerCase(), r.class]));
+      },
+      async (missing) => {
+        // who_directory_lookup returns one row per name (its latest non-empty class); the raw who_observations read
+        // returned every sighting of every name. The raw read stays as the fallback if the function is unavailable.
+        const out = new Map<string, string | null>();
+        try {
+          const keys = missing.map(n => n.toLowerCase());
+          const rows = await selectAll<{ character_key: string; observed_class: string | null }>((from, to) =>
+            sb.rpc('who_directory_lookup', { p_keys: keys }).range(from, to));
+          for (const r of rows) out.set(r.character_key, r.observed_class);
+          return out;
+        } catch { /* function missing or timed out: the raw read below */ }
+        const { data: obs } = await sb
+          .from('who_observations')
+          .select('character, class, observed_at')
+          .in('character', missing)
+          .not('class', 'is', null)
+          .order('observed_at', { ascending: false });
+        for (const o of (obs ?? []) as { character: string; class: string | null }[]) {
+          const k = o.character.toLowerCase();
+          if (!realClass(out.get(k))) out.set(k, o.class);
         }
-      }
+        return out;
+      },
+      async (missing) => {
+        const { data } = await sb.from('raid_roster').select('name, class, captured_at')
+          .eq('guild_id', GUILD_TAG).in('name', missing).order('captured_at', { ascending: false });
+        const out = new Map<string, string | null>();
+        for (const r of (data ?? []) as { name: string; class: string | null }[]) {
+          const k = r.name.toLowerCase();
+          if (!realClass(out.get(k))) out.set(k, r.class);
+        }
+        return out;
+      },
+    ]);
+    const whoMap = new Map<string, { character: string; class: string | null; race: string | null; level: number | null }>();
+    for (const n of charNames) {
+      const c = classByName.get(n.toLowerCase());
+      if (c) whoMap.set(n.toLowerCase(), { character: n, class: c, race: null, level: null });
     }
     // Known summoned-pet names — exact (case-insensitive) match only, so a
     // real player is never mis-flagged. Pet rows get bucketed under "Pets"
@@ -406,6 +434,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       .from('encounters')
       .select('started_at, duration_sec, total_dps, eqemu_npc_types ( name )')
       .eq('id', id)
+      .eq('guild_id', GUILD_TAG)
       .maybeSingle();
     if (!data) return PARSE_FALLBACK_META;
     const boss = cleanBossName((data as { eqemu_npc_types?: { name?: string } }).eqemu_npc_types?.name);
@@ -422,10 +451,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   } catch { return PARSE_FALLBACK_META; }
 }
 
-export default async function EncounterDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EncounterDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ v?: string }> }) {
   const { id } = await params;
+  const view = (await searchParams)?.v;
   const { data: { user } } = await supabaseServer().auth.getUser();
-  if (!user) redirect(`/auth/signin?next=/parses/${encodeURIComponent(id)}`);
+  if (!user) redirect(`/auth/signin?next=${view === 'old' ? encodeURIComponent(`/parses/${id}?v=old`) : `/parses/${encodeURIComponent(id)}`}`);
+  await requireMember(user.id);
 
   const data = await load(id);
   if (data.error || !data.enc) {
@@ -448,7 +479,7 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
     : null;
   // Class per contributor — the chart stacks BY CLASS now (the guild lead, 2026-08-16),
   // so every name in the unfolded series needs its class, not just the top-7
-  // bands. Unknowns stay null; the grouping labels them 'Unknown'.
+  // bands. Unknowns stay null; the grouping labels them 'Class not known' (parseClasses.ts).
   const classOf: Record<string, string | null> = {};
   if (curve) for (const e of curve.everyone) {
     classOf[e.name] = whoMap.get(e.name.toLowerCase())?.class ?? null;
@@ -475,7 +506,11 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
 
   const bossName = cleanBossName(enc.eqemu_npc_types?.name);
   const bossId   = enc.npc_id;
-  const zoneShort = enc.zone_short || enc.eqemu_npc_types?.zone_short || bossLocalZone;
+  // Same chain as the /parses list (resolveZone there), so the two pages name the same zone: the denormalized columns
+  // are NULL for fresh kills, and the NPC id carries the zone (npc_id = zone_id*1000 + n). bosses_local stays last.
+  const npcZoneId = enc.eqemu_npc_types?.id != null ? Math.floor(enc.eqemu_npc_types.id / 1000) : null;
+  const derivedZone = npcZoneId != null ? [...zones.values()].find(z => z.zone_id === npcZoneId)?.short_name ?? null : null;
+  const zoneShort = enc.zone_short || enc.eqemu_npc_types?.zone_short || derivedZone || bossLocalZone;
   const zoneLong = zoneShort ? zones.get(zoneShort)?.long_name || zoneShort : 'Unknown zone';
 
   const players = [...(enc.encounter_players ?? [])]
@@ -620,6 +655,129 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
     );
   };
 
+  // The officer controls (Mark Wipe / Live / PvP / Test / Non-Guild, Clear), shared by both layouts.
+  const officerAdmin = officer && (
+      <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center gap-2">
+        <span className="text-[10px] text-dim uppercase tracking-wide mr-1">officer admin</span>
+        {/* Wipe is a toggle that combines with the one-of marks after it (2026-10-23: "Wipe AND another thing"). */}
+        <form action={toggleWipe} className="contents">
+          <input type="hidden" name="id" value={enc.id} />
+          <button
+            type="submit"
+            aria-pressed={isWipe(enc)}
+            title={isWipe(enc)
+              ? 'Wipe is on — click to turn it off'
+              : 'Engaged but did not kill — excluded from kill counts + stats. Can be combined with Live / PvP / Test / Non-Guild'}
+            className={`px-2 py-1 rounded text-xs border border-orange/50 text-orange ${isWipe(enc) ? 'font-semibold bg-orange/20' : 'opacity-80 hover:opacity-100'}`}
+          >
+            {isWipe(enc) ? 'Wipe ✓' : 'Mark Wipe'}
+          </button>
+        </form>
+        {[
+          { val: 'live', label: 'Mark Live', cls: 'border-blue/50 text-blue',
+            desc: 'Live server, not guild instance — excluded from kill counts + stats' },
+          { val: 'pvp',  label: 'Mark PvP',  cls: 'border-red/50 text-red',
+            desc: 'PvP / Zek server — excluded from kill counts + stats' },
+          { val: 'test', label: 'Mark Test', cls: 'border-dim/60 text-dim',
+            desc: 'Practice / dummy pull — excluded from kill counts + stats' },
+          { val: 'foreign', label: 'Mark Non-Guild', cls: 'border-purple/50 text-purple',
+            desc: 'Primarily non-Wolf Pack raiders (a guildie pugging another guild) — excluded from kill counts + stats' },
+        ].map(b => (
+          <form key={b.val} action={classifyEncounter} className="contents">
+            <input type="hidden" name="id" value={enc.id} />
+            <input type="hidden" name="classification" value={b.val} />
+            <button
+              type="submit"
+              title={b.desc}
+              disabled={enc.classification === b.val}
+              className={`px-2 py-1 rounded text-xs border ${b.cls} ${enc.classification === b.val ? 'font-semibold' : 'opacity-80 hover:opacity-100'}`}
+            >
+              {b.label}
+            </button>
+          </form>
+        ))}
+        {enc.classification && (
+          <form action={clearClassification} className="ml-auto">
+            <input type="hidden" name="id" value={enc.id} />
+            <button
+              type="submit"
+              title="Clear classification — back to default (guild kill)"
+              className="px-2 py-1 rounded text-xs border border-border text-text hover:bg-bg"
+            >
+              Clear classification
+            </button>
+          </form>
+        )}
+      </div>
+  );
+
+  // The default layout (picked from the design lab, 2026-11-15): the result, then one panel at a time under a tab row.
+  // The earlier eight-panel layout stays reachable at ?v=old for a week, then is deleted (the guild lead's pick).
+  if (view !== 'old') {
+    // "You": the signed-in member's own characters, one small read through the same link /me uses
+    // (wolfpack_members.user_id -> discord_id -> characters.discord_id). Fails soft to no marks.
+    let mine: string[] = [];
+    try {
+      const sa = supabaseAdmin();
+      const { data: pack } = await sa.from('wolfpack_members').select('discord_id').eq('user_id', user.id).maybeSingle();
+      if (pack?.discord_id) {
+        const { data: own } = await sa.from('characters').select('name').eq('guild_id', GUILD_TAG).eq('discord_id', pack.discord_id);
+        mine = ((own ?? []) as { name: string }[]).map(c => c.name).filter(Boolean);
+      }
+    } catch { /* no marks */ }
+    const rv = toResultView({
+      boss: bossName, zone: zoneLong, whenLabel: `${dayLabel(dispDate, tz)} ${fmtTime(enc.started_at, tz)}`,
+      isWipe: enc.is_wipe, classification: enc.classification, endedAt: enc.ended_at, startedAt: enc.started_at, durationSec: enc.duration_sec,
+      totalDamage: enc.total_damage, totalDps: enc.total_dps, players, classOf: (n) => whoMap.get(n.toLowerCase())?.class ?? null,
+      deaths, contribs, events: raidEvents, loot, mine,
+    });
+    return (
+      <div className="space-y-4">
+        <div className="text-sm"><Link href="/parses" className="text-blue hover:underline">← back to parses</Link></div>
+        <TabbedResult
+          v={rv}
+          linkNames
+          chart={curve && curve.bands.length > 0 ? (
+            <DamageCurve
+              bare
+              buckets={curve.buckets}
+              bands={curve.bands}
+              series={curve.series}
+              totalDamage={curve.totalDamage}
+              mt={curve.mt}
+              durationSec={enc.duration_sec || curve.buckets[curve.buckets.length - 1] || 1}
+              classOf={classOf}
+              bossHp={enc.eqemu_npc_types?.hp ?? null}
+              killed={!isWipe(enc)}
+            />
+          ) : undefined}
+          timeline={(deaths.length > 0 || raidEvents.length > 0 || fireEvents.length > 0) ? (
+            <FightEventLog embedded startedAt={enc.started_at} durationSec={enc.duration_sec} deaths={deaths} events={raidEvents} fires={fireEvents} />
+          ) : undefined}
+        />
+        {enc.classification && (
+          <p className="text-xs text-dim italic">
+            Not counted as a guild kill
+            {enc.classification_reason ? <> — <span className="text-text">{enc.classification_reason}</span></> : null}
+            {enc.classification_by ? <span className="opacity-70"> · marked by {shownActor(enc.classification_by)}</span> : null}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dim">
+          {bossId && <Link href={`/boss/${bossId}`} className="text-blue hover:underline">{bossName} history</Link>}
+          {bossId && <a href={`https://www.pqdi.cc/npc/${bossId}`} target="_blank" rel="noreferrer" className="text-blue hover:underline">[PQDI]</a>}
+          {enc.discord_msg_link && (
+            <a href={enc.discord_msg_link.replace(/^https:\/\/(?:\w+\.)?discord\.com\//, 'discord://-/')} className="text-blue hover:underline">View in Discord →</a>
+          )}
+          {replayHref && (
+            <a href={replayHref} target="_blank" rel="noreferrer" className="text-blue hover:underline" title="Opens the Replay tool in your local Mimic dashboard, prefilled with this fight's window">⏪ Replay locally</a>
+          )}
+          <Link href={`/parses/${encodeURIComponent(id)}?v=old`} className="hover:text-text hover:underline">Old layout</Link>
+        </div>
+        {officerAdmin && <section className="rounded-lg border border-border bg-panel px-3 pb-3">{officerAdmin}</section>}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="text-sm">
@@ -653,7 +811,7 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
                 <WpDbLink kind="npc" id={bossId} />
               </span>
             )}
-            <ClassificationChip classification={enc.classification} />
+            <ClassificationChip classification={enc.classification} isWipe={enc.is_wipe} />
           </h2>
           <div className="text-dim text-sm">
             {dayLabel(dispDate, tz)} · {fmtTime(enc.started_at, tz)}
@@ -663,7 +821,7 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
           <div className="text-xs text-dim mb-3 italic">
             Not counted as a guild kill
             {enc.classification_reason ? <> — <span className="text-text">{enc.classification_reason}</span></> : null}
-            {enc.classification_by ? <span className="opacity-70"> · marked by {enc.classification_by}</span> : null}
+            {enc.classification_by ? <span className="opacity-70"> · marked by {shownActor(enc.classification_by)}</span> : null}
           </div>
         )}
         <div className="text-sm text-dim flex flex-wrap gap-x-4 gap-y-1">
@@ -714,54 +872,13 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
         {replayHref && (
           <div className="mt-2 text-xs text-dim">
             <a href={replayHref} target="_blank" rel="noreferrer" className="text-blue hover:underline" title="Opens the ⏪ Replay tool in your local Mimic dashboard, prefilled with this fight's window">
-              ⏪ Replay this fight locally
+              <IconReplay className={ICON_INLINE} /> Replay this fight locally
             </a>
             <span className="ml-2">— runs on YOUR machine against YOUR Mimic logs; hear the real callouts, nothing uploads.</span>
           </div>
         )}
 
-        {officer && (
-          <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center gap-2">
-            <span className="text-[10px] text-dim uppercase tracking-wide mr-1">officer admin</span>
-            {[
-              { val: 'wipe', label: 'Mark Wipe', cls: 'border-orange/50 text-orange',
-                desc: 'Engaged but did not kill — excluded from kill counts + stats' },
-              { val: 'live', label: 'Mark Live', cls: 'border-blue/50 text-blue',
-                desc: 'Live server, not guild instance — excluded from kill counts + stats' },
-              { val: 'pvp',  label: 'Mark PvP',  cls: 'border-red/50 text-red',
-                desc: 'PvP / Zek server — excluded from kill counts + stats' },
-              { val: 'test', label: 'Mark Test', cls: 'border-dim/60 text-dim',
-                desc: 'Practice / dummy pull — excluded from kill counts + stats' },
-              { val: 'foreign', label: 'Mark Non-Guild', cls: 'border-purple/50 text-purple',
-                desc: 'Primarily non-Wolf Pack raiders (a guildie pugging another guild) — excluded from kill counts + stats' },
-            ].map(b => (
-              <form key={b.val} action={classifyEncounter} className="contents">
-                <input type="hidden" name="id" value={enc.id} />
-                <input type="hidden" name="classification" value={b.val} />
-                <button
-                  type="submit"
-                  title={b.desc}
-                  disabled={enc.classification === b.val}
-                  className={`px-2 py-1 rounded text-xs border ${b.cls} ${enc.classification === b.val ? 'font-semibold' : 'opacity-80 hover:opacity-100'}`}
-                >
-                  {b.label}
-                </button>
-              </form>
-            ))}
-            {enc.classification && (
-              <form action={clearClassification} className="ml-auto">
-                <input type="hidden" name="id" value={enc.id} />
-                <button
-                  type="submit"
-                  title="Clear classification — back to default (guild kill)"
-                  className="px-2 py-1 rounded text-xs border border-border text-text hover:bg-bg"
-                >
-                  Clear classification
-                </button>
-              </form>
-            )}
-          </div>
-        )}
+        {officerAdmin}
       </section>
 
       {/* Damage by class */}
@@ -770,9 +887,8 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
         const byClass = new Map<string, { total: number; players: number }>();
         for (const p of players) {
           const who = whoMap.get(p.character_name.toLowerCase());
-          const klass = isPet(p.character_name)
-            ? 'Pets'
-            : (who?.class || (p.has_pets ? 'Pets / unknown' : 'Unknown'));
+          // ONE unknown bucket (parseClasses.ts): a player with pets and no class is still a player of no known class.
+          const klass = isPet(p.character_name) ? 'Pets' : classBucket(who?.class);
           const e = byClass.get(klass) || { total: 0, players: 0 };
           e.total += p.total_damage || 0;
           e.players += 1;
@@ -785,9 +901,9 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
         return (
           <section className="bg-panel border border-border rounded-lg p-4">
             <h3 className="text-sm text-blue mb-3 flex items-center gap-2">
-              <span aria-hidden>🎯</span>
+              <IconTarget className={ICON_INLINE} />
               <span>Damage by class</span>
-              <span className="text-dim text-xs">· class from OpenDKP roster, then /who; known pets bucket under Pets</span>
+              <span className="text-dim text-xs">· class from OpenDKP roster, then /who, then the raid roster; known pets bucket under Pets</span>
             </h3>
             <ul className="space-y-1">
               {rows.map((r) => (
@@ -882,6 +998,8 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
           mt={curve.mt}
           durationSec={enc.duration_sec || curve.buckets[curve.buckets.length - 1] || 1}
           classOf={classOf}
+          bossHp={enc.eqemu_npc_types?.hp ?? null}
+          killed={!isWipe(enc)}
         />
       )}
 
@@ -903,7 +1021,7 @@ export default async function EncounterDetailPage({ params }: { params: Promise<
       {deaths.length > 0 && (
         <section className="bg-panel border border-border rounded-lg p-4">
           <h3 className="text-sm text-red mb-2 flex items-center gap-2">
-            <span aria-hidden>💀</span>
+            <IconDeath className={ICON_INLINE} />
             <span>Deaths</span>
             <span className="text-dim text-xs">· {deaths.length}</span>
           </h3>

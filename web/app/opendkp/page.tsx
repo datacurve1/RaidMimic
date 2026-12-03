@@ -1,11 +1,8 @@
 // /opendkp — a PUBLIC live counter of every request Wolf Pack sends OpenDKP.
 //
-// WHY THIS IS OPEN ACCESS (the guild lead, 2026-08-26): "moncs is ready to unblock us,
-// so I need a live counter site that's open access." On 2026-08-25 our traffic
-// cost OpenDKP's owner real money and got our IP blocked at his WAF. He is
-// about to lift that on our word. "Trust us, it's fixed" is not a reasonable
-// thing to ask of someone who is paying the bill, and he is not in our Discord,
-// so any page behind our sign-in is useless to the one person who needs it.
+// WHY THIS IS OPEN ACCESS: the point of the page is that anyone, including people outside our
+// Discord, can check what we send to OpenDKP rather than take our word for it. A page behind
+// our sign-in would be useless to exactly those readers.
 //
 // This page therefore has NO auth check — deliberately, and it is the only
 // member-facing surface that doesn't. What it exposes is exactly and only:
@@ -19,6 +16,7 @@
 // against his table with no translation step.
 
 import Link from 'next/link';
+import MoreInfo from '@/components/MoreInfo';
 import { supabaseAdmin } from '@/lib/supabase';
 import AutoRefresh from './AutoRefresh';
 import { GUILD_TAG } from '@/lib/guild';
@@ -39,7 +37,7 @@ function fmtBytes(n: number) {
 }
 
 // Series colors — the validated categorical order from the writeup, so the
-// graphs here and the ones Moncs was shown read as the same system.
+// graphs here and the ones in the writeup read as the same system.
 const SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#8b949e'];
 
 type Summary = {
@@ -69,7 +67,7 @@ export default async function OpenDkpPage() {
   // against a true 2,074 / 115.9 MB.
   //
   // It under-reported by ~36%, IN OUR FAVOUR, on the one page whose whole
-  // purpose is that OpenDKP's operator need not take our word for our traffic.
+  // purpose is that no reader need take our word for our traffic.
   // Wrong in the flattering direction is worse here than being down. Raising
   // the limit would only move the cliff; the RPC removes it.
   const [{ data: summaryRaw, error: summaryErr }, { data: tuneRows }] = await Promise.all([
@@ -141,23 +139,27 @@ export default async function OpenDkpPage() {
             <h1 className="text-2xl text-gold mb-1">OpenDKP traffic — live</h1>
             <p className="text-sm text-dim leading-6 max-w-2xl">
               Every request Wolf Pack&apos;s bot sends to the OpenDKP API, counted as it happens.
-              This page is <b className="text-text">open to anyone</b> — no sign-in — because the
-              person who most needs to see it is the one paying for the API.
-              Endpoint names match the shape OpenDKP&apos;s own API Gateway logs use, so this can be
-              read side by side with them.
             </p>
-            <p className="text-sm text-dim leading-6 max-w-2xl mt-2">
-              This counts what our <b className="text-text">server</b> sends. Since 27 Aug 2026 that
-              is everything: the desktop app no longer contacts the OpenDKP API at all — the call it
-              used to make from each player&apos;s PC was removed, not just slowed down.
-            </p>
+            <MoreInfo>
+              <p className="text-sm text-dim leading-6 max-w-2xl mt-1">
+                This page is <b className="text-text">open to anyone</b> — no sign-in — because the
+                person who most needs to see it is the one paying for the API.
+                Endpoint names match the shape OpenDKP&apos;s own API Gateway logs use, so this can be
+                read side by side with them.
+              </p>
+              <p className="text-sm text-dim leading-6 max-w-2xl mt-2">
+                This counts what our <b className="text-text">server</b> sends. Since 27 Aug 2026 that
+                is everything: the desktop app no longer contacts the OpenDKP API at all — the call it
+                used to make from each player&apos;s PC was removed, not just slowed down.
+              </p>
+            </MoreInfo>
           </div>
           <div className="text-right shrink-0">
             <div className="text-xs tracking-widest font-bold px-3 py-1 rounded border inline-block"
                  style={{ color: STATE.color, borderColor: STATE.color }}>
               {STATE.label}
             </div>
-            <div className="mt-2"><AutoRefresh seconds={30} /></div>
+            <div className="mt-2"><AutoRefresh seconds={60} /></div>
           </div>
         </div>
         <p className="text-sm mt-3" style={{ color: STATE.color }}>{STATE.note}</p>
@@ -347,7 +349,9 @@ export default async function OpenDkpPage() {
       <section className="bg-panel border border-border rounded-lg p-4 text-xs text-dim leading-6">
         <b className="text-text">What changed after the incident.</b> The live-bidding panel used to
         poll <code>/auctions</code> every 7 seconds per open dashboard, uncached — that is what put
-        1,678 calls and 1.1 GB on the API in one afternoon. It now reads OpenDKP&apos;s own
+        1,678 calls and 1.1 GB on the API in one afternoon.
+        <MoreInfo>
+        It now reads OpenDKP&apos;s own
         <code> /auctions/active</code> endpoint through a single shared cache, so the whole guild
         costs one call per interval no matter how many people are playing, and a hard ceiling of
         60 calls/minute sits below every request path we have. Full write-up:{' '}
@@ -357,6 +361,7 @@ export default async function OpenDkpPage() {
         recording a row per call would repeat the exact mistake this page exists to answer for.
         &ldquo;Refused by us&rdquo; are calls stopped before they left our server, so they never
         reached OpenDKP at all.
+        </MoreInfo>
       </section>
     </div>
   );

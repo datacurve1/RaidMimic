@@ -15,17 +15,22 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { ownedCharacters } from '@/lib/ownedCharacters';
 import { LIST_MIN_LEVEL, loadLevels, partitionTiers } from '@/lib/listableChars';
 import { guideItemIds } from '@/lib/popGuide';
 import { charNextSteps, nextCard, nxMode } from '@/lib/popNextSteps';
+import { guideGettingThere } from '@/lib/popGettingThere';
 import { type ItemCard } from '@/app/character/[name]/inventory/ItemHover';
 import GuideChecklist, { type GuideChar } from './GuideChecklist';
 import GuideRoute from './GuideRoute';
 import NextUp from './NextUp';
 import NextTable from './NextTable';
+import { gatePanel } from './gatePanel';
+import { gateMode } from '@/lib/popGateStatus';
 import { loadRoute } from './routeData';
 import { GUILD_TAG } from '@/lib/guild';
+import { selectAll } from '@/lib/selectAll';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -34,11 +39,12 @@ export const metadata = {
 };
 
 export default async function PopGuidePage(
-  { searchParams }: { searchParams: Promise<{ c?: string; v?: string; all?: string; nx?: string }> },
+  { searchParams }: { searchParams: Promise<{ c?: string; v?: string; all?: string; nx?: string; gate?: string }> },
 ) {
-  const { c, v, all, nx } = await searchParams;
+  const { c, v, all, nx, gate } = await searchParams;
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect('/auth/signin?next=/pop/guide');
+  await requireMember(user.id);
 
   // Traders, characters under level 46 and characters their owner hid stay out of the character picker
   // unless ?all=1 (the guild lead, 2026-10-03: "low level characters do not need to show up on the pop
@@ -99,6 +105,17 @@ export default async function PopGuidePage(
       : <NextTable rows={nxRows} hrefFor={(name, key) => nxHref(name, 'b', key)} singleHref={nxHref(nxFirst, 'a')} />)
     : null;
 
+  // What each character is missing, piece by piece (the guild lead, 2026-11-01: "the side bar where it says specifically
+  // what you're missing, not just the last thing mentioned"). ?v=gate-a is the next-up card with every piece of each
+  // blocked gate checked off, ?v=gate-b is one gate across the whole family. Picked 2026-11-02 (the guild lead: "the
+  // family view is great, and the individual view is good if we click on one of the character names from that list";
+  // shipped on "looks right now, ship it"): the family table is what the page opens on; a name opens ?v=gate-a. Both ride
+  // on the default layout below (the layouts own ?v=b and ?v=c). gatePanel.tsx builds them, popGatePieces.ts says what
+  // a gate is made of.
+  const gm = gateMode(v) ?? (!v && !nx ? 'b' : null);
+  const gateChars = gm ? (await (routeLoad ?? loadRoute(mine))).chars : [];
+  const gates = gm ? await gatePanel({ mode: gm, chars: gateChars, c, all, gate }) : null;
+
   // Beta (the guild lead, 2026-09-29: "more detail, maps, who to turn things into, expectations and who
   // you will go back to. a sidebar nav with sections"): two layouts to pick from, GuideRoute.tsx. No
   // ?v= is this page as production has it.
@@ -127,7 +144,11 @@ export default async function PopGuidePage(
           {hiddenNote}
         </section>
         {nxPanel}
-        <GuideRoute chars={routeChars} initial={first} cards={rc} outlines={outlines} layout={v} noLevel={noLevel} />
+        {/* The guild lead, 2026-10-29: "take the paths we know and build that into the plan"; kept 2026-11-02 (§515).
+            A "Getting there" line at the start of each zone's run of steps, and on each folded tier under "Next:".
+            Both layouts. Only the finished sentences go to the browser (popGettingThere.ts). */}
+        <GuideRoute chars={routeChars} initial={first} cards={rc} outlines={outlines} layout={v}
+                    gettingThere={guideGettingThere()} noLevel={noLevel} />
       </div>
     );
   }
@@ -137,15 +158,12 @@ export default async function PopGuidePage(
     names.length === 0 ? Promise.resolve({ data: [] }) :
       admin.from('pop_guide_ticks').select('character_name, item_key')
         .eq('guild_id', GUILD_TAG).in('character_name', names),
-    // pop_flags.character is free text, so match names case-blind (same as /pop). The real flags only:
-    // 'unmapped' and 'hail' rows are not flags and there are thousands of them (about 16,000 unmapped
-    // across the roster's households on 2026-10-04; three households hold over 1,000 rows each, max 2,291,
-    // none of them real). Real flags are the newest rows, so a bare .limit(1000) read the oldest 1,000 and
-    // would drop every real flag those households earn. A household holds at most 26 real ones.
+    // Each character's real flags ONCE (pop_flags_distinct: case-blind names, no 'unmapped'/'hail' rows). A bare
+    // .limit(1000) read stopped holding them once Mimic began storing every #popflags read: one household reached
+    // 5,710 rows for 334 flags on 2026-11-02 and the oldest 1,000 left newer progress out (the guild lead, 2026-11-02).
     names.length === 0 ? Promise.resolve({ data: [] }) :
-      admin.from('pop_flags').select('character, flag_key')
-        .not('flag_key', 'in', '(unmapped,hail)')
-        .or(names.map(n => `character.ilike.${n}`).join(',')).limit(1000),
+      selectAll<{ character: string; flag_key: string }>((from, to) =>
+        admin.rpc('pop_flags_distinct', { p_guild_id: GUILD_TAG, p_names: names }).range(from, to)).then(data => ({ data })),
     admin.rpc('item_card_info', { p_item_ids: guideItemIds() }),
   ]);
 
@@ -173,6 +191,7 @@ export default async function PopGuidePage(
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1 className="text-lg text-gold">Planes of Power: your checklist</h1>
           <Link href="/pop" className="text-xs text-blue hover:underline">flag chart →</Link>
+          <Link href="/pop/raid/me" className="text-xs text-blue hover:underline">your flags for the next raid →</Link>
         </div>
         <p className="text-sm text-dim mt-1 max-w-3xl">
           What you can&apos;t skip, and who you need for each step. Tick things off as you go;
@@ -182,6 +201,7 @@ export default async function PopGuidePage(
         </p>
         {hiddenNote}
       </section>
+      {gates}
       {nxPanel}
       <GuideChecklist chars={chars} initial={initial} cards={cards} noLevel={noLevel} />
     </div>

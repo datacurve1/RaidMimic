@@ -21,10 +21,12 @@
 // not forty.
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
+import { isGuildMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { curatedNpcIds } from '@/lib/bossFilter';
 import { cleanBossName } from '@/lib/format';
 import { selectAll } from '@/lib/selectAll';
+import { GUILD_TAG } from '@/lib/guild';
 import {
   FEED_CACHE_MS, LOOTED_READ_MAX, SCREEN_GUILD, buildAwards, groupLooted, sinceIso,
   type AwardRow, type FeedKill, type FeedSpawn, type LootedGroup, type LootedRow, type NameRow, type ScreenFeed,
@@ -84,6 +86,7 @@ async function loadKills(db: Db, since: string): Promise<FeedKill[]> {
   if (!curated.length) return [];
   const { data, error } = await db.from('encounters')
     .select('id, ended_at, duration_sec, eqemu_npc_types ( name )')
+    .eq('guild_id', GUILD_TAG)
     .in('npc_id', curated)
     .gte('started_at', since)
     .not('ended_at', 'is', null)
@@ -119,6 +122,7 @@ async function loadSpawns(db: Db, nowMs: number): Promise<FeedSpawn[]> {
 export async function GET() {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) return fail(401, 'unauthorized');
+  if (!(await isGuildMember(user.id))) return fail(403, 'members only');
 
   const nowMs = Date.now();
   if (cache && nowMs - cache.at < FEED_CACHE_MS) return NextResponse.json(cache.body, { headers: NO_STORE });

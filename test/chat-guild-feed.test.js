@@ -339,14 +339,14 @@ describe('lines land in /api/chat with the existing channel ids and via: guild',
     expect(n).toBe(1);
     expect(agent._guildFeedRingForTest().map(r => r.text)).toEqual(['kept']);
   });
-  it('a line this PC\'s own log already heard is not shown again, including your own as "You"', () => {
+  it('a line this PC\'s own log also heard is still taken: only the overlay knows what it shows, so it alone merges the two copies', () => {
     agent.setChatPolicy({ away: true }, T0);
     agent.noteLocalChatLine(`${TS} Corvale tells the guild, 'on my way'`, ME, T0);
     agent.noteLocalChatLine(`${TS} You say to your guild, 'ready'`, ME, T0);
     const local = agent._chatRingForTest().map(x => x.t);
     expect(local.length).toBe(2);
-    const n = agent.guildFeedTake([L(1, 'guild', 'Corvale', 'on my way', local[0] + 2000), L(2, 'guild', ME, 'ready', local[1]), L(3, 'guild', 'Corvale', 'new', local[0])], T0);
-    expect(n).toBe(1);
+    const n = agent.guildFeedTake([L(1, 'guild', 'Corvale', 'on my way', local[0] + 2000), L(2, 'guild', ME, 'ready', local[1]), L(3, 'guild', 'Corvale', 'new', local[0])], local[0]);
+    expect(n).toBe(3);
   });
   it('the ring is its own, capped at 300, and never touches the chat ring', async () => {
     const lines = []; for (let i = 1; i <= 320; i++) lines.push(L(i, 'guild', 'Corvale', 'line ' + i, T0 + i * 1000));
@@ -437,7 +437,8 @@ describe('display only', () => {
     await agent._pollGuildFeed(T0, mockFetch(ok({ seq: 1, lines: [L(1, 'guild', 'Corvale', 'a')] })));
     const h = await agent.buildChatHistory({ hours: 1, away: true }, T0, { files: [] });
     expect(h.lines).toHaveLength(0);
-    expect(stripJs(HISTORY_BLOCK)).not.toMatch(/guildFeed|_guildFeedRing|via:/);
+    // (a line OLD on arrival is the exception: it goes to the late ring and history serves it, see test/chat-guild-backlog.test.js)
+    expect(stripJs(HISTORY_BLOCK)).not.toMatch(/guildFeed|_guildFeedRing/);
   });
   it('the ring is named only inside the chat block, the guild feed block and the export lines', () => {
     const outside = stripJs(AGENT_SRC.replace(CHAT_BLOCK, '').replace(FEED_BLOCK, '').replace(HISTORY_BLOCK, ''));
@@ -511,7 +512,7 @@ describe('chat.html: the switch, the poll, the mark and the hint', () => {
     expect(lineHtml({ ...base, via: 'guild' })).toContain('pull in five');
   });
   it('the mark is dim and small in CSS', () => {
-    expect(stripCssComments(CHAT_HTML)).toMatch(/\.ln \.via\{[^}]*font-size:0\.75em[^}]*color:#6e7681/);
+    expect(stripCssComments(CHAT_HTML)).toMatch(/\.ln \.via\{[^}]*font-size:0\.75em[^}]*color:var\(--wp-dim\)/);
   });
   // paintAway against stand-in elements: the three display states
   function away(a, prefsAway = true) {
@@ -567,7 +568,7 @@ function stripCssComments(s) { return s.replace(/\/\*[\s\S]*?\*\//g, ''); }
 describe('Mimic keeps the switch', () => {
   const code = stripJs(MAIN);
   it('away is remembered as a boolean through the whitelist and read back, ON unless explicitly off', () => {
-    expect(code).toMatch(/'other', 'away'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
+    expect(code).toMatch(/'other', 'away', 'unread', 'pulse'\]\) if \(typeof inc\[k\] === 'boolean'\)/);
     expect(code).toContain('away: p.away !== false,');
   });
 });
@@ -576,52 +577,56 @@ describe('Mimic keeps the switch', () => {
 describe('FB-91: a line in your own log is shown once, as local', () => {
   const LT = new Date('Wed Oct 14 21:10:01 2026').getTime();   // the local line's own timestamp, which is what a relayed copy sits near
   const said = (text, ts = T0) => agent.noteLocalChatLine(`${TS} Corvale tells the guild, '${text}'`, ME, ts);
-  it('relayed copy arrives after the local one, differing only in capitalisation: not added', () => {
+  // The agent no longer merges the two copies (2026-10-20): it served the local one only when the overlay might not be
+  // showing it, and the relayed line vanished. It hands the overlay both, and the overlay merges them (next describe).
+  it('relayed copy after the local one, differing only in capitalisation: both are served, local first with no via', () => {
     said('what is nimic?');
     const local = agent._chatRingForTest()[0].t;
-    expect(agent.guildFeedTake([L(1, 'guild', 'Corvale', 'What is Nimic?', local + 1000)], T0)).toBe(0);
-    expect(agent.guildFeedTake([L(2, 'guild', 'Corvale', 'what  is nimic?', local)], T0)).toBe(0);
-    expect(agent._guildFeedRingForTest()).toHaveLength(0);
+    expect(agent.guildFeedTake([L(1, 'guild', 'Corvale', 'What is Nimic?', local + 1000)], local)).toBe(1);
+    expect(feed({ away: true }).lines.map(l => l.via)).toEqual([undefined, 'guild']);
   });
-  it('relayed copy arrived first, then the local line: the relayed one is removed and the local one has no via', () => {
-    agent.guildFeedTake([L(1, 'guild', 'Corvale', 'What is nimic?', LT + 1000)], T0);
-    expect(agent._guildFeedRingForTest()).toHaveLength(1);
+  it('relayed copy first, then the local line: neither is removed by the agent', () => {
+    agent.guildFeedTake([L(1, 'guild', 'Corvale', 'What is nimic?', LT + 1000)], LT);
     said('what is nimic?');
-    expect(agent._guildFeedRingForTest()).toHaveLength(0);
-    const r = feed({ away: true });
-    expect(r.lines).toHaveLength(1);
-    expect(r.lines[0].via).toBeUndefined();
-    expect(r.lines[0].text).toBe('what is nimic?');
+    expect(agent._guildFeedRingForTest()).toHaveLength(1);
+    expect(feed({ away: true }).lines.map(l => l.via)).toEqual(['guild', undefined]);
   });
-  it('your own line is "You" locally and your name in the relay, in either order', () => {
-    agent.guildFeedTake([L(1, 'guild', ME, 'Ready', LT)], T0);
+  it('your own line is kept in the relay whether or not your own log also has it ("You" locally, your name in the relay)', () => {
+    agent.guildFeedTake([L(1, 'guild', ME, 'Ready', LT)], LT);
     agent.noteLocalChatLine(`${TS} You say to your guild, 'ready'`, ME, T0);
-    expect(agent._guildFeedRingForTest()).toHaveLength(0);
+    expect(agent._guildFeedRingForTest()).toHaveLength(1);
+    expect(feed({ away: true }).lines.map(l => [l.who, l.via])).toEqual([[ME, 'guild'], ['You', undefined]]);
   });
   it('two genuinely different messages both stay', () => {
     said('what is nimic?');
     const local = agent._chatRingForTest()[0].t;
-    expect(agent.guildFeedTake([L(1, 'guild', 'Corvale', 'what is mimic?', local), L(2, 'guild', 'Rethlan', 'what is nimic?', local)], T0)).toBe(2);
+    expect(agent.guildFeedTake([L(1, 'guild', 'Corvale', 'what is mimic?', local), L(2, 'guild', 'Rethlan', 'what is nimic?', local)], local)).toBe(2);
     agent.noteLocalChatLine(`${TS} Brackwyn tells the guild, 'something else'`, ME, T0);
     expect(agent._guildFeedRingForTest()).toHaveLength(2);
   });
 });
 
+// The overlay's harness: the real addLines/repaint-side merge code, with a visibility switch so a local copy can be
+// "in the list but not on screen" (a character search, a channel switched off).
+const mergeHarness = () => evalBlock(`
+  var _lines = [], _histLines = [], _histHours = 0, repainted = 0, hidden = {};
+  function learnChannel(){ return false; } function paintChans(){} function shownGroupIds(){ return []; }
+  function makeFilter(){ return function(){ return true; }; } function pinned(){ return true; } function toBottom(){} function paintEmpty(){} function paintNew(){} function noteUnread(){}
+  function lineVisible(f, l){ return !hidden[l.n]; } function rowHtml(l){ return ''; }
+  var feedEl = { insertAdjacentHTML: function(){}, children: [], removeChild: function(){} };
+  var FEED_MAX = 500, _unread = 0;
+  function repaint(){ repainted++; }
+  ${sliceBlock(SCRIPT, 'function normText(s){', 'if (sameSaid(v, pool[i])) return true; return false; }')}
+  ${sliceBlock(SCRIPT, 'function shownCopies(pool){', 'return out;\n  }')}
+  ${sliceBlock(SCRIPT, 'function addLines(fresh){', 'if (stick) toBottom(); else { _unread += shown; paintNew(); }\n    }\n    paintEmpty();\n  }')}
+  function reset(){ _lines.length = 0; _histLines.length = 0; repainted = 0; hidden = {}; _histHours = 0; }
+  function lines(){ return _lines; }
+  function setLines(a){ _lines = a; } function setHist(a){ _histLines = a; _histHours = a.length ? 6 : 0; }
+  function hide(n){ hidden[n] = true; }
+`, ['addLines', 'reset', 'lines', 'setLines', 'setHist', 'sameSaid', 'hide']);
+
 describe('FB-91: chat.html merges a relayed and a local copy into the local one', () => {
-  const merge = evalBlock(`
-    var _lines = [], _histLines = [], _histHours = 0, repainted = 0, cleaned = [];
-    function learnChannel(){ return false; } function paintChans(){} function shownGroupIds(){ return []; }
-    function makeFilter(){ return function(){ return true; }; } function pinned(){ return true; } function toBottom(){} function paintEmpty(){} function paintNew(){}
-    function lineVisible(){ return true; } function rowHtml(l){ return ''; }
-    var feedEl = { insertAdjacentHTML: function(){}, children: [], removeChild: function(){} };
-    var FEED_MAX = 500, _unread = 0;
-    function repaint(){ repainted++; }
-    ${sliceBlock(SCRIPT, 'function normText(s){', 'if (sameSaid(v, pool[i])) return true; return false; }')}
-    ${sliceBlock(SCRIPT, 'function addLines(fresh){', 'if (stick) toBottom(); else { _unread += shown; paintNew(); }\n    }\n    paintEmpty();\n  }')}
-    function reset(){ _lines.length = 0; _histLines.length = 0; repainted = 0; }
-    function lines(){ return _lines; }
-    function setLines(a){ _lines = a; } function setHist(a){ _histLines = a; }
-  `, ['addLines', 'reset', 'lines', 'setLines', 'setHist', 'sameSaid']);
+  const merge = mergeHarness();
   const relay = { n: 1, t: T0, ch: 'guild', who: 'Corvale', text: 'What is Nimic?', via: 'guild' };
   const local = { n: 2, t: T0 + 1000, ch: 'guild', who: 'Corvale', text: 'what is nimic?' };
   it('local first, relayed second (case differs): shown once, no via', () => {
@@ -649,6 +654,131 @@ describe('FB-91: chat.html merges a relayed and a local copy into the local one'
     merge.reset(); merge.addLines([{ n: 1, t: T0, ch: 'guild', who: 'You', self: true, on: 'Aldenmar', text: 'ready' }]);
     merge.addLines([{ n: 2, t: T0, ch: 'guild', who: 'Aldenmar', text: 'Ready', via: 'guild' }]);
     expect(merge.lines()).toHaveLength(1);
+  });
+});
+
+// ── Your own words always reach the feed (the guild lead, 2026-10-20: "missing my own messages to guild on /camp") ─────
+describe('own lines: a stood-down agent (a /camp demotes it at once) still sends what the player said', () => {
+  let queue;
+  const selfLine = { channel: 'guild', speaker: ME, text: 'anyone else for Hate Factioning?', ts: '2026-10-20T15:12:10.000Z', speaker_source: 'log_name' };
+  const zealLine = { ...selfLine, text: 'need a rez', speaker_source: 'zeal' };
+  const heard = { channel: 'guild', speaker: 'Corvale', text: 'need to go 2/3 hours guys see you soon !!', ts: '2026-10-20T15:12:12.000Z', speaker_source: 'line' };
+  const sent = () => queue.flatMap(q => q.kind === 'chat' ? q.payload.messages : []);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });   // enqueueUpload's disk save never fires
+    queue = agent._uploadQueueForTest();
+    queue.splice(0);
+  });
+  afterEach(() => {
+    queue.splice(0);
+    agent._setReporterRolesForTest({});
+    vi.useRealTimers();
+  });
+  it('the reporter sends everything it heard (unchanged)', async () => {
+    agent._setReporterRolesForTest({ chat: true });
+    await agent.uploadChat([selfLine, heard], { dryRun: false });
+    expect(sent().map(m => m.speaker)).toEqual([ME, 'Corvale']);
+  });
+  it('a stood-down agent still sends the player\'s own lines, whichever way the speaker was resolved, and nothing it merely heard', async () => {
+    agent._setReporterRolesForTest({ chat: false });
+    await agent.uploadChat([selfLine, heard, zealLine], { dryRun: false });
+    expect(sent().map(m => m.text)).toEqual([selfLine.text, zealLine.text]);
+  });
+  it('a stood-down agent that only heard others sends nothing at all', async () => {
+    agent._setReporterRolesForTest({ chat: false });
+    await agent.uploadChat([heard], { dryRun: false });
+    expect(queue).toHaveLength(0);
+  });
+  it('what the player\'s own client can send is only guild and raid: officer, group and tells never take this road', () => {
+    expect(agent.guildFeedTake([L(1, 'officer', ME, 'x'), L(2, 'tell', ME, 'x'), L(3, 'group', ME, 'x')], T0)).toBe(0);
+  });
+});
+
+describe('own lines: in away mode, and once when a local and a relayed copy both exist', () => {
+  const SAID = 'anyone else for Hate Factioning?';
+  it('away, with no local copy at all: the relayed copy of your own line is shown (not dropped as "yours")', () => {
+    expect(agent.guildFeedTake([L(1, 'guild', ME, SAID, T0), L(2, 'guild', 'Corvale', 'see you soon', T0 + 2000)], T0)).toBe(2);
+    const r = feed({ away: true });
+    expect(r.lines.map(l => [l.who, l.via])).toEqual([[ME, 'guild'], ['Corvale', 'guild']]);
+  });
+  it('away, with a local copy too: the agent serves BOTH (it cannot know the overlay shows the local one); the overlay merges them', () => {
+    agent.noteLocalChatLine(`${TS} You say to your guild, '${SAID}'`, ME, T0);
+    const at = agent._chatRingForTest()[0].t;
+    expect(agent.guildFeedTake([L(1, 'guild', ME, SAID, at + 1000)], at)).toBe(1);
+    const r = feed({ away: true });
+    expect(r.lines.map(l => [l.who, l.via])).toEqual([['You', undefined], [ME, 'guild']]);
+  });
+  it('another member\'s lines are unchanged: shown via guild, and a different message is never merged away', () => {
+    agent.noteLocalChatLine(`${TS} Corvale tells the guild, 'pull in five'`, ME, T0);
+    const at = agent._chatRingForTest()[0].t;
+    expect(agent.guildFeedTake([L(1, 'guild', 'Corvale', 'pull in six', at), L(2, 'guild', 'Rethlan', 'pull in five', at)], at)).toBe(2);
+  });
+});
+
+describe('own lines: chat.html merges a rewritten relayed copy of a line into the local one', () => {
+  const merge = mergeHarness();
+  const mine = { n: 1, t: T0, ch: 'guild', who: 'You', self: true, on: ME, text: 'ok!/camp now - brb' };
+  const relayed = { n: 2, t: T0 + 2000, ch: 'guild', who: ME, text: 'Ok camp now brb', via: 'guild' };
+  it('local first or relayed first: your line shows once, as yours', () => {
+    merge.reset(); merge.addLines([mine]); merge.addLines([relayed]);
+    expect(merge.lines()).toEqual([mine]);
+    merge.reset(); merge.addLines([relayed]); merge.addLines([mine]);
+    expect(merge.lines()).toEqual([mine]);
+  });
+  it('a local copy that is held but NOT on screen does not take the relayed line down with it (away: the line shows once, via guild)', () => {
+    merge.reset(); merge.hide(1);                       // e.g. a character search or a switched-off channel hides the local row
+    merge.addLines([mine]); merge.addLines([relayed]);
+    expect(merge.lines()).toEqual([mine, relayed]);     // both held; the repaint shows the relayed one only (see the next test)
+    merge.reset(); merge.hide(1);
+    merge.addLines([relayed, mine]);                    // both in one answer
+    expect(merge.lines()).toEqual([relayed, mine]);
+  });
+  it('a hidden history copy does not drop it either; a shown one still does', () => {
+    merge.reset(); merge.setHist([{ ...mine, n: -1 }]); merge.hide(-1); merge.addLines([relayed]);
+    expect(merge.lines()).toEqual([relayed]);
+    merge.reset(); merge.setHist([{ ...mine, n: -1 }]); merge.addLines([relayed]);
+    expect(merge.lines()).toEqual([]);
+  });
+  it('a relayed line with no local copy stays (your own line is never filtered out for being yours)', () => {
+    merge.reset(); merge.addLines([relayed]);
+    expect(merge.lines()).toEqual([relayed]);
+  });
+  it('different words are different lines', () => {
+    merge.reset(); merge.addLines([mine]); merge.addLines([{ ...relayed, text: 'Ok camp now brb soon' }]);
+    expect(merge.lines()).toHaveLength(2);
+  });
+});
+
+// ── A relayed line that is already old never shows as live (the guild lead, 2026-10-23) ──────────────
+// The bot's ring holds hours of /gu and /rs, and a fresh cursor (a camp-out, a bot restart, an agent restart) asks for all of
+// it. The overlay paints in arrival order, so 10:00 lines between 11:39 ones read as new.
+describe('late relayed lines stay out of the live feed', () => {
+  const MIN = 60_000;
+  it('a fresh agent given a ring of old lines shows none of them; a line seconds old still shows', async () => {
+    const f = mockFetch(ok({ boot: 'b1', seq: 3, lines: [
+      L(1, 'guild', 'Corvale', 'pull at ten', T0 - 100 * MIN),
+      L(2, 'guild', 'Rethlan', 'buffs up', T0 - 99 * MIN),
+      L(3, 'raid', 'Brackwyn', 'just now', T0 - 5_000),
+    ] }));
+    expect(await agent._pollGuildFeed(T0, f)).toBe('ok');
+    expect(feed({ away: true }).lines.map(l => l.text)).toEqual(['just now']);
+    expect(agent._guildFeedRingForTest().map(r => r.text)).toEqual(['just now']);
+    expect(agent._guildFeedStateForTest().cursor).toBe(3);   // moved past the dropped ones: they are not asked for again
+  });
+  it('the cut-off is two minutes behind arrival', () => {
+    expect(agent.guildFeedTake([L(1, 'guild', 'Corvale', 'inside', T0 - 119_000), L(2, 'guild', 'Corvale', 'outside', T0 - 121_000)], T0)).toBe(1);
+    expect(agent._guildFeedRingForTest().map(r => r.text)).toEqual(['inside']);
+  });
+  it('a camp-out after hours of play: the ring the bot holds from then is dropped, new talk after it is kept', async () => {
+    const T1 = T0 + 100 * MIN;
+    const f = mockFetch(
+      ok({ boot: 'b1', seq: 2, lines: [L(1, 'guild', 'Corvale', 'old a', T0), L(2, 'guild', 'Corvale', 'old b', T0 + MIN)] }),
+      ok({ boot: 'b1', seq: 3, lines: [L(3, 'guild', 'Corvale', 'fresh', T1 + 4_000)] }));
+    agent.setChatPolicy({ away: true }, T1);
+    await agent._pollGuildFeed(T1, f);
+    expect(feed({ away: true, now: T1 }).lines).toHaveLength(0);
+    await agent._pollGuildFeed(T1 + 5_000, f);
+    expect(feed({ away: true, now: T1 + 5_000 }).lines.map(l => l.text)).toEqual(['fresh']);
   });
 });
 

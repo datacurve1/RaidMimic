@@ -62,11 +62,19 @@
 // ?pclass=enc,wiz · ?psort=<column> · ?pdir=asc|desc — the spell-needs table's class filter and column sort
 // (the guild lead, 2026-10-09). Server-side, validated against whitelists in web/lib/popSpellsView.ts, carried by
 // every hrefFor link; unset = every class, highest level first.
+//
+// ?v=b | c — the sidebar previews (the guild lead, 2026-10-21: "Need a sidebar for the pop flags page, the essences
+// of power should be minimized and under the elementals section"), beta comparison; web/lib/popSidebar.ts. b is a
+// navigation sidebar on the left (the view buttons move into it, plus a jump link to every tier and plane); c is a
+// your-progress sidebar on the right (your characters' next step, what to raid next, the essences queue). In both
+// the Essences of Power card is folded at the foot of the Elemental tier. Carried by every hrefFor link (with
+// ?demo=1); no ?v= is the page exactly as production has it.
 
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { selectAll } from '@/lib/selectAll';
 import {
   POP_ZONES, POP_ZONE_BY_KEY, POP_FLAGS, POP_FLAG_DEFS, TIER_LABELS, TIER_COLORS, JUSTICE_MARKS, MARK_OF_JUSTICE,
@@ -101,6 +109,16 @@ import { changesByCharacter, groupFamilies, parseAltsView } from '@/lib/popAltGr
 import { POP_SCOPES, resolvePopView } from '@/lib/popScope';
 import { loadSpellInfo, spellIdsOf, type SpellInfo } from '@/lib/popMissingSpells';
 import MissingSpells from './MissingSpells';
+import MoreInfo from '@/components/MoreInfo';
+import PopShell from './PopShell';
+import PopNavPanel from './PopNavPanel';
+import PopMinePanel from './PopMinePanel';
+import EssencesFold from './EssencesFold';
+import { ICON_INLINE, IconSolo, KindIcon } from '@/components/PlateIcons';
+import {
+  ELEMENTAL_TIER, demoMine, essencesPlace, mineProgress, navGroups, sideVariant, tierAnchor, zoneAnchor,
+  type RaidNextRow,
+} from '@/lib/popSidebar';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -164,23 +182,22 @@ function groupNeeds(rows: SpellNeed[]): NeedByChar[] {
     (b.level ?? -1) - (a.level ?? -1) || a.name.localeCompare(b.name));
 }
 
-const KIND_ICONS: Record<string, string> = {
-  kill: '⚔', trial: '🏛', quest: '📜', event: '✨', loot: '🎁', hail: '💬', touch: '✋',
-};
 
 export default async function PopFlagsPage(
-  { searchParams }: { searchParams: Promise<{ zone?: string; view?: string; scope?: string; v?: string; demo?: string; all?: string; pclass?: string; psort?: string; pdir?: string; flags?: string; alts?: string; sort?: string; open?: string }> },
+  { searchParams }: { searchParams: Promise<{ zone?: string; view?: string; scope?: string; demo?: string; all?: string; pclass?: string; psort?: string; pdir?: string; flags?: string; alts?: string; sort?: string; open?: string; v?: string }> },
 ) {
-  const { zone: zoneKey, view, scope: scopeParam, v, demo, all: allParam, pclass: pclassParam, psort: psortParam, pdir: pdirParam, flags: flagsParam, alts: altsParam, sort: sortParam, open: openParam } = await searchParams;
+  const { zone: zoneKey, view, scope: scopeParam, demo, all: allParam, pclass: pclassParam, psort: psortParam, pdir: pdirParam, flags: flagsParam, alts: altsParam, sort: sortParam, open: openParam, v: vParam } = await searchParams;
   const showAll = allParam === '1';
+  // The sidebar previews (?v=b left, ?v=c right); null is the page as production has it.
+  const side = sideVariant(vParam);
   const { data: { user } } = await supabaseServer().auth.getUser();
-  // Keep the query through sign-in, so a shared ?v=b&demo=1 or ?zone= link still opens what it names.
+  // Keep the query through sign-in, so a shared ?demo=1 or ?zone= link still opens what it names.
   if (!user) redirect(`/auth/signin?next=${encodeURIComponent('/pop?' + new URLSearchParams(await searchParams as Record<string, string>))}`);
-  // 💠 The Essences of Power queue, two layouts on beta until one is picked (DECISIONS §96). No ?v= is
-  // production as it was. &demo=1 swaps in labelled sample data, to compare the layouts before any drop.
-  const essLayout: 'b' | 'c' | null = v === 'b' || v === 'c' ? v : null;
+  await requireMember(user.id);
+  // 💠 The Essences of Power queue, laid out by essence (the guild lead picked "By essence" on the Decision
+  // Desk, 2026-10-19; DECISIONS §96, §383). ?demo=1 swaps in labelled sample data, to see it before any drop.
   const essDemo = demo === '1';
-  const essences = essLayout ? (essDemo ? demoEssenceQueue() : await loadEssenceQueue()) : null;
+  const essences = essDemo ? demoEssenceQueue() : await loadEssenceQueue();
 
   // PoP spell needs + the viewer's own characters (for the submit widget and
   // the My Characters view — that one deliberately ignores `scope`, see the
@@ -205,8 +222,7 @@ export default async function PopFlagsPage(
   const scope = choice.scope;
   const altsView = parseAltsView({ alts: choice.groupAlts ? 'group' : undefined, sort: sortParam, open: openParam });
   // "Latest flags" strip (the guild lead, 2026-10-14), two layouts on beta until one is picked:
-  // ?flags=a is newest-first, ?flags=b is grouped by step. No ?flags= is the page as production has it. Its own
-  // param because ?v=b already opens the Essences queue's layout b above.
+  // ?flags=a is newest-first, ?flags=b is grouped by step. No ?flags= is the page as production has it.
   const latestLayout: 'a' | 'b' | null = flagsParam === 'a' || flagsParam === 'b' ? flagsParam : null;
   const latestRows = latestLayout ? await latestFlagsFor(sbAdmin, traderNames, flaggedHidden) : null;
 
@@ -612,6 +628,8 @@ export default async function PopFlagsPage(
     if (next.pclass) params.set('pclass', next.pclass);
     if (next.psort) params.set('psort', next.psort);
     if (next.pdir) params.set('pdir', next.pdir);
+    // A sidebar preview stays on its variant (and its sample data) from link to link.
+    if (side) { params.set('v', side); if (essDemo) params.set('demo', '1'); }
     const qs = params.toString();
     return '/pop' + (qs ? `?${qs}` : '');
   }
@@ -621,6 +639,8 @@ export default async function PopFlagsPage(
     const n = nextSort(spellView, key);
     return spellsHref({ psort: n.key, pdir: n.dir });
   };
+  // A matrix header cell that stays at the top of its scroller (py-1 comes with it; the caller adds the side padding).
+  const stickyTh = 'sticky top-0 z-10 bg-panel py-1 shadow-[0_1px_0_0_rgba(110,118,129,0.4)]';
   const navCls = (active: boolean) =>
     `px-2 py-0.5 rounded border ${active ? 'border-gold text-gold' : 'border-border hover:text-text'}`;
 
@@ -711,7 +731,8 @@ export default async function PopFlagsPage(
     const elig = eligibleCount.get(z.key) ?? 0;
     const kids = childrenOf(z.key);
     return (
-      <div className="bg-panel border border-border rounded-lg p-4 flex flex-col gap-3"
+      <div id={side ? zoneAnchor(z.key) : undefined}
+           className={`bg-panel border border-border rounded-lg p-4 flex flex-col gap-3${side ? ' scroll-mt-32' : ''}`}
            style={{ borderTop: `3px solid ${color}` }}>
         <div className="flex items-start justify-between gap-3">
           <Link href={hrefFor({ zone: z.key })} className="text-sm text-text font-semibold hover:underline leading-snug">
@@ -740,12 +761,12 @@ export default async function PopFlagsPage(
             return (
               <li key={s.key} className="text-[13px] leading-5 flex items-baseline justify-between gap-3" title={s.note}>
                 <span className="text-dim min-w-0">
-                  {KIND_ICONS[s.how] ?? KIND_ICONS.event} {s.label}
+                  <KindIcon kind={s.how} /> {s.label}
                   {s.where && <span className="text-dim/60"> · {s.where}</span>}
                   {s.silent && <span title="The server prints no flag line for this step; only the Seer's guided meditation shows it"> 🔇</span>}
                 </span>
                 <span className="text-xs whitespace-nowrap shrink-0">
-                  <span className={n > 0 ? 'text-green' : 'text-dim'}>👤 {n}</span>
+                  <span className={n > 0 ? 'text-green' : 'text-dim'}><IconSolo className={ICON_INLINE} /> {n}</span>
                   {selfOnly > 0 && (
                     <span className="text-gold" title={`${selfOnly} of them ticked by their owners on the site, not seen by Mimic or /who`}> ☑{selfOnly}</span>
                   )}
@@ -760,9 +781,9 @@ export default async function PopFlagsPage(
             const n = flagCount.get(f) ?? 0;
             return (
               <li key={f} className="text-[13px] leading-5 flex items-baseline justify-between gap-3">
-                <span className="text-dim min-w-0">{KIND_ICONS[def?.kind ?? 'event']} {def?.label ?? f}{def && !def.verified && ' *'}</span>
+                <span className="text-dim min-w-0"><KindIcon kind={def?.kind ?? 'event'} /> {def?.label ?? f}{def && !def.verified && ' *'}</span>
                 <span className="text-xs shrink-0">
-                  <span className={n > 0 ? 'text-green' : 'text-dim'}>👤 {n}</span>
+                  <span className={n > 0 ? 'text-green' : 'text-dim'}><IconSolo className={ICON_INLINE} /> {n}</span>
                   {(selfFlagCount.get(f) ?? 0) > 0 && (
                     <span className="text-gold" title={`${selfFlagCount.get(f)} of them ticked by their owners on the site, not seen by Mimic or /who`}> ☑{selfFlagCount.get(f)}</span>
                   )}
@@ -781,7 +802,7 @@ export default async function PopFlagsPage(
           </div>
         )}
         {z.levelBypass && (
-          <div className="text-[10px] text-dim">classic: enter unflagged at {z.levelBypass}+</div>
+          <div className="text-[10px] text-dim">or level {z.levelBypass}+ while alt access is on</div>
         )}
         {z.note && <div className="text-[11px] text-dim italic leading-snug">{z.note}</div>}
         {kids.map(k => (
@@ -800,15 +821,17 @@ export default async function PopFlagsPage(
     // Every row here is the viewer's own character, so every gate cell is theirs to tick (SelfFlagCells.tsx).
     return (
       <SelfFlagsProvider initial={ownTicks(rows.map(flagsOf))}>
-        <div className="overflow-x-auto">
+        {/* The scroller is bounded in height as well as width, so the header row (sticky inside it) stays put while
+            the rows scroll under it: a sticky header cannot stick to the page through an overflow-x scroller. */}
+        <div className="overflow-x-auto overflow-y-auto max-h-[75vh]">
           <table className="text-sm min-w-full">
             <thead>
               <tr className="text-dim text-xs text-left">
-                <th className="py-1 pr-3">Character</th>
-                <th className="py-1 pr-3">Class</th>
-                {gatedZones.map(z => <th key={z.key} className="py-1 px-2 text-center" title={z.name}>{z.short}</th>)}
-                <th className="py-1 px-2" title="Justice trial marks held">Marks</th>
-                <th className="py-1 pl-2 text-right">Flags</th>
+                <th className={`${stickyTh} pr-3`}>Character</th>
+                <th className={`${stickyTh} pr-3`}>Class</th>
+                {gatedZones.map(z => <th key={z.key} className={`${stickyTh} px-2 text-center`} title={z.name}>{z.short}</th>)}
+                <th className={`${stickyTh} px-2`} title="Justice trial marks held">Marks</th>
+                <th className={`${stickyTh} pl-2 text-right`}>Flags</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -922,6 +945,54 @@ export default async function PopFlagsPage(
     </p>
   );
 
+  // ── The sidebar previews (?v=b / ?v=c; web/lib/popSidebar.ts). Everything here is built from data the page has
+  // already loaded; with no ?v= none of it is used and the JSX below renders as production does. ──
+  // The tier sections only exist on the chart; the other views have no Elemental tier to put the essences under.
+  const chartBody = !selected && !matrixView && !mineView;
+  const essPlace = essencesPlace(side, chartBody);
+  const essencesFold = side ? <EssencesFold demo={essDemo} {...essences} /> : null;
+  const chartHref = hrefFor({ view: 'chart', zone: null, alts: null, sort: null, open: null });
+  // On the chart a jump is a same-page hash link; from another view it opens the chart first.
+  const jumpBase = chartBody ? '' : chartHref;
+  const navPanel = side === 'b' ? (
+    <PopNavPanel
+      scopes={POP_SCOPES.map(s => ({
+        label: s.label, title: s.title, active: scope === s.key,
+        href: hrefFor(s.key === 'all' ? { scope: 'all', alts: null } : { scope: s.key }),
+      }))}
+      views={[
+        { label: 'Chart', href: chartHref, active: chartBody },
+        { label: 'Matrix', href: hrefFor({ view: 'matrix', zone: null }), active: matrixView || mineView },
+      ]}
+      extras={[{ label: '☑ My checklist', href: '/pop/guide' }, { label: 'Tonight', href: '/pop/raid' }, { label: 'Latest flags', href: '/pop/latest' }, { label: 'Events & loot [beta]', href: '/pop/events' }, { label: 'Flag events [beta]', href: '/pop/flag-events' }, { label: 'Elemental planes [beta]', href: '/pop/elementals' }]}
+      groups={navGroups(topLevel, eligibleCount)}
+      base={jumpBase}
+      essencesQueued={essences.queue.length}
+    />
+  ) : null;
+  // Variant C reads the viewer's own characters (the My Characters list, whatever the scope) and their merged
+  // flags; ?demo=1 swaps in invented ones, like the essences card, so it can be seen without any data of your own.
+  const mine = side === 'c'
+    ? mineProgress(essDemo ? demoMine() : myCharsSorted.map(c => ({
+      name: c.name, cls: c.class, main: !c.main_name, flags: byChar.get(c.name.toLowerCase())?.flags ?? [],
+    })))
+    : null;
+  const raidNext: RaidNextRow[] = side === 'c'
+    ? planTop.slice(0, 3).map(p => ({
+      key: p.flag, kind: POP_FLAGS[p.flag]?.kind ?? 'kill', label: POP_FLAGS[p.flag]?.label ?? p.flag,
+      zoneShort: p.zone.short, zoneHref: hrefFor({ zone: p.zone.key }),
+      gains: p.gains.mains + p.gains.alts, unlocks: p.leverage.mains + p.leverage.alts,
+    }))
+    : [];
+  const minePanel = side === 'c' && mine ? (
+    <PopMinePanel
+      demo={essDemo} rows={mine.shown} hidden={mine.hidden}
+      mineHref={hrefFor({ scope: 'mine', view: null, zone: null })} guideHref="/pop/guide"
+      raid={raidNext} raidFor={scope === 'mine' ? 'your characters' : scope === 'mains' ? 'mains' : 'mains and alts'}
+      next={essences.next} queued={essences.queue.length} base={jumpBase}
+    />
+  ) : null;
+
   return (
     <div className="space-y-6">
       <section className="bg-panel border border-border rounded-lg p-6">
@@ -988,31 +1059,52 @@ export default async function PopFlagsPage(
               </Link>
             </span>
           )}
-          <span className="ml-auto flex flex-wrap gap-2 items-center">
-            <span className="flex flex-wrap gap-1 mr-1" role="group" aria-label="Whose characters"
-                  title={`Whose flags the chart, matrix and planner count. My Characters is every character on your account, alts included (traders, hidden characters and characters under ${LIST_MIN_LEVEL} sit behind Show all; ones with no known level are folded away). The spell-needs table at the bottom lists mains, or every character on All characters.`}>
-              {POP_SCOPES.map(s => (
-                <Link key={s.key} href={hrefFor(s.key === 'all' ? { scope: 'all', alts: null } : { scope: s.key })}
-                      aria-current={scope === s.key ? 'true' : undefined} title={s.title} className={navCls(scope === s.key)}>
-                  {s.label}
-                </Link>
-              ))}
-            </span>
-            <span className="flex flex-wrap gap-1 mr-1" role="group" aria-label="How to draw them">
-              <Link href={hrefFor({ view: 'chart', zone: null, alts: null, sort: null, open: null })} aria-current={!selected && !matrixView && !mineView ? 'true' : undefined}
-                    className={navCls(!selected && !matrixView && !mineView)}>Chart</Link>
-              <Link href={hrefFor({ view: 'matrix', zone: null })} aria-current={matrixView || mineView ? 'true' : undefined}
-                    className={navCls(matrixView || mineView)}>Matrix</Link>
-            </span>
-            <Link href="/pop/guide" className={navCls(false)}>☑ My checklist</Link>
-            <Link href="/pop/latest" className={navCls(false)}>Latest flags (try the new view)</Link>
-          </span>
         </div>
       </section>
 
+      {/* The control bar: whose characters the page counts, and how to draw them. It sticks under the site header
+          while the page scrolls, so "whose column is whose" stays in view (the guild lead, 2026-10-21: "Top nav bar
+          for the pop page should come down when scrolling so we can see who needs what steps instead of having to
+          scroll up"). One line, scrolling sideways inside itself, so it stays short on a phone. top-20 clears the
+          site header and the beta banner. The ?v=b / ?v=c previews already pin their own panel at the same offset
+          (PopShell), so there the bar stays in the flow rather than stacking a second stuck bar on top of it;
+          ?v=b moves these buttons into its navigation sidebar and drops the bar. */}
+      {side !== 'b' && (
+      <div data-pop-bar
+           className={side ? '' : 'sticky top-20 z-30 before:content-[\'\'] before:absolute before:inset-x-0 before:-top-9 before:h-9 before:bg-bg'}>
+      <div className="bg-panel border border-border rounded-lg px-3 py-2 shadow-md shadow-black/30 relative flex flex-nowrap items-center gap-2 overflow-x-auto whitespace-nowrap">
+        <span className="flex gap-1 shrink-0" role="group" aria-label="Whose characters"
+              title={`Whose flags the chart, matrix and planner count. My Characters is every character on your account, alts included (traders, hidden characters and characters under ${LIST_MIN_LEVEL} sit behind Show all; ones with no known level are folded away). The spell-needs table at the bottom lists mains, or every character on All characters.`}>
+          {POP_SCOPES.map(s => (
+            <Link key={s.key} href={hrefFor(s.key === 'all' ? { scope: 'all', alts: null } : { scope: s.key })}
+                  aria-current={scope === s.key ? 'true' : undefined} title={s.title} className={navCls(scope === s.key)}>
+              {s.label}
+            </Link>
+          ))}
+        </span>
+        <span className="flex gap-1 shrink-0" role="group" aria-label="How to draw them">
+          <Link href={hrefFor({ view: 'chart', zone: null, alts: null, sort: null, open: null })} aria-current={!selected && !matrixView && !mineView ? 'true' : undefined}
+                className={navCls(!selected && !matrixView && !mineView)}>Chart</Link>
+          <Link href={hrefFor({ view: 'matrix', zone: null })} aria-current={matrixView || mineView ? 'true' : undefined}
+                className={navCls(matrixView || mineView)}>Matrix</Link>
+        </span>
+        <Link href="/pop/guide" className={`${navCls(false)} shrink-0`}>☑ My checklist</Link>
+        <Link href="/pop/latest" className={`${navCls(false)} shrink-0`}>Latest flags</Link>
+        <Link href="/pop/raid" className={`${navCls(false)} shrink-0`}>Tonight</Link>
+        <Link href="/pop/events" className={`${navCls(false)} shrink-0`}>Events &amp; loot [beta]</Link>
+      </div>
+      </div>
+      )}
+
+      <PopShell side={side} label={side === 'c' ? 'Your PoP progress' : 'PoP flags navigation'}
+                panel={side === 'c' ? minePanel : navPanel}
+                summary={side === 'c'
+                  ? <>Your progress · <b className="text-text">{mine?.shown.length ?? 0}{mine && mine.hidden > 0 ? `+${mine.hidden}` : ''}</b> characters · essences <b className="text-text">{essences.queue.length}</b> queued <span className="text-blue">· tap to open</span></>
+                  : <>Jump to a plane · views <span className="text-blue">· tap to open</span></>}>
       {latestLayout && latestRows && <LatestFlags layout={latestLayout} rows={latestRows} now={Date.now()} />}
 
-      {essLayout && essences && <EssencesQueue layout={essLayout} demo={essDemo} {...essences} />}
+      {essPlace === 'top' && <EssencesQueue demo={essDemo} {...essences} />}
+      {essPlace === 'top-fold' && essencesFold}
 
       {selected ? (
         // ── Zone detail: who's in, who's missing what ─────────────────────────
@@ -1024,7 +1116,7 @@ export default async function PopFlagsPage(
           </div>
           <p className="text-xs text-dim mb-3">
             Gate: {selected.requires.map(f => POP_FLAGS[f]?.label ?? f).join(' + ') || 'open'}
-            {selected.levelBypass ? ` · classic unflagged entry at ${selected.levelBypass}+` : ''}
+            {selected.levelBypass ? ` · or level ${selected.levelBypass}+ while alt access is on` : ''}
           </p>
           <div className="grid sm:grid-cols-2 gap-4 text-sm">
             <div>
@@ -1057,10 +1149,10 @@ export default async function PopFlagsPage(
                   return (
                     <li key={s.key} title={s.note}>
                       <div className="text-xs">
-                        <span className="text-text">{KIND_ICONS[s.how] ?? KIND_ICONS.event} {s.label}</span>
+                        <span className="text-text"><KindIcon kind={s.how} /> {s.label}</span>
                         {s.where && <span className="text-dim"> · {s.where}</span>}
                         {s.silent && <span title="The server prints no flag line for this step; only the Seer's guided meditation shows it"> 🔇</span>}
-                        <span className={stepHolders(s.key) > 0 ? 'text-green' : 'text-dim'}> · 👤 {stepHolders(s.key)}</span>
+                        <span className={stepHolders(s.key) > 0 ? 'text-green' : 'text-dim'}> · <IconSolo className={ICON_INLINE} /> {stepHolders(s.key)}</span>
                       </div>
                       {need.length > 0 && (
                         <div className="text-xs text-dim pl-4">
@@ -1122,7 +1214,7 @@ export default async function PopFlagsPage(
         </section>
       ) : matrixView ? (
         // ── Roster × zone matrix (secondary view) ─────────────────────────────
-        <section className="bg-panel border border-border rounded-lg p-4 overflow-x-auto">
+        <section className="bg-panel border border-border rounded-lg p-4 overflow-x-auto overflow-y-auto max-h-[80vh]">
           {scopedChars.length === 0 ? (
             <p className="text-sm text-dim">No flags recorded yet — the matrix fills in as grants land.</p>
           ) : (
@@ -1133,9 +1225,9 @@ export default async function PopFlagsPage(
               <table className="text-sm min-w-full">
                 <thead>
                   <tr className="text-dim text-xs text-left">
-                    <th className="py-1 pr-3">Character</th>
-                    {gatedZones.map(z => <th key={z.key} className="py-1 px-2 text-center" title={z.name}>{z.short}</th>)}
-                    <th className="py-1 pl-2 text-right">Flags</th>
+                    <th className={`${stickyTh} pr-3`}>Character</th>
+                    {gatedZones.map(z => <th key={z.key} className={`${stickyTh} px-2 text-center`} title={z.name}>{z.short}</th>)}
+                    <th className={`${stickyTh} pl-2 text-right`}>Flags</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/50">
@@ -1241,7 +1333,8 @@ export default async function PopFlagsPage(
               if (zones.length === 0) return null;
               const t = TIER_LABELS[tier];
               return (
-                <div key={tier} className="relative rounded-lg border border-border/60 p-4 pt-3"
+                <div key={tier} id={side ? tierAnchor(tier) : undefined}
+                     className={`relative rounded-lg border border-border/60 p-4 pt-3${side ? ' scroll-mt-32' : ''}`}
                      style={{ background: 'rgba(110,118,129,0.05)' }}>
                   <div className="flex items-baseline gap-2 mb-3">
                     <span className="text-xs font-bold tracking-wide" style={{ color: TIER_COLORS[tier] }}>{t.name}</span>
@@ -1251,6 +1344,8 @@ export default async function PopFlagsPage(
                     {tier === 5 && <div className="hidden sm:block" />}
                     {zones.map(z => <ZoneCard key={z.key} z={z} />)}
                   </div>
+                  {/* ?v=b / ?v=c: the Essences of Power card lives here, folded, under the elementals. */}
+                  {essPlace === 'tier' && tier === ELEMENTAL_TIER && essencesFold}
                   {tier < 5 && (
                     <div className="text-center text-dim text-xs leading-none mt-3 select-none">▼</div>
                   )}
@@ -1259,7 +1354,7 @@ export default async function PopFlagsPage(
             })}
             <p className="text-[10px] text-dim text-center">
               Chart topology after Samanna&apos;s classic planar progression chart · ⤓ gate flag with holder count ·
-              👤 characters holding the flag · &quot;N in&quot; = can enter today · counts include characters /who
+              <IconSolo className={ICON_INLINE} /> characters holding the flag · &quot;N in&quot; = can enter today · counts include characters /who
               showed, or loot placed, inside a gated plane · <span className="text-gold">☑ N</span> of the holders are an owner&apos;s
               own tick on the site
             </p>
@@ -1268,13 +1363,16 @@ export default async function PopFlagsPage(
           {/* ── Raid-night planner ── */}
           <section className="bg-panel border border-border rounded-lg p-4">
             <h3 className="text-base text-orange mb-1">⚔ Raid-night planner</h3>
-            <p className="text-xs text-dim mb-3">
-              What to run to move the most raiders forward. <b className="text-text">Attend</b> = can enter the zone
+            <div className="text-xs text-dim mb-3">
+              What to run to move the most raiders forward.
+              <MoreInfo>
+              <b className="text-text">Attend</b> = can enter the zone
               today · <b className="text-text">gain</b> = attendees still missing the flag · <b className="text-text">unlocks</b> =
               people this kill pushes through a later gate (they have every OTHER flag for it). Every number is
               <b className="text-text"> mains</b>, with <b className="text-text">alts</b> in parentheses; ranked by mains.
               Flags an owner ticked on the site (<span className="text-gold">☑</span>) count here like any other.
-            </p>
+              </MoreInfo>
+            </div>
             {chars.length === 0 ? (
               <p className="text-sm text-dim">
                 No flags recorded yet. As members raid the planes with Mimic running, grants land here
@@ -1296,7 +1394,7 @@ export default async function PopFlagsPage(
                 <tbody className="divide-y divide-border/50">
                   {planTop.map(p => (
                     <tr key={p.flag}>
-                      <td className="py-1.5 pr-3 text-text">{KIND_ICONS[POP_FLAGS[p.flag]?.kind ?? 'kill']} {POP_FLAGS[p.flag]?.label ?? p.flag}</td>
+                      <td className="py-1.5 pr-3 text-text"><KindIcon kind={POP_FLAGS[p.flag]?.kind ?? 'kill'} /> {POP_FLAGS[p.flag]?.label ?? p.flag}</td>
                       <td className="py-1.5 px-2 text-dim text-xs">
                         <Link href={hrefFor({ zone: p.zone.key })} className="hover:underline">{p.zone.short}</Link>
                       </td>
@@ -1326,11 +1424,13 @@ export default async function PopFlagsPage(
             <h2 className="text-lg text-gold mb-1">
               📜 PoP spells {scope === 'all' ? 'characters' : 'mains'} still need
             </h2>
-            <p className="text-sm text-dim leading-6 max-w-3xl">
+            <div className="text-sm text-dim leading-6 max-w-3xl">
               PoP spells come from turning a parchment in to your class&apos;s spell NPC, and each turn-in
               gives a <b className="text-text">random</b> spell from that trainer&apos;s hand-picked list for that
               parchment (read from the actual quest scripts — not guessed from spell levels) — so what matters is
-              how many a person still needs from each list. Highest level first: whoever reaches the level first gets first dibs.
+              how many a person still needs from each list.
+              <MoreInfo>
+              Highest level first: whoever reaches the level first gets first dibs.
               Only {scope === 'all' ? 'characters' : 'mains'} who have{' '}
               <b className="text-text">submitted a spellbook</b> appear — without one we
               can&apos;t tell &ldquo;doesn&apos;t have it&rdquo; from &ldquo;we don&apos;t know&rdquo;.{' '}
@@ -1338,7 +1438,8 @@ export default async function PopFlagsPage(
                 <>Alts need PoP spells too — see <Link href={hrefFor({ scope: 'all' })} className="underline">all characters</Link>{' '}
                 or your own full roster under <Link href={hrefFor({ scope: 'mine', view: null, zone: null })} className="underline">My Characters</Link>.</>
               )}
-            </p>
+              </MoreInfo>
+            </div>
           </div>
           {/* min-w-0, not shrink-0: a no-shrink box sized itself to the whole picker row and ran off a phone
               screen, so the page scrolled sideways (the guild lead, 2026-10-03). Now the row wraps. */}
@@ -1409,15 +1510,7 @@ export default async function PopFlagsPage(
           <div className="mt-3">{noLevelFold(shownUnknownNeeds.length, <NeedsTable rows={shownUnknownNeeds} />)}</div>
         )}
       </section>
-
-      <section className="bg-panel border border-border rounded-lg p-4 text-xs text-dim leading-5">
-        <b className="text-text">How this fills in:</b> agents detect the universal grant line and the bot attributes
-        it from the zone + the boss just killed; unattributable grants stay visible as <i>unmapped</i> until the
-        catalog names them. At launch: verify every * gate against Quarm&apos;s documented QoL changes (data-only
-        edits), wire Seer Mal Nae recital parsing for authoritative backfill, and split multi-step gates (earth
-        rings, Time phases) if Quarm keeps them. Sources: TAKP progression wiki · EQProgression planar guide ·
-        Samanna chart v3.0.
-      </section>
+      </PopShell>
     </div>
   );
 }

@@ -48,17 +48,70 @@ export const RAID_DATE_LINE = 'Wednesday 2026-10-14 · 8:30pm ET';
  * that starts at 18:00 ET or later, else the earliest of the day. Null when none.
  */
 export function pickRaidEvent<T extends { start_time: string }>(events: T[], date: string = RAID_DATE): T | null {
-  const et = (iso: string) => {
-    const p = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
-    }).formatToParts(new Date(iso));
-    const g = (t: string) => p.find(x => x.type === t)?.value ?? '';
-    return { day: `${g('year')}-${g('month')}-${g('day')}`, hour: Number(g('hour')) };
-  };
   const sameDay = events
-    .filter(e => et(e.start_time).day === date)
+    .filter(e => etParts(e.start_time).day === date)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
-  return sameDay.find(e => et(e.start_time).hour >= 18) ?? sameDay[0] ?? null;
+  return sameDay.find(e => etParts(e.start_time).hour >= 18) ?? sameDay[0] ?? null;
+}
+
+/** An instant as Eastern calendar day (YYYY-MM-DD) and hour (0-23). */
+function etParts(iso: string | number | Date): { day: string; hour: number } {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(iso));
+  const g = (t: string) => p.find(x => x.type === t)?.value ?? '';
+  return { day: `${g('year')}-${g('month')}-${g('day')}`, hour: Number(g('hour')) };
+}
+
+/**
+ * The raid night a player is looking at "now" (the guild lead, 2026-10-26: the next raid-helper event, today or
+ * later): the first ET calendar day that has an event, from today on, then pickRaidEvent's choice within that day
+ * (the evening event). Null when nothing is scheduled. pickRaidEvent and the fixed night /pop/raid reads stay as
+ * they were.
+ */
+export function pickNextRaidEvent<T extends { start_time: string }>(events: T[], now: Date | number = new Date()): T | null {
+  const today = etParts(now).day;
+  const upcoming = events.filter(e => etParts(e.start_time).day >= today);
+  if (upcoming.length === 0) return null;
+  const firstDay = upcoming.map(e => etParts(e.start_time).day).sort()[0];
+  return pickRaidEvent(upcoming, firstDay);
+}
+
+/** Whether an event falls on the night this plan was written for (RAID_DATE, Eastern). */
+export const isPlanNight = (iso: string): boolean => etParts(iso).day === RAID_DATE;
+
+/** "Wed Oct 28 · 8:30 pm ET" for an event start. */
+export function eventWhen(iso: string): string {
+  const d = new Date(iso);
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' }).format(d);
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
+  return `${day.replace(',', '')} · ${time.toLowerCase().replace(/\s?([ap]m)/, ' $1')} ET`;
+}
+
+/** Raid-Helper sign-ups that are not coming. Raid-Helper also files these as the sign-up's class, not just its status. */
+export const NOT_GOING = /absen|declin|bench|tentat/i;
+
+const letters = (s: string | null | undefined) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, '');
+
+/**
+ * Which of a player's characters a sign-up brings (the guild lead, 2026-10-26: "people sign up for raids as their
+ * class, which can be an alt and not their main"): the one of the class they signed up as, alt or main, then the
+ * main, then active, then on a raider rank. Classes compare by letters only: Raid-Helper writes "Shadowknight"
+ * where characters say "Shadow Knight".
+ */
+export function pickSignupCharacter<T extends {
+  name: string; class: string | null; main_name: string | null; active: boolean | null; rank: string | null;
+}>(chars: T[], signedClass: string | null | undefined, raiderRanks: string[]): T | null {
+  const want = letters(signedClass);
+  const score = (c: T) => {
+    const cls = letters(c.class);
+    const isMain = !c.main_name || c.main_name.toLowerCase() === c.name.toLowerCase();
+    return (want && cls && (want.startsWith(cls) || cls.startsWith(want)) ? 8 : 0)
+      + (isMain ? 4 : 0) + (c.active ? 2 : 0) + (raiderRanks.includes(c.rank ?? '') ? 1 : 0);
+  };
+  let best: T | null = null;
+  for (const c of chars) if (!best || score(c) > score(best)) best = c;
+  return best;
 }
 
 /** The in-page anchor of one boss, so the overview can link straight to it. */
@@ -322,8 +375,10 @@ export const PLAN: PlanSection[] = [
       abilities: 'Summons, enrages, flurries. Unmezzable, unstunnable, uncharmable, pacify-immune. Can be slowed. Magic weapons. 10% proc: Touch of Night.',
       mechanics: [
         `She stands at ${loc(-1803, -13)}.`,
-        `At 79% and 69%: one dream defiler spawns for EVERY player on her hate list (at ${loc(-1661, -168)}).`,
-        'At 50%: Direption of Dreams (slow and miss debuff). Our Mimic card: "MASS AE DISPEL, all but MT + 2 healers hide behind the wall".',
+        // nightmareb/Terris_Thule.lua:35-56, 64-75 @ d4625cdd (FB-109): one defiler per CLIENT on her hate list with
+        // damage > 0 (pets and players who have not hit her add none); spell 3150 is 12x cancel magic, PB AE.
+        `At 79% and 69%: one dream defiler spawns for every player who has damaged her; pets do not count (at ${loc(-1661, -168)}).`,
+        'At 50%: Direption of Dreams, a mass dispel around her (her emote talks of slowing and missing; the spell itself strips buffs). Our Mimic card: "MASS AE DISPEL, all but MT + 2 healers hide behind the wall".',
         `At 40%: four statues wake (L63, 53,000 HP, enrage) at ${loc(-1954, 99)}, ${loc(-1748, 91)}, ${loc(-1736, -125)}, ${loc(-1958, -104)}.`,
         'Leash box: x -2090 to -1580, y -280 to 250. Out of combat she resets all adds.',
       ],

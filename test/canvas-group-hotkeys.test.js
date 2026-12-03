@@ -410,7 +410,7 @@ describe('main.js: the tray lists the groups under the Canvas entry', () => {
     expect(w.mod._canvasGroupTrayItems(s())[0].enabled).toBe(true);
   });
   it('sits right under the "Arrange the canvas" item, and the status carries what the list needs', () => {
-    expect(main).toMatch(/_setCanvasArrange\(!_canvasArrange\);\s*\} \},\s*\.\.\._canvasGroupTrayItems\(s\),\s*\{ type: 'separator' \}/);
+    expect(main).toMatch(/_arrangeCanvasAsked\(!_canvasArrange\);\s*\} \},\s*\.\.\._canvasGroupTrayItems\(s\),\s*\{ type: 'separator' \}/);
     expect(main).toContain('canvasGroups: _canvasGroupList(cfg),');
     expect(main).toContain('canvasGroupHotkeys: _canvasGroupKeys(cfg),');
     expect(main).toContain('canvasGroupHotkeysBlocked: Object.assign({}, _blockedGroupAccels),');
@@ -875,10 +875,13 @@ describe('canvas.html: the wiring', () => {
     const body = sliceBlock(canvasRaw, '  function loadState(st) {', '\n  }\n');
     const run = (st, layoutRes = '1920x1080') => {
       const calls = [];
-      const f = new Function('M', 'screenBtn', 'render', 'setEdit', 'applyGroupOps', 'save', 'sanitize',
-        'var _overlays = [], _res = ' + JSON.stringify(layoutRes) + ', _layout = {}, _arrange = false, _gkeys = {}, _gblocked = {};\n' + body
+      // stateKey / adoptLayout / paintSpan (Span all screens) are the Canvas's own and are tested in test/canvas-span.test.js;
+      // here the key is the resolution and the layout is the one main sent.
+      const f = new Function('M', 'render', 'setEdit', 'applyGroupOps', 'save', 'sanitize',
+        'var _overlays = [], _res = ' + JSON.stringify(layoutRes) + ', _layout = {}, _arrange = false, _gkeys = {}, _gblocked = {};\n'
+        + 'function stateKey(s) { return s.res; } function adoptLayout(s) { return sanitize(s.layout); } function paintSpan() {}\n' + body
         + '\nreturn { loadState, get gkeys() { return _gkeys; }, get gblocked() { return _gblocked; } };');
-      const r = f({}, { style: {} }, () => calls.push('render'), () => calls.push('setEdit'), (ops) => calls.push(['ops', ops]), () => {}, (l) => l);
+      const r = f({}, () => calls.push('render'), () => calls.push('setEdit'), (ops) => calls.push(['ops', ops]), () => {}, (l) => l);
       r.loadState(st);
       return { r, calls };
     };

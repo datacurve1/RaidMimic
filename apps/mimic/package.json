@@ -1,13 +1,13 @@
 {
   "name": "wolfpack-mimic",
-  "version": "3.0.0",
+  "version": "3.2.2",
   "private": true,
-  "description": "Wolf Pack Mimic — Electron desktop client. Wraps the wolfpack-logsync agent in a native shell with a real window + always-on-top overlay. Bundles its own Node runtime, so no separate Node install.",
+  "description": "Raid Mimic — Electron desktop client. Wraps the wolfpack-logsync agent in a native shell with a real window + always-on-top overlay. Bundles its own Node runtime, so no separate Node install.",
   "license": "AGPL-3.0-or-later",
   "author": "Wolf Pack EQ",
   "repository": {
     "type": "git",
-    "url": "https://github.com/davehess/QuarmBossTracker.git"
+    "url": "https://github.com/davehess/raidmimic.git"
   },
   "main": "main.js",
   "scripts": {
@@ -27,7 +27,7 @@
   },
   "build": {
     "appId": "quest.wolfpack.mimic",
-    "productName": "Wolf Pack Mimic",
+    "productName": "Raid Mimic",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -50,13 +50,17 @@
       {
         "from": "sounds",
         "to": "sounds"
+      },
+      {
+        "from": "../../web/local/out",
+        "to": "local-site"
       }
     ],
     "publish": [
       {
         "provider": "github",
         "owner": "davehess",
-        "repo": "QuarmBossTracker",
+        "repo": "raidmimic",
         "releaseType": "prerelease"
       }
     ],
@@ -76,7 +80,11 @@
           ]
         }
       ],
-      "artifactName": "Wolf-Pack-Mimic-${version}.${ext}"
+      "artifactName": "Raid-Mimic-${version}.${ext}",
+      "sign": "./scripts/azure-sign.cjs",
+      "signingHashAlgorithms": [
+        "sha256"
+      ]
     },
     "linux": {
       "icon": "build/icon.png",
@@ -89,7 +97,7 @@
           ]
         }
       ],
-      "artifactName": "Wolf-Pack-Mimic-${version}-linux-x86_64.${ext}"
+      "artifactName": "Raid-Mimic-${version}-linux-x86_64.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -103,7 +111,7 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "include": "build/installer.nsh",
-      "artifactName": "Wolf-Pack-Mimic-Setup-${version}.${ext}"
+      "artifactName": "Raid-Mimic-Setup-${version}.${ext}"
     }
   }
 }

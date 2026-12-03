@@ -18,11 +18,14 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { isOfficer } from '@/lib/officer';
+import { discordIdOf } from '@/lib/lockout';
 import { fmtTime, dayKey, dayLabel } from '@/lib/format';
 import { userTz } from '@/lib/timezone';
 import { GUILD_TAG } from '@/lib/guild';
+import { IconDeath, IconQuest, IconTarget, ICON_INLINE } from '@/components/PlateIcons';
 
 import { pageMetadata } from '@/lib/pageMetaData';
 
@@ -82,9 +85,7 @@ async function ownedNames(): Promise<Set<string>> {
   try {
     const { data: { user } } = await supabaseServer().auth.getUser();
     if (!user) return owned;
-    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-    const discordId = (user.app_metadata as Record<string, unknown>)?.provider_id
-      ?? meta.provider_id ?? meta.sub ?? null;
+    const discordId = discordIdOf(user);
     if (!discordId) return owned;
 
     const sb = supabaseAdmin();
@@ -246,6 +247,7 @@ export default async function PvpPlayerPage({ params }: { params: Promise<{ name
   const { name } = await params;
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect(`/auth/signin?next=/pvp/${encodeURIComponent(name)}`);
+  await requireMember(user.id);
 
   const { kills, deaths, assists, displayName } = await load(name);
   const tz = await userTz();
@@ -319,7 +321,7 @@ export default async function PvpPlayerPage({ params }: { params: Promise<{ name
       {/* Per-victim breakdown (public) */}
       <section className="bg-panel border border-border rounded-lg p-4">
         <h3 className="text-sm text-orange mb-3 flex items-center gap-2">
-          <span aria-hidden>🎯</span>
+          <IconTarget className={ICON_INLINE} />
           <span>Victims</span>
           <span className="text-dim text-xs">· times {displayName} killed each opponent</span>
         </h3>
@@ -369,7 +371,7 @@ export default async function PvpPlayerPage({ params }: { params: Promise<{ name
       {/* Full kill history (public) */}
       <section className="bg-panel border border-border rounded-lg p-4">
         <h3 className="text-sm text-blue mb-3 flex items-center gap-2">
-          <span aria-hidden>📜</span>
+          <IconQuest className={ICON_INLINE} />
           <span>Kill history</span>
           <span className="text-dim text-xs">· {kills.length} total</span>
         </h3>
@@ -484,7 +486,7 @@ export default async function PvpPlayerPage({ params }: { params: Promise<{ name
       {viewerOwns ? (
         <section className="bg-panel border border-red/40 rounded-lg p-4">
           <h3 className="text-sm text-red mb-3 flex items-center gap-2">
-            <span aria-hidden>💀</span>
+            <IconDeath className={ICON_INLINE} />
             <span>Your deaths</span>
             <span className="text-dim text-xs">· private — only you can see this · {deaths.length} total</span>
           </h3>

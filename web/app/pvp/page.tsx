@@ -12,11 +12,12 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { userTz, fmtDateOnly } from '@/lib/timezone';
 import QuakeBanner from './QuakeBanner';
 import WindowPicker from '@/components/WindowPicker';
-import { FightCards, FightTable } from './Fights';
+import { FightCards } from './Fights';
 import type { PvpFightRow } from '@/lib/pvpMedia';
 import { resolveWindow, type ResolvedWindow } from '@/lib/timeWindow';
 import { loadPvpBossKills } from '@/lib/fullReads';
@@ -265,7 +266,7 @@ async function loadHotZones(): Promise<HotZone[]> {
     .sort((a, b) => (b.last_event_at || '').localeCompare(a.last_event_at || ''));
 }
 
-// Fights from every PvP death (pvp_fights, DECISIONS-2026-09-21.md §46). Beta variants only for now.
+// Fights from every PvP death (pvp_fights, DECISIONS-2026-09-21.md §46), drawn as the Fight cards below.
 async function loadFights(): Promise<PvpFightRow[]> {
   const { data, error } = await supabaseAdmin().rpc('pvp_fights', {
     p_since: new Date(Date.now() - 30 * 86400000).toISOString(),
@@ -318,10 +319,11 @@ function fmtCountdown(toIso: string, fromMs: number = Date.now()): string {
 export default async function PvpPage({
   searchParams,
 }: {
-  searchParams: Promise<{ sort?: string; w?: string; v?: string }>;
+  searchParams: Promise<{ sort?: string; w?: string }>;
 }) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect('/auth/signin?next=/pvp');
+  await requireMember(user.id);
 
   const sp = await searchParams;
   const sortKey: SortKey = (
@@ -334,13 +336,12 @@ export default async function PvpPage({
   const w = resolveWindow(sp?.w, 'life');
 
   const tz = await userTz();
-  const variant = sp?.v === 'b' || sp?.v === 'c' ? sp.v : null;
   const [{ rows, error }, bossTimers, quakeAt, hotZones, fights, flagged] = await Promise.all([
     loadLeaderboard(sortKey, w),
     loadBossTimers(),
     loadQuake(),
     loadHotZones(),
-    variant ? loadFights() : Promise.resolve([] as PvpFightRow[]),
+    loadFights(),
     loadFlagged(),
   ]);
   if (error) {
@@ -399,12 +400,13 @@ export default async function PvpPage({
             as they happen (and from historical log backfill once that runs).
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-auto max-h-[80vh]">
+            <table className="w-full text-sm">
             <thead className="text-dim text-left">
               <tr className="border-b border-border">
-                <th className="py-1 pr-2 w-8">#</th>
-                <th className="py-1 pr-2">Killer</th>
-                <th className="py-1 pr-2 text-right">
+                <th className="sticky top-0 z-10 bg-panel py-1 pr-2 w-8">#</th>
+                <th className="sticky top-0 z-10 bg-panel py-1 pr-2">Killer</th>
+                <th className="sticky top-0 z-10 bg-panel py-1 pr-2 text-right">
                   <Link href="/pvp?sort=total" className={`hover:text-blue ${sortKey === 'total' ? 'text-text' : ''}`}>
                     Kills {sortKey === 'total' && '▾'}
                   </Link>
@@ -414,14 +416,14 @@ export default async function PvpPage({
                   </Link>
                 </th>
                 <th
-                  className="py-1 pr-2 text-right"
+                  className="sticky top-0 z-10 bg-panel py-1 pr-2 text-right"
                   title="Wayne Gretzky scored 894 goals, but he had 1,963 assists."
                 >
                   <Link href="/pvp?sort=assists" className={`hover:text-blue ${sortKey === 'assists' ? 'text-text' : ''}`}>
                     Assists {sortKey === 'assists' && '▾'}
                   </Link>
                 </th>
-                <th className="py-1 pr-2 text-right">
+                <th className="sticky top-0 z-10 bg-panel py-1 pr-2 text-right">
                   <Link href="/pvp?sort=last" className={`hover:text-blue ${sortKey === 'last' ? 'text-text' : ''}`}>
                     Last kill {sortKey === 'last' && '▾'}
                   </Link>
@@ -457,11 +459,11 @@ export default async function PvpPage({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 
-      {variant === 'b' && <FightCards fights={fights} tz={tz} />}
-      {variant === 'c' && <FightTable fights={fights} tz={tz} />}
+      <FightCards fights={fights} tz={tz} />
 
       {/* Next earthquake — a quake repops every PvP mob, so it sits directly
           above the boss timers (it resets all of them). Live countdown. */}
@@ -516,8 +518,8 @@ export default async function PvpPage({
             <span>PvP Boss Timers</span>
           </h2>
           <p className="text-sm text-dim mt-2">
-            Respawn windows for PvP-server bosses with a ±20% variance applied
-            to the base timer. Fed live by Druzzil broadcasts in <code className="text-text">#pvp</code> and by
+            Respawn windows for PvP-server bosses: 7 to 11 days after the kill through Luclin (Quarm patch
+            2026-10-28), and the base timer ±20% in the Planes of Power. Fed live by Druzzil broadcasts in <code className="text-text">#pvp</code> and by
             manual <code className="text-text">/pvpkill</code>. Pending rows sorted by earliest spawn; <span className="text-green">camp now</span> rows
             sort by most recent kill so fresh activity floats to the top of the open list.
           </p>

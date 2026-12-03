@@ -54,7 +54,7 @@ export const STEP_HOME: Record<string, string> = {
   // Tier Two
   flag_tthule: 'ponb', nightmare_poxbourne: 'ponb',
   cod_fuirstel_before: 'cod', flag_carprin: 'cod', flag_bert: 'cod', cod_fuirstel_after: 'cod',
-  flag_askr: 'storms', storms_zone_bot: 'storms',
+  flag_askr: 'storms', storms_zone_bot: 'storms', storms_relv_falto: 'storms',
   valor_globe: 'valor', flag_aerindar: 'valor', valor_zone_hoh: 'valor',
   torment_fahlia: 'torment', torment_sphere: 'torment', flag_keeper: 'torment', flag_saryrn: 'torment', torment_return: 'torment',
   // Tier Three
@@ -72,7 +72,7 @@ export const STEP_HOME: Record<string, string> = {
   earth_key: 'earth', flag_arbitor: 'earth', flag_rathe: 'earth',
   essences_power: 'general', binden_final: 'general',
   // The Plane of Time (one group, so the page lists them without a sub-section)
-  time_vial: 'time', time_quintessence: 'time', time_muon: 'time', time_timelockout: 'time', flag_quarm: 'time',
+  time_vial: 'time', time_quintessence: 'time', time_muon: 'time', time_timelockout: 'time', time_join_late: 'time', flag_quarm: 'time',
 };
 
 // A plane's heading: the chart's own name, or the name the guide's steps use where the chart's is a place name.

@@ -1,0 +1,65 @@
+// The legal pages' shared facts (the guild lead's pre-launch checklist, 2026-11-01): who to write to, which version of the
+// terms is current, the minimum age, and where the legal pages live on each kind of host. Plain constants and two pure
+// functions, no React and no network, so the pages, the sign-up lines, the footer and the tests all read ONE copy.
+//
+// ⚠ CONTACT_EMAIL is an address the guild lead still has to CREATE (a forwarding address on the raidmimic.com domain).
+// Until it exists, mail sent to it bounces. Create it before the pages go to main; do not change the pages to hide it.
+//
+// ⚠ Changing TERMS_VERSION means the terms changed in a way people should agree to again: web/lib/termsAcceptance.ts
+// writes one row per (user, version), so a new version is a new row the next time someone signs in. Bump LEGAL_UPDATED with it.
+
+import { GUILDS_STAY_PATH } from './guildSites';
+
+export const CONTACT_EMAIL = 'hello@raidmimic.com';
+export const CONTACT_HREF = `mailto:${CONTACT_EMAIL}`;
+
+export const TERMS_VERSION = '2026-11-22';   // 2026-11-22: no refunds (§651), 60-day windows and nothing kept forever (§650)
+export const LEGAL_UPDATED = 'November 22, 2026';
+
+/** The security page's own date (it is not part of the terms version, so it moves without asking anyone to agree again). */
+export const SECURITY_UPDATED = 'November 15, 2026';
+
+/** The privacy page's own date (rewritten 2026-11-15; not part of the terms version, so it moves without asking anyone to agree again). */
+export const PRIVACY_UPDATED = 'November 15, 2026';
+
+/** The youngest person these services are for (the same floor Discord, which every sign-in goes through, sets). */
+export const MIN_AGE = 13;
+
+/** Where a signed-in person downloads or deletes their own data. /guilds works on raidmimic hosts (where /me is not
+ *  served) and on wolfpack.quest, where its "Your data" link leads on to /me#your-data. */
+export const YOUR_DATA_PATH = `${GUILDS_STAY_PATH}#your-data`;   // stay=1: /guilds redirects a one-guild player to their guild's site
+
+export const PRODUCT = 'Raid Mimic';
+
+// One title and sentence per page: the page's metadata and web/lib/pageMeta.ts (the card Discord shows) read the same words.
+export const LEGAL_META = {
+  privacy: {
+    title: 'Raid Mimic privacy',
+    description: 'Plain words on what Raid Mimic stores about you and your guild, who else handles it, how long it is kept, and how to see it or have it removed.',
+  },
+  security: {
+    title: 'Raid Mimic security',
+    description: 'Plain words on how Raid Mimic keeps your account and your guild’s data safe: sign-in, what is stored and how it is separated, what Mimic does on your PC, and how to report a problem.',
+  },
+  terms: {
+    title: 'Raid Mimic terms',
+    description: 'The short, plain terms for using Raid Mimic: the free tier, Pro billing, what is not allowed, who owns what, and how an account can end.',
+  },
+  refunds: {
+    title: 'Raid Mimic refunds',
+    description: 'How Pro billing and cancelling work for Raid Mimic: a monthly subscription, cancel any time, no refunds.',
+  },
+} as const;
+
+export interface LegalPaths { home: string; privacy: string; security: string; terms: string; refunds: string }
+
+/**
+ * Where the legal pages are, from the visitor's side. On a raidmimic host (raidmimic.com and sisters) the middleware
+ * serves them at the root; on wolfpack.quest and b.wolfpack.quest they are at their real paths. /terms is a real route
+ * on both. `onHost` is isRaidmimicHost(Host header).
+ */
+export function legalPaths(onHost: boolean): LegalPaths {
+  return onHost
+    ? { home: '/', privacy: '/privacy', security: '/security', terms: '/terms', refunds: '/refunds' }
+    : { home: '/raidmimic', privacy: '/raidmimic/privacy', security: '/raidmimic/security', terms: '/terms', refunds: '/raidmimic/refunds' };
+}

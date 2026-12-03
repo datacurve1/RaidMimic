@@ -21,6 +21,11 @@
 //     other groups as options. The slider and coverage track span only that session. `?session=` is in the URL.
 //   * Auto-framing holds the view still while the nearest 80% of the raid is in it and glides when it is not,
 //     snapping only on a scrub, a zone change or a session change (lib/replayFraming.ts).
+//   * The raid's PATH (the guild lead, 2026-10-22; picked: the whole night's path, always on, with a Path toggle): the
+//     night's path faint, solid up to the playhead, numbered kills. The path is computed here from the frames this board
+//     already decodes (lib/replayPath.ts): no new query, and the share page needs no new route. It is kept per window
+//     for the whole night (a point per frame), and the board also reads the windows the playhead has not reached, one
+//     at a time, so the whole night is drawn without playing it.
 //   * The 2D background is None / Lines / Parchment (`?bg=`, one choice for both panes, default Parchment). The
 //     parchment is paper plus a floor wash generated from the EQEmu floors mesh (lib/zoneFloor.ts), painted once per
 //     zone and size bucket in idle time by lib/parchmentStore.ts and only blitted per frame; the wall lines go on
@@ -34,23 +39,37 @@ import {
   median, nearestBand, parseZoneMap, scaleBarUnits, toScreen, zoomAt,
   type View, type ZoneMap,
 } from '@/lib/spectator';
+import { GLYPH_FAMILY, badgeText, crowded, drawBadge } from '@/lib/raiderBadge';
+import { lingerKey, targetLabel, trackTargets, type LingerTarget, type LiveTarget } from '@/lib/replayTargetLinger';
 import {
   FRAME_GAP_MS, MINUTE_MS, NIGHTS_POLL_MS, REPLAY_WINDOW_MS, SPLIT_INIT, decodeRows, defaultSessionIndex, frameIndexAt,
   glideTargets, growSession, liveAvailable, liveLagging, livePlayhead, mergeNights, newNightToFollow, newestSession,
-  nextSpanStart, parseSessionParam, pickReplayZone, pickSplit, recentTargetNames, sessionLabel, sessionSearch,
-  windowIndex, windowNeedsRefetch, zoneCounts,
+  nextSpanStart, openingPlayhead, parseSessionParam, pickReplayZone, pickSplit, recentTargetNames, sessionLabel, sessionSearch,
+  trailSlackMs, windowIndex, windowNeedsRefetch, zoneCounts,
   type NightSummary, type ReplayFrame, type ReplayRaider, type ReplaySession, type ReplayTarget, type SplitState,
 } from '@/lib/raidReplay';
 import { FRAME_SNAP_MS, easeScale, frameStep } from '@/lib/replayFraming';
+import { sideKey, type SideMode, type SideRaider } from '@/lib/replaySide';
+import { classChips, classesSearch, isDimmed, parseClasses, sessionNeighbours, toggleClass } from '@/lib/replayClasses';
+import SidePanel from './SidePanel';
 import {
   NO_PICKS, collectRoster, decayOffset, groupRoster, isFollowed, isPicked, offsetSettled, parsePicks, pickedSet,
   picksSearch, toggleFollow, togglePick, type Offset, type Picks, type RosterEntry,
 } from '@/lib/replayFollow';
-import { activeSpawns, normMobName, parseBosses, type ActiveSpawn, type SpawnBoss } from '@/lib/replayBosses';
+import { GUIDE_ALPHA, activeArcs, archPoint, healLabel, labelledArcs, landPulse, meSet, nextMe, parseHealCasts, presentMine, type Arc, type HealCast } from '@/lib/replayHeals';
+import { maAt, mergeDecls, type MaDecl } from '@/lib/mainAssist';
+import { activeSpawns, bossesInWindow, normMobName, parseBosses, type ActiveSpawn, type SpawnBoss } from '@/lib/replayBosses';
+import {
+  PathStore, buildSegments, headAt, killMarks, rankKills, segmentsDone,
+  type PathPt, type RouteFeed, type Segments,
+} from '@/lib/replayPath';
 import { bandColor, prepare, type Prepared } from '../SpectatorBoard';
 import { BGS, bgSearch, inkColor, parseBg, type Bg } from '@/lib/mapBackdrop';
 import { ParchmentStore, drawParchmentLayer, paintPaper } from '@/lib/parchmentStore';
 import type { Bridge3D } from './Replay3D';
+import type { FigureSource } from './Figures3D';
+import RaidTimeline from '@/components/RaidTimeline';
+import type { Kill } from '@/lib/raidTimeline';
 
 // three.js is only fetched when the 3D view is first shown.
 const Replay3D = dynamic(() => import('./Replay3D'), {
@@ -63,14 +82,24 @@ const PANEL = '#161b22';
 const BORDER = '#30363d';
 const TEXT = '#c9d1d9';
 const TARGET_RED = '#ef4444';
+const TARGET_TEXT = '#fecaca';           // a target's name on its red frame
 const BOSS_R = 13;                     // a killed boss (where the raid fought it, or its spawn point): a big red dot
 const FONT = '12px "Cascadia Code", Consolas, ui-monospace, monospace';
 const DOT_R = 4.5;
+const BADGE_TICK_R = 19;  // a badged raider's heading tick starts past the badge's side (lib/raiderBadge.ts)
 const TAIL_MS = 30_000;
 const TELEPORT = 200;   // a raider who moved further than this between two frames did not walk it: no glide, no tail
 const SPEEDS = [1, 10, 30, 60];
 const FOLLOW_SPAN = 700;            // ground a fresh view on a followed raider shows
 const RECORDED_LOOKBACK_MS = 30_000;   // a boss targeted this recently hides its spawn-point marker
+const PATH_PAPER = '#1f6feb';          // the raid's path on the parchment (the accent): reads on paper and on the dark page
+const PATH_DARK = '#58a6ff';           // ... and on the dark backgrounds (blue)
+const KILL_GOLD = '#d29922';
+const HEAL_GREEN = 'rgb(86 211 100)';  // --wp-green (tokens.css): a heal being cast, the arc from healer to target (status = good); a canvas cannot read a var()
+const ME_RING = KILL_GOLD;             // the member's own character: an always-on ring, apart from the white pick ring
+const MA_TAG = 'MA';                   // the declared main assist
+const KILL_LABEL_MS = 3 * 60 * 1000;   // a kill is named beside its number for this long after it happens
+const FILL_PAUSE_MS = 250;             // between two windows of the whole-night path fill
 
 type MapEntry =
   | { status: 'loading' }
@@ -82,6 +111,7 @@ type MapEntry =
 // `busy`: an 'ok' window being asked for again, which keeps drawing what it has meanwhile.
 type Win = { state: 'loading' | 'ok' | 'err'; at: number; to: number; busy?: boolean };
 type Drawn = { name: string; cls: string | null; hp: number | null; px: number; py: number };
+type DrawnT = { key: string; px: number; py: number; r: number };   // a target on screen, for hover (key = lingerKey)
 type Placed = { r: ReplayRaider; x: number; y: number; z: number };
 
 /** One map pane. Two exist; the second is shown only while the split is open. Plain mutable state: nothing here is rendered by React. */
@@ -97,6 +127,8 @@ type Pane = {
   zone: string | null;
   drawn: Drawn[];
   hover: string | null;
+  drawnT: DrawnT[];
+  hoverT: string | null;         // the hovered target's key; a raider and a target are never hovered together
   off: Offset;                   // follow glide: camera - followed raider, decaying (screen-frame units)
   kick: boolean;                 // a follow just began: start the glide from where the view is
   lastTs: number;
@@ -104,20 +136,26 @@ type Pane = {
   ptrs: Map<number, { x: number; y: number }>;
   moved: number;
   pinch: number;
+  pathSeg: { series: readonly PathPt[]; seg: Segments } | null;   // the path's joined pairs, rebuilt only when the path changes
 };
 const newPane = (): Pane => ({
-  cv: null, wrap: null, size: { w: 0, h: 0, dpr: 1 }, view: null, fit: true, goal: null, snapPending: false, zoomGoal: null, zone: null, drawn: [], hover: null,
-  off: { x: 0, y: 0 }, kick: false, lastTs: 0, holdsFollow: false, ptrs: new Map(), moved: 0, pinch: 0,
+  cv: null, wrap: null, size: { w: 0, h: 0, dpr: 1 }, view: null, fit: true, goal: null, snapPending: false, zoomGoal: null, zone: null, drawn: [], hover: null, drawnT: [], hoverT: null,
+  off: { x: 0, y: 0 }, kick: false, lastTs: 0, holdsFollow: false, ptrs: new Map(), moved: 0, pinch: 0, pathSeg: null,
 });
 
 type PaneArgs = {
-  t: number; zone: string | null; here: Placed[]; targets: ReplayTarget[]; spawns: ActiveSpawn[];
+  t: number; zone: string | null; here: Placed[]; targets: LiveTarget[]; linger: LingerTarget[]; spawns: ActiveSpawn[];
   bosses: ReadonlySet<string>;   // normMobName of the night's killed bosses: a target in it draws as a big red dot
   frames: ReplayFrame[]; idx: number; hasFrame: boolean; tails: boolean; entry: MapEntry | undefined;
   hl: ReadonlySet<string>; picks: Picks; fol: Placed | null;
-  snap: boolean;                 // the playhead jumped (a scrub, a new session): frame the raid at once, no glide
+  cls: ReadonlySet<string>;      // the classes selected with the class chips (canonical names); empty = no class filter
+  me: ReadonlySet<string>;       // lower-case names of the member's own characters
+  ma: string | null;             // lower-case name of the declared main assist at this moment
+  arcs: Arc[];                   // heal casts under way in this zone
+  snap: boolean;                // the playhead jumped (a scrub, a new session): frame the raid at once, no glide
   bg: Bg;                        // none: raiders only; lines: the wall lines on the dark page; parchment: lines in ink on paper
   store: ParchmentStore;
+  route: RouteFeed | null;       // the raid's path, null with the Path toggle off
 };
 type PaintInfo = {
   zones: [string | null, string | null];
@@ -126,6 +164,7 @@ type PaintInfo = {
   hasFrame: boolean;
   followAbsent: boolean;
   animating: boolean;
+  side: SideRaider[];   // everyone placed in a shown zone right now: the side list
 };
 
 const etClock = new Intl.DateTimeFormat('en-US', {
@@ -166,6 +205,106 @@ function tag(ctx: CanvasRenderingContext2D, w: number, h: number, text: string, 
   ctx.fillText(text, lx + 6, ly);
 }
 
+/**
+ * The raid's path, UNDER the dots (lib/replayPath.ts): the whole night's path faint and the part the playhead has
+ * passed solid. Screen positions come from `sx` / `sy`; nothing here is hit-tested.
+ */
+function drawRouteUnder(ctx: CanvasRenderingContext2D, w: number, h: number, p: Pane, r: RouteFeed, ink: boolean, sx: (x: number) => number, sy: (y: number) => number) {
+  const col = ink ? PATH_PAPER : PATH_DARK;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const ser = r.series;
+  if (ser.length < 2) return;
+  if (!p.pathSeg || p.pathSeg.series !== ser) p.pathSeg = { series: ser, seg: buildSegments(ser) };
+  const seg = p.pathSeg.seg;
+  const done = segmentsDone(seg, r.t);
+  const run = (from: number, to: number) => {
+    ctx.beginPath();
+    for (let k = from; k < to; k++) {
+      const i = seg.from[k];
+      if (k === from || i !== seg.from[k - 1] + 1) ctx.moveTo(sx(ser[i].x), sy(ser[i].y));
+      ctx.lineTo(sx(ser[i + 1].x), sy(ser[i + 1].y));
+    }
+    ctx.stroke();
+  };
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = ink ? 0.42 : 0.35;
+  run(0, seg.count);                                    // the night, faint
+  if (done > 0) {
+    ctx.strokeStyle = ink ? 'rgba(245,238,220,0.85)' : BG;   // a halo, so the solid part reads over map lines
+    ctx.lineWidth = 6;
+    ctx.globalAlpha = 0.9;
+    run(0, done);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3.5;
+    ctx.globalAlpha = 1;
+    run(0, done);
+  }
+  // On to the playhead, inside the segment it is in (when that one is joined to the last finished).
+  const lastI = done > 0 ? seg.from[done - 1] + 1 : -1;
+  const head = lastI >= 0 && done < seg.count && seg.from[done] === lastI ? headAt(ser, r.t) : null;
+  if (head) {
+    ctx.beginPath();
+    ctx.moveTo(sx(ser[lastI].x), sy(ser[lastI].y));
+    ctx.lineTo(sx(head.x), sy(head.y));
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  drawRouteMarks(ctx, w, h, r, ink, sx, sy);
+}
+
+/** The path's marks, still UNDER the raiders (they are what the page is about): the raid centre as a ring, and the numbered kills. */
+function drawRouteMarks(ctx: CanvasRenderingContext2D, w: number, h: number, r: RouteFeed, ink: boolean, sx: (x: number) => number, sy: (y: number) => number) {
+  const col = ink ? PATH_PAPER : PATH_DARK;
+  const head = headAt(r.series, r.t);
+  if (head) {
+    const px = sx(head.x), py = sy(head.y);
+    ctx.fillStyle = BG;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(px, py, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, 2, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+  }
+  ctx.font = FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const m of r.marks) {
+    const px = sx(m.x), py = sy(m.y);
+    if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
+    ctx.globalAlpha = m.done ? 1 : 0.55;
+    ctx.fillStyle = PANEL;
+    ctx.strokeStyle = KILL_GOLD;
+    ctx.lineWidth = m.done ? 2.5 : 1.5;
+    if (!m.done) ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    ctx.arc(px, py, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = m.done ? '#f0f6fc' : KILL_GOLD;
+    ctx.fillText(String(m.n), px, py + 0.5);
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'start';
+}
+
+/** The name of the kill that just happened, beside its number: over the raiders, so it can be read. */
+function drawRouteLabel(ctx: CanvasRenderingContext2D, w: number, h: number, r: RouteFeed, sx: (x: number) => number, sy: (y: number) => number) {
+  let latest: (typeof r.marks)[number] | null = null;
+  for (const m of r.marks) if (m.done && m.t <= r.t && r.t - m.t <= KILL_LABEL_MS && (!latest || m.t > latest.t)) latest = m;
+  if (!latest) return;
+  ctx.font = FONT;
+  ctx.textBaseline = 'middle';
+  tag(ctx, w, h, `${latest.n} · ${latest.name}`, sx(latest.x) + 6, sy(latest.y), KILL_GOLD, '#f0f6fc');
+}
+
 /** Draws one pane at one moment. Returns true while a follow glide is still settling (the loop must run again). */
 function drawPane(p: Pane, o: PaneArgs): boolean {
   const { w, h, dpr } = p.size;
@@ -180,6 +319,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, w, h);
   p.drawn = [];
+  p.drawnT = [];
   const { here, hl } = o;
   const anyHl = hl.size > 0;
   let animating = false;
@@ -307,7 +447,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     ctx.setLineDash([4, 3]);
     ctx.stroke();
     ctx.setLineDash([]);
-    tag(ctx, w, h, `${s.name} · spawn point`, px + BOSS_R, py, TARGET_RED, '#fecaca');
+    tag(ctx, w, h, `${s.name} · spawn point`, px + BOSS_R, py, TARGET_RED, TARGET_TEXT);
     ctx.globalAlpha = 1;
   }
 
@@ -327,7 +467,7 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
         if (r.zone !== o.zone) continue;
         const prev = last.get(r.name);
         if (prev && Math.hypot(r.x - prev.x, r.y - prev.y) < TELEPORT) {
-          ctx.globalAlpha = anyHl && !isPicked(hl, r.name) ? alpha * 0.4 : alpha;
+          ctx.globalAlpha = isDimmed(r.name, r.cls, hl, o.cls) ? alpha * 0.4 : alpha;
           ctx.strokeStyle = classColor(r.cls);
           ctx.beginPath();
           ctx.moveTo(sx(prev.x), sy(prev.y));
@@ -340,15 +480,23 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     ctx.globalAlpha = 1;
   }
 
+  // The raid's path, under the dots.
+  if (o.route) drawRouteUnder(ctx, w, h, p, o.route, ink, sx, sy);
+
   // Dots, the picked ones last (on top), everyone else dimmed while anyone is picked.
-  const placed = here.slice().sort((a, b) => Number(isPicked(hl, a.r.name)) - Number(isPicked(hl, b.r.name)));
+  const placed = here.slice().sort((a, b) => Number(!isDimmed(a.r.name, a.r.cls, hl, o.cls)) - Number(!isDimmed(b.r.name, b.r.cls, hl, o.cls)));
   ctx.lineCap = 'butt';
-  for (const { r, x, y } of placed) {
+  // A raider with no name tag (not picked, not hovered) and room around them carries a badge: class symbol + initial
+  // (lib/raiderBadge.ts). Raiders standing too close together keep plain dots, so a stacked raid stays readable.
+  const tight = crowded(placed.map(({ x, y }) => ({ px: sx(x), py: sy(y) })));
+  for (let i = 0; i < placed.length; i++) {
+    const { r, x, y } = placed[i];
     const px = sx(x), py = sy(y);
     if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
     const pick = anyHl && isPicked(hl, r.name);
     const color = classColor(r.cls);
-    ctx.globalAlpha = anyHl && !pick ? 0.3 : 1;
+    const badged = !pick && r.name !== p.hover && !tight.has(i);
+    ctx.globalAlpha = isDimmed(r.name, r.cls, hl, o.cls) ? 0.3 : 1;
     if (pick) {
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.28;
@@ -359,20 +507,25 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     }
     if (r.h != null) {
       const { dx, dy } = headingVec(r.h);
+      const from = badged ? BADGE_TICK_R : DOT_R;
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(px + dx * DOT_R, py + dy * DOT_R);
-      ctx.lineTo(px + dx * (DOT_R + 6), py + dy * (DOT_R + 6));
+      ctx.moveTo(px + dx * from, py + dy * from);
+      ctx.lineTo(px + dx * (from + 6), py + dy * (from + 6));
       ctx.stroke();
     }
-    ctx.fillStyle = color;
-    ctx.strokeStyle = BG;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(px, py, DOT_R, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (badged) {
+      drawBadge(ctx, px, py, badgeText(r.name, r.cls), color, BG);
+    } else {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = BG;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, DOT_R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     if (pick) {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
@@ -381,15 +534,116 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    // The member's own character: an always-on ring, whatever else is highlighted.
+    if (o.me.has(r.name.toLowerCase())) {
+      ctx.strokeStyle = ME_RING;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(px, py, DOT_R + 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // The declared main assist: an "MA" badge above the dot.
+    if (o.ma && r.name.toLowerCase() === o.ma) {
+      ctx.font = FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const bw = ctx.measureText(MA_TAG).width + 8;
+      ctx.fillStyle = KILL_GOLD;
+      ctx.fillRect(px - bw / 2, py - DOT_R - 22, bw, 15);
+      ctx.fillStyle = BG;
+      ctx.fillText(MA_TAG, px, py - DOT_R - 14);
+      ctx.textAlign = 'start';
+    }
     p.drawn.push({ name: r.name, cls: r.cls, hp: r.hp, px, py });
+  }
+
+  // Heals: a faint green arch from the healer to the target, with a green dot riding it as the cast fills (position =
+  // cast progress) and the seconds left beside it; the target pulses when it lands. A chain onto one tank labels only
+  // the heal nearest to landing.
+  if (o.arcs.length) {
+    const labelled = labelledArcs(o.arcs);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    o.arcs.forEach((a, i) => {
+      const ax = sx(a.from.x), ay = sy(a.from.y), bx = sx(a.to.x), by = sy(a.to.y);
+      if ((ax < 0 && bx < 0) || (ax > w && bx > w) || (ay < 0 && by < 0) || (ay > h && by > h)) return;
+      ctx.strokeStyle = HEAL_GREEN;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = GUIDE_ALPHA * a.alpha;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      for (let k = 1; k <= 14; k++) { const q = archPoint(ax, ay, bx, by, k / 14); ctx.lineTo(q.x, q.y); }
+      ctx.stroke();
+      const pulse = landPulse(a.since);
+      if (pulse !== null) {
+        // A dark ring under the green one, so the landing reads on the light parchment as well as the dark floors.
+        const r = DOT_R + 3 + pulse * 11;
+        ctx.globalAlpha = 0.9 * (1 - pulse);
+        ctx.strokeStyle = BG;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = HEAL_GREEN;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(bx, by, r, 0, Math.PI * 2);
+        ctx.stroke();
+        return;   // landed: the dot is spent
+      }
+      const d = archPoint(ax, ay, bx, by, a.p);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = HEAL_GREEN;
+      ctx.strokeStyle = BG;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const text = labelled.has(i) ? healLabel(a.left) : null;
+      if (text) {
+        // The countdown on a dark pill: green text alone is hard to read on the parchment.
+        ctx.font = FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(text).width, ly = d.y - 14;
+        ctx.fillStyle = BG;
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.roundRect(d.x - tw / 2 - 4, ly - 8, tw + 8, 16, 4);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = HEAL_GREEN;
+        ctx.fillText(text, d.x, ly);
+        ctx.textAlign = 'start';
+      }
+    });
+    ctx.globalAlpha = 1;
   }
 
   // Recorded targets: red diamonds, bigger the more raiders had it targeted. A killed boss is a big red dot with a
   // white ring, so it is the thing to point at on the raid screen.
+  // A target nobody has targeted for a moment lingers under them: hollow and dimmer, fading with age, so it never reads as
+  // a live one (lib/replayTargetLinger.ts).
+  for (const tg of o.linger) {
+    const px = sx(tg.x), py = sy(tg.y);
+    if (px < -30 || px > w + 30 || py < -30 || py > h + 30) continue;
+    const boss = o.bosses.has(normMobName(tg.name));
+    const r = boss ? BOSS_R : Math.min(8, 4 + Math.sqrt(tg.n));
+    const key = lingerKey(tg);
+    ctx.globalAlpha = 0.25 + 0.55 * tg.fade;
+    ctx.strokeStyle = TARGET_RED;
+    ctx.lineWidth = key === p.hoverT ? 2.5 : 1.5;
+    if (boss) { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); } else diamond(ctx, px, py, r);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    p.drawnT.push({ key, px, py, r });
+  }
   for (const tg of o.targets) {
     const px = sx(tg.x), py = sy(tg.y);
     if (px < -30 || px > w + 30 || py < -30 || py > h + 30) continue;
     ctx.fillStyle = TARGET_RED;
+    p.drawnT.push({ key: lingerKey(tg), px, py, r: o.bosses.has(normMobName(tg.name)) ? BOSS_R : Math.min(8, 4 + Math.sqrt(tg.n)) });
     if (o.bosses.has(normMobName(tg.name))) {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2.5;
@@ -399,13 +653,15 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
       ctx.stroke();
       continue;
     }
-    const r = Math.min(16, 6 + 2 * Math.sqrt(tg.n));
+    const r = Math.min(8, 4 + Math.sqrt(tg.n));
     ctx.strokeStyle = BG;
     ctx.lineWidth = 1.5;
     diamond(ctx, px, py, r);
     ctx.fill();
     ctx.stroke();
   }
+
+  if (o.route) drawRouteLabel(ctx, w, h, o.route, sx, sy);
 
   // Labels: the hovered raider, every picked one, every recorded target.
   ctx.font = FONT;
@@ -419,7 +675,13 @@ function drawPane(p: Pane, o: PaneArgs): boolean {
     const px = sx(tg.x), py = sy(tg.y);
     if (px < -30 || px > w + 30 || py < -30 || py > h + 30) continue;
     const boss = o.bosses.has(normMobName(tg.name));
-    tag(ctx, w, h, `${tg.name}${tg.n > 1 ? ` ×${tg.n}` : ''}`, px + (boss ? BOSS_R : 6), py, TARGET_RED, boss ? '#ffffff' : '#fecaca');
+    tag(ctx, w, h, targetLabel(tg, lingerKey(tg) === p.hoverT), px + (boss ? BOSS_R : 6), py, TARGET_RED, boss ? '#ffffff' : TARGET_TEXT);
+  }
+  // A lingering target is named only while hovered (dashed frame), with its spawn id when it stood still.
+  for (const tg of o.linger) {
+    if (lingerKey(tg) !== p.hoverT) continue;
+    const px = sx(tg.x), py = sy(tg.y);
+    tag(ctx, w, h, targetLabel(tg, true), px + (o.bosses.has(normMobName(tg.name)) ? BOSS_R : 6), py, TARGET_RED, TARGET_TEXT, true);
   }
 
   // Scale bar and north.
@@ -462,12 +724,41 @@ export type BoundedReplay = {
     mesh: (zone: string, floors: '' | '1' | 'only') => string;
   };
   seek?: { t: number; n: number } | null;
+  /** The caller wants no 3D at all: the 2D/3D switch is left off and the map stays 2D. */
+  flat?: boolean;
+  /** Raiders as their race and gender model in 3D (Mimic's local replay only; never on the website, DECISIONS §220). */
+  figures?: FigureSource | null;
+  /** Open in 3D (the local replay does once it has figures to show). */
+  start3d?: boolean;
+  /** Called with the playhead (epoch ms) as it moves, about five times a second while playing. Keep it a ref write. */
+  onPlayhead?: (t: number) => void;
 };
 
-export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {}) {
+/** The route one 15-minute window comes from: the caller's (bounded) or the members' replay route. */
+function windowUrl(urls: BoundedReplay['urls'] | null, nightKey: string, from: number, to: number, lean = false): string {
+  const f = new Date(from).toISOString(), t = new Date(to).toISOString();
+  const u = urls
+    ? urls.window(nightKey, f, t)
+    : '/api/spectator/replay?night=' + encodeURIComponent(nightKey) + '&from=' + encodeURIComponent(f) + '&to=' + encodeURIComponent(t);
+  return lean ? u + '&lean=1' : u;   // lean: frames only (the path fill needs no casts or assist lines)
+}
+
+/** `mine`: the signed-in member's own character names (main first). Absent on a public share: no Me button, no rings. */
+export default function ReplayBoard({ bounded, timeline, mine }: { bounded?: BoundedReplay; timeline?: boolean; mine?: string[] } = {}) {
+  // The bosses the route sent: a whole NIGHT's on the Spectator and the members' review, the share's window's on a share.
+  // Nothing below reads this directly: `bosses` is the part that died inside the window on screen.
+  const [allBosses, setAllBosses] = useState<SpawnBoss[]>([]);
   const urlsRef = useRef(bounded?.urls ?? null);
   urlsRef.current = bounded?.urls ?? null;
   const [nights, setNights] = useState<NightSummary[] | null>(bounded ? [bounded.night] : null);
+  // Bounded: the same window handed over again, grown (a shared raid that follows the raid redraws itself, see
+  // lib/shareFollow.ts). It replaces the one night in place; the reset below keys on the window's start, so the playhead stays.
+  const boundedNight = bounded?.night;
+  const boundedSig = boundedNight ? `${boundedNight.first}|${boundedNight.last}|${boundedNight.minutes}` : '';
+  useEffect(() => {
+    if (boundedNight) setNights(prev => (prev && prev.length === 1 && prev[0] === boundedNight ? prev : [boundedNight]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundedSig]);
   const [netErr, setNetErr] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [nightKey, setNightKey] = useState<string | null>(null);
@@ -476,25 +767,36 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   const [pinned, setPinned] = useState<string | null>(null);
   const [tails, setTails] = useState(true);
   const [uiT, setUiT] = useState(0);
+  // Bounded mode: tell the caller where the playhead is (a ref write on its side, so playback never re-renders the page).
+  const onPlayheadRef = useRef(bounded?.onPlayhead);
+  onPlayheadRef.current = bounded?.onPlayhead;
+  useEffect(() => { onPlayheadRef.current?.(uiT); }, [uiT]);
   const [info, setInfo] = useState<{ zones: [string | null, string | null]; here: [number, number]; elsewhere: number; followAbsent: boolean }>(
     { zones: [null, null], here: [0, 0], elsewhere: 0, followAbsent: false });
   const [state, setState] = useState<'ok' | 'buffering' | 'nodata' | 'failed'>('ok');
   const [maps, setMaps] = useState<Record<string, MapEntry>>({});
-  const [mode, setMode] = useState<'2d' | '3d'>('2d');
+  const [mode, setMode] = useState<'2d' | '3d'>(bounded?.start3d && !bounded.flat ? '3d' : '2d');
   const [no3d, setNo3d] = useState(false);
   const [floors, setFloors] = useState(true);
   const [bg, setBg] = useState<Bg>(parseBg(''));   // the 2D background; `?bg=` in the URL, one choice for both panes
   const [, setFloorTick] = useState(0);            // the parchment store's status changed: the notes re-read it
   const [showBosses, setShowBosses] = useState(true);
   const [picks, setPicks] = useState<Picks>(NO_PICKS);
+  const [classSel, setClassSel] = useState<string[]>([]);   // the class chips; `?cls=` in the URL
   const [urlReady, setUrlReady] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [side, setSide] = useState<SideRaider[]>([]);
+  const sideKeyRef = useRef('');
+  const [sideMode, setSideMode] = useState<SideMode>('list');
   const [query, setQuery] = useState('');
   const [groupBy, setGroupBy] = useState<'class' | 'alpha'>('class');
   const [rosterVer, setRosterVer] = useState(0);
   const [live, setLive] = useState(false);                  // following the newest recorded minute, at 1x
   const [nowMs, setNowMs] = useState(() => Date.now());     // refreshed with each poll: whether Live is still on offer
   const [tailLast, setTailLast] = useState<number | null>(null);   // newest minute the tail window has seen past the list
+  // The raid's path (lib/replayPath.ts).
+  const [showPath, setShowPath] = useState(true);          // the Path toggle (on by default)
+  const [pathVer, setPathVer] = useState(0);               // the path grew: the "so far" note re-reads it
 
   // The session being replayed (`?session=` names it, and so its night, in a shared link). A night is a whole
   // calendar day, so the night list's default is its guild raid; the other sessions are options (lib/raidReplay.ts).
@@ -514,9 +816,27 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     if (!chosen) return null;
     const { night: n, session: picked } = chosen;
     if (!picked) return n;
-    const s = growSession(picked, tailLast);   // a minute the live tail has seen before the list has
+    // a minute the live tail has seen before the list has; only the newest session can be the one being recorded
+    // (a session cut where the raid changed ends short of the one after it, and must not be stretched into it)
+    const s = picked === n.sessions[n.sessions.length - 1] ? growSession(picked, tailLast) : picked;
     return { ...n, first: new Date(s.from).toISOString(), last: new Date(s.to - MINUTE_MS).toISOString(), minutes: s.minutes, zones: s.zones, runs: s.runs, spans: s.spans };
   }, [chosen, tailLast]);
+  // The bosses of the window on screen, and nothing else: the numbered chips, the numbers on the path, the spawn rings and
+  // the timeline strip all read these. A night holds the daytime groups and, after a raid change, the other raid too
+  // (the guild lead, 2026-10-23: the second of two back-to-back raids numbered the first one's kills), and the bosses
+  // are read for the night (or a share's window) once, see the bosses effect below. A review window ends exactly where
+  // its Kills tab does; a session may trail two minutes past its last row, but not into the session after it.
+  const nextSessionFrom = useMemo(() => {
+    const list = chosen?.night.sessions ?? [];
+    const i = chosen?.session ? list.findIndex(s => s.from === chosen.session?.from) : -1;
+    return i >= 0 && i + 1 < list.length ? list[i + 1].from : null;
+  }, [chosen]);
+  const bosses = useMemo<SpawnBoss[]>(() => {
+    if (!night) return allBosses;
+    const from = Date.parse(night.first), to = Date.parse(night.last) + MINUTE_MS;
+    return bossesInWindow(allBosses, from, to, chosen?.session ? trailSlackMs(to, nextSessionFrom) : 0);
+  }, [allBosses, night, chosen, nextSessionFrom]);
+  const sessionKills = useMemo<Kill[]>(() => bosses.map(b => ({ npcId: b.npc_id, name: b.name, atMs: b.to })), [bosses]);
   const split = info.zones[1] !== null;
 
   // ── refs: everything the drawing reads ─────────────────────────────────────
@@ -529,11 +849,19 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   const pinnedRef = useRef<string | null>(null);
   const picksRef = useRef<Picks>(NO_PICKS);
   const hlRef = useRef<Set<string>>(new Set());
+  const clsRef = useRef<ReadonlySet<string>>(new Set());
   const autoZoneRef = useRef<string | null>(null);
   const splitRef = useRef<SplitState>(SPLIT_INIT);
   const framesRef = useRef<ReplayFrame[]>([]);
   const winFrames = useRef(new Map<number, ReplayFrame[]>());
-  const wins = useRef(new Map<number, Win>());
+  const winCasts = useRef(new Map<number, HealCast[]>());   // heal casts per loaded window, kept and dropped with its frames
+  const castsRef = useRef<HealCast[]>([]);                  // ... all of them, sorted by start
+  const maRef = useRef<MaDecl[]>([]);                        // main-assist declarations seen so far this night
+  const mineRef = useRef<string[]>([]);
+  mineRef.current = mine ?? [];
+  const meRef = useRef<ReadonlySet<string>>(new Set());
+  meRef.current = meSet(mine ?? []);
+  const wins =useRef(new Map<number, Win>());
   const gen = useRef(0);
   const liveRef = useRef(false);
   const nightsRef = useRef<NightSummary[] | null>(null);   // the list as last merged, for the poll to compare against
@@ -554,6 +882,9 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   const bossesRef = useRef<SpawnBoss[]>([]);
   const bossNamesRef = useRef<ReadonlySet<string>>(new Set());
   const showBossesRef = useRef(true);
+  const pathStore = useRef(new PathStore());
+  const routeRef = useRef<{ path: boolean }>({ path: true });
+  const killsRef = useRef<{ name: string; to: number; zones: string[] }[]>([]);   // the night's boss deaths, for the numbered markers
   // 3D: while it is showing, paint() hands each pane's raiders to its 3D view instead of drawing the canvas.
   const modeRef = useRef<'2d' | '3d'>('2d');
   const bridgeA = useRef<Bridge3D | null>(null);
@@ -621,6 +952,8 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     for (const k of [...winFrames.current.keys()]) if (k < cw - 1 || k > cw + 2) winFrames.current.delete(k);
     for (const k of [...wins.current.keys()]) if (k < cw - 1 || k > cw + 2) wins.current.delete(k);
     framesRef.current = [...winFrames.current.keys()].sort((a, b) => a - b).flatMap(k => winFrames.current.get(k) as ReplayFrame[]);
+    for (const k of [...winCasts.current.keys()]) if (k < cw - 1 || k > cw + 2) winCasts.current.delete(k);
+    castsRef.current = [...winCasts.current.keys()].sort((a, b) => a - b).flatMap(k => winCasts.current.get(k) as HealCast[]).sort((a, b) => a.t - b.t);
     nextCache.current = { frame: null, byName: new Map() };
     schedule();
   }, [schedule]);
@@ -649,12 +982,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     wins.current.set(w, have && refresh ? { ...have, busy: true } : { state: 'loading', at: now, to: from });
     const g = gen.current;
     const to = tail ? from + REPLAY_WINDOW_MS : Math.min(from + REPLAY_WINDOW_MS, end);
-    const url = urlsRef.current
-      ? urlsRef.current.window(n.night_key, new Date(from).toISOString(), new Date(to).toISOString())
-      : '/api/spectator/replay?night=' + encodeURIComponent(n.night_key)
-        + '&from=' + encodeURIComponent(new Date(from).toISOString())
-        + '&to=' + encodeURIComponent(new Date(to).toISOString());
-    fetch(url)
+    fetch(windowUrl(urlsRef.current, n.night_key, from, to))
       .then(async res => {
         if (g !== gen.current) return;
         if (res.status === 401) { setSignedOut(true); return; }
@@ -664,6 +992,9 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
         const rows: { minute_at: string }[] = Array.isArray(j.rows) ? j.rows : [];
         const decoded = decodeRows(rows as Parameters<typeof decodeRows>[0]);
         winFrames.current.set(w, decoded);
+        winCasts.current.set(w, parseHealCasts(j.casts));   // absent on a public share: no arcs there
+        mergeDecls(maRef.current, j.ma);
+        pathStore.current.addWindow(w, decoded); setPathVer(v => v + 1);   // the path keeps the window's centre for the night
         // The newest minute that came back, which a tail request can find past the end the list knew.
         const newest = rows.reduce((m, r) => Math.max(m, Date.parse(r.minute_at) || 0), 0);
         wins.current.set(w, { state: 'ok', at: Date.now(), to: tail ? Math.min(from + REPLAY_WINDOW_MS, Math.max(end, newest + MINUTE_MS)) : to });
@@ -725,8 +1056,13 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     setTailLast(null);
     gen.current++;
     winFrames.current.clear();
+    winCasts.current.clear();
+    castsRef.current = [];
+    maRef.current = [];
     wins.current.clear();
     framesRef.current = [];
+    pathStore.current.clear();
+    setPathVer(v => v + 1);
     rosterRef.current = new Map();
     setRosterVer(v => v + 1);
     playingRef.current = false;
@@ -739,7 +1075,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     lastPaintT.current = null;   // the first picture of a new session is framed at once
     setInfo(i => (i.zones[0] === null && i.zones[1] === null ? i : { ...i, zones: [null, null] }));
     if (!night) return;
-    tRef.current = Date.parse(night.first);
+    tRef.current = openingPlayhead(night.spans, Date.parse(night.first));   // a window that starts before its first recorded minute opens on that minute
     const wantLive = pendingLiveRef.current;
     if (wantLive && wantLive.from === Date.parse(night.first)) {
       pendingLiveRef.current = null;
@@ -767,24 +1103,30 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   }, [live, night, nowMs, setLiveOff]);
 
   // The night's killed bosses with their spawn points: for nights recorded before the recorder kept targets.
+  // Read again when the address changes: a bounded caller's names its window, so a page moved to another window of the
+  // same night asks for that window's bosses, not the last one's.
+  const bossUrl = !night ? null
+    : bounded ? (bounded.urls.bosses ? bounded.urls.bosses(night.night_key) : null)   // null: bounded, and the caller serves no boss markers
+    : '/api/spectator/replay/bosses?night=' + encodeURIComponent(night.night_key);
   useEffect(() => {
-    bossesRef.current = [];
-    bossNamesRef.current = new Set();
-    const key = night?.night_key;
-    if (!key) return;
-    const u = urlsRef.current;
-    if (u && !u.bosses) return;   // bounded, and the caller serves no boss markers
+    setAllBosses([]);
+    if (!bossUrl) return;
     const ac = new AbortController();
-    fetch(u?.bosses ? u.bosses(key) : '/api/spectator/replay/bosses?night=' + encodeURIComponent(key), { signal: ac.signal })
+    fetch(bossUrl, { signal: ac.signal })
       .then(async res => {
         if (!res.ok) return;
-        bossesRef.current = parseBosses(await res.json());
-        bossNamesRef.current = new Set(bossesRef.current.map(b => normMobName(b.name)));
-        schedule();
+        setAllBosses(parseBosses(await res.json()));
       })
       .catch(() => {});
     return () => ac.abort();
-  }, [night?.night_key, schedule]);
+  }, [bossUrl]);
+  // What the drawing reads is the window's bosses only (the memo above), set the moment the window or the read changes.
+  useEffect(() => {
+    bossesRef.current = bosses;
+    bossNamesRef.current = new Set(bosses.map(b => normMobName(b.name)));
+    killsRef.current = bosses.map(b => ({ name: b.name, to: b.to, zones: [...new Set(b.points.map(p => p.zone))] }));
+    schedule();
+  }, [bosses, schedule]);
 
   // The map for a zone on screen: once per zone, kept for the visit.
   const loadMap = useCallback((z: string) => {
@@ -819,7 +1161,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     const a = idx >= 0 && t - frames[idx].t <= FRAME_GAP_MS ? frames[idx] : null;
     const pk = picksRef.current;
     const hl = hlRef.current;
-    const out: PaintInfo = { zones: [null, null], here: [0, 0], elsewhere: 0, hasFrame: !!a, followAbsent: false, animating: false };
+    const out: PaintInfo = { zones: [null, null], here: [0, 0], elsewhere: 0, hasFrame: !!a, followAbsent: false, animating: false, side: [] };
     // A playhead jump of a minute or more (a scrub, a break skipped, a new session) re-frames at once; playback glides.
     const prevT = lastPaintT.current;
     lastPaintT.current = t;
@@ -843,8 +1185,17 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
       return { r, x: r.x, y: r.y, z: r.z };
     }) : [];
 
+    // Heal arcs (casts under way, both ends placed in one zone), the declared main assist, and the member's own raiders.
+    const byLower = new Map<string, Placed>();
+    for (const q of placedAll) byLower.set(q.r.name.toLowerCase(), q);
+    const arcsAll = a && castsRef.current.length
+      ? activeArcs(castsRef.current, t, nm => { const q = byLower.get(nm.toLowerCase()); return q ? { x: q.x, y: q.y, z: q.z, zone: q.r.zone } : null; })
+      : [];
+    const maName = a ? maAt(maRef.current, t)?.toLowerCase() ?? null : null;
+    const me = meRef.current;
+
     // The followed raider, wherever they are.
-    const fol = pk.follow ? placedAll.find(q => isFollowed(pk, q.r.name)) ?? null : null;
+    const fol =pk.follow ? placedAll.find(q => isFollowed(pk, q.r.name)) ?? null : null;
     out.followAbsent = !!pk.follow && !fol && !!a;
 
     // Which zones: the pin, else the followed raider's, else the busiest (with a little stickiness), else the last one shown.
@@ -862,7 +1213,10 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     }
     out.zones = [primary, second];
 
-    const targetsAll = glideTargets(a, b, f, TELEPORT);
+    const tracked = idx >= 0
+      ? trackTargets(frames, idx, t, glideTargets(a, b, f, TELEPORT), killsRef.current.map(k => ({ name: k.name, atMs: k.to })))
+      : { live: [], lingering: [] };
+    const targetsAll = tracked.live;
     let spawnsAll: ActiveSpawn[] = [];
     if (showBossesRef.current && bossesRef.current.length) {
       const recorded = new Set([...recentTargetNames(frames, idx, t, RECORDED_LOOKBACK_MS)].map(normMobName));
@@ -881,28 +1235,40 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
         pane.zoomGoal = null;
         pane.fit = true;
         pane.hover = null;
+        pane.hoverT = null;
         pane.kick = false;
       }
       if (!zone) { pane.holdsFollow = false; continue; }
       const here = placedAll.filter(q => q.r.zone === zone);
       out.here[i] = here.length;
       heldTotal += here.length;
+      for (const q of here) out.side.push({ name: q.r.name, cls: q.r.cls, group: q.r.group });
       const folHere = fol && fol.r.zone === zone ? fol : null;
       const targets = targetsAll.filter(x => x.zone === zone);
+      const linger = tracked.lingering.filter(x => x.zone === zone);
       const spawns = spawnsAll.filter(x => x.zone === zone);
+
+      // The raid's path for this zone, or null with the Path toggle off. The series is the zone's centre path from every
+      // window loaded so far.
+      let route: RouteFeed | null = null;
+      if (routeRef.current.path) {
+        const series = pathStore.current.seriesFor(zone);
+        route = { series, t, marks: killMarks(killsRef.current, series, zone, t) };
+      }
 
       if (modeRef.current === '3d') {
         pane.holdsFollow = !!folHere;
-        bridges[i].current?.feed(zone, here.map(q => ({ name: q.r.name, cls: q.r.cls, hp: q.r.hp, x: q.x, y: q.y, z: q.z })), {
+        bridges[i].current?.feed(zone, here.map(q => ({ name: q.r.name, cls: q.r.cls, hp: q.r.hp, x: q.x, y: q.y, z: q.z, h: q.r.h })), {
           hl, follow: folHere ? pk.follow : null,
+          me, ma: maName, arcs: arcsAll.filter(x => x.zone === zone),
           targets: targets.map(x => ({ name: x.name, n: x.n, x: x.x, y: x.y, z: x.z, boss: bossNamesRef.current.has(normMobName(x.name)) })),
-          spawns, snap,
+          spawns, snap, route,
         });
         continue;
       }
       if (drawPane(pane, {
-        t, zone, here, targets, spawns, bosses: bossNamesRef.current, frames, idx, hasFrame: !!a, tails: tailsRef.current,
-        entry: mapsRef.current[zone], hl, picks: pk, fol: folHere, snap, bg: bgRef.current, store: parchment,
+        t, zone, here, targets, linger, spawns, bosses: bossNamesRef.current, frames, idx, hasFrame: !!a, tails: tailsRef.current,
+        entry: mapsRef.current[zone], hl, cls: clsRef.current, picks: pk, fol: folHere, me, ma: maName, arcs: arcsAll.filter(x => x.zone === zone), snap, bg: bgRef.current, store: parchment, route,
       })) out.animating = true;
     }
     out.elsewhere = a ? a.raiders.length - heldTotal : 0;
@@ -958,6 +1324,8 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
       c.zones[0] === p.zones[0] && c.zones[1] === p.zones[1] && c.here[0] === p.here[0] && c.here[1] === p.here[1]
       && c.elsewhere === p.elsewhere && c.followAbsent === p.followAbsent
         ? c : { zones: p.zones, here: p.here, elsewhere: p.elsewhere, followAbsent: p.followAbsent }));
+    const sk = sideKey(p.side);
+    if (sk !== sideKeyRef.current) { sideKeyRef.current = sk; setSide(p.side); }
     if (!playingRef.current || ts - lastUi.current > 200) { lastUi.current = ts; setUiT(t); }
 
     if (playingRef.current || p.animating) schedule();
@@ -1015,6 +1383,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
       urlSessionRef.current = parseSessionParam(window.location.search);
       setSessionFrom(urlSessionRef.current);
       setBg(parseBg(window.location.search));
+      setClassSel(parseClasses(window.location.search));
     } catch { /* no URL to read */ }
     setUrlReady(true);
   }, []);
@@ -1038,6 +1407,16 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
       if (s !== window.location.search) window.history.replaceState(null, '', window.location.pathname + s + window.location.hash);
     } catch { /* a blocked history API only costs the shareable link */ }
   }, [picks, urlReady, schedule]);
+  // The class chips, kept in the URL like the picks.
+  useEffect(() => {
+    clsRef.current = new Set(classSel);
+    schedule();
+    if (!urlReady) return;
+    try {
+      const s = classesSearch(classSel, window.location.search);
+      if (s !== window.location.search) window.history.replaceState(null, '', window.location.pathname + s + window.location.hash);
+    } catch { /* a blocked history API only costs the shareable link */ }
+  }, [classSel, urlReady, schedule]);
   // The background, both panes at once, kept in the URL like the picks (the default is left out of it).
   useEffect(() => {
     bgRef.current = bg;
@@ -1048,6 +1427,51 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
       if (s !== window.location.search) window.history.replaceState(null, '', window.location.pathname + s + window.location.hash);
     } catch { /* a blocked history API only costs the shareable link */ }
   }, [bg, urlReady, schedule]);
+  // The path: the choice the drawing reads, and the windows already decoded.
+  useEffect(() => {
+    routeRef.current = { path: showPath };
+    let grew = false;
+    for (const [w, fr] of winFrames.current) if (!pathStore.current.has(w)) { pathStore.current.addWindow(w, fr); grew = true; }
+    if (grew) setPathVer(v => v + 1);
+    schedule();
+  }, [showPath, schedule]);
+
+  // The path draws the whole night, so it reads the windows the playhead has not reached: one at a time, after the
+  // playhead's own window, through the same route the board plays from, and keeps only each window's centre path (the
+  // frames are dropped). Windows the board already holds are skipped, and a live tail the board refreshes replaces its own.
+  useEffect(() => {
+    if (!showPath || !night) return;
+    let dead = false;
+    const g = gen.current;
+    const pause = (ms: number) => new Promise<void>(res => setTimeout(res, ms));
+    (async () => {
+      const n = nightRef.current;
+      if (!n) return;
+      const start = Date.parse(n.first), end = Date.parse(n.last) + MINUTE_MS;
+      const total = Math.ceil((end - start) / REPLAY_WINDOW_MS);
+      for (let w = 0; w < total && !dead; w++) {
+        while (!dead && wins.current.get(windowIndex(start, tRef.current))?.state !== 'ok') await pause(500);   // the picture first
+        for (let tries = 0; tries < 2 && !dead && !pathStore.current.has(w); tries++) {
+          const from = start + w * REPLAY_WINDOW_MS;
+          try {
+            const res = await fetch(windowUrl(urlsRef.current, n.night_key, from, Math.min(from + REPLAY_WINDOW_MS, end), true));
+            if (dead || g !== gen.current) return;
+            if (res.status === 401) { setSignedOut(true); return; }
+            if (!res.ok) throw new Error('bad');
+            const j = await res.json();
+            if (dead || g !== gen.current) return;
+            const rows: { minute_at: string }[] = Array.isArray(j.rows) ? j.rows : [];
+            if (!pathStore.current.has(w)) pathStore.current.addWindow(w, decodeRows(rows as Parameters<typeof decodeRows>[0]));
+            setPathVer(v => v + 1);
+            schedule();
+          } catch { await pause(3000); }
+        }
+        await pause(FILL_PAUSE_MS);
+      }
+    })();
+    return () => { dead = true; };
+  }, [showPath, night?.night_key, night?.first, schedule]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // A new follow glides in from where the view was, and takes the zone pin off so the zone can follow the raider.
   useEffect(() => {
     for (const p of panes) p.kick = !!picks.follow;
@@ -1056,6 +1480,13 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   }, [picks.follow, panes, schedule]);
 
   const pick = useCallback((name: string) => setPicks(p => togglePick(p, name)), []);
+  // Me: highlight and follow the member's own character that is in the replay; with several, each press moves to the
+  // next one (the same follow the Follow buttons make), and with one, pressing again lets go.
+  const presentMe = useMemo(() => presentMine(mine ?? [], rosterRef.current), [mine, rosterVer]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const meClick = useCallback(() => setPicks(p => {
+    const next = nextMe(presentMe, p.follow);
+    return next ? toggleFollow(p, next) : p;
+  }), [presentMe]);
   // Dragging the map takes it back from a follow (the raider stays highlighted).
   const panAway = useCallback(() => setPicks(p => (p.follow ? { ...p, follow: null } : p)), []);
 
@@ -1141,6 +1572,36 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     schedule();
   }, [panes, schedule]);
 
+  // The path's deliberate view, like Fit zone: Fit raid takes the camera back to the raid. It frames the whole night's path.
+  const fitPath = useCallback(() => {
+    panes.forEach((p, i) => {
+      const ser = p.zone ? pathStore.current.seriesFor(p.zone) : [];
+      let box: { minX: number; maxX: number; minY: number; maxY: number; z: number } | null = null;
+      if (ser.length >= 2) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const q of ser) { minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y); }
+        box = { minX, maxX, minY, maxY, z: ser[Math.floor(ser.length / 2)].z };
+      }
+      if (!box) return;
+      if (modeRef.current === '3d') { bridges[i].current?.fitBox(box); return; }
+      if (!p.size.w) return;
+      p.view = fitView(mapBox(box), p.size.w, p.size.h, 40, 300);
+      p.fit = false;
+      p.goal = null;
+      p.zoomGoal = null;
+    });
+    schedule();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panes, schedule]);
+  // Once the whole night has been read, the first view of it is the whole path (once per night; Fit raid goes back).
+  const fitDoneRef = useRef<string | null>(null);
+  const pathReady = showPath && !!night && pathVer >= 0 && pathStore.current.size >= Math.max(1, Math.ceil((Date.parse(night.last) + MINUTE_MS - Date.parse(night.first)) / REPLAY_WINDOW_MS));
+  useEffect(() => {
+    if (!pathReady || !night || fitDoneRef.current === night.night_key + night.first) return;
+    fitDoneRef.current = night.night_key + night.first;
+    fitPath();
+  }, [pathReady, night, fitPath, pathVer]);
+
   // Hover / tap / drag / pinch, per pane.
   const local = (p: Pane, e: { clientX: number; clientY: number }) => {
     const r = p.cv!.getBoundingClientRect();
@@ -1152,6 +1613,16 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
     for (const d of p.drawn) {
       const q = (d.px - px) ** 2 + (d.py - py) ** 2;
       if (q <= bd) { bd = q; best = d.name; }
+    }
+    return best;
+  };
+  // The target under the pointer (live or lingering): its mark's size plus a little reach; the nearest wins.
+  const hitTarget = (p: Pane, px: number, py: number): string | null => {
+    let best: string | null = null;
+    let bd = Infinity;
+    for (const d of p.drawnT) {
+      const q = (d.px - px) ** 2 + (d.py - py) ** 2;
+      if (q <= (d.r + 6) ** 2 && q < bd) { bd = q; best = d.key; }
     }
     return best;
   };
@@ -1173,7 +1644,8 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
       if (!prev) {
         if (e.pointerType === 'mouse') {
           const name = hit(p, pt.x, pt.y, 12);
-          if (name !== p.hover) { p.hover = name; schedule(); }
+          const tk = name ? null : hitTarget(p, pt.x, pt.y);
+          if (name !== p.hover || tk !== p.hoverT) { p.hover = name; p.hoverT = tk; schedule(); }
         }
         return;
       }
@@ -1206,7 +1678,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
         if (name) pick(name);
       }
     },
-    onPointerLeave: () => { if (p.hover) { p.hover = null; schedule(); } },
+    onPointerLeave: () => { if (p.hover || p.hoverT) { p.hover = null; p.hoverT = null; schedule(); } },
   });
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === ' ') { e.preventDefault(); togglePlay(); }
@@ -1221,6 +1693,9 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   const roster = useMemo(() => [...rosterRef.current.values()], [rosterVer]);   // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => groupRoster(roster, query, groupBy), [roster, query, groupBy]);
   const hlNow = useMemo(() => pickedSet(picks), [picks]);
+  const chips = useMemo(() => classChips(roster), [roster]);
+  const clsNow = useMemo(() => new Set(classSel), [classSel]);
+  const steps = useMemo(() => sessionNeighbours(nights, chosen?.session?.from ?? null), [nights, chosen]);
   const clsOf = (name: string) => rosterRef.current.get(name.toLowerCase())?.cls ?? null;
 
   // ── render ─────────────────────────────────────────────────────────────────
@@ -1236,6 +1711,10 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
   const pos = Math.min(total, Math.max(0, Math.round((uiT - start) / 1000)));
   const dur = Math.round((end - start) / 60_000);
   const hereTotal = info.here[0] + info.here[1];
+  // How much of the night's path has been read, and the kills in the order they died (the numbers on the map).
+  const pathTotal = Math.max(1, Math.ceil((end - start) / REPLAY_WINDOW_MS));
+  const pathParts = pathVer >= 0 ? Math.min(pathTotal, pathStore.current.size) : 0;
+  const ranked = rankKills(sessionKills.map(k => ({ ...k, to: k.atMs })));
   const liveOn = !bounded && liveAvailable(end, nowMs);   // the session is being recorded: Live can follow it
   const where = split ? `${info.zones[0]} and ${info.zones[1]}` : (info.zones[0] ?? 'the raid');
   const aria = (mode === '3d' ? '3D replay' : 'Replay') + ` of ${night.night_key}: ${where} with ${hereTotal} raiders. `
@@ -1243,6 +1722,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
 
   return (
     <div className="min-w-0">
+      {timeline && <RaidTimeline kills={sessionKills} nowMs={uiT} />}
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-dim">
         {!bounded && (<>
         <label className="flex items-center gap-1.5">
@@ -1314,6 +1794,16 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
         <button type="button" aria-expanded={pickerOpen} className={`${chip} ${pickerOpen ? chipOn : chipIdle}`} onClick={() => setPickerOpen(o => !o)}>
           Raiders{picks.hl.length ? ` (${picks.hl.length})` : ''}
         </button>
+        {mine && mine.length > 0 && (
+          <button type="button" disabled={!presentMe.length} onClick={meClick}
+            aria-pressed={!!picks.follow && presentMe.some(n => isFollowed(picks, n))}
+            title={presentMe.length
+              ? (presentMe.length > 1 ? `Follow your characters, one at a time (${presentMe.length} here)` : `Follow ${presentMe[0]}`)
+              : 'None of your characters is recorded in this raid so far'}
+            className={`${chip} ${picks.follow && presentMe.some(n => isFollowed(picks, n)) ? chipOn : chipIdle} disabled:cursor-not-allowed disabled:opacity-50`}>
+            Me{presentMe.length > 1 ? ` (${presentMe.length})` : ''}
+          </button>
+        )}
         <div className="flex items-center gap-1.5" role="group" aria-label="Split screen">
           <span className="text-xs text-dim">Split</span>
           {(['auto', 'off'] as const).map(m => (
@@ -1321,13 +1811,56 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
               className={`${chip} ${picks.split === m ? chipOn : chipIdle}`}>{m === 'auto' ? 'Auto' : 'Off'}</button>
           ))}
         </div>
+        {!bounded?.flat && (
         <div className="ml-auto flex gap-1.5" role="group" aria-label="Dimensions">
           {(['2d', '3d'] as const).map(m => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setNo3d(false); setMode(m); }}
               className={`${chip} ${mode === m ? chipOn : chipIdle}`}>{m === '2d' ? '2D' : '3D'}</button>
           ))}
         </div>
+        )}
       </div>
+
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-dim" role="group" aria-label="Raid path">
+        <button type="button" aria-pressed={showPath} className={`${chip} ${showPath ? chipOn : chipIdle}`} onClick={() => setShowPath(s => !s)}>
+          Path
+        </button>
+        {showPath && <button type="button" className={`${chip} ${chipIdle}`} onClick={fitPath}>Fit path</button>}
+        {showPath && pathParts < pathTotal && <span>Reading the rest of the night: {pathParts} of {pathTotal} parts</span>}
+        {showPath && ranked.length > 0 && (
+          <ol className="flex flex-wrap items-center gap-1" aria-label="Kills along the path, in order">
+            {ranked.map(k => (
+              <li key={`${k.n}-${k.name}`}>
+                <button type="button" onClick={() => seek(k.atMs)} title={`${k.name}: go to this kill`}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-panel px-1.5 py-1 text-xs text-text hover:bg-[#21262d] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue">
+                  <span className="inline-block min-w-[1.1rem] rounded-full border border-gold px-1 text-center text-[11px] leading-4 text-gold">{k.n}</span>
+                  {k.name}
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {chips.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Classes">
+          {chips.map(c => {
+            const on = clsNow.has(c.cls);
+            return (
+              <button key={c.cls} type="button" aria-pressed={on} title={c.cls}
+                onClick={() => setClassSel(sel => toggleClass(sel, c.cls))}
+                className={`${chip} ${on ? 'border-text bg-raised text-text' : chipIdle} flex items-center gap-1.5`}>
+                <span aria-hidden="true" className="text-lg leading-none" style={{ color: c.color, fontFamily: GLYPH_FAMILY }}>{c.glyph}</span>
+                <span><span className="hidden sm:inline">{c.cls}</span><span className="sm:hidden">{c.abbr}</span></span>
+                <span className="tabular-nums text-dim">{c.count}</span>
+              </button>
+            );
+          })}
+          {classSel.length > 0 && (
+            <button type="button" className={`${chip} ${chipIdle}`} onClick={() => setClassSel([])}>Clear classes</button>
+          )}
+        </div>
+      )}
 
       {pickerOpen && (
         <div className="mb-2 rounded-md border border-border bg-panel p-2 text-xs">
@@ -1392,7 +1925,8 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
         </div>
       )}
 
-      <div className="relative h-[52vh] max-h-[720px] min-h-[320px] w-full overflow-hidden rounded-md border border-border bg-bg sm:h-[62vh]">
+      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="relative h-[52vh] max-h-[720px] min-h-[320px] w-full min-w-0 overflow-hidden rounded-md border border-border bg-bg sm:h-[62vh] sm:flex-1">
         <div className="flex h-full flex-col md:flex-row">
           {panes.map((p, i) => {
             const z = info.zones[i];
@@ -1417,7 +1951,7 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
                     onPointerCancel={handlers(p).onPointerUp}
                     onKeyDown={onKeyDown} />
                   {mode === '3d' && z && (
-                    <Replay3D zone={z} floors={floors} meshUrl={bounded?.urls.mesh} bridgeRef={bridges[i]} onReady={schedule} onKeyDown={onKeyDown}
+                    <Replay3D zone={z} floors={floors} meshUrl={bounded?.urls.mesh} figures={bounded?.figures} bridgeRef={bridges[i]} onReady={schedule} onKeyDown={onKeyDown}
                       onPick={pick} onPanAway={panAway}
                       onFail={() => { setNo3d(true); setMode('2d'); }}
                       label={aria} />
@@ -1448,6 +1982,8 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
             );
           })}
         </div>
+      </div>
+      <SidePanel raiders={side} mode={sideMode} onMode={setSideMode} picked={hlNow} onPick={pick} />
       </div>
 
       <div className="mt-3 rounded-md border border-border bg-panel p-3">
@@ -1508,6 +2044,17 @@ export default function ReplayBoard({ bounded }: { bounded?: BoundedReplay } = {
           })}
         </ol>
       </div>
+
+      {!bounded && (steps.earlier != null || steps.later != null) && (
+        <nav aria-label="Other recorded sessions" className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3">
+          {steps.earlier != null
+            ? <button type="button" className={`${chip} ${chipIdle}`} onClick={() => { setLiveOff(); setSessionFrom(steps.earlier); }}>← Earlier</button>
+            : <span />}
+          {steps.later != null
+            ? <button type="button" className={`${chip} ${chipIdle}`} onClick={() => { setLiveOff(); setSessionFrom(steps.later); }}>Later →</button>
+            : <span />}
+        </nav>
+      )}
     </div>
   );
 }

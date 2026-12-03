@@ -21,6 +21,8 @@
 
 import { guildByCode } from './zealIcons';
 import { statusWords, parseRefParam } from './feedbackReport';
+import { LEGAL_META } from './legal';
+import { eventBySlug } from './popEvents';
 
 export const SITE_NAME = 'WolfPack.quest';
 export const DEFAULT_DESCRIPTION =
@@ -34,7 +36,13 @@ const STATIC_META: Record<string, PageMeta> = {
   '/pop':          { title: 'PoP Flags', description: 'The guild’s road to Quarm — every flag gate by tier, how many raiders hold each flag, who can enter each zone today, and what to raid next to move the most people forward.' },
   '/pop/guide':    { title: 'PoP Checklist', description: 'Every Planes of Power step in order — what to say to whom, where they stand, and whether it is solo, group or raid work. Tick it off per character.' },
   '/pop/latest':   { title: '[beta] Latest flags', description: 'The newest Planes of Power flags the server or an NPC recital confirmed, as a stream and as cards in step order, with who in the raid still needs them.' },
+  '/pop/elementals': { title: '[beta] Elemental Planes planning', description: 'Water, Air, Earth and Fire planned for Wolf Pack: maps with a minimal and a full-clear boss path, travel and fight times at our damage rate, the event clocks, the named and the trash.' },
+  '/pop/events':   { title: '[beta] PoP events', description: 'Every scripted Planes of Power event with its loot, the drop chances, a score for each item and a ranking of the events.' },
+  '/pop/events/splits': { title: '[beta] Gold splits', description: 'Every scripted Planes of Power event with a recorded attempt: its best full time, how many runs, and the last one, each linked to its splits.' },
+  '/pop/flag-events': { title: '[beta] Flag events', description: 'Planes of Power flag events the officers have posted, and for each one which raiders still need it and who signed up.' },
   '/pop/raid':     { title: '[beta] Raid night plan', description: 'Tonight’s Planes of Power targets in order — who still needs a preflag, how to get there, what to expect, and a map with the route.' },
+  '/design':       { title: '[beta] Design system', description: 'The Wolf Pack site’s shared look: colours with contrast ratios, type scale, page header, buttons, status chips, cards, tables and the list-and-detail layout.' },
+  '/pop/raid/me':  { title: '[beta] Your flags for tonight', description: 'Your characters and the Planes of Power flag steps each one still needs for the next raid night, with where to stand and what to say.' },
   '/roster':       { title: 'Raid Roster', description: 'Typical raiders by role and class — 60-day raid attendance from DKP ticks, tanks/healers/DPS grouped, notable alts called out.' },
   '/parses':       { title: 'Boss Kills & Parses', description: 'Per-night kill cards with merged damage parses, loot, and attendance for every raid.' },
   '/boards':       { title: 'Raid Boards', description: 'Instanced boss cooldowns and spawn windows, by expansion — the live raid-target board.' },
@@ -52,6 +60,8 @@ const STATIC_META: Record<string, PageMeta> = {
   '/me':           { title: 'My Stats', description: 'Your characters, tells, buffs, and personal history — private to you.' },
   '/me/parses':    { title: '[beta] My parses', description: 'Your own parses on a chart over a day, a week or a month, with your average for each raid night.' },
   '/me/accounts':  { title: '[beta] Game accounts', description: 'Which of your characters are on which EverQuest game account. Private to you.' },
+  '/me/upgrades':  { title: '[beta] Gear upgrades', description: 'For one of your characters, the best upgrade for every worn slot in the current era, scored for the class, with where it drops or sells.' },
+  '/me/wishlist':  { title: '[beta] My wishlist', description: 'Every character of yours with its wishlist, your own sealed pre-bids, and a search to add any item.' },
   '/me/voice':     { title: '[beta] Say your name', description: 'Set how your characters’ names sound when Mimic reads them out loud, and hear it first.' },
   '/loadouts':     { title: 'Tank Loadouts', description: 'Bandolier sets across the raid — who runs what weapons and procs.' },
   '/planner':      { title: 'Loadout Planner', description: 'Theory-craft weapon setups from the item database with hate-per-minute estimates.' },
@@ -63,7 +73,28 @@ const STATIC_META: Record<string, PageMeta> = {
   '/screen':       { title: '[beta] Raid screen', description: 'One page the whole raid watches — the map, slides, loot or an overview, switched by the raid leader and followed live.' },
   '/mimic':        { title: 'Download Mimic', description: 'Mimic — the Wolf Pack desktop overlay: DPS/Tank Meter, triggers, buff queue, and log sync for Project Quarm.' },
   '/mimic/dirge':  { title: 'Dirge Tactical Nuke', description: 'For bards, on the Mimic beta: check off your pre-buffs, lift the cover, turn the Puretone key, and fire one button per Dirge your mana holds. Watch it run.', image: '/mimic/dirge-card.png' },
-  '/raidmimic':    { title: '[beta] raidmimic · raid orchestration as a service', description: 'Raid orchestration and analytics for guild leaders: shared raid boards, flags and lockouts, loot, parses and overlays, built from the logs your raiders already write.' },
+  '/raidmimic':    { title: 'Raid Mimic · free EverQuest raid overlays', description: 'Free, open-source overlays for your EverQuest raids, built from the log the game already writes: run it on your own, or add a guild hub for shared raid reviews, merged parses and a command center.' },
+  '/raidmimic/register': { title: 'Register your guild', description: 'Free to register: tell us about your raid guild, its game, size, raid nights and DKP tool. No sign-in, no card. Only guild hosting costs money, and only if you choose it.' },
+  '/raidmimic/setup': { title: 'Set up Raid Mimic', description: 'A step-by-step guide to setting up Mimic on your own PC for EverQuest on Project Quarm, with no guild needed: what you need, what works on your own, and how to join a raid.' },
+  // The click-through demo of an invented guild (2026-11-02). Same words as each page's own metadata, and the gate pages
+  // (/raidmimic/demo/flags/<gate>) are matched in metaForPath below.
+  '/raidmimic/demo': { title: 'Demo guild', description: 'A click-through demo of a Raid Mimic guild: the next raid night, flags progress, flag events and who needs what. Invented guild, nothing is real.' },
+  '/raidmimic/demo/flags': { title: 'Demo guild · Flags', description: 'A demo guild’s Planes of Power progress, piece by piece, with flags a raid leader recorded for someone else shown as reported. Invented guild.' },
+  '/raidmimic/demo/capture': { title: 'Demo guild · Record flags for someone else', description: 'How a raid leader records flags for a character that is not theirs, and how the owner signs in to confirm or correct them. Invented guild.' },
+  '/raidmimic/demo/events': { title: 'Demo guild · Flag events', description: 'Option A for coordinating flag events: a leader posts an event and sees which raiders still need it and who signed. Invented guild.' },
+  '/raidmimic/demo/events/needs': { title: 'Demo guild · Flag needs board', description: 'Option B for coordinating flag events: every flag target ranked by how many raiders still need it, with a schedule button. Invented guild.' },
+  '/raidmimic/demo/raid': { title: 'Demo guild · Next raid', description: 'A demo raid: who signed and which flags each raider still needs before the pull, so the leader can fix it first. Invented guild.' },
+  // The pre-launch legal pages (2026-11-01). Their words live in lib/legal.ts so the tab and the card cannot disagree.
+  '/raidmimic/privacy': { ...LEGAL_META.privacy },
+  '/raidmimic/security': { ...LEGAL_META.security },
+  '/raidmimic/terms':   { ...LEGAL_META.terms },
+  '/raidmimic/refunds': { ...LEGAL_META.refunds },
+  '/terms':        { ...LEGAL_META.terms },
+  '/guilds':       { title: '[beta] Your guilds', description: 'The guilds you are in on Raid Mimic, with a way to join one by invite code, find the ones you already belong to, or start your own.' },
+  '/characters':   { title: 'My characters', description: 'Load your characters on Raid Mimic from the PoPFlags file Zeal saves when you camp, and see each one’s Planes of Power flag progress and what it needs next.' },
+  '/raids':        { title: '[beta] My raids', description: 'Your upcoming raids on Raid Mimic: the days each of your guilds raids, the target for each night, and which of your characters is ready or still needs a flag for it.' },
+  '/costs':        { title: '[beta] What Raid Mimic costs to run', description: 'What it costs to run Raid Mimic each month, what is free and why, what we will charge for (hosted replays and a Discord bot), and how to chip in on Ko-fi.' },
+  '/guilds/new':   { title: '[beta] Start a guild', description: 'Start a guild on Raid Mimic: name it, pick its address and optionally link its Discord server, then invite your raiders with codes.' },
   '/feedback':     { title: 'Feedback', description: 'Bugs, ideas, kudos — straight to the officer inbox.' },
   '/roadmap':      { title: 'Roadmap', description: 'What’s shipped and what’s next for the Wolf Pack platform.' },
   '/ai':           { title: 'Built with AI', description: 'The working method behind the platform: the rules, the incident behind each one, and a timeline you can scrub.' },
@@ -80,8 +111,11 @@ const STATIC_META: Record<string, PageMeta> = {
   '/quartermaster': { title: 'Quartermaster', description: 'Guild logistics: what the bank holds, what is spoken for, and what still needs sourcing.' },
   '/opendkp':      { title: 'OpenDKP traffic', description: 'Live count of every API request Wolf Pack sends to OpenDKP.' },
   '/guide':        { title: 'Raid guide', description: 'How Wolf Pack does each fight: positioning, assignments and callouts, written by the people who run them.' },
+  '/raid/sr':      { title: '[beta] Soft Reserve', description: 'Pick the drops you want first claim on for the next raid, for the character you are bringing.' },
   '/raid/plan':    { title: 'Fight cards', description: 'The pre-raid readiness page: one card per fight with the composition, kit and tactics it needs, and which callouts are armed.' },
-  '/raid/review':  { title: 'Raid night review', description: 'The morning-after list of recent raid nights, each with its full breakdown.' },
+  '/raid/plan/routes': { title: '[beta] Route planner', description: 'Plan the raid’s route through a zone on its map: the named mobs, the checklist, bends around walls, splits, and how it compares to a recorded night.' },
+  '/raid/routes': { title: '[beta] Raid routes', description: 'Every recorded raid night in a zone laid over each other: the averaged route between the named mobs, the time of each leg, and which spawn points we clear.' },
+  '/raid/review': { title: 'Raid night review', description: 'The morning-after list of recent raid nights, each with its full breakdown.' },
   '/test-server':  { title: 'Practice server proposal', description: 'A proposal for a private practice server: why, what it costs, where to host it, and a place to say you are interested.' },
   '/fun/lord-of-ire': { title: 'Lord of Ire', description: 'Every Lord of Ire vanquished, rolled up per main with the alt split underneath.' },
   '/me/inventory': { title: 'My inventory', description: 'Every item across your characters and where it sits, in one searchable list. Private to you.' },
@@ -101,12 +135,13 @@ const STATIC_META: Record<string, PageMeta> = {
 // "<name> · Admin" rather than one shared "Officer Tools" card. Anything under /admin not listed here
 // still gets the shared card, and the test fails for a real page that is missing.
 const ADMIN_DESCRIPTION = 'A Wolf Pack officer page. Officer sign-in required.';
-const ADMIN_TITLES: Record<string, string> = {
+export const ADMIN_TITLES: Record<string, string> = {
   '/admin':                    'Officer tools',
   '/admin/access':             '[beta] Member access',
   '/admin/adoption':           'Adoption',
   '/admin/agents':             'Agent uploaders',
   '/admin/analytics':          'Page analytics',
+  '/admin/platform':           '[beta] Platform',
   '/admin/anomalies':          'Data anomalies',
   '/admin/attendance':         'Attendance',
   '/admin/audit':              'Audit log',
@@ -116,8 +151,11 @@ const ADMIN_TITLES: Record<string, string> = {
   '/admin/encounters':         'Encounter repair',
   '/admin/extra-spells':       'Extra PoP spells',
   '/admin/flag-lab':           '[beta] Flag lab',
+  '/admin/hub-conflicts':      'Contested names',
   '/admin/feedback':           'Feedback',
   '/admin/feedback/anonymous': 'Anonymous feedback',
+  '/admin/interest':           '[beta] Guild interest',
+  '/admin/guests':             'Guest fights',
   '/admin/links':              'Character links',
   '/admin/lockouts':           'Raid lockouts',
   '/admin/loot':               'Loot by value',
@@ -131,7 +169,10 @@ const ADMIN_TITLES: Record<string, string> = {
   '/admin/readiness':          'Raid kit readiness',
   '/admin/rules':              'Guild rules',
   '/admin/signups':            'Sign-ups',
+  '/admin/soft-reserve':       '[beta] Soft Reserve',
   '/admin/spells':             'Spell exchange',
+  '/admin/theme':              '[beta] Guild theme',
+  '/admin/settings':           '[beta] Guild settings',
   '/admin/triggers':           'Guild triggers',
   '/admin/voice':              'Voice triggers',
   '/admin/voice-reports':      '[beta] Voice reports',
@@ -195,23 +236,25 @@ export function characterName(raw: string | null | undefined): string | null {
   if (!/^[A-Za-z]{2,24}$/.test(clean)) return null;
   return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
 }
-const CHARACTER_SECTIONS: Record<string, { label: string; blurb: string }> = {
+const CHARACTER_SECTIONS: Record<string, { label: string; blurb: string; beta?: boolean }> = {
   gear:      { label: 'Gear',       blurb: 'what they wear and their raid-kit readiness' },
   inventory: { label: 'Inventory',  blurb: 'what they carry and bank' },
   spells:    { label: 'Spells',     blurb: 'the spells they have and the ones still missing' },
   factions:  { label: 'Factions',   blurb: 'where their faction standing sits' },
   quests:    { label: 'Quests',     blurb: 'how far along their quests are' },
+  combat:    { label: 'Combat',     blurb: 'swings avoided, damage trends and hit sizes', beta: true },
 };
 export function characterMeta(rawName: string, section?: string | null): PageMeta {
   const name = characterName(rawName);
   const sec = section ? CHARACTER_SECTIONS[section] : undefined;
+  const beta = sec?.beta ? '[beta] ' : '';
   if (!name) {
     return sec
-      ? { title: `Character ${sec.label.toLowerCase()}`, description: `A character’s ${sec.label.toLowerCase()} page on WolfPack.quest.` }
+      ? { title: `${beta}Character ${sec.label.toLowerCase()}`, description: `A character’s ${sec.label.toLowerCase()} page on WolfPack.quest.` }
       : { title: 'Character', description: 'A character page on WolfPack.quest: parses, loot, attendance and raid history.' };
   }
   return sec
-    ? { title: `${name} · ${sec.label}`, description: `${name}’s ${sec.label.toLowerCase()} on WolfPack.quest: ${sec.blurb}.` }
+    ? { title: `${beta}${name} · ${sec.label}`, description: `${name}’s ${sec.label.toLowerCase()} on WolfPack.quest: ${sec.blurb}.` }
     : { title: `${name} · Character`, description: `${name} on WolfPack.quest: parses, loot, attendance and raid history.` };
 }
 
@@ -289,10 +332,32 @@ export function metaForPath(rawPath: string): PageMeta {
   if (/^\/bards\/sets\/[^/]+$/.test(path)) return entityMeta('bardset');
   m = path.match(/^\/raid\/review\/([^/]+)$/);
   if (m) return raidReviewMeta(m[1]);
+  // One of a Raid Mimic player's own characters: private to its owner, so the card says only that and never the name.
+  if (/^\/characters\/[^/]+$/.test(path)) {
+    return { title: 'Character · Raid Mimic', description: 'One of your characters on Raid Mimic: its Planes of Power flag progress and what it needs next, plus its gear and bags from an uploaded inventory or Quarmy file. Private to you.' };
+  }
   m = path.match(/^\/character\/([^/]+)(?:\/([^/]+))?/);
   if (m) return characterMeta(m[1], m[2]);
+  // One splits page per scripted event: the card names the event (public catalog data) and nothing a run recorded.
+  m = path.match(/^\/pop\/events\/([^/]+)\/splits$/);
+  if (m) {
+    const ev = eventBySlug(safeDecode(m[1]));
+    return {
+      title: `[beta] ${ev ? ev.name : 'Event'} · Gold splits`,
+      description: 'Every recorded attempt of one scripted Planes of Power event on stacked timelines, with the best time of each step, the sum of the bests and the time each run could have saved.',
+    };
+  }
   m = path.match(/^\/pvp\/([^/]+)$/);
   if (m) return pvpMeta(m[1]);
+  // The design lab (beta branch only): drafts with made-up data. One card for the whole area; a draft is never named
+  // in a link preview, and nothing in it comes from the database.
+  if (/^\/lab(\/|$)/.test(path)) {
+    return { title: '[draft] Design lab', description: 'Draft page designs for WolfPack.quest and Raid Mimic, shown with made-up data. Nothing here is live.' };
+  }
+  // One demo page per gate (the gate's own name is in the page's tab; the card stays generic and never reads a gate list).
+  if (/^\/raidmimic\/demo\/flags\/[^/]+$/.test(path)) {
+    return { title: 'Demo guild · Gate flags', description: 'A demo guild’s progress toward one Planes of Power gate, piece by piece, with flags recorded for someone else shown as reported. Invented guild.' };
+  }
   m = path.match(/^\/zeal-icons\/([^/]+)$/);
   const guild = m ? guildByCode(safeDecode(m[1])) : undefined;
   if (guild) {
@@ -302,6 +367,14 @@ export function metaForPath(rawPath: string): PageMeta {
   // title, window and contents are whatever the officer chose to share, none of it for an anonymous crawler.
   if (/^\/share\/raid\/[^/]+$/.test(path)) {
     return { title: '[beta] Shared raid session', description: 'A raid session shared by Wolf Pack: the replay with who was there, the kills, the loot and the rolls.' };
+  }
+  // A guild's own page: the card says "Guild" and never the guild's name. The page needs a sign-in, a closed guild
+  // answers a non-member with a 404, and the crawler is anonymous, so no name is read here at all.
+  if (/^\/guilds\/[^/]+\/settings$/.test(path)) {
+    return { title: '[beta] Guild settings', description: 'A guild’s raid schedule, roles, jobs, DKP, guest rule and links, edited by its officers. Sign in to open it.' };
+  }
+  if (/^\/guilds\/[^/]+$/.test(path)) {
+    return { title: '[beta] Guild', description: 'A guild on Raid Mimic: its members, its plan and its invite codes. Sign in to open it.' };
   }
   if (/^\/parses\/[^/]+$/.test(path)) {
     // Deliberately NOT the boss, date or DPS: a parse is guild data that /parses/<id> hides from a signed-out

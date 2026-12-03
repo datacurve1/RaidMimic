@@ -4,7 +4,7 @@
 //
 // Partly, and the limit is worth writing down so nobody tries again: Task
 // Manager's Name column reads the executable's version resource, and every
-// Mimic renderer IS the same Wolf Pack Mimic.exe — that column cannot be
+// Mimic renderer IS the same Raid Mimic.exe — that column cannot be
 // changed. The Dashboard row is named only because it owns a visible taskbar
 // window whose title Task Manager appends; overlays are skipTaskbar on purpose
 // (they would otherwise flood alt-tab), so they have no such window.
@@ -71,10 +71,10 @@ describe('every window goes through it', () => {
       .not.toMatch(/webPreferences: \{ preload: path\.join\(__dirname, 'preload\.js'\)/);
   });
 
-  it('names all twenty-seven windows, with no duplicates', () => {
+  it('names all thirty-two windows, with no duplicates', () => {
     const names = [...src.matchAll(/webPreferences: _wpPrefs\((?:'([^']+)'|([^,)]+))/g)]
       .map(m => m[1] || m[2].trim());
-    expect(names).toHaveLength(27);   // + Timers canvas (2026-09-29), + Spawn map (2026-10-12), + its timers pop-out (2026-10-13), + Chat (2026-10-14), + a Chat breakout (2026-10-14)
+    expect(names).toHaveLength(32);   // + Timers canvas (2026-09-29), + Spawn map (2026-10-12), + its timers pop-out (2026-10-13), + Chat (2026-10-14), + a Chat breakout (2026-10-14), + On this PC (2026-10-21), + three more since (count re-pinned 2026-11-10), + Models (2026-11-27)
     // Panel overlays are named from their runtime key, so that one is an
     // expression rather than a literal.
     const literals = names.filter(n => !n.includes('panelKey'));

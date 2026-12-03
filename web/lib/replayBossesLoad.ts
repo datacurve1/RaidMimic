@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { selectAll } from './selectAll';
 import { GUILD_TAG } from './guild';
+import { isEventNpcId } from './eventNpcIds';
 import {
   buildSpawnBosses, chunk, type EncounterRow, type Spawn2Row, type SpawnBoss, type SpawnEntryRow,
 } from './replayBosses';
@@ -21,8 +22,9 @@ type EncRaw = {
 };
 
 /** Throws on a failed read; the caller turns that into its own error response. */
-export async function loadSpawnBosses(admin: SupabaseClient, fromIso: string, toIso: string): Promise<SpawnBoss[]> {
-  const raw = await selectAll<EncRaw>((from, to) => admin.from('encounters')
+export async function loadSpawnBosses(admin: SupabaseClient, fromIso: string, toIso: string, only?: ReadonlySet<string>): Promise<SpawnBoss[]> {
+  // `only`: a share limited to chosen raids keeps just their fights (ids from raidSessionLoad.ts loadGroupFightIds).
+  const raw = (await selectAll<EncRaw & { id: string }>((from, to) => admin.from('encounters')
     .select('id, npc_id, started_at, ended_at, zone_short, eqemu_npc_types(name)')
     .eq('guild_id', GUILD_TAG)
     .is('classification', null)
@@ -30,7 +32,7 @@ export async function loadSpawnBosses(admin: SupabaseClient, fromIso: string, to
     .gte('ended_at', fromIso)
     .lte('started_at', toIso)
     .order('id')
-    .range(from, to));
+    .range(from, to))).filter(r => !only || only.has(r.id));
   const npcIds = [...new Set(raw.map(r => r.npc_id))];
 
   // Curated bosses only: the rest of the night's encounters are trash.
@@ -44,7 +46,7 @@ export async function loadSpawnBosses(admin: SupabaseClient, fromIso: string, to
     if (error) throw error;
     for (const r of (data ?? []) as { npc_id: number }[]) curated.add(r.npc_id);
   }
-  const encounters: EncounterRow[] = raw.filter(r => curated.has(r.npc_id)).map(r => {
+  const encounters: EncounterRow[] = raw.filter(r => curated.has(r.npc_id) || isEventNpcId(r.npc_id)).map(r => {
     const t = Array.isArray(r.eqemu_npc_types) ? r.eqemu_npc_types[0] : r.eqemu_npc_types;
     return { npc_id: r.npc_id, name: t?.name ?? null, zone_short: r.zone_short, started_at: r.started_at, ended_at: r.ended_at };
   });

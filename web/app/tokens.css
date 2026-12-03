@@ -1,0 +1,69 @@
+/* The platform's token set (docs/DESIGN-theming.md §2). One file, the same --wp-* names on every surface, seeded with
+   today's values so adopting it changed nothing on screen.
+
+   Colours are space-separated RGB triplets, not hex, so Tailwind can still compose alpha: tailwind.config.ts maps each
+   colour to rgb(var(--wp-<name>) / <alpha-value>), which is what makes `bg-accent/20` keep working. A hex here would
+   break every opacity utility. Read one in plain CSS as rgb(var(--wp-bg)).
+
+   A guild theme (later) overrides these under :root[data-theme="guild"]; nothing else in the app names a colour value.
+   The four meaning colours (green, red, gold, orange) are listed because components read them, but a guild does not
+   get to retheme them: they carry kill, dead, DKP and warning. */
+:root {
+  --wp-bg:     13 17 23;      /* #0d1117 page ground */
+  --wp-panel:  22 27 34;      /* #161b22 cards, rows */
+  --wp-border: 48 54 61;      /* #30363d hairlines */
+  --wp-text:   201 209 217;   /* #c9d1d9 body */
+  --wp-dim:    110 118 129;   /* #6e7681 secondary */
+  --wp-accent: 31 111 235;    /* #1f6feb brand, selected state */
+  --wp-blue:   88 166 255;    /* #58a6ff links, primary action */
+  --wp-purple: 163 113 247;   /* #a371f7 rare, special */
+
+  /* Fixed meanings, not themable. */
+  --wp-green:  86 211 100;    /* #56d364 good, kill */
+  --wp-red:    248 81 73;     /* #f85149 bad, dead, HP */
+  --wp-gold:   210 153 34;    /* #d29922 DKP, top, warning */
+  --wp-orange: 255 166 87;    /* #ffa657 warning */
+
+  /* Site-only shades the landing page and the browser chrome use (not part of the shared §2 set). */
+  --wp-bone:         242 237 225;  /* #f2ede1 selection text, video captions */
+  --wp-mass:         20 27 37;     /* #141b25 the wolf plate's solid head */
+  --wp-scroll-hover: 74 85 96;     /* #4a5560 scrollbar thumb on hover */
+
+  --wp-radius: 6px;
+  --wp-font-mono: Cascadia Code, Consolas, ui-monospace, monospace;
+  --wp-font-ui: ui-sans-serif, system-ui, sans-serif;
+}
+
+/* ── Tokens v2 (2026-11-16, "start with base design, so everything can feel like one site") ───────────────────────
+   Defaults below equal what the site shows today, so production does not move. The new looks are PREVIEWS: an
+   html[data-ds="a"|"b"|"c"] attribute, set only on the beta build (app/layout.tsx reads the wp_ds cookie, the
+   middleware writes it from ?ds=). Rules that use them live in globals.css, also under html[data-ds].
+   Contrast against --wp-bg / --wp-panel / --wp-raised (WCAG 2.x, computed 2026-11-16):
+     text   #c9d1d9  12.26 / 11.21 / 9.86      text-2 #aeb7c0  9.31 / 8.51 / 7.49
+     text-3 #8b949e   6.15 /  5.62 /  4.95      dim (preview) #9aa4ad  7.47 / 6.83 / 6.01
+     dim today #6e7681 4.12 / 3.77 / 3.31  <- below AA 4.5 on every ground; the preview lifts it. */
+:root {
+  --wp-raised: 33 38 45;       /* #21262d a surface above --wp-panel: hover rows, chips, inputs */
+  --wp-text-2: 139 148 158;    /* #8b949e secondary copy (today's look: no change, nothing reads it yet) */
+  --wp-text-3: 110 118 129;    /* #6e7681 muted (same as --wp-dim today) */
+  --wp-title: var(--wp-gold);  /* page-title colour; gold today, --wp-text in every preview */
+  --wp-font-body: var(--wp-font-mono);
+  --wp-font-title: var(--wp-font-mono);
+}
+
+/* Shared by all three previews: AA-safe greys, and gold goes back to meaning only (DKP, top, warning). */
+html[data-ds] {
+  --wp-dim:    154 164 173;   /* #9aa4ad */
+  --wp-text-2: 174 183 192;   /* #aeb7c0 */
+  --wp-text-3: 139 148 158;   /* #8b949e */
+  --wp-title:  var(--wp-text);
+}
+/* a: one voice, the mono everything already uses. */
+html[data-ds="a"] { --wp-font-body: var(--wp-font-mono); --wp-font-title: var(--wp-font-mono); }
+/* b: system sans for reading, tabular figures keep the numbers aligned. */
+html[data-ds="b"] {
+  --wp-font-body:  ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --wp-font-title: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+/* c: mono body, the landing page's Prata for titles (--font-display is set by next/font on <html>). */
+html[data-ds="c"] { --wp-font-body: var(--wp-font-mono); --wp-font-title: var(--font-display), Georgia, serif; }

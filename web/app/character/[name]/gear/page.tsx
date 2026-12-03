@@ -16,12 +16,27 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { isMustEquipClicky, usableByClass, pickSlot, buildClickyMacro } from '@/lib/clicky-macros';
 import { computeRaidKit, MR_FLOOR, UTILITY_KEYS, UTILITY_LABEL, type RaidKitResult } from '@/lib/raidKit';
 import { GUILD_TAG } from '@/lib/guild';
+import { isOfficer } from '@/lib/officer';
+import UploadFreshness from '@/components/UploadFreshness';
+import { latestIso } from '@/lib/uploadFreshness';
+import { loadUploadStampRow, uploadStampsFor } from '@/lib/uploadFreshnessServer';
 
 import type { Metadata } from 'next';
+import MoreInfo from '@/components/MoreInfo';
 import { characterMeta } from '@/lib/pageMeta';
+import ItemIcon from '../inventory/ItemIcon';
+import UpgradeCheck from './UpgradeCheck';
+import { ownedCharacters } from '@/lib/ownedCharacters';
+import { isOptedOut, scoredClass } from '@/lib/gearUpgrades';
+import { parseAttrEnd, runUpgradeEval } from '@/lib/gearUpgradesRun';
+import GearSets from './GearSets';
+import InventoryWindow, { type WornSlot } from './InventoryWindow';
+import { normaliseSlot, type SlotId } from '@/lib/inventorySkins';
+import { loadGearSets } from '@/lib/gearSetsLoad';
 
 export async function generateMetadata({ params }: { params: Promise<{ name: string }> }): Promise<Metadata> {
   const { name } = await params;
@@ -106,7 +121,7 @@ function decodeSpell(s: any): Fx {
   return fx;
 }
 type ItemRow = {
-  id: number; name: string; ac: number | null; hp: number | null; mana: number | null;
+  id: number; name: string; icon: number | null; ac: number | null; hp: number | null; mana: number | null;
   damage: number | null; delay: number | null; attack: number | null; haste: number | null;
   focus_effect: number | null; proc_effect: number | null; clickeffect: number | null; worneffect: number | null;
   clicktype: number | null; casttime: number | null; slots: number | null; classes: number | null;
@@ -139,7 +154,8 @@ async function load(decoded: string) {
   const sb = supabaseAdmin();
   const [charRes, gearRes, aaRes, bookRes] = await Promise.all([
     sb.from('characters')
-      .select('name, race, class, exclude_inventory, deity_id, quarmy_synced_at')
+      .select('name, race, class, exclude_inventory, exclude_from_stats, deity_id, quarmy_synced_at, discord_id, show_inventory_publicly')
+      .eq('guild_id', GUILD_TAG)
       .ilike('name', decoded)
       .limit(1),
     sb.from('character_gear')
@@ -172,7 +188,7 @@ async function load(decoded: string) {
   if (itemIds.length) {
     const { data: itemRows } = await sb
       .from('eqemu_items')
-      .select('id, name, ac, hp, mana, damage, delay, attack, haste, focus_effect, proc_effect, clickeffect, worneffect, clicktype, casttime, slots, classes, str, sta, agi, dex, wis, intel, cha, fr, cr, mr, dr, pr')
+      .select('id, name, icon, ac, hp, mana, damage, delay, attack, haste, focus_effect, proc_effect, clickeffect, worneffect, clicktype, casttime, slots, classes, str, sta, agi, dex, wis, intel, cha, fr, cr, mr, dr, pr')
       .in('id', itemIds);
     for (const it of (itemRows ?? []) as ItemRow[]) items[it.id] = it;
     const spellIds = [...new Set(
@@ -281,13 +297,17 @@ function RaidKitCard({ kit, name }: { kit: RaidKitResult; name: string }) {
   );
 }
 
-export default async function CharacterGearPage({ params }: { params: Promise<{ name: string }> }) {
+export default async function CharacterGearPage({ params, searchParams }: {
+  params: Promise<{ name: string }>; searchParams: Promise<{ try?: string; skin?: string }>;
+}) {
   const { name } = await params;
+  const { try: tryRaw, skin: skinRaw } = await searchParams;
   const decoded = decodeURIComponent(name);
   if (!/^[A-Za-z]{2,}$/.test(decoded)) notFound();
 
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect(`/auth/signin?next=/character/${encodeURIComponent(name)}/gear`);
+  await requireMember(user.id);
 
   const { char, gear, aas, items, spellNames, spellFx, aaCatalog, scribedSpells } = await load(decoded);
 
@@ -440,7 +460,23 @@ export default async function CharacterGearPage({ params }: { params: Promise<{ 
     .map(g => ({ g, click: fx(items[g.item_id]?.clickeffect, spellNames) }))
     .filter(x => !!x.click);
 
-  const synced = gear[0]?.updated_at ? new Date(gear[0].updated_at) : null;
+  // When each upload last arrived. The inventory and spells timestamps follow those pages' own gate (owner, officer, or
+  // the character's "inventory page" switch), so a viewer who cannot open them does not see when they arrived either.
+  const officerViewer = await isOfficer(user.id);
+  let ownerViewer = false;
+  if (char?.discord_id) {
+    const { data: me } = await supabaseAdmin().from('wolfpack_members')
+      .select('discord_id').eq('user_id', user.id).maybeSingle();
+    ownerViewer = !!me?.discord_id && me.discord_id === char.discord_id;
+  }
+  const mayViewInvSpells = officerViewer || ownerViewer || !!char?.show_inventory_publicly;
+  const stampRow = await loadUploadStampRow(decoded);
+  const gearRowAt = latestIso(...gear.map(g => g.updated_at));
+  const [gearStamps, invStamps, spellStamps] = await Promise.all([
+    uploadStampsFor('gear', decoded, stampRow, gearRowAt),
+    mayViewInvSpells ? uploadStampsFor('inventory', decoded, stampRow) : Promise.resolve(undefined),
+    mayViewInvSpells ? uploadStampsFor('spells', decoded, stampRow) : Promise.resolve(undefined),
+  ]);
 
   // ── AAs: trained vs available ─────────────────────────────────────────────
   const aaByMac = new Map<number, AaCat>();
@@ -468,6 +504,34 @@ export default async function CharacterGearPage({ params }: { params: Promise<{ 
         && ((a.classes ?? 0) & classBit) !== 0
         && !trainedIdx.has(a.eqmacid))
     : [];
+  // ── Upgrade check: the OWNER only ──────────────────────────────────────────────────────────────────────────
+  // This page is open to any signed-in member, but the evaluation is the owner's own tool (it is /me/upgrades, which
+  // lists only the viewer's characters), so it is drawn only when the viewer owns this character, and never for an
+  // opted-out one. Nothing here widens who can see a character's gear; it adds a view of it for its owner.
+  // The sets from what the owner has (bags AND bank) sit behind the same gate: the bank is the owner's alone.
+  let upgradeEval = null;
+  let gearSets = null;
+  if (equipped.length > 0 && scoredClass(char?.class) && !isOptedOut(char)) {
+    const mine = await ownedCharacters(user.id);
+    if (mine.some(o => o.name.toLowerCase() === decoded.toLowerCase())) {
+      const common = { name: decoded, className: char?.class ?? null, race: char?.race ?? null, gear, attrEnd: parseAttrEnd(null) };
+      // both are extras: if one cannot be built, the rest of the page still renders
+      const [upgrades, sets] = await Promise.all([
+        runUpgradeEval(supabaseAdmin(), common).catch(() => null),
+        loadGearSets(supabaseAdmin(), common).catch(() => null),
+      ]);
+      upgradeEval = upgrades;
+      gearSets = sets;
+    }
+  }
+
+  // Inventory window: the equipped rows keyed by canonical slot (the data spells them Ear1 / Fingers1 / Wrist1).
+  const wornBySlot: Partial<Record<SlotId, WornSlot>> = {};
+  for (const g of equipped) {
+    const id = normaliseSlot(g.slot);
+    if (id && !wornBySlot[id]) wornBySlot[id] = { itemId: g.item_id, name: g.item_name, icon: items[g.item_id]?.icon ?? null };
+  }
+
   const trainedRanks = validAas.reduce((s, a) => s + a.rank, 0);
   const spentPoints = validAas.reduce((s, a) => {
     const cat = aaByMac.get(a.aa_index);
@@ -492,12 +556,21 @@ export default async function CharacterGearPage({ params }: { params: Promise<{ 
           (<code>{decoded}Quarmy.txt</code>), picked up automatically while Mimic runs.
           Bank, shared bank, and coin are stripped <b>on the member&apos;s machine</b> before
           anything uploads — they aren&apos;t in our database at all.
-          {synced && <> Last sync: {synced.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}.</>}
         </p>
+        <UploadFreshness gear={gearStamps} inventory={invStamps} spells={spellStamps} />
       </section>
 
-      <RaidKitCard kit={raidKit} name={decoded} />
+      {equipped.length > 0 && (
+        <InventoryWindow
+          charName={decoded}
+          className={char?.class ?? null}
+          worn={wornBySlot}
+          stats={{ ac: acSum, hp: hpSum, atk: atkCapped, attrs: gearStat, resists: gearResist }}
+          urlSkin={typeof skinRaw === 'string' ? skinRaw : null}
+        />
+      )}
 
+      <RaidKitCard kit={raidKit} name={decoded} />
       {clickyMacros.length > 0 && (
         <section className="bg-panel border border-border rounded-lg p-4">
           <h3 className="text-sm text-orange mb-1 flex items-center gap-2">
@@ -553,21 +626,25 @@ export default async function CharacterGearPage({ params }: { params: Promise<{ 
                 </div>
               ))}
             </div>
-            <p className="text-xs text-dim mt-2">
-              Item stats plus what their worn effects grant (+ATK, Regen, Flowing Thought). An
+            <div className="text-xs text-dim mt-2">
+              Item stats plus what their worn effects grant (+ATK, Regen, Flowing Thought).
+              {/* The over-cap finding is about THIS character, so it stays in view; the rest is explanation. */}
+              {atkOverCap > 0 && (
+                <> This gear alone sums to {atkSum} worn ATK — <span className="text-orange">{atkOverCap} over the {WORN_ATK_CAP} cap</span>, so some ATK pieces are wasted and could carry AC/HP instead.</>
+              )}
+              <MoreInfo>
+              An
               item&apos;s <span className="text-text">+ATK column and its worn effect are the same stat</span> (the effect delivers
               the attack) — counted once, not summed. The in-game <span className="text-text">item-attack pool caps at {WORN_ATK_CAP}</span> and
               also counts a self-procced Avatar (+100); a shaman/beastlord&apos;s Avatar/Savagery is
               <span className="text-text"> separate spell-attack</span>, uncapped by this — so a raider near {WORN_ATK_CAP} worn ATK is the
               one to hand those buffs.
-              {atkOverCap > 0 && (
-                <> This gear alone sums to {atkSum} worn ATK — <span className="text-orange">{atkOverCap} over the {WORN_ATK_CAP} cap</span>, so some ATK pieces are wasted and could carry AC/HP instead.</>
-              )}
               {hasteUnknownItems > 0 && (
                 <> Haste % is per-item (Yelinak&apos;s 41, Hierophant&apos;s 27, …) and our eqmac mirror leaves the column empty — {hasteUnknownItems} worn-haste item{hasteUnknownItems === 1 ? '' : 's'} are missing their % until the quarmy.com harvester populates them.</>
               )}
               {' '}The full calculator (base stats, softcaps, self-buffs, clicky layers, PvP best-practice buffs) is on the roadmap.
-            </p>
+              </MoreInfo>
+            </div>
           </section>
 
           <section className="bg-panel border border-border rounded-lg p-4">
@@ -588,15 +665,21 @@ export default async function CharacterGearPage({ params }: { params: Promise<{ 
                 </div>
               ))}
             </div>
-            <p className="text-xs text-dim mt-2">
-              <span className="text-text">Gear contribution only</span> — this is NOT the character&apos;s total. In-game each
+            <div className="text-xs text-dim mt-2">
+              <span className="text-text">Gear contribution only</span> — this is NOT the character&apos;s total.
+              <MoreInfo>
+              In-game each
               attribute also includes race/class base, level, and AAs, then buffs, and the whole
               thing caps at {STAT_CAP} (rising to 355 with Planes of Power AAs). So a gear sum well
               under {STAT_CAP} can still be capped in play. True <span className="text-text">255(280)</span>-style over-cap detection
               lands once we capture each raider&apos;s base stats — planned via a naked (post-death)
               stat snapshot, added to these gear sums.
-            </p>
+              </MoreInfo>
+            </div>
           </section>
+
+          {upgradeEval && <UpgradeCheck name={decoded} ev={upgradeEval} />}
+          {gearSets && <GearSets name={decoded} sets={gearSets} initialTry={typeof tryRaw === 'string' ? tryRaw : ''} />}
 
           <section className="bg-panel border border-border rounded-lg p-4">
             <h3 className="text-sm text-orange mb-3">Equipped ({equipped.length} slots)</h3>
@@ -636,9 +719,12 @@ export default async function CharacterGearPage({ params }: { params: Promise<{ 
                       <tr key={g.slot} className="border-t border-border hover:bg-[#1f242c]">
                         <td className="py-1 text-dim">{g.slot.replace(/(\d)$/, ' $1')}</td>
                         <td className="py-1">
-                          <a href={`https://www.pqdi.cc/item/${g.item_id}`} target="_blank" rel="noreferrer" className="text-blue hover:underline">
-                            {g.item_name}
-                          </a>
+                          <span className="inline-flex items-center gap-1.5">
+                            <ItemIcon icon={it?.icon} alt={g.item_name} size={20} />
+                            <a href={`https://www.pqdi.cc/item/${g.item_id}`} target="_blank" rel="noreferrer" className="text-blue hover:underline">
+                              {g.item_name}
+                            </a>
+                          </span>
                         </td>
                         <td className="text-right text-dim">{it?.ac || '—'}</td>
                         <td className="text-right text-dim">{it?.hp || '—'}</td>

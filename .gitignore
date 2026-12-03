@@ -30,22 +30,33 @@ npm-debug.log*
 package-lock.json
 # …except Bristlebane's: its Dockerfile runs `npm ci`, which needs the lockfile in the repo.
 !apps/bristlebane/package-lock.json
+# …and the Raid Mimic relay's, for the same reason (its Dockerfile runs `npm ci`).
+!apps/raidmimic-relay/package-lock.json
+# …and the website's: pins every transitive package of each Vercel build (supply chain, 2026-11-01).
+!web/package-lock.json
 dist/
 packages/wolfpack-logsync/logsync.stats.json
 # A user's own imported/authored triggers — local state that happens to live
 # in the package dir (STATS_FILE anchors it there). Never commit someone's set.
 packages/wolfpack-logsync/personal_triggers.json
 packages/wolfpack-logsync/logsync.queue.json
+packages/wolfpack-logsync/logsync.queue.json.tmp
 packages/wolfpack-logsync/logsync.item-catalog.json
 packages/wolfpack-logsync/logsync.optin.json
 packages/wolfpack-logsync/logsync.session.json
 # The DPS meter's History (agent 2026-10-04): named raiders and their damage, machine-local.
 packages/wolfpack-logsync/logsync.fights.json
 packages/wolfpack-logsync/logsync.fights.json.tmp
+packages/wolfpack-logsync/local/
+packages/wolfpack-logsync/logsync.targets.json
+packages/wolfpack-logsync/logsync.targets.json.tmp
 # My parses "My logs" (agent 2026-10-07): this PC's own fights, machine-local.
 packages/wolfpack-logsync/logsync.myfights.json
 packages/wolfpack-logsync/logsync.myfights.json.tmp
 packages/wolfpack-logsync/logsync.pid.json
+# The Timers canvas name picker's per-spell cast counts (agent 4.0.41): this PC's own casting habits, machine-local.
+packages/wolfpack-logsync/logsync.cast-counts.json
+packages/wolfpack-logsync/logsync.cast-counts.json.tmp
 # Durable upload queue + pet/buff state. Same machine-local runtime class as the
 # four above, but they were missing from this list — so merely REQUIRING the
 # agent (a test, a repl, a probe script) drops them in the working tree and they

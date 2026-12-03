@@ -235,6 +235,36 @@ describe('swing timer — measured from your own rounds', () => {
     expect(h._meHands(h._meSwings.get('aldenmar'))).toBeNull();
   });
 
+  // FB-107 (a member's monk on a two-hand blunt weapon): the hands are named by the ORDER of two verbs in
+  // one round, and in the report's 15 minutes that order was crush-first in 71 rounds and punch-first in
+  // 76. The bare majority won, and every crush read "OH". A split order is no evidence of a main hand.
+  it('names no hand when the verbs come in either order (FB-107)', () => {
+    const h = load();
+    for (let i = 0; i < 20; i++) swing(h, 'Aldenmar', i % 2 ? ['crush', 'punch'] : ['punch', 'crush'], 2800);
+    expect(h._meHands(h._meSwings.get('aldenmar'))).toBeNull();
+    expect(h._meSwingState('aldenmar', { autoattack: true, gauges: [] }, clock).hands).toBeNull();
+    // 52 / 48 is the report's own split.
+    const h2 = load();
+    for (let i = 0; i < 25; i++) swing(h2, 'Brackwyn', i % 25 < 13 ? ['punch', 'crush'] : ['crush', 'punch'], 2800);
+    expect(h2._meHands(h2._meSwings.get('brackwyn'))).toBeNull();
+  });
+
+  it('still names the hands when one order carries the rounds, with a stray the other way', () => {
+    const h = load();
+    for (let i = 0; i < 12; i++) swing(h, 'Corvale', ['slash', 'pierce'], 2800);
+    swing(h, 'Corvale', ['pierce', 'slash'], 2800);
+    for (let i = 0; i < 4; i++) swing(h, 'Corvale', ['slash', 'pierce'], 2800);
+    expect(h._meHands(h._meSwings.get('corvale'))).toEqual({ mh: 'slash', oh: 'pierce' });
+  });
+
+  it('a weapon change stops being read through the old pairing', () => {
+    const h = load();
+    for (let i = 0; i < 10; i++) swing(h, 'Rethlan', ['slash', 'pierce'], 2800);
+    expect(h._meHands(h._meSwings.get('rethlan'))).toEqual({ mh: 'slash', oh: 'pierce' });
+    for (let i = 0; i < 45; i++) swing(h, 'Rethlan', ['crush', 'crush'], 2800);   // a two-hander now
+    expect(h._meHands(h._meSwings.get('rethlan'))).toBeNull();
+  });
+
   it('prefers Zeal\'s attack gauge (34) whenever a build sends it', () => {
     const h = load();
     const s = h._meSwingState('corvale', { autoattack: true, gauges: [{ slot: 34, hp_pct: 40, text: '1' }] }, clock);
@@ -278,6 +308,74 @@ describe('cooldowns — combat abilities, Mend, Taunt', () => {
   });
 });
 
+// The guild lead, 2026-11-06: "add in purification of body as for the monk AAs and take into account the hastened
+// purification as well ... as purify on the hud". Reuse 4320 s (Quarm aa_actions, AA 233), Hastened Purification of the Body
+// −10% a rank (zone/aa.cpp CalcAAReuseTimer) → 3888 / 3456 / 3024 s.
+describe('Purify Body — the monk AA, with Hastened Purification', () => {
+  const char = (cls, level) => ({ Aldenmar: { charInfo: [{ id: 2, value: String(level) }, { id: 3, value: cls }], gauges: [], updatedAt: clock } });
+  const pur = (h) => h._serializeMeState().cooldowns.find(c => c.key === 'purify');
+  const LAND = 'You feel light wash over you, purifying your very soul.';
+
+  it('a monk of 63+ counts from the landing at 3/3 Hastened (3024 s), marked est until a refusal confirms it', () => {
+    const h = load({ zeal: char('Monk', 65) });
+    say(h, 'Aldenmar', LAND);
+    expect(pur(h)).toMatchObject({ label: 'Purify Body', seen: true, total_ms: 3024_000, ms_left: 3024_000, est: true });
+  });
+
+  it('below 63 (Hastened cannot be trained yet) it is the full 72 minutes', () => {
+    const h = load({ zeal: char('Monk', 60) });
+    say(h, 'Aldenmar', LAND);
+    expect(pur(h).total_ms).toBe(4320_000);
+  });
+
+  it('the same line on a cleric is their Purify Soul landing on them: no Purify Body slot', () => {
+    const h = load({ zeal: char('Cleric', 65) });
+    say(h, 'Aldenmar', LAND);
+    expect(pur(h)).toBeUndefined();
+  });
+
+  it('a refusal after a use we saw learns the rank, and every later use counts with it', () => {
+    const h = load({ zeal: char('Monk', 65) });
+    say(h, 'Aldenmar', LAND);
+    clock += 10 * 60_000; h._zealState.Aldenmar.updatedAt = clock;   // still logged in
+    say(h, 'Aldenmar', 'You can use the ability Purify Body again in 47 minute(s) 36 seconds.');   // 600 + 2856 = 3456 s → 2/3
+    expect(pur(h)).toMatchObject({ total_ms: 3456_000, ms_left: 2856_000, est: false });
+    clock += 3456_000; h._zealState.Aldenmar.updatedAt = clock;
+    say(h, 'Aldenmar', LAND);
+    expect(pur(h)).toMatchObject({ total_ms: 3456_000, ms_left: 3456_000, est: false });
+  });
+
+  it('a refusal with no use seen sets the time left exactly, at the assumed rank', () => {
+    const h = load({ zeal: char('Monk', 65) });
+    say(h, 'Aldenmar', 'You can use the ability Purify Body again in 1 hour(s) 2 minute(s) 0 seconds.');
+    expect(pur(h)).toMatchObject({ ms_left: 3720_000, seen: true });
+  });
+
+  it('`/pipe purify` on the AA hotkey starts it at the press', () => {
+    const h = load({ zeal: { Aldenmar: { ...char('Monk', 65).Aldenmar, custom_recent: [{ at: clock - 5000, text: 'purify' }] } } });
+    expect(pur(h).ms_left).toBe(3024_000 - 5000);
+  });
+
+  it('the learned rank survives an agent restart', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      globalThis.__hudDisk = {};
+      const first = load({ zeal: char('Monk', 65) });
+      say(first, 'Aldenmar', LAND);
+      clock += 60_000;
+      say(first, 'Aldenmar', 'You can use the ability Purify Body again in 1 hour(s) 3 minute(s) 48 seconds.');   // 60 + 3828 = 3888 → 1/3
+      vi.advanceTimersByTime(2100);
+      clock += 4000_000;
+      const second = load({ zeal: char('Monk', 65) });
+      say(second, 'Aldenmar', LAND);
+      expect(pur(second)).toMatchObject({ total_ms: 3888_000, est: false });
+    } finally {
+      vi.useRealTimers();
+      delete globalThis.__hudDisk;
+    }
+  });
+});
+
 describe('disciplines', () => {
   it('reuse = base − 54 s per level above the unlock level, clamped 3:54–72:00', () => {
     const h = load();
@@ -290,7 +388,7 @@ describe('disciplines', () => {
     const h = load({ zeal: { Aldenmar: { charInfo: [{ id: 2, value: '60' }, { id: 3, value: 'Monk' }], updatedAt: clock } } });
     say(h, 'Aldenmar', 'Your fists begin to blur.');
     const d = h._meDisc('aldenmar', clock);
-    expect(d.label).toBe('Hundred Fists');
+    expect(d.label).toBe('Disc: Hundred Fists');
     expect(d.total_ms).toBe((1800 - 3 * 54) * 1000);
     expect(d.est).toBe(true);
   });
@@ -302,7 +400,7 @@ describe('disciplines', () => {
     const d = h._meDisc('aldenmar', clock);
     expect(d.ms_left).toBe(600_000);
     expect(d.est).toBe(false);
-    expect(d.label).toBe('Hundred Fists');
+    expect(d.label).toBe('Disc: Hundred Fists');
   });
 });
 
@@ -319,6 +417,18 @@ describe('target read-outs', () => {
     h._mobInfoByName.set('a gnoll warlord|12', { at: clock, mob: { specials: ['Enrage', 'Unslowable'] } });
     expect(h._meTargetExtras(st(), 'Aldenmar', clock).reverse_slow).toBe(false);
     expect(h._meTargetExtras(st({ target_name: 'a gnoll shaman' }), 'Aldenmar', clock).reverse_slow).toBeNull();   // no row yet: unknown, not "no"
+  });
+
+  // The guild lead, 2026-11-04: a partial slow (npc_types.slow_mitigation) rides to the HUD beside unslowable.
+  it('slow_mitigation comes from the mob-info row; no row is null, a row without it is 0', () => {
+    const h = load();
+    h._mobInfoByName.set('a gnoll warlord|12', { at: clock, mob: { specials: [], slow_mitigation: 80 } });
+    expect(h._meTargetExtras(st(), 'Aldenmar', clock).slow_mitigation).toBe(80);
+    h._mobInfoByName.set('a gnoll shaman|12', { at: clock, mob: { specials: ['Unslowable'] } });
+    const t = h._meTargetExtras(st({ target_name: 'a gnoll shaman' }), 'Aldenmar', clock);
+    expect(t.slow_mitigation).toBe(0);
+    expect(t.unslowable).toBe(true);
+    expect(h._meTargetExtras(st({ target_name: 'a gnoll scout' }), 'Aldenmar', clock).slow_mitigation).toBeNull();
   });
 
   it('enrage and unslowable come from the mob-info row; ENRAGED from the server\'s own lines', () => {
@@ -342,19 +452,19 @@ describe('target read-outs', () => {
   // The guild lead, 2026-10-02: "Enrage timer and TTS should go off at 10%, not 8%, because it's
   // going off too late and I'm getting hit. And then when it ends, it should no longer be red
   // underneath the name."
-  it('says "Enrage soon" once as a BOSS crosses 12%, re-arms for a fresh mob, and an ended enrage clears', () => {
+  it('says "Enrage soon" once as a BOSS crosses 13% (the 10% server default + 3), re-arms for a fresh mob, and an ended enrage clears', () => {
     const h = load();
     h._mobInfoByName.set('a gnoll warlord|12', { at: clock, mob: { specials: ['Enrage'], raid_target: true } });
     globalThis.__enragePushed = [];
     const at = (hp, id = 7) => { globalThis.__enrageTgt = st({ target_hp_pct: hp, target_id: id }); h._tickEnrageWarn(clock); };
-    at(40); at(13);
-    expect(globalThis.__enragePushed).toHaveLength(0);              // 13% is not yet
-    at(12); at(9); at(4);
-    expect(globalThis.__enragePushed).toHaveLength(1);              // once, at 12%
+    at(40); at(14);
+    expect(globalThis.__enragePushed).toHaveLength(0);              // 14% is not yet
+    at(13); at(9); at(4);
+    expect(globalThis.__enragePushed).toHaveLength(1);              // once, at 13%
     expect(globalThis.__enragePushed[0]).toMatchObject({ tts: 'Enrage soon', scope: 'enrage', color: 'red' });
     at(9, 8);                                                       // another of the same name, already low
     expect(globalThis.__enragePushed).toHaveLength(2);
-    at(100, 7); at(12, 7);                                          // a respawn under the old id re-arms
+    at(100, 7); at(13, 7);                                          // a respawn under the old id re-arms
     expect(globalThis.__enragePushed).toHaveLength(3);
     // A mob that cannot enrage says nothing. (Non-boss mobs: test/enrage-callouts.test.js.)
     h._mobInfoByName.set('a gnoll warlord|12', { at: clock, mob: { specials: [], raid_target: true } });
@@ -364,7 +474,7 @@ describe('target read-outs', () => {
     h._mobInfoByName.set('a gnoll warlord|12', { at: clock, mob: { specials: ['Enrage'] } });
     say(h, 'Aldenmar', 'a gnoll warlord has become ENRAGED.');
     let t = h._meTargetExtras(st(), 'Aldenmar', clock);
-    expect(t).toMatchObject({ enraged: true, enrage_ended: false, enrage_pct: 12 });
+    expect(t).toMatchObject({ enraged: true, enrage_ended: false, enrage_pct: 12 });   // a non-boss: its 10% enrage point + 2
     say(h, 'Aldenmar', 'a gnoll warlord is no longer enraged.');
     t = h._meTargetExtras(st(), 'Aldenmar', clock);
     expect(t).toMatchObject({ enraged: false, enrage_ended: true });   // the red goes
@@ -411,8 +521,8 @@ describe('class cooldowns, Feign Death, Lay on Hands / Harm Touch, /pipe', () =>
 
   it('each class always sees its own set — unknown (seen: false) until first used', () => {
     const keys = (cls) => load({ zeal: zeal(cls) })._serializeMeState().cooldowns.map(c => [c.key, c.seen]);
-    expect(keys('Monk')).toEqual([['ability', false], ['mend', false], ['fd', false], ['disc', false]]);
-    expect(keys('Warrior')).toEqual([['ability', false], ['taunt', false], ['disc', false]]);
+    expect(keys('Monk')).toEqual([['ability', false], ['mend', false], ['fd', false], ['purify', false], ['disc', false]]);
+    expect(keys('Warrior')).toEqual([['ability', false], ['taunt', false], ['shield', false], ['disc', false]]);
     expect(keys('Paladin')).toEqual([['loh', false], ['disc', false]]);
     expect(keys('Shadow Knight')).toEqual([['ht', false], ['disc', false]]);
     expect(keys('Rogue')).toEqual([['disc', false]]);
@@ -423,7 +533,7 @@ describe('class cooldowns, Feign Death, Lay on Hands / Harm Touch, /pipe', () =>
     const h = load({ zeal: zeal('Monk') });
     say(h, 'Aldenmar', 'You mend your wounds and heal some damage.');
     say(h, 'Aldenmar', 'You taunt a gnoll to ignore others and attack you!');
-    expect(h._serializeMeState().cooldowns.map(c => c.key)).toEqual(['ability', 'mend', 'fd', 'disc', 'taunt']);
+    expect(h._serializeMeState().cooldowns.map(c => c.key)).toEqual(['ability', 'mend', 'fd', 'purify', 'disc', 'taunt']);
   });
 
   // The guild lead, 2026-09-24: "I lost my discipline timer".
@@ -433,7 +543,7 @@ describe('class cooldowns, Feign Death, Lay on Hands / Harm Touch, /pipe', () =>
     clock += 2 * 3600_000;
     h._zealState.Aldenmar.updatedAt = clock;          // still logged in two hours later
     const d = cd(h, 'disc');
-    expect(d).toMatchObject({ label: 'Hundred Fists', ms_left: 0, seen: true });
+    expect(d).toMatchObject({ label: 'Disc', ms_left: 0, seen: true });   // ready: the name goes, the timer stays
   });
 
   it('long timers survive an agent restart (a Mimic update) — read back from disk', async () => {
@@ -447,7 +557,7 @@ describe('class cooldowns, Feign Death, Lay on Hands / Harm Touch, /pipe', () =>
       expect(Object.keys(globalThis.__hudDisk)).toEqual(['/agent/logsync.hud-timers.json']);
       clock += 60_000;
       const second = load({ zeal: monk60() });          // a fresh agent, same disk
-      expect(cd(second, 'disc')).toMatchObject({ label: 'Hundred Fists', ms_left: (1800 - 3 * 54) * 1000 - 60_000, seen: true });
+      expect(cd(second, 'disc')).toMatchObject({ label: 'Disc: Hundred Fists', ms_left: (1800 - 3 * 54) * 1000 - 60_000, seen: true });
       expect(cd(second, 'mend')).toMatchObject({ ms_left: 289_000 - 60_000, seen: true });
     } finally {
       vi.useRealTimers();
@@ -1256,7 +1366,7 @@ describe('procs and stuns/aggro put into the target', () => {
   });
 
   it('the tail hands every landing of yours to the counter, after its spawn id is known', () => {
-    const tailBody = stripJs(sliceBlock(agent, 'const bcEvt = (!_sourceExcluded ? resolveSelfCastLanding', 'if (!_shouldSuppressBuffLanding(bcEvt)'));
+    const tailBody = stripJs(sliceBlock(agent, 'const bcEvt = (!_sourceExcluded ? resolveSelfCastLanding', 'if (!_sourceGuest && !_shouldSuppressBuffLanding(bcEvt)'));
     expect(tailBody).toMatch(/bcEvt\.target_id = _landingTargetId\(b\.character, bcEvt\);\s*try \{ _meNoteMyLanding\(b\.character, bcEvt\); \}/);
   });
 });
@@ -1756,5 +1866,143 @@ describe('FB-58: the shield badge reads what the shield did', () => {
     const h = load({ zeal: Z.zeal, dsKnown: 10 });
     landed(h, 18);
     expect(Object.keys(h._serializeMeState().combat.ds)).not.toContain('seen');
+  });
+});
+
+// The guild lead, 2026-10-22: "Disc in canvas shows on my monk as Innerflame, but it's a shared timer among all
+// disciplines. It should say Disc, then be responsive to what type of disc was used."
+// The server keeps ONE reuse timer per character for every discipline (Combat:UseDiscTimerGroups defaults to
+// false, so GetDiscTimerID returns 0 — zone/client.cpp), so there is one row, and the name rides it only
+// while it counts down.
+describe('one Disc timer, named for the discipline that is running', () => {
+  const monk60 = () => ({ Aldenmar: { charInfo: [{ id: 2, value: '60' }, { id: 3, value: 'Monk' }], gauges: [], updatedAt: clock } });
+  const discRows = (h) => h._serializeMeState().cooldowns.filter(c => c.key === 'disc');
+
+  it('reads "Disc" before any discipline has been seen', () => {
+    const rows = discRows(load({ zeal: monk60() }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ label: 'Disc', seen: false });
+  });
+
+  it('becomes "Disc: Innerflame" for that run, then "Disc" again when ready', () => {
+    const h = load({ zeal: monk60() });
+    say(h, 'Aldenmar', 'Your muscles bulge with the force of will.');   // Innerflame: 1800 − 4×54 s at 60 (unlocks 56)
+    expect(discRows(h)).toHaveLength(1);
+    expect(discRows(h)[0]).toMatchObject({ label: 'Disc: Innerflame', total_ms: (1800 - 4 * 54) * 1000 });
+    clock += (1800 - 4 * 54) * 1000 - 1000;
+    h._zealState.Aldenmar.updatedAt = clock;
+    expect(discRows(h)[0].label).toBe('Disc: Innerflame');   // one second left
+    clock += 1000;
+    h._zealState.Aldenmar.updatedAt = clock;
+    expect(discRows(h)[0]).toMatchObject({ label: 'Disc', ms_left: 0 });
+  });
+
+  it('a second discipline relabels the SAME row — there is never a row per discipline', () => {
+    const h = load({ zeal: monk60() });
+    say(h, 'Aldenmar', 'Your muscles bulge with the force of will.');
+    clock += 60_000;
+    h._zealState.Aldenmar.updatedAt = clock;
+    say(h, 'Aldenmar', 'Your fists begin to blur.');
+    const rows = discRows(h);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].label).toBe('Disc: Hundred Fists');
+  });
+
+  it('the server\'s refusal line keeps the one row too, named by the disc that was seen', () => {
+    const h = load({ zeal: monk60() });
+    say(h, 'Aldenmar', 'Your muscles bulge with the force of will.');
+    h._discReadyAt.set('aldenmar', { at: clock + 600_000, name: 'Aldenmar' });
+    expect(discRows(h)).toHaveLength(1);
+    expect(discRows(h)[0]).toMatchObject({ label: 'Disc: Innerflame', ms_left: 600_000, est: false });
+    // A refusal with no activation ever seen (the agent started after it): just "Disc".
+    const fresh = load({ zeal: monk60() });
+    fresh._discReadyAt.set('aldenmar', { at: clock + 600_000, name: 'Aldenmar' });
+    expect(discRows(fresh)[0].label).toBe('Disc');
+  });
+});
+
+// The guild lead, 2026-10-22: "Warriors need to have Shield timer (it's 3 minutes) and it can't be activated
+// with disciplines. Shield lasts for 12 seconds without AA." From the server (EQMacEmu): Mob::StartShield sends
+// START_SHIELDING "%1 begins to use %2 as a living shield!" (%1 the shielded player, %2 the warrior), arms a
+// 12 000 ms shield_timer (+12 s a rank of the Living Shield AA) and starts pTimerShield for 180 s;
+// Mob::EndShield sends END_SHIELDING "%1 ceases protecting %2." (%1 the warrior); Handle_OP_Shielding refuses
+// with "You can use the ability /shield again in %u minute(s) %u seconds." and, while a discipline is active,
+// with SHIELD_NO_DISC (neither person may be using one).
+describe('the warrior Shield timer', () => {
+  const war = () => ({ Aldenmar: { charInfo: [{ id: 2, value: '60' }, { id: 3, value: 'Warrior' }], gauges: [], updatedAt: clock } });
+  const row = (h, key) => h._serializeMeState().cooldowns.find(c => c.key === key);
+  const START = 'Brackwyn begins to use Aldenmar as a living shield!';
+  const advance = (h, ms) => { clock += ms; h._zealState.Aldenmar.updatedAt = clock; };
+
+  it('is on a warrior\'s HUD from the start, unknown until used', () => {
+    expect(row(load({ zeal: war() }), 'shield')).toMatchObject({ label: 'Shield', seen: false });
+  });
+
+  it('your own start line: a 3-minute reuse, and 12 seconds of being up', () => {
+    const h = load({ zeal: war() });
+    say(h, 'Aldenmar', START);
+    expect(row(h, 'shield')).toMatchObject({ label: 'Shield', seen: true, ms_left: 180_000, total_ms: 180_000, active_ms_left: 12_000, active_total_ms: 12_000 });
+    advance(h, 5_000);
+    expect(row(h, 'shield')).toMatchObject({ ms_left: 175_000, active_ms_left: 7_000 });
+    advance(h, 8_000);   // 13 s in: the shield is down, the reuse runs on
+    const r = row(h, 'shield');
+    expect(r.ms_left).toBe(167_000);
+    expect(r.active_ms_left).toBeUndefined();
+    advance(h, 167_000);
+    expect(row(h, 'shield')).toMatchObject({ ms_left: 0, seen: true });
+  });
+
+  it('someone ELSE\'s shield, or you being the one shielded, starts nothing of yours', () => {
+    const h = load({ zeal: war() });
+    say(h, 'Aldenmar', 'Aldenmar begins to use Brackwyn as a living shield!');   // you are the shielded one
+    say(h, 'Aldenmar', 'Corvale begins to use Brackwyn as a living shield!');    // two strangers
+    expect(row(h, 'shield').seen).toBe(false);
+  });
+
+  it('"<you> ceases protecting <x>." ends the 12 s early and leaves the reuse alone; another warrior\'s end does nothing', () => {
+    const h = load({ zeal: war() });
+    say(h, 'Aldenmar', START);
+    advance(h, 3_000);
+    say(h, 'Aldenmar', 'Corvale ceases protecting Brackwyn.');
+    expect(row(h, 'shield').active_ms_left).toBe(9_000);
+    say(h, 'Aldenmar', 'Aldenmar ceases protecting Brackwyn.');
+    const r = row(h, 'shield');
+    expect(r.active_ms_left).toBeUndefined();
+    expect(r.ms_left).toBe(177_000);
+  });
+
+  it('the server\'s refusal line puts the timer right and is not mistaken for an AA', () => {
+    const h = load({ zeal: war() });
+    say(h, 'Aldenmar', 'You can use the ability /shield again in 2 minute(s) 30 seconds.');
+    expect(row(h, 'shield')).toMatchObject({ seen: true, ms_left: 150_000, total_ms: 180_000 });
+    expect(h._serializeMeState().cooldowns.map(c => c.key).filter(k => k.startsWith('aa:'))).toEqual([]);
+  });
+
+  it('is separate from the Disc timer, both ways', () => {
+    const h = load({ zeal: war() });
+    say(h, 'Aldenmar', START);
+    expect(row(h, 'disc')).toMatchObject({ label: 'Disc', seen: false });          // a shield is not a discipline
+    say(h, 'Aldenmar', 'You assume an aggressive fighting style.');                  // Aggressive, a warrior disc
+    const shield = row(h, 'shield');
+    expect(shield).toMatchObject({ ms_left: 180_000, active_ms_left: 12_000 });      // and a discipline is not a shield
+    expect(row(h, 'disc')).toMatchObject({ label: 'Disc: Aggressive', seen: true });
+    expect(row(h, 'disc').total_ms).not.toBe(180_000);
+  });
+
+  it('survives an agent restart like the other long timers (read back from disk)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      globalThis.__hudDisk = {};
+      const first = load({ zeal: war() });
+      say(first, 'Aldenmar', START);
+      vi.advanceTimersByTime(2100);
+      clock += 60_000;
+      const second = load({ zeal: war() });
+      expect(row(second, 'shield')).toMatchObject({ seen: true, ms_left: 120_000 });
+      expect(row(second, 'shield').active_ms_left).toBeUndefined();   // the 12 s is long over
+    } finally {
+      vi.useRealTimers();
+      delete globalThis.__hudDisk;
+    }
   });
 });

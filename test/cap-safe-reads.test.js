@@ -69,12 +69,16 @@ describe('1 · _refreshFocusHaste reads every equipped row (character_gear)', ()
   const BLOCK = sliceBlock(SRC, 'let _focusHasteByChar = null;', '    .finally(() => { _focusHasteInflight = false; });\n}');
   const load = () => evalSlice(BLOCK, ['refresh: _refreshFocusHaste', 'map: () => _focusHasteByChar'], {}, 'let _spellFxByName = null;');
 
-  // 120 characters × 13 worn slots = 1,560 equipped rows; every third item is a focus (worn spell
-  // with SPA 127), so a character's foci follow from the slots they wear. Plus noise the query
-  // must leave out: bank rows and another guild's gear.
+  // 120 characters × 13 worn slots = 1,560 equipped rows; every third item is a focus (focus_effect
+  // spell with SPA 127), so a character's foci follow from the slots they wear. The other items carry
+  // the same haste spell in worneffect — the old, wrong column — and must NOT count. Plus noise the
+  // query must leave out: bank rows and another guild's gear.
   function fixture() {
     const gear = [], items = [], spells = [], expected = new Map();
-    for (let i = 0; i < 400; i++) items.push({ id: 1000 + i, worneffect: i % 3 === 0 ? 5000 + (i % 7) : 0 });
+    for (let i = 0; i < 400; i++) {
+      items.push(i % 3 === 0 ? { id: 1000 + i, focus_effect: 5000 + (i % 7), worneffect: 0 }
+                             : { id: 1000 + i, focus_effect: 0, worneffect: 5000 + (i % 7) });
+    }
     for (let s = 0; s < 7; s++) spells.push({ id: 5000 + s, raw: { eff: [127], base: [15 + s] } });
     for (let c = 0; c < 120; c++) {
       let foci = 0;
@@ -585,13 +589,15 @@ describe('8b · character_lockouts and raid_roster are paged on their whole key'
     return { lockouts, roster, characters };
   }
 
-  it('/preraid gather: every lockout and every roster row arrives once', async () => {
+  it('/preraid gather: every lockout and every character arrives once, and raid_roster is not read', async () => {
     const f = fixture();
     fake = installFakePostgrest({ tables: { character_lockouts: f.lockouts, raid_roster: f.roster, characters: f.characters } });
     const got = spyPaged();
     await nodeRequire('../commands/preraid.js').gather({});
     expectComplete(got.character_lockouts, keys(f.lockouts, 'character', 'boss_key'), 'character', 'boss_key');
-    expectComplete(got.raid_roster, keys(f.roster, 'uploaded_by_discord_id', 'name'), 'uploaded_by_discord_id', 'name');
+    expectComplete(got.characters, f.characters.map(c => c.name), 'name');
+    // 'our average' comes from the OpenDKP ticks now; the live roster (half a day deep) is no longer read at all
+    expect(got.raid_roster).toBeUndefined();
   });
 
   it('/lockoutcheck: every lockout arrives once', async () => {
@@ -650,9 +656,21 @@ describe('8c · catalogs read whole, and a failed page is never cached as the ca
       const worn = [{ item_id: 8364, item_name: 'Talisman of Vah Kerrath', ds: 8 }, { item_id: 15805, item_name: 'Shroud of Eternity', ds: 5 }];
       fake = installFakePostgrest({ tables: { eqemu_items: items(), item_worn_damage_shield: worn } });
       const body = JSON.parse((await get(load().handler)).body);
-      expect(body.version).toBe(2);
+      expect(body.version).toBe(4);
       expect(body.worn_ds).toEqual([{ id: 8364, name: 'Talisman of Vah Kerrath', ds: 8 }, { id: 15805, name: 'Shroud of Eternity', ds: 5 }]);
       expect(body.entries.some(e => e.name === 'Talisman of Vah Kerrath')).toBe(false);
+    });
+
+    it('carries the duration-focus items as their own list; an unread view is null, not an empty list (the agent then knows its foci are unknown)', async () => {
+      const foci = [{ item_id: 4001, spell_id: 2217, pct: 15, max_level: 16, type_limit: 1, min_ticks: 8 }, { item_id: 4002, spell_id: 3106, pct: 15, max_level: 65, type_limit: null, min_ticks: 4 }];
+      fake = installFakePostgrest({ tables: { eqemu_items: items(), item_duration_focus: foci } });
+      const body = JSON.parse((await get(load().handler)).body);
+      expect(body.duration_foci).toEqual([{ id: 4001, spell: 2217, pct: 15, max_level: 16, type_limit: 1, min_ticks: 8 }, { id: 4002, spell: 3106, pct: 15, max_level: 65, type_limit: null, min_ticks: 4 }]);
+      fake = installFakePostgrest({ tables: { eqemu_items: items(), item_duration_focus: foci } });
+      fake.failWhen = ({ table }) => table === 'item_duration_focus';
+      const r = await get(load().handler);
+      expect(r.status).toBe(200);
+      expect(JSON.parse(r.body).duration_foci).toBeNull();
     });
 
     it('a failed worn-shield read still serves the clickies, with an empty worn list', async () => {
@@ -793,7 +811,7 @@ describe('8c · catalogs read whole, and a failed page is never cached as the ca
       ];
       fake = installFakePostgrest({ tables: { eqemu_spells: rows, eqemu_npc_spells_entries: [] } });
       const body = JSON.parse((await get(load().handler)).body);
-      expect(body.version).toBe(9);
+      expect(body.version).toBe(10);
       const flagged = body.entries.filter(e => e.ae === true).map(e => e.id).sort((a, b) => a - b);
       expect(flagged).toEqual([703, 742, 9001, 9002, 9003, 9004, 9005]);
       // Omitted, not `false`: a flat payload, and the agent reads "no entry has ae" as a pre-v9 bot.

@@ -73,8 +73,10 @@ describe('the nav rail and the panes agree', () => {
   it('every section has a button that reaches it', () => {
     // A miss here is invisible: the pane and its cards exist in the DOM and
     // render every poll, but nothing can ever make them active.
-    const unreachable = sectionIds.filter(id => !navTabs.includes(id));
+    // #localpage is the "On this PC" frame: the rail's local-page buttons reach it through wpOpenLocalSite, not data-tab.
+    const unreachable = sectionIds.filter(id => !navTabs.includes(id) && id !== 'localpage');
     expect(unreachable, '.section divs with no nav button').toEqual([]);
+    expect(src).toMatch(/pane = document\.getElementById\(\\?'localpage\\?'\)/);
   });
 
   it('still carries the tabs the split produced', () => {
@@ -238,10 +240,11 @@ describe('the split actually moved the cards', () => {
   });
 
   it('moves the post-render wiring with the card it wires', () => {
-    // wireLoadoutControls binds the loadouts card (now on Stats) and
+    // wireLoadoutControls binds the loadouts card (now folded at the foot of Fights, Layout A) and
     // wpWireZealCapture binds the raw-capture buttons (now on Diagnostics).
     // Left behind on Info they would silently bind nothing.
-    expect(bodyOf('renderStats')).toContain('wireLoadoutControls()');
+    expect(bodyOf('renderFightsMore')).toContain('wireLoadoutControls()');
+    expect(bodyOf('renderStats')).not.toContain('wireLoadoutControls()');
     expect(bodyOf('renderDiag')).toContain('wpWireZealCapture()');
     expect(bodyOf('renderInfo')).toContain('wpScanLocalTriggers()');   // this one stays
   });

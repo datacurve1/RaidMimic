@@ -183,7 +183,7 @@ function buildLaunchScript(opts = {}) {
   if (mimicAppImage) {
     p(`MIMIC=${_shq(mimicAppImage)}`);
     p('MIMIC_STARTED=0');
-    p('if pgrep -f "Wolf-Pack-Mimic.*AppImage" >/dev/null 2>&1; then');
+    p('if pgrep -f "Mimic-.*AppImage" >/dev/null 2>&1; then');
     p('  say "Mimic already running"');
     p('elif [ -x "$MIMIC" ]; then');
     p('  say "starting Mimic"');
@@ -313,7 +313,7 @@ function buildLaunchScript(opts = {}) {
     p('# (dashboard on another monitor, mid-backfill) must survive the game.');
     p('if [ "$MIMIC_STARTED" = "1" ]; then');
     p('  say "stopping Mimic (we started it)"');
-    p('  pkill -f "Wolf-Pack-Mimic.*AppImage" 2>/dev/null');
+    p('  pkill -f "Mimic-.*AppImage" 2>/dev/null');
     p('fi');
   } else if (mimicAppImage) {
     p('say "leaving Mimic running"');

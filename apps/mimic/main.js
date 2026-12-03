@@ -1,4 +1,6 @@
-// Wolf Pack Mimic — Electron main process.
+// Raid Mimic — Electron main process. (Renamed from "Wolf Pack Mimic" 2026-10-21; the install's identity
+// is unchanged: package `name` wolfpack-mimic -> userData, appId quest.wolfpack.mimic -> uninstall key and
+// update feed. Only the product name, exe and file names changed. See test/raid-mimic-rename.test.js.)
 //
 // Responsibilities:
 //   1. Locate the wolfpack-logsync agent (dev: repo; packaged: resources/agent),
@@ -22,13 +24,17 @@
 'use strict';
 
 const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, dialog, screen, safeStorage, Notification, desktopCapturer } = require('electron');
+// One sender check for every handler below (readiness audit #22): installed BEFORE the first ipcMain.on/handle, so
+// call sites stay as they are. agentPort is a `let` declared further down; the getter reads it at call time.
+require('./ipcGuard').installIpcGuard(ipcMain, { appDir: __dirname, getAgentPort: () => agentPort, log: (m) => console.log(m) });
 const path  = require('path');
 const fs    = require('fs');
 const net   = require('net');
 const http  = require('http');
 const { spawn } = require('child_process');
-const { startZealWatch } = require('./zealPipe');
+const { startZealWatch, chatLineOf, enrageLineOf } = require('./zealPipe');
 const { startLinuxZealBridge } = require('./linuxZealBridge');
+const { createWeaveHub } = require('./weave');
 const zealUpdater = require('./zealUpdater');
 // Steam Deck one-shortcut launcher (#156). Linux-only in effect — the IPC
 // handlers below refuse on other platforms — but required unconditionally so a
@@ -39,11 +45,19 @@ const steamShortcuts = require('./steamShortcuts');
 const dgvoodooConf = require('./dgvoodooConf');
 const uiPacks = require('./uiPacks');
 const resolutionLock = require('./resolutionLock');
+const eqFileDates = require('./eqFileDates');
 const { applyIniKeyEdits } = require('./iniKeyEdits');
 const { visibleUiRects, zealAreas, applyPicks, cleanPicks } = require('./uiClearRects');
 const uiLayouts = require('./uiLayouts');
+const { restorableName, filterRestorable } = require('./uiRestoreGuard');
+const uiRestorePlan = require('./uiRestorePlan');
+const uiSync = require('./uiSync');
+const overlayBackup = require('./overlayBackup');
+const localVersions = require('./localVersions');
+const iniDiff = require('./iniDiff');
 const soundLib = require('./sounds');
 const neuralVoice = require('./neuralVoice');
+const hubs = require('./hubs');
 
 // Hide the default File/Edit/View/Window/Help menubar — this is a focused
 // tray app, those entries just look unfinished. Must run before window
@@ -152,6 +166,11 @@ const BASE_PORT   = 7779; // 7777/7778 left for Parser.bat coexistence
 // folders through env so its dashboard can list and play them too (see _soundDirs in the agent).
 const SOUNDS_SHIPPED_DIR = () => (app.isPackaged ? path.join(process.resourcesPath, 'sounds') : path.join(__dirname, 'sounds'));
 const SOUNDS_USER_DIR    = () => path.join(app.getPath('userData'), 'sounds');
+// The local site (the guild lead, 2026-10-21): the website's own pages, exported static from web/local and
+// shipped as resources/local-site (extraResources; the repo's web/local/out in dev). The agent serves it
+// under /local/ on the dashboard port, so it is handed the folder through env (a hot-swapped agent in userData
+// cannot find resources/ on its own).
+const LOCAL_SITE_DIR = () => (app.isPackaged ? path.join(process.resourcesPath, 'local-site') : path.join(__dirname, '..', '..', 'web', 'local', 'out'));
 // Downloaded callout voices (Piper), under the user's data folder, never in the installer. See neuralVoice.js.
 const VOICES_DIR         = () => path.join(app.getPath('userData'), 'voices');
 function _ensureSoundsDir() { try { fs.mkdirSync(SOUNDS_USER_DIR(), { recursive: true }); } catch { /* read-only profile: the library is just the shipped set */ } }
@@ -186,7 +205,7 @@ function _agentOnly() { return _runModeAtStart === 'agent'; }
 //
 // "Can these expose their names in Task manager as well?" (Bellwick 2026-08-04)
 // — partly. The Name column cannot change: every renderer is the same
-// Wolf Pack Mimic.exe and Task Manager reads that column from the exe's version
+// Raid Mimic.exe and Task Manager reads that column from the exe's version
 // resource. (The Dashboard row is named only because it owns a visible taskbar
 // window, whose title Task Manager appends. Overlays are skipTaskbar so they
 // have no such window — deliberately, or they would flood alt-tab.)
@@ -239,6 +258,7 @@ let popRaidWindow = null;
 let meWindow = null;
 let mapWindow = null;       // the spawn map (Mimic 2.9, beta) - map.html, key 'map', cfg.showMap
 let _mapFull = false;       // the Map in Full mode (cfg.mapMode === 'full'): screen-sized and click-through like the canvas
+let _mapBlindCover = null;  // while the blind radar covers EverQuest: the Window-mode rectangle to go back to (_setMapBlindCover)
 let mapTimersWindow = null; // the Map's respawn-timers list popped out - map.html?part=timers, key 'maptimers', cfg.showMapTimers
 let canvasWindow = null;    // the Timers canvas — one screen-sized window of placed panels
 let _canvasArrange = false; // arranging it from the tray / dashboard (not persisted)
@@ -295,7 +315,10 @@ let setupMode = false;
 // ── Config ────────────────────────────────────────────────────────────────
 function defaultConfig() {
   return {
-    eqPath: null,            // legacy single-folder (kept for back-compat read)
+    overlayHotkeys: { map: 'CommandOrControl+M' },   // per-overlay keys (dashboard Overlays tab); the Map starts on Ctrl+M (see loadConfig)
+    mapHotkeyDefaulted: true,
+    blindMapSize: 'auto',    // the Map's size while blind: 'auto' | 'full' | 'window' | 'mini' (the Map's ⚙ → Blind; _blindMapPlan)
+    eqPath: null,           // legacy single-folder (kept for back-compat read)
     eqPaths: [],             // multi-folder picker — every EQ install to tail
     eqPathsExcluded: [],     // auto-detected paths the user explicitly unchecked
     // Onboarding "old log backups anywhere else?" picks (the guild lead, 2026-09-13).
@@ -304,6 +327,10 @@ function defaultConfig() {
     // the Logsync tab edits that list directly.
     importedLogPaths: [],
     botUrl: 'https://wolfpackparse.up.railway.app/api/agent/encounter',
+    // The guild this install points at (hubs.js; DECISIONS §475). Wolf Pack until someone picks another, which is what every
+    // install before the picker is. cfg.botUrl stays what the agent is launched with; the picker writes both. A literal, not
+    // hubs.WOLFPACK_HUB, because tests evaluate this function on its own; test/mimic-guild-picker.test.js holds the two equal.
+    hub: { slug: 'wolfpack', display_name: 'Wolf Pack', url: 'https://wolfpackparse.up.railway.app', site: 'https://wolfpack.quest' },
     token: null,
     // Overlays default OFF on a fresh install — a brand-new user shouldn't be
     // ambushed by floating windows before they've opted in. They turn these on
@@ -311,6 +338,15 @@ function defaultConfig() {
     // installs keep whatever they had: loadConfig does Object.assign over the
     // saved config, and onboarded users have these persisted already.)
     showHud: false,          // DPS HUD overlay user pref
+    // The Timers canvas is a CHOICE, never a default (the guild lead, 2026-10-21: "don't automatically open up
+    // canvas on new users. it should be a choice, include it in the tour"). Written out so the answer for a fresh
+    // install is on the page, not "absent, therefore false". A saved config keeps whatever it stored.
+    showCanvas: false,
+    // True once the one-time "Canvas back to off" pass has run (loadConfig); a fresh install has nothing to undo.
+    canvasDefaultOffApplied: true,
+    // Set when the tour (welcome.html) is finished or skipped. Nothing reads it to force the tour on anyone;
+    // "Take the tour again" (tray + dashboard) always opens it.
+    tourSeen: false,
     enableTriggerTts: true,  // Trigger TTS/callouts MASTER switch — default ON
                              // so fresh installs see countdown timer rows
                              // during a raid without an extra opt-in.
@@ -366,7 +402,7 @@ function defaultConfig() {
     // group/officer/custom switch those lines (group and custom default ON since 2026-10-14, officer stays opt-in),
     // byChar remembers which channel chips each character has switched off. offChannels = [lower-case joined
     // channel NAMES] switched off, shared by every character; absent = every channel shows. melee = opt-in for
-    // the combined-melee group (default off); spells, skills, loot, random and other are the same kind of opt-in (default off). meleeShow = { mine, on_me, others, misses }, which
+    // the combined-melee group (default off); spells, skills, loot and other are the same kind of opt-in (default off); random is ON unless switched off (2026-10-23). meleeShow = { mine, on_me, others, misses }, which
     // melee lines show (all true unless switched off); spellShow = { mine, on_me, others } and skillShow = { mine, others } likewise. only = the "show only" view toggle ('' = off). win = { <window
     // id: 'main' or a breakout window id (b1, b2...)>: { fontSize, lineGap, times, tags } }, each window's own text settings.
     showChat: false,
@@ -383,6 +419,10 @@ function defaultConfig() {
     // agent honors this at the OUTERMOST boundary — excluded log files are
     // never opened. Going-forward only; doesn't touch already-uploaded data.
     excludedCharacters: [],
+    // Guest characters: a friend plays HIS characters on this PC. Their logs are still read (overlays, triggers, timers
+    // all work) but nothing attributable to them is uploaded. Same name rules as excludedCharacters; handed to the agent
+    // as WOLFPACK_GUEST_CHARS at launch and pushed live on a change (see _pushGuestCharacters).
+    guestCharacters: [],
     // Overlay positioning. Locked = click-through, lives in place. Unlocked =
     // draggable + resizable handle shown, NOT click-through, so the user can
     // reposition. Toggling lock is a pure window operation — NEVER restarts
@@ -434,9 +474,14 @@ function defaultConfig() {
     // Zeal.asi (that stays a one-click user action; the game may have it loaded).
     zealInstalledTag: null,
     zealAutoCheck: true,
-    // Where Zeal installs come from: 'official' (CoastalRedwood) or 'test' (the
-    // guild's fork, test-all build). zealUpdater.ZEAL_SOURCES; set from Settings.
+    // Where Zeal installs come from: 'official' (CoastalRedwood), 'pre', 'w:<id>' (watch list) or 'g:<id>' (a build
+    // the guild offers). zealUpdater.ZEAL_SOURCES; set from Settings.
     zealSource: 'official',
+    // The guild's Zeal builds as last seen on the agent's /api/state (guildZealBuilds, cleaned by
+    // zealUpdater.cleanGuildBuilds), so a cold start still resolves a saved 'g:<id>' choice before the agent has spoken.
+    zealGuildBuilds: [],
+    // The Zeal watch list: saved extra sources, each newest / pinned / pre-releases ('w:<id>' in zealSource).
+    zealWatch: [],
     // Custom UI packs (Nillipuss etc.) installed via the uiPacks updater —
     // map of pack id → last-installed release tag. Same idea as zealInstalledTag
     // but per-pack, since a user can install more than one.
@@ -497,6 +542,33 @@ function loadConfig() {
     }
     // Chat breakouts used to be a list of group ids; they are windows that hold groups now.
     _chatMigrateBreakouts(raw);
+    // The Canvas goes back to OFF, once, for every config that has not had this pass (the guild lead, 2026-10-22,
+    // a raider mid-raid: "all the overlays are on the screen and I can't turn them off … what is a canvas?").
+    // A saved "on" cannot be told from one the person chose (the tour's Turn it on) and one an old arrange click
+    // wrote for them, so the safe side is off, said in the log, and the flag below keeps it from ever running
+    // again: turning it on afterwards sticks. The places that would turn it back on by themselves on the next
+    // character change or unhide are cleared with it.
+    if (raw.canvasDefaultOffApplied !== true) {
+      if (raw.showCanvas && !loadConfig._canvasOffLogged) {
+        loadConfig._canvasOffLogged = true;   // loadConfig runs hundreds of times before the first save writes the flag
+        try { appendAgentLog('[canvas] the Canvas was on in the saved settings; switched off once (it is a choice) — turn it on from the tray or the Overlays page\n'); } catch { /* the log is not up yet */ }
+      }
+      raw.showCanvas = false;
+      raw.canvasDefaultOffApplied = true;
+      if (raw.hideAllPrev && typeof raw.hideAllPrev === 'object') raw.hideAllPrev.showCanvas = false;
+      if (raw.charProfiles && typeof raw.charProfiles === 'object') {
+        for (const p of Object.values(raw.charProfiles)) { if (p && p.show && typeof p.show === 'object') p.show.showCanvas = false; }
+      }
+    }
+    // Ctrl+M toggles the Map (the guild lead, 2026-11-17: "Ctrl + M as default for opening the map"; DECISIONS §628). The
+    // per-overlay hotkeys have no defaults, so the default is written into cfg.overlayHotkeys once, and the flag keeps it
+    // from coming back after the raider clears or changes it (the dashboard, the tray label and the clash check all read
+    // that one map). A key the raider already gave the Map is left alone.
+    if (raw.mapHotkeyDefaulted !== true) {
+      const oh = (raw.overlayHotkeys && typeof raw.overlayHotkeys === 'object') ? raw.overlayHotkeys : {};
+      if (typeof oh.map !== 'string') raw.overlayHotkeys = Object.assign({}, oh, { map: 'CommandOrControl+M' });   // same literal as defaultConfig()
+      raw.mapHotkeyDefaulted = true;
+    }
     return Object.assign(defaultConfig(), raw);
   } catch { return defaultConfig(); }
 }
@@ -1688,6 +1760,82 @@ function _findEqInstallsUncached(hint) {
 // at ~60fps and applies setBounds. 1:1 cursor-to-window motion, no Chromium
 // hit-test path involved.
 let _dragSession = null;  // { win, offsetX, offsetY, width, height, interval }
+
+// ── A window the OS is moving is not ours to place (the guild lead, 2026-10-21: "when dragging the electron mimic
+// dashboard it will jump back and forth as i'm dragging it") ──────────────────────────────────────────────────
+// The dashboard is the one framed window: Windows drags it from its title bar, in a modal loop that owns the
+// window's position until the button comes up. Electron reports that loop as 'will-move' (every step) and 'moved'
+// (the end); a programmatic setBounds only fires 'move'. Any code that writes bounds to that window meanwhile is a
+// second hand on the wheel, and each write lands one step behind the cursor: back and forth. Nothing in main.js
+// targets the dashboard on purpose, but the one writer that runs on a 16 ms timer (_startWindowDrag, which the
+// resize grips ride on) resolves its window from the IPC sender, so it asks here first. The mark clears 300 ms after
+// the last 'will-move' step (and at once on 'moved'), so a lost 'moved' cannot freeze the writers.
+// The second half of the rule (the guild lead, 2026-10-22, two screen recordings): an overlay a ✥ drag is moving is
+// no more ours to place than the dashboard under the OS's hand. _beingMoved covers both, and every writer that can
+// fire while a window is held (a fit, a menu's height loan, a z-order pass, a rescue) asks _holdForMove first.
+const NATIVE_MOVE_STALE_MS = 300;
+function _nativeMoving(win, now) {
+  const at = win && win.__wpMoveAt;
+  return !!at && ((now == null ? Date.now() : now) - at) < NATIVE_MOVE_STALE_MS;
+}
+// Direction changes along a drag's x positions (steps of 2 px or less are rounding, not a direction). A hand
+// dragging one way has a handful at most; a window fighting itself has one every other step.
+function _moveReversals(xs) {
+  let last = 0, n = 0;
+  for (let i = 1; i < xs.length; i++) {
+    const d = xs[i] - xs[i - 1];
+    if (Math.abs(d) <= 2) continue;
+    const s = d > 0 ? 1 : -1;
+    if (last && s !== last) n++;
+    last = s;
+  }
+  return n;
+}
+const MOVE_JITTER_MIN_REVERSALS = 6;
+function _noteNativeMove(win, bounds) {
+  if (!_nativeMoving(win)) win.__wpHeldLogged = false;   // a fresh move: one more "held off" line is allowed
+  win.__wpMoveAt = Date.now();
+  const t = win.__wpMoveTrace || (win.__wpMoveTrace = []);
+  if (t.length < 400) t.push(bounds.x);
+}
+function _endNativeMove(win) {
+  const t = win.__wpMoveTrace || [];
+  win.__wpMoveAt = 0;
+  win.__wpHeldLogged = false;
+  win.__wpMoveTrace = [];
+  // A fit held back while the OS had the window is asked for now, as a ✥ drag's end does (_stopWindowDrag).
+  try { if (win.__wpFitPending && !win.isDestroyed()) { win.__wpFitPending = false; win.webContents.send('wp-refit'); } } catch { /* window gone */ }
+  const rev = _moveReversals(t);
+  if (rev < MOVE_JITTER_MIN_REVERSALS) return;
+  // The evidence a Windows repro needs: how many screens and at what scaling, and the size floor.
+  let where = '';
+  try {
+    const b = win.getBounds(), min = win.getMinimumSize ? win.getMinimumSize() : [0, 0];
+    where = ` size=${b.width}x${b.height} min=${min[0]}x${min[1]} scale=${screen.getDisplayMatching(b).scaleFactor}`
+      + ` displays=${screen.getAllDisplays().map(d => d.scaleFactor).join('/')}`;
+  } catch { /* the window went with the drag */ }
+  appendAgentLog(`[window] drag jitter: ${rev} direction changes over ${t.length} steps${where}\n`);
+}
+// Is somebody moving this window right now - the OS (the dashboard's title bar) or a ✥ drag (_startWindowDrag)?
+function _beingMoved(win, now) {
+  return !!win && (win.__wpDragging === true || _nativeMoving(win, now));
+}
+// A bounds or z-order writer asks before it touches `win`: true = leave it, the mover owns it. Logs ONE line per move
+// naming the writer, so the next report shows which writer would have fought the drag (the cause is not provable
+// from the recordings alone: no writer in main.js targets the dashboard, see test/mimic-window-move.test.js).
+function _holdForMove(win, who) {
+  if (!_beingMoved(win)) return false;
+  if (!win.__wpHeldLogged) {
+    win.__wpHeldLogged = true;
+    let label = 'a window';
+    try {
+      if (win === mainWindow) label = 'the dashboard';
+      else { const hit = _overlayEntries().find(([, w]) => w === win); if (hit) label = 'the ' + hit[0] + ' overlay'; }
+    } catch { /* a label is never worth the guard */ }
+    appendAgentLog(`[window] ${who} held off while ${label} is being moved\n`);
+  }
+  return true;
+}
 // Map an overlay window to its config bounds key, so a manual ✥-drag persists
 // to the SAME key the window restores from (_resolveBounds). Without this the
 // drag end persisted to `undefined`, so position never saved → every launch
@@ -1722,7 +1870,7 @@ function _boundsKeyForWindow(win) {
   return null;
 }
 function _startWindowDrag(win, persistKey) {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || _nativeMoving(win)) return;
   _stopWindowDrag();
   try {
     const c = screen.getCursorScreenPoint();
@@ -1756,6 +1904,7 @@ function _startWindowDrag(win, persistKey) {
     // A fit must not run under a drag (the guild lead, 2026-10-19: overlays fit their content, but a fit
     // that lands mid-drag is overwritten by the drag's next step, which writes the height it began with).
     // overlay-auto-height holds its fit while this is set and _stopWindowDrag asks the page for one.
+    win.__wpHeldLogged = false;
     win.__wpDragging = true;
     _dragSession.interval = setInterval(() => {
       if (!_dragSession) return;
@@ -1795,25 +1944,34 @@ function _startWindowResize(win) {
     if (s.win.isDestroyed() || Date.now() - s.startedAt > 30_000) { _stopWindowDrag(); return; }
     try {
       const cur = screen.getCursorScreenPoint(), wa = screen.getDisplayMatching(b0).workArea;
-      const nb = {
-        x: b0.x, y: b0.y,
-        width:  Math.max(120, Math.min(wa.x + wa.width - b0.x,  b0.width  + cur.x - c0.x)),
-        height: Math.max(60,  Math.min(wa.y + wa.height - b0.y, b0.height + cur.y - c0.y)),
-      };
+      const nb = _resizeBounds(b0, cur.x - c0.x, cur.y - c0.y, wa, !!s.win.__wpFolded);
       _noteUserResize(s.win, nb);
       s.win.setBounds(nb);
     } catch {}
   }, 16);
 }
+// The ◢ grip's size for a cursor travel of (dx, dy) from b0: top-left fixed, kept inside the screen's work area, 120x60
+// at the least. A FOLDED window (▭ Fold) is its title row tall on purpose, so it sizes in width alone: the height stays
+// the row's, and the 60px floor that would stretch a 32px window on the first step does not apply (the guild lead,
+// 2026-10-28: "minimized overlays need to be draggable and resizable still"). Pure, so a test can run it.
+function _resizeBounds(b0, dx, dy, wa, folded) {
+  return {
+    x: b0.x, y: b0.y,
+    width:  Math.max(120, Math.min(wa.x + wa.width - b0.x, b0.width + dx)),
+    height: folded ? b0.height : Math.max(60, Math.min(wa.y + wa.height - b0.y, b0.height + dy)),
+  };
+}
 // The top-right grip a grow-upward overlay gets (the guild lead, 2026-10-14: "when grow upwards is on, we should be
 // able to drag the top right corner of overlays while not hitting the X button"). A grow-upward overlay is parked
 // by its BOTTOM edge, so that edge and the left edge stay put: the cursor's right/up travel widens the window and
 // raises its top. Pure, so the bottom-edge rule and the minimums are testable. `min` is the window's own minimum
-// size where it sets one; the floor of 120x60 is the same one the bottom-right grip uses.
-function _resizeUpBounds(b0, dx, dy, wa, min) {
+// size where it sets one; the floor of 120x60 is the same one the bottom-right grip uses. `folded` (▭ Fold): width alone,
+// the window keeps the row's height and both its edges (see _resizeBounds).
+function _resizeUpBounds(b0, dx, dy, wa, min, folded) {
   const bottom = b0.y + b0.height;
   const minW = Math.max(120, (min && min.width) || 0), minH = Math.max(60, (min && min.height) || 0);
   const width  = Math.max(minW, Math.min(wa.x + wa.width - b0.x, b0.width + dx));
+  if (folded) return { x: b0.x, y: b0.y, width, height: b0.height };
   const height = Math.max(minH, Math.min(bottom - wa.y,          b0.height - dy));
   return { x: b0.x, y: bottom - height, width, height };
 }
@@ -1830,7 +1988,7 @@ function _startWindowResizeUp(win) {
     if (s.win.isDestroyed() || Date.now() - s.startedAt > 30_000) { _stopWindowDrag(); return; }
     try {
       const cur = screen.getCursorScreenPoint(), wa = screen.getDisplayMatching(b0).workArea;
-      const nb = _resizeUpBounds(b0, cur.x - c0.x, cur.y - c0.y, wa, { width: mw, height: mh });
+      const nb = _resizeUpBounds(b0, cur.x - c0.x, cur.y - c0.y, wa, { width: mw, height: mh }, !!s.win.__wpFolded);
       _noteUserResize(s.win, nb);
       s.win.setBounds(nb);
     } catch {}
@@ -1955,11 +2113,52 @@ function _backupAndWriteFile(targetPath, contents, backupTag) {
   const bakPath = `${targetPath}.${tag}-${ts}`;
   if (fs.existsSync(targetPath)) {
     fs.copyFileSync(targetPath, bakPath);
+    // eqclient.ini and zeal.ini are shared by every character on the PC: whatever writes them, a dated copy
+    // (newest 10 kept) is taken first (the guild lead, 2026-11-11). A restore already took one in the same second.
+    const base = path.basename(targetPath);
+    if (/^(eqclient|zeal)\.ini$/i.test(base)) localVersions.stampedCopy(path.dirname(targetPath), base);
   }
   const tmp = targetPath + `.tmp-${ts}`;
   fs.writeFileSync(tmp, contents, 'utf8');
   fs.renameSync(tmp, targetPath);
   return bakPath;
+}
+
+// Always keep the previous version (the guild lead, 2026-11-11: "we should always retain previous and show diff to
+// previous"). Every Mimic write over a character's files goes between these two halves: _uiVersionBefore keeps the
+// files as they are (localVersions.js, newest 10, skipped when identical to the newest), _uiVersionAfter records which
+// keys the write changed, so the Changes panel can later tell Mimic's own changes from the game's. `source` says what
+// kind of write it is: 'ui-studio' | 'restore' | 'layout' (the after-camp copy is taken in _uiAutoBackup as 'game').
+// Best effort by design: a copy that cannot be taken never blocks the write. Returns a token for _uiVersionAfter, or
+// null when there was nothing to keep (no character known, or no files yet).
+function _uiVersionBefore(eqDir, character, source) {
+  try {
+    const c = String(character || '').trim();
+    if (!eqDir || !/^[A-Za-z]+$/.test(c)) return null;
+    const before = _readUiBundle(eqDir, c);
+    if (!Object.keys(before).length) return null;
+    const r = localVersions.snapshot(_localVersionsRoot(), c, before, undefined, undefined, { source });
+    return r ? { eqDir, character: c, source, before, id: r.id } : null;
+  } catch { return null; }
+}
+function _uiVersionAfter(tok) {
+  if (!tok) return;
+  try {
+    const keys = iniDiff.changedKeys(tok.before, _readUiBundle(tok.eqDir, tok.character));
+    if (iniDiff.countKeys(keys)) localVersions.noteWrites(_localVersionsRoot(), tok.character, tok.id, { source: tok.source, at: Date.now(), keys });
+  } catch { /* the record is a label, never a reason to fail the write */ }
+}
+function _uiVersioned(eqDir, character, source, fn) {
+  const tok = _uiVersionBefore(eqDir, character, source);
+  try { return fn(); } finally { _uiVersionAfter(tok); }
+}
+// Some write paths are handed file names, not a character: UI_<Name>_pq.proj.ini, Sock_<Name>_..., <Name>_spellsets.ini.
+function _uiCharFromIniNames(names) {
+  for (const n of Array.isArray(names) ? names : []) {
+    const m = /^(?:UI_|Sock_|Socials_)?([A-Za-z]+)_/.exec(path.basename(String(n || '')));
+    if (m) return m[1];
+  }
+  return null;
 }
 
 // UI Studio's key-level save (the guild lead, 2026-10-05: "A for UI Studio").
@@ -2021,7 +2220,10 @@ function _loadUiDeferred() {
   // on-camp save with that stale copy — the bug key edits exist to end (the
   // guild lead, 2026-10-05) — so it is dropped, never applied.
   // A queued layout switch (kind 'layout') holds a layout id, not file texts, so it is not the old format.
-  const keep = _uiDeferred.filter(e => e && ((e.kind === 'layout' && e.layoutId) || (Array.isArray(e.edits) && e.edits.length)));
+  // A queued restore (kind 'restore') holds a backup's files, but it is merged part by part into the files as
+  // EQ leaves them when it applies (_applyDeferredRestore), so it is not the old format either.
+  const keep = _uiDeferred.filter(e => e && ((e.kind === 'layout' && e.layoutId) ||
+    (e.kind === 'restore' && e.files && Array.isArray(e.parts) && e.parts.length) || (Array.isArray(e.edits) && e.edits.length)));
   const dropped = _uiDeferred.length - keep.length;
   if (dropped) {
     const msg = `[ui-studio] dropped ${dropped} pending deferred save(s) in the old whole-file format — applying one would overwrite EQ's own save with a stale copy; open UI Studio and Save again\n`;
@@ -2055,7 +2257,7 @@ function _uiLayoutStore() {
 }
 function _applyDeferredLayout(entry) {
   let r;
-  try { r = _uiLayoutStore().apply(entry.character, entry.eqDir, entry.layoutId, { backupTag: 'eq' }); }
+  try { r = _uiVersioned(entry.eqDir, entry.character, 'layout', () => _uiLayoutStore().apply(entry.character, entry.eqDir, entry.layoutId, { backupTag: 'eq' })); }
   catch (err) { r = { ok: false, error: err && err.message }; }
   if (!r.ok) { appendAgentLog(`[ui-studio] queued layout switch for ${entry.character} not applied: ${r.error}\n`); return false; }
   appendAgentLog(`[ui-studio] switched ${entry.character} to layout "${r.name}" (${r.written.length} file(s)) after logout\n`);
@@ -2070,6 +2272,7 @@ function _applyDeferredLayout(entry) {
 }
 function _applyDeferredEntry(entry) {
   if (entry && entry.kind === 'layout') return _applyDeferredLayout(entry);
+  if (entry && entry.kind === 'restore') return _applyDeferredRestore(entry);
   let written = 0;
   // Key edits only, applied to the file as EQ just wrote it on logout (its copy
   // → .bak-eq). An old whole-text entry is refused even if one got past
@@ -2079,7 +2282,7 @@ function _applyDeferredEntry(entry) {
     return false;
   }
   try {
-    const r = _applyUiKeyEdits(entry.eqDir, entry.edits, 'eq');
+    const r = _uiVersioned(entry.eqDir, entry.character, 'ui-studio', () => _applyUiKeyEdits(entry.eqDir, entry.edits, 'eq'));
     written = r.written.length;
     if (r.missing.length) appendAgentLog(`[ui-studio] deferred save for ${entry.character}: not found, skipped: ${r.missing.join(', ')}\n`);
   } catch (err) { appendAgentLog(`[ui-studio] deferred apply failed for ${entry.character}: ${err && err.message}\n`); return false; }
@@ -2100,17 +2303,39 @@ async function _tickUiDeferred() {
   try {
     let eqUp = null;   // resolved lazily, once, only if needed
     const keep = [];
-    for (const entry of _uiDeferred) {
+    // The per-character keys step (keysplit) always applies first, whatever order the halves were queued in, and while
+    // it still waits no other character's shared half is applied: a character's own keys must land on a PC that
+    // already reads per-character keys (review of 3.1.0).
+    const isSplit = (e) => e.kind === 'restore' && Array.isArray(e.parts) && e.parts.includes('keysplit');
+    const ordered = _uiDeferred.filter(isSplit).concat(_uiDeferred.filter(e => !isSplit(e)));
+    let splitWaiting = false;
+    for (const entry of ordered) {
       const charLower = String(entry.character || '').toLowerCase();
-      if (_uiCharActiveInZeal(charLower)) { entry.sawActive = true; keep.push(entry); continue; }
+      const hold = () => { keep.push(entry); if (isSplit(entry)) splitWaiting = true; };
+      if (splitWaiting && entry.kind === 'restore' && _uiNeedsEqClosed(entry.parts)) { keep.push(entry); continue; }
+      if (_uiCharActiveInZeal(charLower)) { entry.sawActive = true; hold(); continue; }
+      // Keybinds live in eqclient.ini, which EVERY running EverQuest writes on exit: a restore that carries
+      // them waits for all of EverQuest to close, not just this character's camp.
+      // Zeal's shared sections ride in the same two files, so they wait the same way.
+      const ownOnly = entry.kind === 'restore' && !_uiNeedsEqClosed(entry.parts);
+      if (entry.kind === 'restore' && !ownOnly) {
+        if (eqUp === null) { try { eqUp = await _isEqRunning(); } catch { eqUp = false; } }
+        if (eqUp) { hold(); continue; }
+      }
       // Not in Zeal. Apply when we previously saw it in-game (logged out now),
       // or it was never in-game AND no EverQuest is running (nothing to clobber).
+      // A restore of only this character's own files has nothing to clobber while ANOTHER character plays, so it
+      // waits only for this character's own log to go quiet (it may be in game with the Zeal pipe down).
       if (!entry.sawActive) {
-        if (eqUp === null) { try { eqUp = await _isEqRunning(); } catch { eqUp = false; } }
-        if (eqUp) { keep.push(entry); continue; }   // EQ up, char not seen → wait
+        if (ownOnly) {
+          if (_uiCharLogFresh(entry.eqDir, charLower)) { keep.push(entry); continue; }
+        } else {
+          if (eqUp === null) { try { eqUp = await _isEqRunning(); } catch { eqUp = false; } }
+          if (eqUp) { hold(); continue; }   // EQ up, char not seen → wait
+        }
       }
       // Stabilization: let EQ finish its logout write before we overwrite.
-      if (Date.now() - (entry.queuedAt || 0) < 6000) { keep.push(entry); continue; }
+      if (Date.now() - (entry.queuedAt || 0) < 6000) { hold(); continue; }
       _applyDeferredEntry(entry);   // drop on success or failure (don't loop forever)
     }
     if (keep.length !== _uiDeferred.length) { _uiDeferred = keep; _saveUiDeferred(); }
@@ -2175,10 +2400,12 @@ function _stopWindowDrag() {
     // The drag is over: a fit that was held back while it ran is asked for now, from the page, so it
     // measures what the content is at this moment rather than replaying a stale height.
     const w = _dragSession.win;
-    try { w.__wpDragging = false; } catch { /* window gone */ }
+    try { w.__wpDragging = false; w.__wpHeldLogged = false; } catch { /* window gone */ }
     try {
       if (w.__wpFitPending && !w.isDestroyed()) { w.__wpFitPending = false; w.webContents.send('wp-refit'); }
     } catch { /* window gone */ }
+    // A z-order change held back while the window was in hand (_applyOverlayZ) lands now.
+    try { if (!w.isDestroyed()) _applyOverlayZ(w); } catch { /* window gone */ }
     _dragSession = null;
   }
 }
@@ -2219,6 +2446,53 @@ function _flushZealToAgent() {
   req.write(body); req.end();
 }
 
+// Zeal's chat colour per printed line, for the Chat overlay's channels (the guild lead, 2026-10-19: "the differentiation ...
+// based on the Zeal options"; DECISIONS §383). Sent to the agent on this PC only, and ONLY while the Chat overlay exists:
+// the pipe's log stream carries every line (tells and officer chat too), so with the overlay closed nothing is read from it
+// here. The agent keeps a line's colour as a short hint and shows nothing from it (see the agent's "Zeal's own channel").
+let _zealChatPending = [];
+let _zealChatTimer = null;
+function _flushZealChat() {
+  _zealChatTimer = null;
+  if (!agentPort || !_zealChatPending.length) return;
+  const lines = _zealChatPending.splice(0, 200);
+  if (_zealChatPending.length) _zealChatTimer = setTimeout(_flushZealChat, 50);
+  const body = JSON.stringify({ lines });
+  const req = http.request({
+    host: '127.0.0.1', port: agentPort, path: '/api/zeal-chat', method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    timeout: 3000,
+  }, (res) => { res.resume(); });
+  req.on('error', () => {}); req.on('timeout', () => req.destroy());
+  req.write(body); req.end();
+}
+function _zealChatNote(obj) {
+  if (!chatWindow || chatWindow.isDestroyed()) { _zealChatPending = []; return; }
+  const l = chatLineOf(obj);
+  if (!l) return;
+  _zealChatPending.push(l);
+  if (_zealChatPending.length > 1000) _zealChatPending.splice(0, 500);
+  if (_zealChatPending.length >= 100) { if (_zealChatTimer) clearTimeout(_zealChatTimer); _flushZealChat(); }
+  else if (!_zealChatTimer) _zealChatTimer = setTimeout(_flushZealChat, 100);
+}
+
+// The server's ENRAGED / no-longer-enraged lines go to the agent the moment Zeal prints them (the guild lead, 2026-11-07: "enrage
+// calls have all been late lately"), not when the log file catches up. Only those two lines, and not behind the Chat overlay's
+// gate: they are the mob's own announcements, not chat. The agent runs them through its trigger evaluation and skips the log copy.
+function _zealFastLineNote(obj) {
+  if (!agentPort) return;
+  const l = enrageLineOf(obj);
+  if (!l) return;
+  const body = JSON.stringify(l);
+  const req = http.request({
+    host: '127.0.0.1', port: agentPort, path: '/api/zeal-fast-line', method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    timeout: 3000,
+  }, (res) => { res.resume(); });
+  req.on('error', () => {}); req.on('timeout', () => req.destroy());
+  req.write(body); req.end();
+}
+
 // Live Zeal state per character, parsed from the gauge(2)/player(3) stream.
 // Drives gauge-condition triggers. We keep the running state here in Mimic
 // (cheap — updated per event) and push a condensed snapshot to the agent at a
@@ -2235,6 +2509,18 @@ function _pipeLoc(v) {
   if (!v || typeof v !== 'object') return null;
   const x = Number(v.x), y = Number(v.y), z = Number(v.z);
   return (Number.isFinite(x) && Number.isFinite(y)) ? { x, y, z: Number.isFinite(z) ? z : 0 } : null;
+}
+// Zeal 1.5 appearance readers: a finite number or null, and the worn-equipment list (<= 9 entries: 7 material slots,
+// then the primary and secondary item types) or null when any entry is not a finite integer.
+function _pipeNum(v) { return (typeof v === 'number' && Number.isFinite(v)) ? v : null; }
+function _pipeEquipment(v) {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 9) return null;
+  const out = [];
+  for (const x of v) {
+    if (typeof x !== 'number' || !Number.isInteger(x)) return null;
+    out.push(x);
+  }
+  return out;
 }
 // A {id, name, authoritative} candidate off the pipe — the target-of-target
 // keys the drafted Zeal change emits (docs/zeal-tot-pipe.patch). Absent on
@@ -2264,6 +2550,7 @@ function _retireZealChar(character, why, swappedTo) {
   if (!_zealLiveByChar.has(character)) return;
   _zealLiveByChar.delete(character);
   appendAgentLog(`[zeal] retired live state for ${character}${why ? ' (' + why + ')' : ''}\n`);
+  try { _uiScheduleAutoBackup(character); } catch { /* Keep in sync is optional */ }
   if (!agentPort) return;
   // swapped_to = the character that took over this client (same-pid swap).
   // The agent forwards it to the bot so /raid can show "(swapped to X)".
@@ -2276,6 +2563,19 @@ function _retireZealChar(character, why, swappedTo) {
   req.on('error', () => {}); req.on('timeout', () => req.destroy());
   req.write(body); req.end();
 }
+// Zeal 1.5.0 pipe type 7, `death`: one per death in the zone the client is told about. { spawn_id, name?, type?, level?,
+// killer_id, killer_name? } (name/type/level are omitted when the client did not know the spawn; killer_id 0 = no killer,
+// e.g. a DoT tick). Returns the sanitized entry, or null for anything malformed. An older Zeal never sends the type.
+function _pipeDeath(v, at) {
+  if (!v || typeof v !== 'object') return null;
+  const spawn_id = _pipeSpawnId(v.spawn_id);
+  if (spawn_id == null) return null;
+  const str = (x) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 64) : null);
+  const int = (x, lo, hi) => (typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi) ? Math.trunc(x) : null;
+  return { spawn_id, name: str(v.name), type: int(v.type, 0, 3), level: int(v.level, 1, 255),
+           killer_id: _pipeSpawnId(v.killer_id), killer_name: str(v.killer_name), at };
+}
+const ZEAL_DEATH_KEEP = 50, ZEAL_DEATH_KEEP_MS = 5 * 60_000;
 function _zealAbsorb(obj, pid) {
   const character = obj && obj.character;
   if (!character) return;
@@ -2394,7 +2694,20 @@ function _zealAbsorb(obj, pid) {
       // 2 NPC corpse, 3 player corpse). Omitted with the target, so both are nulled when absent, like the ids.
       // Feeds the spawn map (agent _mapNoteState); a pre-1.4.8 Zeal just leaves them null.
       s.target_loc  = _pipeLoc(inner.target_loc);
+      // The pet's own position and facing, same shape as target_loc (a Zeal that sends them; null otherwise). Feeds the Map's pet marker.
+      s.pet_loc     = _pipeLoc(inner.pet_loc);
+      s.pet_heading = (typeof inner.pet_heading === 'number' && Number.isFinite(inner.pet_heading)) ? inner.pet_heading : null;
       s.target_type = (typeof inner.target_type === 'number' && Number.isFinite(inner.target_type)) ? inner.target_type : null;
+      // The target's level, from the same Zeal build (named_pipe.cpp: "same-name spawns can be backed by different
+      // database rows with different levels ... Level, class, race and position are what actually separate them").
+      // Target Info uses it to tell two same-name mobs apart (FB-80). Omitted with the target, so nulled when absent.
+      s.target_level = (typeof inner.target_level === 'number' && inner.target_level > 0 && inner.target_level < 256) ? Math.trunc(inner.target_level) : null;
+      // Zeal 1.5 (PR #264): what the target looks like. Same-name spawns with one level and class can still be
+      // different catalog rows that render differently. Each is nulled when absent (older Zeal, or no target).
+      s.target_texture = _pipeNum(inner.target_texture);
+      s.target_gender  = _pipeNum(inner.target_gender);
+      s.target_size    = _pipeNum(inner.target_size);
+      s.target_equipment = _pipeEquipment(inner.target_equipment);
       // Target of target (drafted Zeal change, docs/zeal-tot-pipe.patch):
       // {id, name, authoritative} for who my target last hit, and who last hit
       // my target. Omitted upstream when there is no fresh candidate, so both
@@ -2521,6 +2834,23 @@ function _zealAbsorb(obj, pid) {
       const cmd = overlaySets.parsePipeCommand(text);
       if (cmd) { try { _overlaySetCommand(cmd, character); } catch (e) { appendAgentLog(`[sets] /pipe ${text}: ${e.message}\n`); } }
     }
+  } else if (type === 8) {                            // item — an item display window was filled (Zeal 1.5, PR #261)
+    const inner = _zealParseData(obj);
+    const id = inner && typeof inner === 'object' ? inner.item_id : null;
+    const nm = inner && typeof inner === 'object' && typeof inner.name === 'string' ? inner.name.trim().slice(0, 120) : '';
+    if (typeof id === 'number' && Number.isInteger(id) && id > 0 && nm) {
+      s.last_item = { item_id: id, name: nm, at: Date.now() };
+      cur.dirty = true;
+    }
+  } else if (type === 7) {                            // death — Zeal 1.5.0+; a no-op on an older Zeal (it never sends one)
+    const d = _pipeDeath(_zealParseData(obj), Date.now());
+    if (!d) return;
+    d.zone = s.zone != null ? s.zone : null;   // spawn ids are zone-scoped: the ring outlives a zone change by up to 5 minutes
+    // A short ring on the snapshot; the agent dedupes (several characters on one PC each hear the same death).
+    const keep = (Array.isArray(s.deaths) ? s.deaths : []).filter(x => d.at - x.at <= ZEAL_DEATH_KEEP_MS);
+    keep.push(d);
+    s.deaths = keep.slice(-ZEAL_DEATH_KEEP);
+    cur.dirty = true;
   } else if (type === 6) {                            // group — this char's group
     // Zeal group payload per member: { name, loc {x,y,z}, heading } always,
     // plus { hp_current, hp_max, class, level, zone_id } when /pipeverbose is
@@ -2830,16 +3160,24 @@ async function startMimicLink() {
   }
   const cfg = loadConfig();
   const base = _botBaseUrl(cfg);
+  const hub = hubs.hubOf(cfg);
   let resp;
   try {
-    resp = await _httpsJsonPost(base, '/api/mimic-link/start', { agent_version: 'mimic ' + app.getVersion() });
+    // `hub` names the guild the raider picked, for a guild other than Wolf Pack only (hubs.linkStartBody): the commons bot
+    // answers for many guilds and puts the slug on the link code; Wolf Pack's request is the one every Mimic has sent.
+    resp = await _httpsJsonPost(base, '/api/mimic-link/start', hubs.linkStartBody(hub, 'mimic ' + app.getVersion()));
   } catch (e) {
-    return { ok: false, error: 'Could not reach the Wolf Pack server: ' + (e && e.message || e) };
+    return { ok: false, error: 'Could not reach the ' + hub.display_name + ' server: ' + (e && e.message || e) };
   }
   if (resp.status !== 200 || !resp.body || !resp.body.device_code) {
     return { ok: false, error: 'Server rejected the link request' + (resp.body?.error ? ': ' + resp.body.error : '') };
   }
-  const { user_code, device_code, verification_url, verification_url_complete, expires_in, poll_interval } = resp.body;
+  // The address to open comes from the guild's server, and Mimic opens it in a browser: https only, and moved onto the
+  // guild's own site when it is a listed guild (hubs.linkUrls), unless the reply names the hub (the bot chose the site).
+  const links = hubs.linkUrls(hub, resp.body);
+  if (!links) return { ok: false, error: 'The ' + hub.display_name + ' server gave a sign-in address Mimic will not open.' };
+  const { user_code, device_code, expires_in, poll_interval } = resp.body;
+  const { verification_url, verification_url_complete } = links;
   const expiresAt = Date.now() + (expires_in * 1000);
   const pub = { user_code, verification_url, verification_url_complete, expires_at: expiresAt };
   _linkInFlight = { device_code, user_code, expires_at: expiresAt, _pub: pub, timer: null };
@@ -2879,15 +3217,11 @@ async function startMimicLink() {
           const c = loadConfig();
           // The session token IS the per-user upload token now — store it
           // encrypted at rest and retire any legacy plaintext.
-          storeUploadToken(c, p.body.session_token, {
-            user_id:      p.body.user_id,
-            discord_id:   p.body.discord_id,
-            display_name: p.body.display_name,
-            is_officer:   !!p.body.is_officer,
-            role_names:   Array.isArray(p.body.role_names) ? p.body.role_names : [],
-          });
+          // A member of a hub guild also keeps that guild's slug and role (hubs.identityFromPoll), which Settings names.
+          storeUploadToken(c, p.body.session_token, hubs.identityFromPoll(p.body));
           c.session.linked_at = Date.now();
           saveConfig(c);
+          try { _guildThemeSet(p.body.theme); } catch (e) { void e; }   // the guild's colours ride the sign-in reply
           _linkInFlight = null;
           pushMimicSession();
           pushStatus();
@@ -2932,6 +3266,7 @@ async function signOutMimic() {
   delete cfg.session;
   delete cfg.token;     // also clear any legacy top-level token
   saveConfig(cfg);
+  try { _guildThemeSet(null); } catch (e) { void e; }   // the guild's colours go with its session
   pushMimicSession();
   pushStatus();
   // Drop the agent back to local-only by relaunching without a token.
@@ -2941,6 +3276,68 @@ async function signOutMimic() {
     try { await _httpsJsonPost(_botBaseUrl(cfg), '/api/mimic-link/revoke', {}, { 'X-Wolfpack-Mimic-Session': token }); } catch (e) { void e; }
   }
 }
+// ── Guild picker (DECISIONS §475, first slice) ──────────────────────────────────────────────────────────────────────
+// Which guild's bot this install talks to. The list comes from the hub directory (raidmimic.com/api/hubs until the hosted
+// bot serves one), cached in userData and refreshed at most daily; a guild that is not listed is pasted as an address.
+// The pure parts (cleaning the list, the stored shape, the link addresses) are in hubs.js. A session belongs to one
+// guild's bot, so switching signs out first: the old bot is told (best effort), the Chat cache's grace window starts, and
+// the raider links again.
+const HUB_CACHE_FILE = () => path.join(app.getPath('userData'), 'hubs.json');
+function _readHubCache() {
+  try { const c = JSON.parse(fs.readFileSync(HUB_CACHE_FILE(), 'utf8')); if (c && Array.isArray(c.hubs)) return c; } catch (e) { void e; }
+  return null;
+}
+async function getHubDirectory(force) {
+  const cached = _readHubCache();
+  const now = Date.now();
+  if (!force && hubs.directoryFresh(cached, now)) return hubs.sanitizeDirectory(cached.hubs);
+  try {
+    const raw = await Promise.race([
+      _httpsJson(hubs.HUB_DIRECTORY_URL, { headers: { Accept: 'application/json' } }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000)),
+    ]);
+    const list = hubs.sanitizeDirectory(raw);
+    try { fs.writeFileSync(HUB_CACHE_FILE(), JSON.stringify({ fetched_at: now, hubs: list })); } catch (e) { void e; }
+    return list;
+  } catch (e) {
+    void e;   // offline or the directory is down: the last copy, or just Wolf Pack
+    return hubs.sanitizeDirectory(cached ? cached.hubs : []);
+  }
+}
+// choice is { slug } (a listed guild, looked up in the directory here rather than trusted from the page) or { address }.
+async function setHub(choice) {
+  const c = choice || {};
+  let next = null;
+  if (c.player === true) next = { ...hubs.PLAYER_HUB };   // "No guild — just sync my PoP flags": fixed here, not taken from the page
+  else if (c.address) next = hubs.parseGuildAddress(c.address);
+  else if (c.slug) next = (await getHubDirectory(false)).find(h => h.slug === String(c.slug)) || null;
+  if (!next) return { ok: false, error: c.address ? 'That is not a guild address Mimic can use. Paste the https address your officer gave you.' : 'That guild is not in the list.' };
+  const cfg = loadConfig();
+  const prev = hubs.hubOf(cfg);
+  if (hubs.sameHub(prev, next)) {
+    // Same bot: only the name or site may differ, and a session stays valid.
+    cfg.hub = { slug: next.slug, display_name: next.display_name, url: next.url, site: next.site || '' };
+    saveConfig(cfg); pushStatus();
+    return { ok: true, changed: false, signedOut: false, hub: hubs.hubOf(cfg) };
+  }
+  const oldToken = resolveUploadToken(cfg) || '';
+  const oldBase = _botBaseUrl(cfg);
+  cancelMimicLink();
+  if (oldToken) { try { _chatCacheOnLogout(); } catch (e) { void e; } }
+  const after = loadConfig();
+  hubs.applyHub(after, next);
+  saveConfig(after);
+  try { _guildThemeSet(null); } catch (e) { void e; }   // another guild: its own colours arrive with its sign-in
+  pushMimicSession();
+  pushStatus();
+  appendAgentLog('[mimic] guild changed to ' + next.display_name + ' — restarting agent without a token\n');
+  if (agentProc) { try { agentProc.kill(); } catch (e) { void e; } }
+  if (oldToken) {
+    try { await _httpsJsonPost(oldBase, '/api/mimic-link/revoke', {}, { 'X-Wolfpack-Mimic-Session': oldToken }); } catch (e) { void e; }
+  }
+  return { ok: true, changed: true, signedOut: !!oldToken, hub: hubs.hubOf(loadConfig()) };
+}
+// ── end Guild picker ──
 // ── Chat cache: the Chat overlay's feed, kept across a restart ───────────────────────────────────────────
 // The guild lead, 2026-10-17: "cache the filled in chat overlay data encrypted locally and invalidate it on logout if a
 // fresh session isn't established within a reasonable timeframe, and wipe before revoking access". The agent owns the file
@@ -3106,6 +3503,9 @@ function startZealCapture() {
         // the previous character's state (see _zealAbsorb/_retireZealChar).
         try { _zealAbsorb(obj, pid); } catch (e) { void e; }
         try { _mapDirect.note(obj); } catch (e) { void e; }   // the Map's direct position path (a no-op unless it is up)
+        try { _zealChatNote(obj); } catch (e) { void e; }     // the Chat overlay's channels (a no-op unless it is open)
+        try { _zealFastLineNote(obj); } catch (e) { void e; } // the server's two enrage lines, to the agent at once
+        try { _weaveHub.note(obj); } catch (e) { void e; }    // the Weave timer: your swings and bandolier loads, timed at arrival (a no-op unless a lane is listening)
       },
     });
     setInterval(_flushZealToAgent, 2000);
@@ -3142,7 +3542,7 @@ function startZealCapture() {
       try {
         if (Notification.isSupported()) {
           const n = new Notification({
-            title: 'Wolf Pack miMIC — Zeal pipes look off',
+            title: 'Raid Mimic — Zeal pipes look off',
             // Lead with the admin-mismatch fix: EQ-running-but-no-Zeal-data is
             // the classic signature of it. If EQ runs elevated and Mimic
             // doesn't, Windows' pipe ACL blocks the connection (it connects
@@ -3195,7 +3595,9 @@ let _blindSource   = null;
 let _blindStartMs  = 0;
 // 'me' (2026-09-24): blind removes the game UI — HP, mana, target, casting
 // all go dark — and the Me overlay is exactly that UI, so it comes up too.
-const _BLIND_FORCED_KEYS = ['mobinfo', 'charm', 'pets', 'triggers', 'me'];
+// 'map' (the guild lead, 2026-11-25: "build the map into blind mode zoomed in enough to see where the closest walls are"):
+// the game screen is black, so the Map is how you see the room; map.html zooms in on its own while the agent says blind.
+const _BLIND_FORCED_KEYS = ['mobinfo', 'charm', 'pets', 'triggers', 'me', 'map'];
 function _blindForceOpen(key) { return _blindActive && _BLIND_FORCED_KEYS.includes(key); }
 const _STATE_POLL_MAX_BYTES = 16 * 1024 * 1024;
 let _statePollTooBigLogged = false;
@@ -3226,8 +3628,14 @@ function _pollBlindState() {
       // Per-character overlay profiles — swap the visibility set when the
       // active toon changes (cheap; only acts on an actual change).
       try { _onActiveCharacter(s && s.activeCharacter); } catch {}
+      // The guild's colour theme, as the agent holds it from the bot's poll (the cache covers the rest of the time).
+      // A null theme counts only once the agent has heard from the bot (themeKnown): a fresh agent holds none yet.
+      try { if (s && s.themeKnown) _guildThemeSet(s.theme); } catch {}
+      // …and their last layout (screen, Canvas and all), unless another client is still live (see _lastLayoutObserve).
+      try { _lastLayoutObserve(s && s.activeCharacter, s && s.zealClients); } catch {}
       // Fresh-install class seeding (one-shot; no-ops instantly once done).
       try { _maybeSeedClassSet(s); } catch {}
+      try { _rememberGuildZealBuilds(s); } catch {}
       const a = s && s.blind && s.blind.active;
       const nowOn = !!(a && a.active);
       if (nowOn && !_blindActive) {
@@ -3241,23 +3649,33 @@ function _pollBlindState() {
         if (!petsWindow)    createPetsOverlay();
         if (!triggerWindow) createTriggerOverlay();
         if (!meWindow)      createMeOverlay();
+        if (!mapWindow)     createMapOverlay();
         applyMobInfoVisibility();
         applyCharmVisibility();
         applyPetsVisibility();
         applyTriggerVisibility();
+        applyMapVisibility();
+        // Blind is the Map over all of EverQuest, in every Blind view, plain Map included (the guild lead, 2026-11-30: "when
+        // blinded it should become the full screen map"). The page asks too; this is in case it asked before main knew.
+        try { _setMapBlindCover(true); } catch { /* mid-close */ }
         applyMeVisibility();
         // One that lives on the Timers canvas shows there, not twice.
         _reapDisabledOverlays();
+        // The HUD stays above the Map: a full-screen radar is opaque, and it hid the BLINDED ring (the guild lead,
+        // 2026-11-25: "Should still see the blinded hud view").
+        try { if (_live(meWindow) && meWindow.isVisible()) meWindow.moveTop(); } catch { /* mid-close */ }
       } else if (!nowOn && _blindActive) {
         _blindActive = false;
         appendAgentLog(`[blind] leaving blind mode (was ${_blindSource})\n`);
         _blindSource = null;
+        try { _setMapBlindCover(false); } catch { /* the page normally says so itself; this is the backstop */ }
         // Restore the user's normal visibility prefs for the forced overlays.
         applyMobInfoVisibility();
         applyCharmVisibility();
         applyPetsVisibility();
         applyTriggerVisibility();
         applyMeVisibility();
+        applyMapVisibility();
       }
     });
   });
@@ -3320,7 +3738,55 @@ function _captureCharProfile(charLower) {
   cfg.charProfiles[charLower] = { show, savedAt: Date.now() };
   cfg.charProfilesEnabled = true;   // first save opts in
   saveConfig(cfg);
+  _saveLayoutSnapshot();
   return charLower;
+}
+// The Canvas is a choice, and a saved layout is a snapshot: one saved while the Canvas was off put it back OFF at
+// every launch and every character change (_applyCharProfile writes the saved flag over the live one), whatever the
+// person had chosen since; one saved while it was on brought it back after they closed it (the guild lead,
+// 2026-10-30: "overlay sets aren't remembering if a character wanted to use canvas or not"). So when the person
+// switches the Canvas on or off themselves, the active character's saved layout takes the answer too. Only a layout
+// that exists is touched (saving one stays the person's call), and only the Canvas flag in it. Returns whether the
+// profile changed; the caller's own saveConfig(cfg) writes it.
+function _noteCanvasChoice(cfg) {
+  const k = _activeCharName ? String(_activeCharName).toLowerCase() : null;
+  const prof = k && cfg && cfg.charProfiles && cfg.charProfiles[k];
+  if (!prof || !prof.show || typeof prof.show !== 'object') return false;
+  const on = !!cfg.showCanvas;
+  if (prof.show.showCanvas === on) return false;
+  prof.show.showCanvas = on;
+  return true;
+}
+// FB-101 (a member, 2026-10-27): "The overlays do not save when the windows are set up to one's liking and then
+// manually saved in the interface". 💾 Save current layout kept ONLY which overlays are on (the profile above), so
+// nothing the person arranged was in it. It now also writes where each overlay sits, how big, how it is drawn and
+// the heights dragged to, as the overlay set "Saved layout" — the same snapshot and store as 🗂 Overlay sets.
+// It is NOT applied by the profile on a character change (_applyCharProfile stays visibility-only); ↩ Restore saved
+// layout, on the tray and the Overlays tab, is the ask for it. What follows a character is their LAST layout
+// (_lastLayoutObserve, below the overlay sets), which waits while another client is live. This one is the manual
+// snapshot: one, not one per character.
+const _SAVED_LAYOUT_SET = 'Saved layout';
+function _saveLayoutSnapshot() {
+  try {
+    const file = _SETS_FILE();
+    const store = overlaySets.load(file);
+    const r = overlaySets.put(store, _SAVED_LAYOUT_SET, _captureOverlaySet(), null);   // no character: it is nobody's "current" set
+    if (!r.ok) { appendAgentLog(`[layout] positions not kept: ${r.error}\n`); return false; }
+    overlaySets.save(file, store);
+    return true;
+  } catch (e) {
+    appendAgentLog(`[layout] positions not kept: ${e && e.message}\n`);
+    return false;
+  }
+}
+// → { ok, message }. Loads the snapshot through _applyOverlaySet, so a snapshot made on another screen setup lands
+// the way a loaded set does (an overlay keeps its side, §80a) and a hide-all steps aside. Always asked for.
+function _restoreSavedLayout(quiet) {
+  let set = null;
+  try { set = overlaySets.load(_SETS_FILE()).sets[overlaySets.keyOf(_SAVED_LAYOUT_SET)]; } catch { /* none */ }
+  if (!set) return _setsSay({ ok: false, message: 'No saved layout yet. Press Save current layout first.' }, quiet);
+  _applyOverlaySet(set);
+  return _setsSay({ ok: true, message: 'Restored your saved layout' }, quiet);
 }
 // Apply a saved profile's visibility set to live config + windows. No-op if the
 // character has no profile, or while a hide-all is active (we must not stomp the
@@ -3360,10 +3826,13 @@ function _onActiveCharacter(name) {
   _activeCharName = name;
   if (cl === _lastProfileChar) { if (shownChanged) { try { buildTrayMenu(); } catch {} } return; }
   _lastProfileChar = cl;
+  try { _applyCharOverlayState(_charStateKey(cl)); } catch (e) { void e; }   // their folded/mini overlays come back; the picker order follows them
   const cfg = loadConfig();
   // _applyCharProfile rebuilds the tray itself; when the feature is off we
   // still rebuild so the "Save layout for <toon>" label tracks the new char.
-  if (cfg.charProfilesEnabled && _applyCharProfile(cl)) return;
+  // A character with a last layout is handled by _lastLayoutObserve (which waits while another client is live);
+  // the visibility-only profile is for one that has none yet.
+  if (cfg.charProfilesEnabled && !_hasLastLayout(cl) && _applyCharProfile(cl)) return;
   try { buildTrayMenu(); } catch {}
 }
 
@@ -3401,6 +3870,17 @@ const _CLASS_SET_FLAG_BY_KEY = {
   exttarget: 'showExtTarget', command: 'showCommand', popraid: 'showPopRaid',
   me: 'showMe',
 };
+// Keep the guild's Zeal build list (agent /api/state → guildZealBuilds) in cfg.zealGuildBuilds, written only on a change.
+// An EMPTY array from the agent replaces a saved list on purpose: a guild that removes every build should see them go.
+// A missing field (older agent) leaves the saved list alone.
+function _rememberGuildZealBuilds(s) {
+  if (!s || !Array.isArray(s.guildZealBuilds)) return;
+  const next = zealUpdater.cleanGuildBuilds(s.guildZealBuilds);
+  const cfg = loadConfig();
+  if (JSON.stringify(next) === JSON.stringify(cfg.zealGuildBuilds || [])) return;
+  cfg.zealGuildBuilds = next;
+  saveConfig(cfg);
+}
 function _maybeSeedClassSet(s) {
   const sets = s && s.classOverlaySets;
   const cls  = s && s.activeCharacterClass;
@@ -3444,7 +3924,7 @@ function _charProfileTrayItems() {
   const cfg = loadConfig();
   const char  = _activeCharName;
   const charLc = char ? char.toLowerCase() : null;
-  const hasProfile = !!(charLc && cfg.charProfiles && cfg.charProfiles[charLc]);
+  const hasProfile = !!(charLc && ((cfg.charProfiles && cfg.charProfiles[charLc]) || _hasLastLayout(charLc)));
   const items = [
     { type: 'separator' },
     { label: 'Per-character overlay layouts', type: 'checkbox',
@@ -3461,12 +3941,16 @@ function _charProfileTrayItems() {
       click: () => {
         if (_captureCharProfile(charLc)) { _lastProfileChar = charLc; buildTrayMenu(); pushStatus(); }
       } },
+    // The way back to the last save (FB-101): which overlays are on, where they sit and how big. Not tied to a
+    // character, so it works before one is active. The dashboard's Overlays tab has the same button.
+    { label: '↩ Restore saved layout', click: () => { _restoreSavedLayout(false); } },
   ];
   if (hasProfile) {
     items.push({ label: `🗑 Forget ${char}'s saved layout`,
       click: () => {
         const c = loadConfig();
         if (c.charProfiles) { delete c.charProfiles[charLc]; saveConfig(c); }
+        _forgetLastLayout(charLc);
         buildTrayMenu();
       } });
   }
@@ -3482,11 +3966,12 @@ function _charProfileTrayItems() {
 // canvas panels; overlaySets.js keeps them in overlay-sets.json beside the
 // config, so they work with no network. The hotkey is EverQuest's own: a social
 // with `/pipe mimic next` on a hotbar button.
-// Loading is always asked for — /pipe, the tray or Settings — never done on a
-// character switch: with two clients open the active character flips as you
-// alt-tab, and the screen must not rearrange itself under you. The
-// per-character layouts above stay until sets replace them.
+// Loading a NAMED set is always asked for — /pipe, the tray or Settings. A character switch brings back that
+// character's own last layout instead (_lastLayoutObserve), and only when the other client has gone quiet: with two
+// clients open the active character flips as you alt-tab, and the screen must not rearrange itself under you.
 const overlaySets = require('./overlaySets');
+// The XS … XL width presets: one table for the window's right-click menu (overlay-resize-preset) and the Canvas's Width row.
+const overlaySizes = require('./overlaySizes');
 const _SETS_FILE = () => path.join(app.getPath('userData'), 'overlay-sets.json');
 // Every overlay's saved spot, by the config key its window persists under.
 const _SET_BOUNDS_KEYS = [
@@ -3494,8 +3979,9 @@ const _SET_BOUNDS_KEYS = [
   'buffQueueBounds', 'whoBounds', 'melodyBounds', 'zealBounds', 'threatBounds', 'chChainBounds',
   'tankBounds', 'extTargetBounds', 'commandBounds', 'popRaidBounds', 'meBounds',
 ];
-// How each overlay is drawn: opacity, background, per-overlay size.
-const _SET_LOOK_KEYS = ['overlayOpacity', 'overlayBgAlpha', 'overlayBackdrop', 'overlayScaleByKey'];
+// How each overlay is drawn: opacity, background, per-overlay size, and which edge a fitting overlay grows from
+// (FB-101: "retain their size and settings consistently" — grow-up decides where a fit puts the top edge).
+const _SET_LOOK_KEYS = ['overlayOpacity', 'overlayBgAlpha', 'overlayBackdrop', 'overlayScaleByKey', 'overlayGrowUp'];
 
 function _captureOverlaySet() {
   const cfg = loadConfig();
@@ -3519,9 +4005,13 @@ function _captureOverlaySet() {
   for (const k of _SET_LOOK_KEYS) {
     if (cfg[k] && typeof cfg[k] === 'object') look[k] = JSON.parse(JSON.stringify(cfg[k]));
   }
+  // The heights dragged to (the height floor) ride with the set: without them a loaded set's rect is the height the
+  // overlay fitted to at the time, and the next fit shrinks it back to its content (FB-101, the trigger window).
+  const floors = {};
+  for (const bk of Object.keys(rects)) { const h = _floorFor(cfg[bk + 'Floor'], sig); if (h > 0) floors[bk] = h; }
   const eq = _eqMainWindow(10 * 60 * 1000);
   return {
-    show, sig, rects, look,
+    show, sig, rects, look, floors,
     eq: eq ? { x: eq.client.x, y: eq.client.y, width: eq.client.width, height: eq.client.height } : null,
     canvas: (cfg.canvasLayouts && typeof cfg.canvasLayouts === 'object') ? JSON.parse(JSON.stringify(cfg.canvasLayouts)) : null,
   };
@@ -3557,12 +4047,29 @@ function _applyOverlaySet(set) {
   // An overlay the set turns on opens at its spot (_resolveBounds reads these).
   for (const [bk, r] of Object.entries(rects)) { cfg[bk] = r; cfg[bk + 'Sig'] = sig; }
   for (const k of _SET_LOOK_KEYS) { if (set.look && set.look[k]) cfg[k] = set.look[k]; }
+  // The heights the set was made with. A set saved before they were kept says nothing and leaves the floors alone;
+  // one that has the map but no entry for an overlay means that overlay had none.
+  if (set.floors && typeof set.floors === 'object') {
+    for (const bk of Object.keys(rects)) {
+      const next = _floorWith(cfg[bk + 'Floor'], sig, +set.floors[bk]);
+      if (next) cfg[bk + 'Floor'] = next; else delete cfg[bk + 'Floor'];
+    }
+  }
   if (set.canvas) cfg.canvasLayouts = set.canvas;
+  _noteCanvasChoice(cfg);   // a set that turns the Canvas on or off is that character's answer too
   saveConfig(cfg);
   applyAllVisibility();
   for (const [key, win] of _overlayEntries()) {
     const bk = _boundsKeyForEntry(key, win);
     if (bk && rects[bk]) { try { win.setBounds(rects[bk]); } catch { /* mid-close */ } }
+    if (bk && rects[bk]) {
+      try { win.__wpFloor = undefined; } catch { /* mid-close */ }   // the fit reads its floor again
+      // The set's rect is the size AT the set's scale. The scale change below (applyAllOverlayOpacities → applyOverlayScale)
+      // would grow or shrink that rect by the ratio between the scales a second time, so the zoom goes to the set's
+      // value here, bounds untouched, and that pass finds nothing to do. An overlay the set has no spot for keeps
+      // the old way: its window follows the scale.
+      _applyScaleInPlace(win, key);
+    }
   }
   applyAllOverlayOpacities();
   applyAllOverlayBackdrops();
@@ -3572,6 +4079,149 @@ function _applyOverlaySet(set) {
   try { buildTrayMenu(); } catch { /* */ }
   return true;
 }
+// ── Each character's LAST layout (the guild lead, 2026-10-30, after raiders said overlay setup "has become a lot"):
+// "save the state for each character as changes are made, make them a 'last overlay' that comes back up when you
+// swap to that character. Make sure we remember if someone was using the canvas, and don't automatically move other
+// overlays into canvas unless the user wants it."
+// It is the overlay-set snapshot (_captureOverlaySet: which overlays are on, where, how drawn, the Canvas and its
+// panels), kept per character in overlay-last.json beside the sets, written by itself and applied by itself:
+//  • SAVE: _lastLayoutWatch looks at the config once a second. A change that has held still for 2 s is written for the
+//    character being played. Never while everything is hidden, while an overlay is in the person's hand, or in the 3 s
+//    after Mimic itself applied a layout (the windows echo their new bounds back as config writes, and that is not an edit).
+//  • SWAP: _lastLayoutObserve, from the 1 s state poll. The screen belongs to one character at a time (_lastOwner).
+//    MULTI-BOX GUARD: with two clients open the active character flips as you alt-tab, and the screen must not
+//    rearrange itself under you (the long comment above _saveLayoutSnapshot). So a new active character's layout is
+//    applied only when the character the screen belongs to has gone quiet (no Zeal sample for 60 s: logged out, or
+//    camped to switch), or at the first look after launch. Both live: nothing moves, and it is looked at again every
+//    poll, so the layout lands once the other box closes. An agent that does not report its clients never counts as quiet.
+//  • A character with no memory yet keeps the screen as it is: nothing is invented for them, and nothing moves into
+//    the Canvas on their behalf. Their first change starts their record.
+//  • The Canvas: its on/off and its panels are in the snapshot, so a character who used it gets it back and one who did
+//    not stays without it. A layout with no Canvas panels clears the stored ones (cfg.canvasLayouts is one shared slot;
+//    left alone, the next character to switch the Canvas on would inherit this one's pieces and their overlays would
+//    leave the screen for it).
+//  • The older "Save layout for <character>" (visibility only) stays as a manual snapshot, and is used for a character
+//    only until they have a last layout. cfg.charLastLayoutOff = true switches all of this off (no control; a field escape).
+const _LAST_FILE = () => path.join(app.getPath('userData'), 'overlay-last.json');
+const _LAST_QUIET_MS = 60 * 1000;    // the agent's own activeCharacter window
+const _LAST_SETTLE_MS = 2000;
+const _LAST_HOLD_MS = 3000;
+let _lastOwner = null;               // lowercase name of the character the screen belongs to
+let _lastBaseFp = null;              // fingerprint of the screen as last written, applied or adopted
+let _lastSeenFp = null;              // the previous look, to tell a change that is still moving
+let _lastChangedAt = 0;
+let _lastHoldUntil = 0;
+let _lastEditedBeforeChar = false;   // the person arranged things before Mimic knew who was playing
+let _lastClients = null;             // zealClients from the latest state poll; null = the agent did not say
+// Everything a layout is made of, as one string, read from the config alone (cheap enough for once a second).
+function _layoutFingerprint(cfg) {
+  const parts = [];
+  for (const f of _HIDEALL_FLAGS) parts.push(f === 'showTriggerOverlay' ? cfg[f] !== false : !!cfg[f]);
+  for (const bk of _SET_BOUNDS_KEYS) parts.push(cfg[bk], cfg[bk + 'Sig'], cfg[bk + 'Floor']);
+  for (const k of _SET_LOOK_KEYS) parts.push(cfg[k]);
+  parts.push(cfg.canvasLayouts);
+  return JSON.stringify(parts);
+}
+function _lastWho() { return _activeCharName ? String(_activeCharName).toLowerCase() : null; }
+// Did this character's Zeal send a sample in the last minute? An unknown client list answers yes: not knowing is never
+// a reason to move the screen.
+function _charIsLive(lower, clients, now) {
+  if (!Array.isArray(clients)) return true;
+  return clients.some(c => c && String(c.character || '').toLowerCase() === lower && c.updatedAt > 0 && (now - c.updatedAt) < _LAST_QUIET_MS);
+}
+function _hasLastLayout(cl) {
+  try { return !!overlaySets.lastFor(overlaySets.loadLast(_LAST_FILE()), cl); } catch { return false; }
+}
+function _saveLastLayout(cl) {
+  try {
+    const file = _LAST_FILE();
+    const store = overlaySets.loadLast(file);
+    const snap = _captureOverlaySet();
+    snap.fp = _layoutFingerprint(loadConfig());   // lets a swap skip re-applying the screen that is already there
+    const r = overlaySets.putLast(store, cl, snap);
+    if (!r.ok) { appendAgentLog(`[layout] last layout not kept: ${r.error}\n`); return false; }
+    overlaySets.save(file, store);
+    return true;
+  } catch (e) {
+    appendAgentLog(`[layout] last layout not kept: ${e && e.message}\n`);
+    return false;
+  }
+}
+function _forgetLastLayout(cl) {
+  try {
+    const file = _LAST_FILE();
+    const store = overlaySets.loadLast(file);
+    if (!overlaySets.removeLast(store, cl)) return false;
+    overlaySets.save(file, store);
+    return true;
+  } catch { return false; }
+}
+// Write the screen now if it has changed since the last write: the swap does it for the character being left, and
+// shutdown for the one being played, so an edit inside the 2 s wait is not lost.
+function _lastLayoutFlush(cl) {
+  if (!cl || _agentOnly() || _hideAllActive || _lastBaseFp === null) return false;
+  const cfg = loadConfig();
+  if (cfg.charLastLayoutOff === true) return false;
+  const fp = _layoutFingerprint(cfg);
+  if (fp === _lastBaseFp) return false;
+  _lastBaseFp = _lastSeenFp = fp;
+  return _saveLastLayout(cl);
+}
+// Once a second. → true when it wrote a layout.
+function _lastLayoutWatch(now) {
+  now = now || Date.now();
+  if (_agentOnly()) return false;
+  const cfg = loadConfig();
+  if (cfg.charLastLayoutOff === true) return false;
+  const fp = _layoutFingerprint(cfg);
+  if (_lastBaseFp === null || now < _lastHoldUntil) {   // the first look, or a layout Mimic applied settling: this IS the baseline
+    _lastBaseFp = _lastSeenFp = fp; _lastChangedAt = now;
+    return false;
+  }
+  if (_hideAllActive) return false;                     // everything hidden on purpose is not a layout
+  if (fp !== _lastSeenFp) { _lastSeenFp = fp; _lastChangedAt = now; }
+  if (fp === _lastBaseFp) return false;
+  if (now - _lastChangedAt < _LAST_SETTLE_MS || _dragSession) return false;   // still moving, or in the person's hand
+  const cl = _lastWho();
+  if (!cl) { _lastEditedBeforeChar = true; return false; }   // _lastLayoutObserve files it under whoever turns up first
+  _lastBaseFp = fp;
+  _lastOwner = cl;                                       // an edit makes the screen this character's
+  return _saveLastLayout(cl);
+}
+function _switchLastLayout(cl, now) {
+  const prev = _lastOwner;
+  if (prev) _lastLayoutFlush(prev);                      // the screen being left keeps its last edit
+  _lastOwner = cl;
+  const fp0 = _layoutFingerprint(loadConfig());
+  if (_lastEditedBeforeChar && !prev) {                  // arranged before anyone was known: that arrangement is theirs
+    _lastEditedBeforeChar = false;
+    _lastBaseFp = _lastSeenFp = fp0;
+    _saveLastLayout(cl);
+    return false;
+  }
+  let snap = null;
+  try { snap = overlaySets.lastFor(overlaySets.loadLast(_LAST_FILE()), cl); } catch { /* none */ }
+  if (!snap || (snap.fp && snap.fp === fp0)) return false;   // no memory of them yet, or the screen is already theirs
+  _lastHoldUntil = now + _LAST_HOLD_MS;
+  _applyOverlaySet(Object.assign({}, snap, { canvas: snap.canvas || {} }));
+  _lastBaseFp = _lastSeenFp = _layoutFingerprint(loadConfig());
+  appendAgentLog(`[layout] ${cl}'s last layout is back on screen\n`);
+  return true;
+}
+// From the state poll: who is being played, and every client the agent has heard from (zealClients). → true when a
+// layout was applied.
+function _lastLayoutObserve(name, clients, now) {
+  now = now || Date.now();
+  _lastClients = Array.isArray(clients) ? clients : null;   // a poll that does not say is "unknown", never last poll's answer
+  const cl = name ? String(name).toLowerCase() : null;
+  if (!cl || cl === _lastOwner || _agentOnly()) return false;
+  if (loadConfig().charLastLayoutOff === true) return false;
+  if (_lastOwner && _charIsLive(_lastOwner, _lastClients, now)) return false;   // multi-box: both live, the screen stays
+  if (_hideAllActive || setupMode || _dragSession) return false;                // not under the person's hands; the next poll asks again
+  return _switchLastLayout(cl, now);
+}
+// ── end of the last layout ──
+
 // A short line on the trigger overlay — where a raider is already looking; a
 // Windows notification does not show over full-screen EverQuest. It goes
 // through the agent's own preview path (/api/triggers/fire), so nothing new
@@ -3646,6 +4296,8 @@ function _overlaySetCommand(cmd, char, quiet) {
   // `/pipe mimic edit` — arrange the Timers canvas without reaching for the tray.
   if (cmd.verb === 'edit') {
     const on = cmd.on == null ? !_canvasArrange : !!cmd.on;
+    // A pipe command cannot ask a question, and it never turns the Canvas on: say so instead.
+    if (on && !loadConfig().showCanvas) return _setsSay({ ok: false, message: 'The Canvas is off. Turn it on from the tray or the Overlays page first.' }, quiet);
     _setCanvasArrange(on);
     return _setsSay({ ok: true, message: on ? 'Arranging the canvas' : 'Done arranging' }, quiet);
   }
@@ -3682,7 +4334,16 @@ function _layoutOfSet(set) {
   // EverQuest's rect counts only for the screen setup it was captured on.
   const eq = (key === res && set.eq && (!set.sig || set.sig === _screenSignature()))
     ? { x: set.eq.x - d.bounds.x, y: set.eq.y - d.bounds.y, width: set.eq.width, height: set.eq.height } : null;
-  return { layout: all[key], screen: { width: +m[1], height: +m[2] }, eq };
+  // A file is for ONE screen: a piece that sat on another screen of a spanning Canvas (`scr` is not the home
+  // screen's) has no place on it, so it stays out of the file and the caller says how many.
+  const homeSig = _canvasScreenSig(d);
+  const panels = Array.isArray(all[key].panels) ? all[key].panels : [];
+  const kept = panels.filter(p => !(p && typeof p.scr === 'string' && p.scr !== homeSig));
+  // The file format has no explicit Left (portableLayout.js reads 'c' / 'r' only, and refuses any other value), so a
+  // piece that says it comes out as the plain default; a label turned with `rot` is not in the format either.
+  const noLeft = kept.map(p => (p && p.align === 'l') ? Object.assign({}, p, { align: '' }) : p);
+  const layout = (kept.length === panels.length && !noLeft.some((p, i) => p !== kept[i])) ? all[key] : Object.assign({}, all[key], { panels: noLeft });
+  return { layout, screen: { width: +m[1], height: +m[2] }, eq, offScreen: panels.length - kept.length };
 }
 // opts: { setName? (a saved set; none = the screen as it is now), title?, description?, author?, mode? }
 // → { ok, message, nudge? } or { ok:false, canceled:true }.
@@ -3720,7 +4381,8 @@ async function _exportLayoutFile(opts) {
       fs.writeFileSync(file + '.tmp', JSON.stringify(made.doc, null, 2));
       fs.renameSync(file + '.tmp', file);
     } catch (e) { return { ok: false, message: `Could not write the file: ${e.message}` }; }
-    return { ok: true, message: `Exported "${made.doc.meta.title}" to ${path.basename(file)}`, nudge: _LAYOUT_NUDGE };
+    const left = src.offScreen ? ` (${src.offScreen} piece${src.offScreen === 1 ? '' : 's'} on your other screens left out: a file fits one screen)` : '';
+    return { ok: true, message: `Exported "${made.doc.meta.title}" to ${path.basename(file)}${left}`, nudge: _LAYOUT_NUDGE };
   } catch (e) {
     return { ok: false, message: `Could not export: ${e && e.message || e}` };
   } finally { _layoutFileBusy = false; }
@@ -3764,7 +4426,7 @@ async function _importLayoutFile() {
     if (info.classes.length) bits.push(info.classes.join(', '));
     if (info.modes.length) bits.push(info.modes.join(', '));
     const ask = await dialog.showMessageBox(win || null, {
-      type: 'question', title: 'Wolf Pack miMIC', noLink: true, buttons: ['Add as a new set', 'Cancel'], defaultId: 0, cancelId: 1,
+      type: 'question', title: 'Raid Mimic', noLink: true, buttons: ['Add as a new set', 'Cancel'], defaultId: 0, cancelId: 1,
       message: `Add "${info.title}" as a new set?`,
       detail: [info.author ? `By ${info.author}` : 'No author name on it', info.description, bits.join(' · '),
         `Your setup now is saved first as "${beforeName}", then this layout is loaded as "${newName}". You can undo it right after.`]
@@ -3787,7 +4449,7 @@ async function _importLayoutFile() {
     appendAgentLog(`[sets] imported layout "${newName}" (${info.pieces} pieces); previous setup saved as "${beforeName}"\n`);
 
     const done = await dialog.showMessageBox(win || null, {
-      type: 'info', title: 'Wolf Pack miMIC', noLink: true, buttons: ['Keep it', 'Undo'], defaultId: 0, cancelId: 0,
+      type: 'info', title: 'Raid Mimic', noLink: true, buttons: ['Keep it', 'Undo'], defaultId: 0, cancelId: 0,
       message: `Added "${newName}" and switched to it.`,
       detail: `Your setup from before is saved as "${beforeName}". Undo puts it back and removes "${newName}".`,
     });
@@ -3812,9 +4474,423 @@ async function _layoutFileFromTray(run) {
   try { r = await run(); } catch (e) { r = { ok: false, message: String(e && e.message || e) }; }
   if (!r || r.canceled || (r.ok && r.told)) return;
   try {
-    await dialog.showMessageBox({ type: r.ok ? 'info' : 'warning', title: 'Wolf Pack miMIC', noLink: true, message: r.message, detail: r.nudge || '' });
+    await dialog.showMessageBox({ type: r.ok ? 'info' : 'warning', title: 'Raid Mimic', noLink: true, message: r.message, detail: r.nudge || '' });
   } catch { /* no dialog */ }
 }
+// ── Share a WHOLE setup: a file, or a six-character code (the guild lead, 2026-10-19, DECISIONS §383) ─────────────
+// "Share a whole setup = A, file + share code" (§91). setupBundle.js builds and checks the document and plans an import;
+// everything that touches this PC is here: the Canvas layouts of every saved set (portableLayout, as above), the HUD
+// builder and overlay options (Mimic's own localStorage, read through a hidden page of the same origin), and the personal
+// triggers and "What you hear" rules (the engine's /api/setup-share/triggers routes, which merge and back up first).
+// A file needs no sign-in and no network, so the local edition has Export and Import-from-file; a CODE is the bot
+// (/api/agent/setup-share, the Mimic session as the bearer) and needs a signed-in member. The sign-in and token are used
+// by _botSetupShare below and go nowhere else: they are not in the bundle, a window or a log line.
+// Import is the layout import's shape, whole: a preview with a tick on every part, the sharer's characters as "Character 1…"
+// with YOUR characters picked for them, a "Before …" copy of your layouts, and one Undo for all of it.
+const setupBundle = require('./setupBundle');
+let _setupBusy = false;
+let _setupWin = null;
+let _setupFlow = null;   // { stage: 'code'|'preview'|'done', setup, source, mine, result, undo }
+const _SETUP_NEVER = 'Never included: your sign-in, tokens, EverQuest and log paths, bids, or your character names.';
+
+function _setupShareAuth() {
+  const cfg = loadConfig();
+  const token = resolveUploadToken(cfg);
+  return token ? { base: _botBaseUrl(cfg), token } : null;
+}
+// One call to the bot. → { status, body, retry } (status 0 = unreachable), or { signedOut:true }. Never rejects.
+function _botSetupShare(method, route, body) {
+  return new Promise((resolve) => {
+    const auth = _setupShareAuth();
+    if (!auth) return resolve({ status: 0, signedOut: true });
+    let u;
+    try { u = new URL(auth.base + '/api/agent/setup-share' + route); } catch { return resolve({ status: 0 }); }
+    const lib = u.protocol === 'http:' ? require('http') : require('https');
+    const data = body == null ? null : JSON.stringify(body);
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const req = lib.request(u, {
+      method, timeout: 20000,
+      headers: Object.assign({ Authorization: 'Bearer ' + auth.token, Accept: 'application/json' },
+        data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}),
+    }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => { size += c.length; if (size > 2 * 1024 * 1024) { finish({ status: 0 }); res.destroy(); } else chunks.push(c); });
+      res.on('end', () => {
+        let j = null;
+        try { j = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* not JSON */ }
+        finish({ status: res.statusCode || 0, body: j, retry: Number(res.headers['retry-after']) || 0 });
+      });
+      res.on('error', () => finish({ status: 0 }));
+    });
+    req.on('error', () => finish({ status: 0 }));
+    req.on('timeout', () => { req.destroy(); finish({ status: 0 }); });
+    req.end(data || undefined);
+  });
+}
+
+// Mimic's overlay pages are file:// pages and share one localStorage; this hidden page is another of them, so it can read and
+// write what the HUD builder and the overlays keep there. It runs nothing of its own (storage.html is empty).
+async function _withStorage(fn) {
+  const win = new BrowserWindow({ show: false, width: 200, height: 120, skipTaskbar: true, webPreferences: _wpPrefs('Setup storage') });
+  try {
+    await win.loadFile('storage.html');
+    return await fn(win.webContents);
+  } finally { try { win.destroy(); } catch { /* gone */ } }
+}
+// → { key: string } for the keys setupBundle marks readable (shared options and the HUD builder), nothing else.
+async function _lsRead() {
+  const raw = await _withStorage((wc) => wc.executeJavaScript(
+    '(function(){var o={};try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(/^(wp|chchain_)/.test(k))o[k]=localStorage.getItem(k);}}catch(e){}return JSON.stringify(o);})()'));
+  const all = JSON.parse(raw);
+  const out = {};
+  for (const [k, v] of Object.entries(all)) if (setupBundle.readableKey(k) && typeof v === 'string') out[k] = v;
+  return out;
+}
+// writes: { key: string | null }  (null removes the key). Only readable keys, only short strings: the page is not trusted
+// with a key of its own choosing, and neither is a bundle.
+async function _lsWrite(writes) {
+  const clean = {};
+  for (const [k, v] of Object.entries(writes || {})) {
+    if (!setupBundle.readableKey(k)) continue;
+    if (v === null || (typeof v === 'string' && v.length <= 8192)) clean[k] = v;
+  }
+  if (!Object.keys(clean).length) return true;
+  const json = JSON.stringify(clean).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return _withStorage((wc) => wc.executeJavaScript(
+    '(function(w){try{for(var k in w){if(w[k]===null)localStorage.removeItem(k);else localStorage.setItem(k,w[k]);}return true;}catch(e){return false;}})(' + json + ')'));
+}
+function _reloadOverlayWindows(storageKeys) {
+  const want = new Set(setupBundle.windowsToReload(storageKeys));
+  for (const [key, win] of _overlayEntries()) {
+    if (want.has(key) && _live(win)) { try { win.webContents.reload(); } catch { /* mid-close */ } }
+  }
+}
+
+// The characters this PC watches (the engine's logs), the active one first. Names only ever come from the engine.
+async function _setupMyChars() {
+  const r = await _agentCall('GET', '/api/setup-share/triggers');
+  const out = (r && r.ok && Array.isArray(r.chars) ? r.chars : []).filter(c => typeof c === 'string' && /^[A-Za-z]{1,24}$/.test(c));
+  if (_activeCharName && /^[A-Za-z]{1,24}$/.test(_activeCharName)) {
+    const i = out.findIndex(c => c.toLowerCase() === _activeCharName.toLowerCase());
+    if (i > 0) out.splice(i, 1);
+    if (i !== 0) out.unshift(_activeCharName);
+  }
+  return out;
+}
+
+// Everything shareable from this PC, as a validated bundle. → { ok, setup, bytes, report } | { ok:false, message }.
+async function _collectSetup(opts) {
+  const o = (opts && typeof opts === 'object') ? opts : {};
+  const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const eng = await _agentCall('GET', '/api/setup-share/triggers');
+  if (!eng || !eng.ok) return { ok: false, message: 'The parser engine is not running yet, so Mimic cannot read your triggers. Open the dashboard once, then try again.' };
+
+  const layouts = [];
+  const skipped = [];
+  const add = (set, name, active) => {
+    const src = _layoutOfSet(set);
+    if (!src) return;
+    const made = portableLayout.toPortable(src.layout, src.screen, src.eq, { title: name });
+    if (made.ok) layouts.push({ name, active, doc: made.doc }); else skipped.push(name);
+  };
+  add(_captureOverlaySet(), 'Current layout', true);
+  const store = overlaySets.load(_SETS_FILE());
+  for (const key of Object.keys(store.sets).sort()) { if (layouts.length >= 40) break; add(store.sets[key], store.sets[key].name, false); }
+
+  let ls = {};
+  try { ls = await _lsRead(); } catch (e) { appendAgentLog(`[setup] could not read the overlay options: ${e && e.message || e}\n`); }
+
+  const made = setupBundle.build({
+    meta: { title: text(o.title, 60) || 'My Mimic setup', byline: text(o.author, 32), note: text(o.description, 280) },
+    layouts, hud: setupBundle.hudFromStorage(ls), options: setupBundle.optionsFromStorage(ls),
+    triggers: eng.triggers, rules: eng.rules, ownChars: await _setupMyChars(),
+  });
+  if (!made.ok) return { ok: false, message: made.error };
+  for (const n of skipped) made.report.left.push({ what: `layout "${n}"`, why: 'it would not export' });
+  return made;
+}
+function _collectSummary(made) {
+  const s = made.report.summary;
+  const bits = [];
+  if (s.layouts) bits.push(`${s.layouts} overlay layout${s.layouts === 1 ? '' : 's'}`);
+  if (s.options) bits.push(`options for ${s.options} overlay${s.options === 1 ? '' : 's'}`);
+  if (s.hud) bits.push(`the HUD builder for ${s.hud} character${s.hud === 1 ? '' : 's'}`);
+  if (s.triggers) bits.push(`${s.triggers} personal trigger${s.triggers === 1 ? '' : 's'}`);
+  if (s.rules) bits.push(`${s.rules} "What you hear" rule${s.rules === 1 ? '' : 's'}`);
+  const left = made.report.left.length ? 'Left out: ' + made.report.left.slice(0, 6).map(x => `${x.what} (${x.why})`).join('; ') + (made.report.left.length > 6 ? `; and ${made.report.left.length - 6} more` : '') + '.' : '';
+  return [bits.join(', ') + '.', s.characters ? 'Your characters go in as "Character 1", "Character 2"… and the person who opens it picks which of theirs get those parts.' : '', left, _SETUP_NEVER].filter(Boolean).join('\n\n');
+}
+
+// opts: { title?, author?, description? } → { ok, message, nudge? } or { ok:false, canceled:true }.
+async function _exportSetupFile(opts) {
+  if (_setupBusy) return { ok: false, message: 'A setup window is already open.' };
+  _setupBusy = true;
+  try {
+    const made = await _collectSetup(opts);
+    if (!made.ok) return made;
+    const win = BrowserWindow.getFocusedWindow();
+    const ask = await dialog.showMessageBox(win || null, {
+      type: 'question', title: 'Raid Mimic', noLink: true, buttons: ['Choose where to save', 'Cancel'], defaultId: 0, cancelId: 1,
+      message: `Export "${made.setup.meta.title}"?`, detail: _collectSummary(made),
+    });
+    if (ask.response !== 0) return { ok: false, canceled: true, message: '' };
+    const pick = await dialog.showSaveDialog(win || null, {
+      title: 'Export my setup',
+      defaultPath: path.join(app.getPath('documents'), portableLayout.fileStem(made.setup.meta.title) + '.mimic-setup.json'),
+      filters: [{ name: 'Mimic setup', extensions: ['json'] }],
+    });
+    if (pick.canceled || !pick.filePath) return { ok: false, canceled: true, message: '' };
+    const file = /\.json$/i.test(pick.filePath) ? pick.filePath : pick.filePath + '.mimic-setup.json';
+    try {
+      fs.writeFileSync(file + '.tmp', JSON.stringify(made.setup, null, 2));
+      fs.renameSync(file + '.tmp', file);
+    } catch (e) { return { ok: false, message: `Could not write the file: ${e.message}` }; }
+    appendAgentLog(`[setup] exported a setup to ${path.basename(file)} (${made.bytes} bytes)\n`);
+    return { ok: true, message: `Exported "${made.setup.meta.title}" to ${path.basename(file)}.` };
+  } catch (e) {
+    return { ok: false, message: `Could not export: ${e && e.message || e}` };
+  } finally { _setupBusy = false; }
+}
+
+// "Get a code": the same bundle, held by the bot for 24 hours. → { ok, told, message, code? } | { ok:false, canceled:true }.
+async function _getSetupCode(opts) {
+  if (_setupBusy) return { ok: false, message: 'A setup window is already open.' };
+  if (!_setupShareAuth()) return { ok: false, message: setupBundle.botMessage({ signedOut: true }, 'make') };
+  _setupBusy = true;
+  try {
+    const made = await _collectSetup(opts);
+    if (!made.ok) return made;
+    const win = BrowserWindow.getFocusedWindow();
+    const ask = await dialog.showMessageBox(win || null, {
+      type: 'question', title: 'Raid Mimic', noLink: true, buttons: ['Get a code', 'Cancel'], defaultId: 0, cancelId: 1,
+      message: `Get a share code for "${made.setup.meta.title}"?`,
+      detail: _collectSummary(made) + '\n\nThe code works for 24 hours. Anyone signed in to Raid Mimic who has it can preview this and import a copy.',
+    });
+    if (ask.response !== 0) return { ok: false, canceled: true, message: '' };
+    const r = await _botSetupShare('POST', '', { setup: made.setup });
+    if (!(r.status === 201 && r.body && r.body.ok && typeof r.body.code === 'string')) return { ok: false, message: setupBundle.botMessage(r, 'make') };
+    const code = r.body.code;
+    appendAgentLog(`[setup] made a share code for a setup (${made.bytes} bytes), good until ${r.body.expires_at}\n`);
+    const shown = await dialog.showMessageBox(win || null, {
+      type: 'info', title: 'Raid Mimic', noLink: true, buttons: ['Copy the code', 'Close', 'End this code now'], defaultId: 0, cancelId: 1,
+      message: `Your code is ${setupBundle.showCode(code)}`,
+      detail: 'It works for 24 hours, on as many installs as you like. On the other install: Overlays, "Enter a code", then preview before anything is changed.',
+    });
+    if (shown.response === 0) { try { require('electron').clipboard.writeText(code); } catch { /* no clipboard */ } return { ok: true, told: true, message: `Code ${setupBundle.showCode(code)} copied.`, code }; }
+    if (shown.response === 2) {
+      const gone = await _botSetupShare('DELETE', '/' + code);
+      return { ok: gone.status === 200, message: gone.status === 200 ? 'That code no longer works.' : setupBundle.botMessage(gone, 'make') };
+    }
+    return { ok: true, told: true, message: `Code ${setupBundle.showCode(code)} is good for 24 hours.`, code };
+  } catch (e) {
+    return { ok: false, message: `Could not get a code: ${e && e.message || e}` };
+  } finally { _setupBusy = false; }
+}
+
+// ── The import window: enter a code or look at a file, tick what to take, pick which of YOUR characters get Character 1… ──
+function _openSetupWindow() {
+  if (_setupWin && !_setupWin.isDestroyed()) { try { _setupWin.show(); _setupWin.focus(); } catch { /* mid-close */ } return _setupWin; }
+  _setupWin = new BrowserWindow({
+    width: 660, height: 740, minWidth: 460, minHeight: 420, title: 'Raid Mimic — Import a setup', backgroundColor: '#0e1116',
+    skipTaskbar: true,   // only the dashboard and Feedback take a taskbar slot
+    webPreferences: _wpPrefs('Setup import'),
+  });
+  _setupWin.setMenu(null);
+  _setupWin.loadFile('setup-share.html');
+  _setupWin.on('closed', () => { _setupWin = null; _setupFlow = null; });
+  return _setupWin;
+}
+const _fromSetupWindow = (e) => !!(_setupWin && !_setupWin.isDestroyed() && e && e.sender === _setupWin.webContents);
+
+// A file → the preview. → { ok, told } | { ok:false, canceled } | { ok:false, message }.
+async function _importSetupFile() {
+  const win = BrowserWindow.getFocusedWindow();
+  const pick = await dialog.showOpenDialog(win || null, { title: 'Import a setup', properties: ['openFile'], filters: [{ name: 'Mimic setup', extensions: ['json'] }] });
+  if (pick.canceled || !pick.filePaths || !pick.filePaths[0]) return { ok: false, canceled: true, message: '' };
+  let text;
+  try {
+    if (fs.statSync(pick.filePaths[0]).size > setupBundle.MAX_BYTES) return { ok: false, message: 'That file is too big to be a Mimic setup.' };
+    text = fs.readFileSync(pick.filePaths[0], 'utf8');
+  } catch (e) { return { ok: false, message: `Could not read that file: ${e.message}` }; }
+  const parsed = setupBundle.parseText(text);
+  if (!parsed.ok) return { ok: false, message: parsed.error };
+  _setupFlow = { stage: 'preview', setup: parsed.setup, source: 'file', mine: await _setupMyChars(), result: null, undo: null };
+  _openSetupWindow();
+  return { ok: true, told: true, message: '' };
+}
+// "Enter a code": the window opens at the code box.
+async function _enterSetupCode() {
+  if (!_setupShareAuth()) return { ok: false, message: setupBundle.botMessage({ signedOut: true }, 'get') };
+  _setupFlow = { stage: 'code', setup: null, source: 'code', mine: [], result: null, undo: null };
+  _openSetupWindow();
+  return { ok: true, told: true, message: '' };
+}
+function _setupState() {
+  const f = _setupFlow;
+  if (!f) return { stage: 'code', model: null, result: null };
+  return { stage: f.stage, source: f.source, result: f.result,
+    model: f.stage === 'preview' && f.setup ? setupBundle.describe(f.setup, f.mine) : null };
+}
+
+// Apply a plan. Each step is its own try: a failure says what did and did not happen, and Undo covers what did.
+async function _applySetup(selection, assign) {
+  const f = _setupFlow;
+  if (!f || f.stage !== 'preview' || !f.setup) return { ok: false, message: 'There is nothing to import.' };
+  const plan = setupBundle.plan(f.setup, selection, assign, f.mine);
+  const lines = [];
+  const undo = { triggers: null, storage: null, layouts: null };
+  let failed = null;
+
+  // 1. Triggers and rules: the engine merges them in and backs both files up first.
+  if (plan.triggers.length || Object.keys(plan.rules).length) {
+    const r = await _agentCall('POST', '/api/setup-share/triggers', { triggers: plan.triggers, rules: plan.rules });
+    if (r && r.ok) {
+      undo.triggers = { backups: Array.isArray(r.backups) ? r.backups : [] };
+      lines.push(`${plan.triggers.length} trigger${plan.triggers.length === 1 ? '' : 's'}: ${r.added || 0} new, ${r.updated || 0} replaced one of yours` + (r.discord_off ? `; ${r.discord_off} Discord post${r.discord_off === 1 ? '' : 's'} switched off` : '') + '.');
+      if (Object.keys(plan.rules).length) lines.push(`${r.rules_changed || 0} "What you hear" setting${r.rules_changed === 1 ? '' : 's'} changed.`);
+    } else { failed = 'The triggers could not be added: ' + ((r && r.error) || 'the parser engine did not answer') + '.'; }
+  }
+
+  // 2. The HUD builder and the overlay options (localStorage).
+  const keys = Object.keys(plan.storage);
+  if (!failed && keys.length) {
+    try {
+      const prior = await _lsRead();
+      const before = {};
+      for (const k of keys) before[k] = Object.prototype.hasOwnProperty.call(prior, k) ? prior[k] : null;
+      if (await _lsWrite(plan.storage)) {
+        undo.storage = before;
+        _reloadOverlayWindows(keys);
+        lines.push(`HUD and overlay options: ${keys.length} setting${keys.length === 1 ? '' : 's'} written; the overlays reloaded.`);
+      } else { failed = 'The HUD and overlay options could not be saved.'; }
+    } catch (e) { failed = 'The HUD and overlay options could not be saved: ' + (e && e.message || e); }
+  }
+
+  // 3. The Canvas layouts, as new sets (the way a layout file is imported), the sender's own on screen loaded.
+  if (!failed && plan.layouts.length) {
+    const r = _addSetupLayouts(f.setup, plan.layouts);
+    if (r.ok) { undo.layouts = r.undo; lines.push(r.message); } else failed = r.message;
+  }
+
+  for (const s of plan.report.skipped) lines.push('Skipped ' + s + '.');
+  const did = !!(undo.triggers || undo.storage || undo.layouts);
+  f.undo = did ? undo : null;
+  f.stage = 'done';
+  f.result = { ok: !failed, message: failed || (did ? 'Imported.' : 'Nothing was ticked, so nothing changed.'), lines, canUndo: did };
+  appendAgentLog(`[setup] import ${failed ? 'stopped: ' + failed : 'done'}: ${lines.join(' | ')}\n`);
+  return f.result;
+}
+// The sender's layouts → new sets on this screen. The current setup is saved first as "Before <title>".
+function _addSetupLayouts(setup, layouts) {
+  const d = _canvasDisplay();
+  const eqw = _eqMainWindow(10 * 60 * 1000);
+  const eqRect = eqw ? { x: eqw.client.x - d.bounds.x, y: eqw.client.y - d.bounds.y, width: eqw.client.width, height: eqw.client.height } : null;
+  const screenSize = { width: d.bounds.width, height: d.bounds.height };
+  const made = [];
+  for (const l of layouts) {
+    const r = portableLayout.fromPortable(l.doc, screenSize, eqRect);
+    if (r.ok) made.push({ l, layout: r.layout });
+  }
+  if (!made.length) return { ok: false, message: 'None of the layouts would fit this screen.' };
+  const file = _SETS_FILE();
+  const store = overlaySets.load(file);
+  if (Object.keys(store.sets).length + made.length + 1 > overlaySets.MAX_SETS) {
+    return { ok: false, message: `You have ${Object.keys(store.sets).length} sets and this needs room for ${made.length + 1} more. Delete a few first.` };
+  }
+  const title = overlaySets.cleanName(setup.meta.title) || 'setup';
+  const beforeName = overlaySets.uniqueName(store, 'Before ' + title);
+  if (!beforeName) return { ok: false, message: 'Could not find a free name for the saved copy of your setup.' };
+  const who = _activeCharName || null;
+  const prevKey = overlaySets.current(store, who);
+  overlaySets.put(store, beforeName, _captureOverlaySet(), who);
+  const baseJson = JSON.stringify(_captureOverlaySet());
+  const res = `${d.bounds.width}x${d.bounds.height}`;
+  const added = [];
+  let loadName = null;
+  for (const m of made) {
+    const snap = JSON.parse(baseJson);
+    snap.canvas = Object.assign({}, snap.canvas || {}, { [res]: m.layout });
+    snap.show.showCanvas = true;
+    for (const k of m.l.doc.needs.overlays) { const spec = _canvasSpec(k); if (spec) snap.show[spec.flag] = true; }
+    const name = overlaySets.uniqueName(store, m.l.name);
+    if (!name) continue;
+    overlaySets.put(store, name, snap, who);
+    added.push(name);
+    if (!loadName && m.l.active) loadName = name;
+  }
+  if (!added.length) return { ok: false, message: 'Could not find free names for the new sets.' };
+  if (!loadName) loadName = added[0];
+  try { overlaySets.save(file, store); } catch (e) { return { ok: false, message: `Could not save the sets: ${e.message}` }; }
+  _overlaySetCommand({ verb: 'load', name: loadName }, who, true);
+  return { ok: true, undo: { beforeName, added, prevKey, who },
+    message: `${added.length} layout${added.length === 1 ? '' : 's'} added as new sets, and "${loadName}" is on screen. Your earlier setup is saved as "${beforeName}".` };
+}
+async function _undoSetup() {
+  const f = _setupFlow;
+  if (!f || !f.undo) return { ok: false, message: 'There is nothing to undo.' };
+  const u = f.undo;
+  const lines = [];
+  let ok = true;
+  if (u.layouts) {
+    try {
+      const file = _SETS_FILE();
+      _overlaySetCommand({ verb: 'load', name: u.layouts.beforeName }, u.layouts.who, true);
+      const s2 = overlaySets.load(file);
+      for (const n of u.layouts.added) overlaySets.remove(s2, n);
+      overlaySets.remove(s2, u.layouts.beforeName);
+      if (u.layouts.prevKey && s2.sets[u.layouts.prevKey]) overlaySets.use(s2, s2.sets[u.layouts.prevKey].name, u.layouts.who);
+      overlaySets.save(file, s2);
+      try { buildTrayMenu(); } catch { /* */ }
+      lines.push('Your earlier layouts are back and the new sets are removed.');
+    } catch (e) { ok = false; lines.push('Could not put the layouts back: ' + (e && e.message || e)); }
+  }
+  if (u.storage) {
+    try {
+      if (await _lsWrite(u.storage)) { _reloadOverlayWindows(Object.keys(u.storage)); lines.push('Your HUD and overlay options are back.'); }
+      else { ok = false; lines.push('Could not put the HUD and overlay options back.'); }
+    } catch (e) { ok = false; lines.push('Could not put the HUD and overlay options back: ' + (e && e.message || e)); }
+  }
+  if (u.triggers) {
+    const r = await _agentCall('POST', '/api/setup-share/triggers/restore', { backups: u.triggers.backups });
+    if (r && r.ok) lines.push('Your triggers and "What you hear" settings are back.');
+    else { ok = false; lines.push('Could not put the triggers back: ' + ((r && r.error) || 'the parser engine did not answer')); }
+  }
+  f.undo = null;
+  f.result = { ok, message: ok ? 'Undone.' : 'Undone, except for what is listed.', lines, canUndo: false };
+  appendAgentLog(`[setup] undo: ${lines.join(' | ')}\n`);
+  return f.result;
+}
+ipcMain.handle('setup-share-state', (e) => (_fromSetupWindow(e) ? _setupState() : { stage: 'code', model: null, result: null }));
+ipcMain.handle('setup-share-lookup', async (e, code) => {
+  if (!_fromSetupWindow(e) || !_setupFlow) return { ok: false, message: 'Close this window and open it again.' };
+  const c = setupBundle.normalizeCode(code);
+  if (!c) return { ok: false, message: setupBundle.botMessage({ status: 400, body: { error: 'bad_code' } }, 'get') };
+  const r = await _botSetupShare('GET', '/' + c);
+  if (!(r.status === 200 && r.body && r.body.ok)) return { ok: false, message: setupBundle.botMessage(r, 'get') };
+  const v = setupBundle.validate(r.body.setup);     // the bot checked it; so does Mimic: a code is only as good as who made it
+  if (!v.ok) return { ok: false, message: v.error };
+  _setupFlow = Object.assign(_setupFlow, { stage: 'preview', setup: v.setup, source: 'code', mine: await _setupMyChars(), result: null, undo: null });
+  appendAgentLog('[setup] looked up a share code\n');
+  return { ok: true, state: _setupState() };
+});
+ipcMain.handle('setup-share-apply', async (e, selection, assign) => {
+  if (!_fromSetupWindow(e)) return { ok: false, message: 'Close this window and open it again.' };
+  const list = (v) => (Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 500) : []);
+  const sel = selection && typeof selection === 'object' ? selection : {};
+  const asg = {};
+  if (assign && typeof assign === 'object') for (const [slot, names] of Object.entries(assign)) if (/^c\d{1,2}$/.test(slot)) asg[slot] = list(names).slice(0, 12);
+  const out = await _applySetup({ layouts: list(sel.layouts), options: list(sel.options), hud: list(sel.hud), triggers: list(sel.triggers), rules: sel.rules === true }, asg);
+  return Object.assign({}, out, { state: _setupState() });
+});
+ipcMain.handle('setup-share-undo', async (e) => {
+  if (!_fromSetupWindow(e)) return { ok: false, message: 'Close this window and open it again.' };
+  const out = await _undoSetup();
+  return Object.assign({}, out, { state: _setupState() });
+});
+ipcMain.handle('setup-share-close', (e) => { if (_fromSetupWindow(e)) { try { _setupWin.close(); } catch { /* gone */ } } return true; });
+
 // Tray: the sets by name (the active character's current one ticked), next,
 // save over the current one, save as a new one. Delete lives in Settings,
 // which can also take a name.
@@ -3840,12 +4916,34 @@ function _overlaySetTrayItems() {
     { type: 'separator' },
     { label: '📤 Export the Canvas layout to a file…', click: () => { _layoutFileFromTray(() => _exportLayoutFile({})); } },
     { label: '📥 Import a layout from a file…', click: () => { _layoutFileFromTray(() => _importLayoutFile()); } },
+    { type: 'separator' },
+    { label: '📦 Export my whole setup to a file…', click: () => { _layoutFileFromTray(() => _exportSetupFile({})); } },
+    { label: '🔗 Get a share code for my whole setup…', click: () => { _layoutFileFromTray(() => _getSetupCode({})); } },
+    { label: '📥 Import a whole setup from a file…', click: () => { _layoutFileFromTray(() => _importSetupFile()); } },
+    { label: '🔢 Enter a share code…', click: () => { _layoutFileFromTray(() => _enterSetupCode()); } },
+    { type: 'separator' },
     { label: 'Name, delete, and the /pipe commands… (Settings)', click: () => { try { openSettings(); } catch { /* */ } } },
   );
   return items;
 }
 
 // ── Launch the agent under Electron's Node ──────────────────────────────────
+// The Windows 7 build (the guild lead, 2026-11-04) runs on Electron 22, whose Node is 16: the agent then needs
+// node16-shim.js (a global fetch and AbortSignal.timeout) loaded first. The shim is copied out of the app archive to
+// userData because a plain Node --require cannot be trusted to read from inside app.asar. Any Node 18+ gets no
+// extra arguments, so the normal build is untouched.
+function _node16ShimArgs() {
+  if (Number(String(process.versions.node || '0').split('.')[0]) >= 18) return [];
+  try {
+    const dest = path.join(app.getPath('userData'), 'node16-shim.js');
+    fs.writeFileSync(dest, fs.readFileSync(path.join(__dirname, 'node16-shim.js')));
+    return ['--require', dest];
+  } catch (e) {
+    try { appendAgentLog(`[mimic] Node ${process.versions.node}: could not stage the Node 16 shim (${e.message}); the agent may not start\n`); } catch { /* */ }
+    return [];
+  }
+}
+
 async function launchAgent() {
   if (quitting) return;
   const cfg = loadConfig();
@@ -3944,6 +5042,13 @@ async function launchAgent() {
   _ensureSoundsDir();
   env.WOLFPACK_SOUNDS_DIR = SOUNDS_SHIPPED_DIR();
   env.WOLFPACK_SOUNDS_USER_DIR = SOUNDS_USER_DIR();
+  env.WOLFPACK_LOCAL_SITE_DIR = LOCAL_SITE_DIR();
+  // The Models window's converted models and its "My replay shows" pick, so My replay can draw raiders as figures.
+  try {
+    const mp = require('./modelLibrary').modelPaths(app.getPath('userData'));
+    env.WOLFPACK_MODELS_DIR = mp.exportsDir;
+    env.WOLFPACK_MODELS_PREFS = mp.prefsFile;
+  } catch (e) { void e; }
   // Plural, path-delimited. The agent prefers this over its own watched-log
   // inference, which cannot see a folder that has never produced a log.
   if (knownDirs && knownDirs.length) env.WOLFPACK_EQ_DIRS = knownDirs.join(path.delimiter);
@@ -3970,11 +5075,18 @@ async function launchAgent() {
     ? cfg.excludedCharacters.map(s => String(s || '').trim()).filter(Boolean)
     : [];
   if (excluded.length > 0) env.WOLFPACK_EXCLUDED_CHARS = excluded.join(',');
+  // Guest characters (see cfg.guestCharacters): the log is read, nothing from it leaves this PC. Only Mimic's own saved
+  // list counts, so an inherited value is dropped first.
+  delete env.WOLFPACK_GUEST_CHARS;
+  const guests = Array.isArray(cfg.guestCharacters)
+    ? cfg.guestCharacters.map(s => String(s || '').trim()).filter(Boolean)
+    : [];
+  if (guests.length > 0) env.WOLFPACK_GUEST_CHARS = guests.join(',');
   // Opt-in crash telemetry (tray → "Share crash reports"). Env-gated so the
   // agent literally cannot scan the crashes/ folder unless the user opted in.
   if (cfg.crashReports === true) env.WOLFPACK_CRASH_REPORTS = '1';
 
-  agentProc = spawn(process.execPath, args, {
+  agentProc = spawn(process.execPath, [..._node16ShimArgs(), ...args], {
     env,
     cwd: AGENT_DIR(),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -4279,7 +5391,7 @@ function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1200, height: 800, minWidth: 800, minHeight: 600,
     backgroundColor: '#0e1116',
-    title: 'Wolf Pack miMIC — Main window (Dashboard)',
+    title: 'Raid Mimic — Main window (Dashboard)',
     show: !_autoStarted && !_firstRunAfterUpdate,
     // Window + taskbar icon while running. build/icon.ico is buildResources
     // (not shipped), so use the packaged assets PNG. The Start-menu/.exe icon
@@ -4291,6 +5403,10 @@ function createMainWindow() {
   // (loading.html → the agent dashboard) overwrite it — so this process stays
   // identifiable as the main window rather than "Mimic — getting ready" etc.
   mainWindow.on('page-title-updated', (e) => e.preventDefault());
+  // The dashboard is the one framed window, so the OS moves it from the title bar: see _nativeMoving. These two only
+  // observe - they never touch the bounds.
+  mainWindow.on('will-move', (_ev, newBounds) => { try { _noteNativeMove(mainWindow, newBounds); } catch (e) { void e; } });
+  mainWindow.on('moved', () => { try { _endNativeMove(mainWindow); } catch (e) { void e; } });
   if (_firstRunAfterUpdate && !_autoStarted) {
     _checkEqRunning().then((eqUp) => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -4359,7 +5475,7 @@ function createMainWindow() {
       try {
         if (Notification.isSupported()) {
           new Notification({
-            title: '⚠ Wolf Pack miMIC — setup needed',
+            title: '⚠ Raid Mimic — setup needed',
             body:  issue + ' — Mimic is staying visible until setup is complete. Click "Open Settings" in the banner.',
             silent: false,
           }).show();
@@ -4579,19 +5695,22 @@ function _displayChangePlan(o) {
     const from = oldDisplays.find(d => inside(d, cx, cy));
     if (from && stillThere(from)) continue;   // its screen is unchanged: leave it where the raider put it
     const wasWithEq = !oldEq || !from || same(from, oldEq);
+    // A Canvas panel ('canvas:<id>', on a screen that went away) follows the same sides, and is counted on its own.
+    const cv = k.startsWith('canvas:');
     if (wasWithEq || !sideDest) {
       moves[k] = _projectRect(was, from || o.target.bounds, o.target.workArea);
-      if (wasWithEq) withEq++; else { side++; sideOntoEq++; }
+      if (cv) { /* counted on its own, in _displayPlanText */ } else if (wasWithEq) withEq++; else { side++; sideOntoEq++; }
     } else {
       moves[k] = _projectRect(was, from, sideDest);
-      side++;
+      if (!cv) side++;
     }
   }
   return Object.keys(moves).length ? { kind: 'bring', moves, withEq, side, sideOntoEq } : { kind: 'none', moves: {} };
 }
 // The question, in words that say where each overlay is going.
 function _displayPlanText(plan, eqKnown) {
-  const n = Object.keys(plan.moves).length;
+  const cv = Object.keys(plan.moves).filter(k => k.startsWith('canvas:')).length;   // Canvas panels, counted apart from the windows
+  const n = Object.keys(plan.moves).length - cv;
   const count = (k) => (k === 1 ? '1 overlay' : k + ' overlays');
   if (plan.kind === 'restore') {
     return { message: 'Your screens are back the way they were.',
@@ -4604,13 +5723,14 @@ function _displayPlanText(plan, eqKnown) {
   if (withEq) parts.push(count(withEq) + ' that sat with EverQuest onto ' + eqScreen);
   if (side - sideOntoEq) parts.push(count(side - sideOntoEq) + ' from your other screen onto the other screen you still have');
   if (sideOntoEq) parts.push(count(sideOntoEq) + ' from your other screen onto ' + eqScreen + ' (the only screen left)');
+  if (cv) parts.push((cv === 1 ? '1 Canvas panel' : cv + ' Canvas panels') + ' that sat on the screen that went away');
   const detail = (parts.length ? 'Move ' + parts.join(', and ') : 'Move ' + count(n) + ' onto ' + eqScreen)
     + ', each at the same spot it had? They sat on a screen that went away or changed shape.';
   return { message: 'Your screen setup changed.', detail, buttons: ['Move them', 'Leave them'] };
 }
 // An overlay that covers its whole screen and is click-through always: the Timers canvas, and the Map while it is in Full
 // mode. Rescue, auto-arrange, the screen-change question, the move-to-screen menu and the hover brighten all pass it by.
-function _coversScreen(key) { return key === 'canvas' || (key === 'map' && _mapFull); }
+function _coversScreen(key) { return key === 'canvas' || (key === 'map' && (_mapFull || !!_mapBlindCover)); }
 function _boundsKeyForEntry(key, win) {
   if (_coversScreen(key)) return null;               // it re-covers its own screen (the Canvas, and the Map in Full mode)
   return _boundsKeyForWindow(win) || (key === 'dock' ? 'dockBounds' : null);
@@ -4651,6 +5771,7 @@ function _snapshotLayout() {
 function _rescueOffscreenOverlays() {
   for (const [key, win] of _overlayEntries()) {
     if (_coversScreen(key) || !win || win.isDestroyed()) continue;
+    if (_holdForMove(win, 'off-screen rescue')) continue;
     try {
       const b = win.getBounds();
       if (!_boundsOnScreen(b)) {
@@ -4682,7 +5803,8 @@ async function _askAboutDisplays() {
   catch { target = screen.getPrimaryDisplay(); }
   const cfg = loadConfig();
   const plan = _displayChangePlan({
-    prevSig, curSig, memory: cfg.overlayLayoutBySig || {}, currentRects: _overlayRectsNow(),
+    prevSig, curSig, memory: cfg.overlayLayoutBySig || {},
+    currentRects: Object.assign(_overlayRectsNow(), _canvasAwayRects(cfg, prevSig)),   // + Canvas panels left on a screen that went away
     curDisplays: screen.getAllDisplays().map(d => ({ bounds: d.bounds, workArea: d.workArea })),
     target: { bounds: target.bounds, workArea: target.workArea },
   });
@@ -4697,16 +5819,17 @@ async function _askAboutDisplays() {
   _displayPromptOpen = true;
   let choice = 1;
   try {
-    const r = await dialog.showMessageBox(Object.assign({ type: 'question', title: 'Wolf Pack miMIC', defaultId: 0, cancelId: 1, noLink: true }, opts));
+    const r = await dialog.showMessageBox(Object.assign({ type: 'question', title: 'Raid Mimic', defaultId: 0, cancelId: 1, noLink: true }, opts));
     choice = r.response;
   } catch { /* no dialog → leave them */ }
   _displayPromptOpen = false;
   if (choice === 0) {
     for (const [key, win] of _overlayEntries()) {
       const bk = _boundsKeyForEntry(key, win);
-      if (bk && plan.moves[bk]) { try { win.setBounds(plan.moves[bk]); } catch { /* mid-close */ } }
+      if (bk && plan.moves[bk] && !_holdForMove(win, 'screen-change move')) { try { win.setBounds(plan.moves[bk]); } catch { /* mid-close */ } }
     }
     if (plan.kind === 'bring') { const c = loadConfig(); c.canvasDisplayId = target.id; saveConfig(c); }
+    _applyCanvasMoves(plan.moves);
     _fitCanvasToDisplay();
   } else {
     _rescueOffscreenOverlays();
@@ -4846,7 +5969,7 @@ async function _rescueOverlays() {
     let choice = 0;
     try {
       const r = await dialog.showMessageBox({
-        type: 'question', title: 'Wolf Pack miMIC', noLink: true, defaultId: 0, cancelId: 0,
+        type: 'question', title: 'Raid Mimic', noLink: true, defaultId: 0, cancelId: 0,
         message: sorted.lost.length ? 'Brought back ' + count(sorted.lost.length) + ' that could not be reached: ' + names(sorted.lost) + '.' : 'No overlay was lost.',
         detail: count(sorted.away.length) + ' on your other screen: ' + names(sorted.away) + '. Bring ' + (sorted.away.length === 1 ? 'it' : 'them') + ' to this screen too, each at the same spot?',
         buttons: ['Leave them there', 'Bring them here'],
@@ -4863,7 +5986,7 @@ async function _rescueOverlays() {
     const detail = sorted.nudge.length
       ? 'Nothing else moved. ' + names(sorted.nudge) + (one ? ' had its' : ' had their') + ' ✥ past the edge of the screen, so ' + (one ? 'it' : 'they') + ' moved just far enough to grab.'
       : 'Every overlay can be reached where it is, so nothing moved.';
-    try { await dialog.showMessageBox({ type: 'info', title: 'Wolf Pack miMIC', noLink: true, message: 'No overlay was lost.', detail }); } catch { /* no dialog */ }
+    try { await dialog.showMessageBox({ type: 'info', title: 'Raid Mimic', noLink: true, message: 'No overlay was lost.', detail }); } catch { /* no dialog */ }
   }
   // Overlays with NO window at all (disabled via ✕/tray, or gated off) can't
   // be rescued — name them in the log so "still missing X" has an answer:
@@ -4889,16 +6012,26 @@ async function _rescueOverlays() {
 // A locked window takes XS anyway — Electron pins a non-resizable window's
 // minimum to whatever it is set to — so 200 was saved; the next launch built
 // the window with its own minimum and it came back wider. One number now.
-const _OVERLAY_MIN_W = 200;
+const _OVERLAY_MIN_W = overlaySizes.MIN_W;
 // `legacySigKey` is a name an older build READ the signature under; it is consulted only when
 // `sigKey` holds nothing, so a save made under the old name is not thrown away.
 function _resolveBounds(boundsKey, sigKey, def, legacySigKey) {
   const cfg = loadConfig();
   const saved = cfg[boundsKey];
   const savedSig = cfg[sigKey] !== undefined ? cfg[sigKey] : (legacySigKey ? cfg[legacySigKey] : undefined);
-  if (saved && savedSig === _screenSignature() && _boundsOnScreen(saved)) {
+  const sig = _screenSignature();
+  if (saved && savedSig === sig && _boundsOnScreen(saved)) {
     return { x: saved.x, y: saved.y, width: saved.width, height: saved.height };
   }
+  // FB-101 (a member, 2026-10-27: "when mimic exits, the overlays are in different positions"). The spot saved
+  // above belongs to ONE screen setup, the one of the last write; start Mimic on another (a monitor asleep or
+  // not yet up when it autostarts at login, a dock, a different scaling) and it was thrown away for the default,
+  // although every setup's layout is remembered (cfg.overlayLayoutBySig, _rememberLayout). A window being BUILT
+  // takes the spot remembered for the screens it is built on; nothing already on screen is moved, so this is
+  // not a screen change in the sense of "Screens changing never moves an overlay without a yes".
+  const mem = cfg.overlayLayoutBySig && cfg.overlayLayoutBySig[sig];
+  const r = mem && mem.rects && mem.rects[boundsKey];
+  if (r && _boundsOnScreen(r)) return { x: r.x, y: r.y, width: r.width, height: r.height };
   return def;
 }
 
@@ -4933,6 +6066,8 @@ function _settledBounds(b, stash) {
 // graceful shutdown applies every pending window to ONE cfg and writes the file once.
 function _applyBounds(cfg, key, win) {
   const b = _settledBounds(win.getBounds(), win.__wpPreMenuBounds);
+  if (win.__wpFolded && win.__wpFoldPrev) b.height = win.__wpFoldPrev.h;   // a folded window is saved at the height it will unfold to
+  if (win.__wpFolded) b.y -= win.__wpFoldDY || 0;                            // …and at the top edge it will unfold to (a grow-upward fold moved it down)
   cfg[key] = { x: b.x, y: b.y, width: b.width, height: b.height };
   cfg[key + 'Sig'] = _screenSignature();
   // Remembered per screen setup — but not while the screens are settling,
@@ -4983,30 +6118,73 @@ const _SETUP_CHROME_PX = 104;
 function _setupChromeFor(win) {
   try { return (setupMode || _singleSetupWins.has(win.webContents.id)) ? _SETUP_CHROME_PX : 0; } catch { return 0; }
 }
+// The floor is kept per screen setup, like the bounds (FB-101: the trigger window's dragged height "snaps back to a
+// smaller size"). It was one { h, sig } and counted only while the screens matched the ones it was set on, so a
+// launch on another setup (a monitor asleep, a dock) lost it and the window shrank to its content. { h, sig } is
+// still the setup it was last set on; `by` holds the floors of the other setups (the latest few), so going back to
+// a setup brings its height back. Pure, so they run without Electron.
+const _FLOOR_OTHER_MAX = 5;
+function _floorFor(f, sig) {
+  if (!f) return 0;
+  if (f.sig === sig) return f.h > 0 ? f.h : 0;
+  const o = f.by && f.by[sig];
+  return o > 0 ? o : 0;
+}
+// The floor to store after `h` is set on `sig` (h <= 0 clears it: null).
+function _floorWith(prev, sig, h) {
+  if (!(h > 0)) return null;
+  const by = Object.assign({}, prev && prev.by);
+  if (prev && prev.sig && prev.sig !== sig && prev.h > 0) by[prev.sig] = prev.h;
+  delete by[sig];
+  const keep = Object.keys(by).slice(-_FLOOR_OTHER_MAX);   // insertion order: the oldest setups go first
+  const out = { h, sig };
+  if (keep.length) out.by = Object.fromEntries(keep.map(k => [k, by[k]]));
+  return out;
+}
 // The floor in CSS px for this window, or 0. Cached on the window: a fit asks on
 // every page tick and the config read is a file read.
 function _heightFloorFor(win) {
   try {
-    if (win.__wpFloor === undefined) {
+    const slot = _floorSlot(win);
+    if (win[slot] === undefined) {
       const key = _boundsKeyForWindow(win);
-      win.__wpFloor = (key && loadConfig()[key + 'Floor']) || null;
+      win[slot] = (key && loadConfig()[_floorField(win, key)]) || null;
     }
-    const f = win.__wpFloor;
-    return (f && f.h > 0 && f.sig === _screenSignature()) ? f.h : 0;
+    return _floorFor(win[slot], _screenSignature());
   } catch { return 0; }
 }
+// A designed mini (win.__wpMini, set by _sendOverlayMini) is a different SHAPE of window, so the height dragged on it is
+// its own floor (<key>MiniFloor, cached as __wpMiniFloor) and the full-size floor is neither read nor overwritten there.
+// Without the split a height dragged on a mini became the full-size floor the moment it unminimized, and the full-size
+// floor held the mini open at its tall height (the guild lead, 2026-10-28: "minimized overlays need to be draggable and
+// resizable still"). A folded window records and reads neither (see _noteUserResize, overlay-auto-height).
+function _floorSlot(win) { return win && win.__wpMini ? '__wpMiniFloor' : '__wpFloor'; }
+function _floorField(win, key) { return key + (win && win.__wpMini ? 'MiniFloor' : 'Floor'); }
 function _setFloor(win, key, h) {
-  const cfg = loadConfig();
-  if (h > 0) cfg[key + 'Floor'] = { h, sig: _screenSignature() };
-  else delete cfg[key + 'Floor'];
+  const cfg = loadConfig(), field = _floorField(win, key);
+  const next = _floorWith(cfg[field], _screenSignature(), h);
+  if (next) cfg[field] = next;
+  else delete cfg[field];
   saveConfig(cfg);
-  win.__wpFloor = h > 0 ? cfg[key + 'Floor'] : null;
+  win[_floorSlot(win)] = next;
 }
 // A drag ends when 'will-resize' has been quiet for 400 ms (the bounds save's
 // debounce). startH is the height before the gesture's first step: a drag that
 // left the height where it was (an edge pulled sideways) sets no floor.
 function _noteUserResize(win, nb) {
   try {
+    // A folded window (▭ Fold) is one row tall by design: a height pulled on it (a native edge in setup; the grips pin
+    // theirs) is no height choice and must never become a floor, or it would hold the window open once it unfolds. Its
+    // width is a choice and is saved with the bounds. The height goes back to the row when the gesture is quiet, through
+    // the same exact refit ↕ Fit height uses.
+    if (win && win.__wpFolded) {
+      clearTimeout(win.__wpRefoldT);
+      win.__wpRefoldT = setTimeout(() => {
+        win.__wpRefoldT = null;
+        try { if (!win.isDestroyed() && win.__wpFolded) { win.__wpFitNowAt = Date.now(); win.webContents.send('wp-refit'); } } catch { /* mid-close */ }
+      }, 400);
+      return;
+    }
     if (!nb || win.__wpHeightMode !== 'fit' || !_boundsKeyForWindow(win)) return;
     const g = win.__wpResizeGesture || (win.__wpResizeGesture = { startH: win.getBounds().height, lastH: 0, timer: null });
     g.lastH = nb.height;
@@ -5096,6 +6274,7 @@ function _gracefulShutdown(reason, cfgPatch) {
   try { appendAgentLog(`[mimic] shutting down cleanly (${reason})\n`); } catch { /* log only */ }
   try { _flushAllBounds(cfgPatch); }
   catch (e) { try { appendAgentLog(`[mimic] saving window positions failed: ${e && e.message}\n`); } catch { /* log only */ } }
+  try { _lastLayoutFlush(_lastWho()); } catch { /* the 2 s watcher already kept everything before this */ }
   try { _stopEqPolling(); _stopFocusWatcher(); } catch { /* best effort */ }
   _shutdownP = _stopAgentGracefully(AGENT_STOP_TIMEOUT_MS).then((clean) => {
     _shutdownDone = true;
@@ -5470,6 +6649,16 @@ function _scaleTween(win, toZ, toB, smooth) {
 function applyAllOverlayScales() {
   for (const [key, win] of _overlayEntries()) applyOverlayScale(win, key);
 }
+// The zoom to this overlay's saved scale with its bounds left alone: for a window whose bounds were just set to a size
+// that already is the scale's (a loaded overlay set). applyOverlayScale would grow or shrink those bounds by the ratio.
+function _applyScaleInPlace(win, key) {
+  if (!win || win.isDestroyed()) return;
+  const target = key ? overlayScaleFor(key) : overlayScale();
+  if (win.__wpScaleTimer) { clearInterval(win.__wpScaleTimer); win.__wpScaleTimer = null; }
+  try { win.webContents.setZoomFactor(target); } catch { /* mid-close */ }
+  _pushZoomVar(win, target);
+  win.__wpScaleState = { z: target, bounds: null };
+}
 
 // ── Per-overlay solid backdrop (a member, 2026-07-10) ─────────────────────────
 // A dark opaque plate behind the WHOLE overlay window (not just the cards) so
@@ -5823,8 +7012,11 @@ function applySetupMode(on) {
     // Every overlay has to exist to be placed. _overlayForcedOn() reports true
     // for all of them while setupMode is set, so this builds the full set.
     _materializeEnabledOverlays();
-    // Force-show every overlay
-    for (const [, win] of _overlayEntries()) {
+    // Force-show every overlay — but never the Canvas unless it is switched on: a hidden one left over from a ✕ is
+    // still a live window, and "Setup ALL" must not put it (and its blue boxes) over the game.
+    const canvasOn = !!loadConfig().showCanvas;
+    for (const [key, win] of _overlayEntries()) {
+      if (key === 'canvas' && !canvasOn) continue;
       try { win.showInactive(); } catch {}
     }
   }
@@ -5878,9 +7070,9 @@ function createPanelOverlay(panelKey) {
   const b = _resolveBounds(boundsKey, sigKey, { x: 100, y: 100, width: 360, height: 220 }, 'panelBoundsSig_' + panelKey);
   const win = new BrowserWindow({
     // Descriptive title so this process is identifiable in Task Manager /
-    // Alt-Tab (e.g. "Wolf Pack Mimic — DEEPS panel overlay") instead of a
-    // wall of identical "Wolf Pack Mimic" entries.
-    title: `Wolf Pack miMIC — ${panelKey} panel overlay`,
+    // Alt-Tab (e.g. "Raid Mimic — DEEPS panel overlay") instead of a
+    // wall of identical "Raid Mimic" entries.
+    title: `Raid Mimic — ${panelKey} panel overlay`,
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: 200, minHeight: 100,
     frame: false, transparent: true, resizable: true,
@@ -5910,7 +7102,7 @@ function createOverlayWindow() {
   if (_agentOnly()) return;   // agent only: no overlay windows (see _runModeAtStart)
   const b = _resolveBounds('hudBounds', 'hudBoundsSig', { x: 40, y: 40, width: 320, height: 220 });
   overlayWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — HUD overlay',
+    title: 'Raid Mimic — HUD overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: 180, minHeight: 90,
     frame: false, transparent: true, resizable: true,
@@ -5935,7 +7127,7 @@ function createOverlayWindow() {
 function createTriggerOverlay() {
   const b = _resolveBounds('triggerBounds', 'triggerBoundsSig', { x: 700, y: 200, width: 600, height: 200 });
   triggerWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Triggers overlay',
+    title: 'Raid Mimic — Triggers overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 80,
     frame: false, transparent: true, resizable: true,
@@ -6017,6 +7209,36 @@ function openResources() {
   });
 }
 
+// Models — every playable race and gender in the old and new looks (modelLibrary.js builds them on this PC from
+// the player's own EQ folder; models.html draws them). A plain window like Resource use, not an overlay.
+let modelsWindow = null;
+let _modelLib = null;
+function _models() {
+  if (!_modelLib) {
+    _modelLib = require('./modelLibrary').createModelLibrary({
+      dataDir: app.getPath('userData'),
+      eqDirCandidates: () => {
+        const cfg = loadConfig();
+        const paths = Array.isArray(cfg && cfg.eqPaths) ? cfg.eqPaths : (cfg && cfg.eqPath ? [cfg.eqPath] : []);
+        return paths.concat([detectEqDir()]);
+      },
+      log: (m) => console.log(m),
+    });
+  }
+  return _modelLib;
+}
+function openModels() {
+  if (_live(modelsWindow)) { modelsWindow.focus(); return; }
+  modelsWindow = new BrowserWindow({
+    width: 980, height: 720, title: 'Mimic — Models', backgroundColor: '#0e1116',
+    skipTaskbar: true,
+    webPreferences: _wpPrefs('Models'),
+  });
+  modelsWindow.setMenu(null);
+  modelsWindow.loadFile('models.html');
+  modelsWindow.on('closed', () => { modelsWindow = null; });
+}
+
 // Feedback — its own window as of 2026-10-15 (the guild lead picked it over the in-page card).
 // The dashboard form was wiped whenever Mimic reloaded the dashboard window (agent restart or
 // hot-swap -> navigateToDashboard, port drift, the self-heal reload), so a half-typed report was
@@ -6044,7 +7266,7 @@ function openFeedback() {
   }
   feedbackWindow = new BrowserWindow({
     width: 560, height: 720, minWidth: 400, minHeight: 420, resizable: true,
-    title: 'Wolf Pack miMIC — Feedback', backgroundColor: '#0d1117',
+    title: 'Raid Mimic — Feedback', backgroundColor: '#0d1117',
     // On the taskbar, unlike every window but the dashboard (FB-61): a report is written over minutes, often while
     // tabbing back to EQ, and a window with no taskbar item could not be found again (FB-86, the guild lead picked A).
     webPreferences: _wpPrefs('Feedback'),
@@ -6056,15 +7278,81 @@ function openFeedback() {
   return true;
 }
 
+// "On this PC" (the guild lead, 2026-10-21): the local site's pages (web/local, served by the agent under
+// /local/) in a window of their own, the same way Feedback has one. A separate window, not a navigation of the
+// dashboard: the dashboard's hot-swap, port-drift and self-heal reloads never touch it, and the dashboard keeps
+// its place. The preload skips its injected ⚙ on /local/ pages (it would sit on the page's own header).
+// A link out of it (an item's pqdi page) opens in the browser. False = no agent port yet, so the caller falls back.
+let localSiteWindow = null;
+function openLocalSite(page) {
+  if (!agentPort) return false;
+  const slug = String(page || 'inventory').replace(/[^a-z-]/g, '') || 'inventory';
+  const url = `http://127.0.0.1:${agentPort}/local/${slug}/`;
+  if (localSiteWindow && !localSiteWindow.isDestroyed()) {
+    try { if (localSiteWindow.isMinimized()) localSiteWindow.restore(); } catch (e) { void e; }
+    localSiteWindow.show();
+    localSiteWindow.focus();
+    if (localSiteWindow.webContents.getURL() !== url) {
+      localSiteWindow.loadURL(url).catch((err) => appendAgentLog(`[mimic] local site window load REJECTED — ${err && err.message}\n`));
+    }
+    return true;
+  }
+  localSiteWindow = new BrowserWindow({
+    width: 1100, height: 760, minWidth: 640, minHeight: 420, resizable: true,
+    title: 'Raid Mimic — On this PC', backgroundColor: '#0d1117',
+    // Off the taskbar like every window but the dashboard (FB-61): it is a reference page, reopened from the
+    // dashboard rail or the tray, not something written over minutes like a feedback report.
+    skipTaskbar: true,
+    webPreferences: _wpPrefs('On this PC'),
+  });
+  localSiteWindow.setMenu(null);
+  localSiteWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (/^https?:\/\//i.test(target)) shell.openExternal(target).catch(() => {});
+    return { action: 'deny' };
+  });
+  // Back / forward (the guild lead, 2026-10-21: "no navigation buttons at all"): the mouse side buttons and
+  // Alt+Left / Alt+Right, on top of the ← → buttons in the page's own nav. Electron 31 has
+  // webContents.navigationHistory (30+); the old webContents.goBack() is the fallback.
+  const _localNav = (dir) => {
+    try {
+      const wc = localSiteWindow && !localSiteWindow.isDestroyed() ? localSiteWindow.webContents : null;
+      if (!wc) return;
+      const h = wc.navigationHistory;
+      if (dir < 0) { if (h ? h.canGoBack() : wc.canGoBack()) { if (h) h.goBack(); else wc.goBack(); } }
+      else if (h ? h.canGoForward() : wc.canGoForward()) { if (h) h.goForward(); else wc.goForward(); }
+    } catch (e) { void e; }
+  };
+  localSiteWindow.on('app-command', (_e, cmd) => {
+    if (cmd === 'browser-backward') _localNav(-1);
+    else if (cmd === 'browser-forward') _localNav(1);
+  });
+  localSiteWindow.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown' || !input.alt || input.control || input.meta || input.shift) return;
+    if (input.key === 'ArrowLeft') { e.preventDefault(); _localNav(-1); }
+    else if (input.key === 'ArrowRight') { e.preventDefault(); _localNav(1); }
+  });
+  localSiteWindow.loadURL(url)
+    .catch((err) => appendAgentLog(`[mimic] local site window load REJECTED — ${err && err.message}\n`));
+  localSiteWindow.on('closed', () => { localSiteWindow = null; });
+  return true;
+}
+
 // UI Studio — graphical EQ-window editor. Loads per-character ini files
 // from the user's EQ folder, parses XPos/YPos/Size.cx/Size.cy from each
 // section, rescales 1440 → 1080 (or any source→target res), lets the user
 // drag/resize windows with snap-to-edges, then writes back with .bak
 // backups. Lets users prep a UI for a new monitor without launching EQ.
-function openUiStudio() {
-  if (uiStudioWindow) { uiStudioWindow.focus(); return; }
+// `goto` = { character, eqDir, chat: true }: open on that character with the chat-routing inspector (the bring-in
+// card's "Sort your chat channels", FB-125). An open window is told; a new one is told once its page has loaded.
+function _sendUiStudioGoto(goto) {
+  if (!goto || !uiStudioWindow || uiStudioWindow.isDestroyed()) return;
+  const send = () => { try { uiStudioWindow.webContents.send('ui-studio-goto', goto); } catch { /* window closing */ } };
+  if (uiStudioWindow.webContents.isLoading()) uiStudioWindow.webContents.once('did-finish-load', send); else send();
+}
+function openUiStudio(goto) {
+  if (uiStudioWindow) { uiStudioWindow.focus(); _sendUiStudioGoto(goto); return; }
   uiStudioWindow = new BrowserWindow({
-    width: 1200, height: 780, title: 'Wolf Pack miMIC — UI Studio',
+    width: 1200, height: 780, title: 'Raid Mimic — UI Studio',
     backgroundColor: '#0d1117',
     skipTaskbar: true,
     webPreferences: _wpPrefs('UI Studio'),
@@ -6072,6 +7360,7 @@ function openUiStudio() {
   uiStudioWindow.setMenu(null);
   uiStudioWindow.loadFile('ui-studio.html');
   uiStudioWindow.on('closed', () => { uiStudioWindow = null; });
+  _sendUiStudioGoto(goto);
 }
 
 // Read a character's full ini bundle (existing UI Studio capture helper
@@ -6096,7 +7385,8 @@ ipcMain.handle('ui-studio-write-edits', (_e, eqDir, edits, opts) => {
       return { ok: false, error: 'eqDir does not exist: ' + d };
     }
     const backupTag = (opts && /^[\w-]{1,16}$/.test(String(opts.backupTag || ''))) ? String(opts.backupTag) : null;
-    const r = _applyUiKeyEdits(d, edits, backupTag);
+    const who = opts && /^[A-Za-z]+$/.test(String(opts.character || '')) ? String(opts.character) : _uiCharFromIniNames(edits.map(e => e && e.file));
+    const r = _uiVersioned(d, who, 'ui-studio', () => _applyUiKeyEdits(d, edits, backupTag));
     return { ok: true, written: r.written, unchanged: r.unchanged, missing: r.missing, count: r.written.length };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
@@ -6122,15 +7412,17 @@ ipcMain.handle('ui-studio-write-bundle', (_e, eqDir, bundle, opts) => {
     // copy was EQ's own last-written layout, not a prior UI Studio save.
     const backupTag = (opts && /^[\w-]{1,16}$/.test(String(opts.backupTag || ''))) ? String(opts.backupTag) : null;
     const written = [];
+    const ver = _uiVersionBefore(d, opts && /^[A-Za-z]+$/.test(String(opts.character || '')) ? String(opts.character) : _uiCharFromIniNames(Object.keys(bundle)), 'ui-studio');
     for (const [name, contents] of Object.entries(bundle)) {
       if (typeof contents !== 'string' || contents.length === 0) continue;
       // Sanity: only allow plain ini filenames in the EQ dir — no path
       // traversal, no overwriting files outside the directory.
-      if (!/^[\w.-]+\.ini$/i.test(name)) continue;
+      if (!restorableName(name)) continue;
       const target = path.join(d, name);
       _backupAndWriteFile(target, contents, backupTag);
       written.push(name);
     }
+    _uiVersionAfter(ver);
     return { ok: true, written, count: written.length };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
@@ -6140,7 +7432,12 @@ ipcMain.handle('ui-studio-write-bundle', (_e, eqDir, bundle, opts) => {
 // Open UI Studio from the dashboard nav button. Same entry point as the
 // tray menu item — openUiStudio focuses the existing window if one is
 // already open instead of stacking duplicates.
-ipcMain.handle('open-ui-studio', () => { openUiStudio(); return true; });
+ipcMain.handle('open-ui-studio', (_e, goto) => {
+  const g = goto && typeof goto === 'object' && /^[A-Za-z]+$/.test(String(goto.character || ''))
+    ? { character: String(goto.character), eqDir: String(goto.eqDir || ''), chat: goto.chat === true } : null;
+  openUiStudio(g);
+  return true;
+});
 
 // ── PvP Sets (bundled in apps/mimic/pvp-sets/) ─────────────────────────────
 // Shared rotations contributed by guildies — pre-built hotkey pages,
@@ -6267,7 +7564,7 @@ ipcMain.handle('ui-studio-import-pvp-set', (_e, params) => {
       }
       md += '\n';
     }
-    md += '---\n*Generated by Wolf Pack Mimic — UI Studio*\n';
+    md += '---\n*Generated by Raid Mimic — UI Studio*\n';
 
     const safeId   = id.replace(/[^\w.-]/g, '_');
     const safeChar = character ? character.replace(/[^\w]/g, '') : 'all';
@@ -6300,10 +7597,19 @@ ipcMain.handle('ui-studio-import-pvp-set', (_e, params) => {
 // per-character INI's Width/Height can desync (resized at a different
 // resolution, partially saved, etc.) so the XML size is the right cap.
 // Returns { skin, sizes: { windowName: { cx, cy, file } }, scanned: <count> }.
-ipcMain.handle('ui-studio-scan-window-defaults', (_e, eqDir) => {
+// ONE function for both callers (UI Studio's IPC below and the Map's keep-clear outlines, _mapClearUiRects): the Map
+// asks with { withDefault: true } so a window the raider's skin does not redefine takes uifiles/default's size, as EQ does.
+// Cached per (eqDir, skin, which dirs, newest XML mtime), and re-checked at most every 20s, so the Map's polling does not
+// re-read the XML.
+const _skinSizesCache = new Map();
+function _scanSkinWindowSizes(eqDir, opts) {
   try {
     const d = String(eqDir || '').trim();
     if (!d || !fs.existsSync(d)) return { ok: false, error: 'eqDir does not exist' };
+    const withDefault = !!(opts && opts.withDefault);
+    const cacheId = d + '|' + (withDefault ? 'def' : 'skin');
+    const hit = _skinSizesCache.get(cacheId);
+    if (hit && !(opts && opts.fresh) && Date.now() - hit.at < 20000) return hit.result;
     // Resolve the active skin from eqclient.ini. Falls back to 'default' when
     // missing — that's what EQ uses too. Case-insensitive UISkin lookup
     // because some clients write USkin / UI_SKIN variants.
@@ -6317,14 +7623,30 @@ ipcMain.handle('ui-studio-scan-window-defaults', (_e, eqDir) => {
       } catch {}
     }
     const skinDir = path.join(d, 'uifiles', skin);
-    if (!fs.existsSync(skinDir) || !fs.statSync(skinDir).isDirectory()) {
+    const isDir = (p) => { try { return fs.existsSync(p) && fs.statSync(p).isDirectory(); } catch { return false; } };
+    const dirs = [skinDir];
+    if (withDefault && skin.toLowerCase() !== 'default') dirs.push(path.join(d, 'uifiles', 'default'));
+    const liveDirs = dirs.filter(isDir);
+    if (!liveDirs.length) {
       return { ok: true, skin, sizes: {}, scanned: 0, note: 'skin dir missing: ' + skinDir };
     }
+    const entries = [];   // skin dir first, so its definition of a window beats the default's
+    let newest = 0;
+    for (const dir of liveDirs) {
+      for (const f of fs.readdirSync(dir)) {
+        if (!/\.xml$/i.test(f)) continue;
+        const fp = path.join(dir, f);
+        let mt = 0;
+        try { mt = fs.statSync(fp).mtimeMs || 0; } catch { /* read below decides */ }
+        if (mt > newest) newest = mt;
+        entries.push({ f, fp });
+      }
+    }
+    const sig = skin + '|' + liveDirs.length + '|' + entries.length + '|' + newest;
+    if (hit && hit.sig === sig) { hit.at = Date.now(); return hit.result; }
     const sizes = {};
     let scanned = 0;
-    const files = fs.readdirSync(skinDir).filter(f => /\.xml$/i.test(f));
-    for (const f of files) {
-      const fp = path.join(skinDir, f);
+    for (const { f, fp } of entries) {
       let xml;
       try { xml = fs.readFileSync(fp, 'utf8'); } catch { continue; }
       scanned++;
@@ -6363,10 +7685,48 @@ ipcMain.handle('ui-studio-scan-window-defaults', (_e, eqDir) => {
         }
       }
     }
-    return { ok: true, skin, sizes, scanned };
+    const result = { ok: true, skin, sizes, scanned };
+    _skinSizesCache.set(cacheId, { at: Date.now(), sig, result });
+    return result;
   } catch (err) {
     return { ok: false, error: err && err.message };
   }
+}
+// withDefault: a window the active skin does not redefine takes uifiles/default's size, as EQ does. Without it, every such
+// window in a custom skin drew as a made-up 200×100 box (FB-120, "UI Studio didn't resize", 2026-11-05).
+ipcMain.handle('ui-studio-scan-window-defaults', (_e, eqDir) => _scanSkinWindowSizes(eqDir, { fresh: true, withDefault: true }));
+
+// UI Studio's "Real look": the active skin's EQUI_*.xml read into a model (skin first, uifiles/default for the rest) and its
+// textures decoded, so the page can draw each window as it looks in game (apps/mimic/sidlSkin.js + sidlRender.js; the guild
+// lead, 2026-11-05: "load in the UI assets so we display what it actually looks like. interpret the xml"). Read-only.
+const sidlSkin = require('./sidlSkin');
+let _skinModelCache = null;   // { key, at, model }
+function _activeUiSkin(eqDir) {
+  try {
+    const m = fs.readFileSync(path.join(eqDir, 'eqclient.ini'), 'utf8').match(/^\s*UISkin\s*=\s*(.+?)\s*$/im);
+    if (m && m[1].trim()) return m[1].trim();
+  } catch { /* no eqclient.ini: the client uses default too */ }
+  return 'default';
+}
+ipcMain.handle('ui-studio-skin-model', (_e, eqDir) => {
+  const d = String(eqDir || '').trim();
+  if (!d || !fs.existsSync(d)) return { ok: false, error: 'eqDir does not exist' };
+  const skin = _activeUiSkin(d);
+  const key = d + '|' + skin;
+  if (_skinModelCache && _skinModelCache.key === key && Date.now() - _skinModelCache.at < 60000) return _skinModelCache.model;
+  const model = sidlSkin.loadSkinModel(d, skin);
+  _skinModelCache = { key, at: Date.now(), model };
+  return model;
+});
+ipcMain.handle('ui-studio-skin-textures', (_e, eqDir, skin, files) => {
+  const d = String(eqDir || '').trim();
+  const out = {};
+  if (!d || !Array.isArray(files)) return out;
+  for (const f of files.slice(0, 400)) {
+    if (typeof f !== 'string' || out[f] !== undefined) continue;
+    out[f] = sidlSkin.readSkinTexture(d, skin, f);   // null when missing or undecodable: the page draws a placeholder
+  }
+  return out;
 });
 
 ipcMain.handle('ui-studio-write-pages', (_e, eqDir, edits) => {
@@ -6382,6 +7742,7 @@ ipcMain.handle('ui-studio-write-pages', (_e, eqDir, edits) => {
     const byFile = new Map();
     for (const e of edits) {
       if (!e || !e.file || !e.section || !e.key) continue;
+      if (!restorableName(String(e.file))) continue;   // settings (.ini) files only
       const fp = path.join(d, String(e.file));
       // Path-traversal guard: must resolve inside eqDir.
       const resolved = path.resolve(fp);
@@ -6395,6 +7756,7 @@ ipcMain.handle('ui-studio-write-pages', (_e, eqDir, edits) => {
       });
     }
     const written = [];
+    const ver = _uiVersionBefore(d, _uiCharFromIniNames([...byFile.keys()]), 'ui-studio');
     for (const [fp, eds] of byFile) {
       const orig = fs.readFileSync(fp, 'utf8');
       // The shared key-level walk (iniKeyEdits.js — also what Studio's Save
@@ -6407,6 +7769,7 @@ ipcMain.handle('ui-studio-write-pages', (_e, eqDir, edits) => {
       fs.writeFileSync(fp, next);
       written.push({ file: path.basename(fp), bak: path.basename(bakPath) });
     }
+    _uiVersionAfter(ver);
     return { ok: true, written };
   } catch (err) {
     return { ok: false, error: err && err.message };
@@ -7340,6 +8703,9 @@ function _makeFocusDebouncer(onFlip, ms) {
 }
 const _focusDeb = _makeFocusDebouncer((ok) => {
   _focusOk = ok;
+  // Another app came to the front, or EverQuest came back: no overlay may stay armed (a lost "pointer left" report
+  // is what kept clicks from reaching the game after an alt-tab). A pointer still on a control re-arms on its next move.
+  try { _disarmAllHover(); } catch (e) { void e; }
   let hides = false;
   try { hides = _focusGateOn(loadConfig(), process.platform); } catch (e) { void e; }
   if (hides) {
@@ -7405,6 +8771,9 @@ function _applyOverlayZ(onlyWin) {
     const want = _overlayWantsTop(cfg, key, process.platform, inSetup, _focusOk);
     const have = _zApplied.has(win) ? _zApplied.get(win) : true;
     if (want === have) continue;
+    // A window in hand keeps its level until it is let go: _stopWindowDrag calls back in, and _zApplied is untouched
+    // here, so the change is still owed.
+    if (_holdForMove(win, 'z-order pass')) continue;
     _zApplied.set(win, want);
     try {
       if (want) { win.setAlwaysOnTop(true, 'screen-saver'); continue; }
@@ -7553,20 +8922,161 @@ function _canvasDisplay() {
   }
   return screen.getPrimaryDisplay();
 }
+// ── Span all screens (the guild lead picked option A, 2026-10-19: "canvas should be able to span multiple
+// screens, not just be on one") ──
+// ONE Canvas window over the union of every display, behind cfg.canvasSpan (off by default), and only while all
+// the displays share one scaleFactor: a window across two scalings is drawn at one of them and blurs or
+// mis-sizes on the other, so the switch is refused with a reason instead. cfg.canvasDisplayId stays the HOME
+// display: the layout is still keyed by the home display's WxH, and a panel with no `scr` is on it. A panel
+// MAY carry `scr` (a display's _canvasScreenSig) with its x/y as fractions of THAT display. Screens that are
+// not here (or span switched off) leave those panels hidden, never moved or deleted.
+let _canvasLayoutRev = 0;   // bumped when main rewrites a saved layout, so the Canvas re-reads it
+function _canvasScreenSig(d) { const b = d.bounds; return b.x + ',' + b.y + ',' + b.width + 'x' + b.height; }
+// null = span can be on; else the one-line reason the switch is off.
+function _canvasSpanWhy(all) {
+  if (!all || all.length < 2) return 'Only one screen is connected.';
+  if (all.some(d => d.scaleFactor !== all[0].scaleFactor)) return 'Your screens use different display scaling, so one Canvas cannot cover them evenly. Set the same scaling on each in Windows display settings.';
+  return null;
+}
+function _canvasSpanOn(cfg) {
+  try { return !!(cfg || loadConfig()).canvasSpan && !_canvasSpanWhy(screen.getAllDisplays()); } catch { return false; }
+}
+function _canvasUnionBounds(all) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const d of all) {
+    const b = d.bounds;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+// What the window covers: every screen while spanning, else the home screen.
+function _canvasBounds() { return _canvasSpanOn() ? _canvasUnionBounds(screen.getAllDisplays()) : _canvasDisplay().bounds; }
+// The home screen: the layout's key. Not "the display the window mostly covers", which is arbitrary once it spans.
+function _canvasHomeDisplay() {
+  try {
+    const id = loadConfig().canvasDisplayId;
+    const pinned = screen.getAllDisplays().some(d => String(d.id) === String(id));
+    if (!pinned && !_canvasSpanOn() && canvasWindow && !canvasWindow.isDestroyed()) return screen.getDisplayMatching(canvasWindow.getBounds());
+    return _canvasDisplay();
+  } catch { return screen.getPrimaryDisplay(); }
+}
+// The screens as the Canvas sees them, relative to the window's own corner.
+function _canvasScreens(all, home, span) {
+  const o = span ? _canvasUnionBounds(all) : home.bounds;
+  return (span ? all : [home]).map(d => ({ sig: _canvasScreenSig(d), x: d.bounds.x - o.x, y: d.bounds.y - o.y,
+    w: d.bounds.width, h: d.bounds.height, home: d.id === home.id, scale: d.scaleFactor }));
+}
+function _canvasSetSpan(on) {
+  const cfg = loadConfig();
+  const why = _canvasSpanWhy(screen.getAllDisplays());
+  if (on && why) return { ok: false, span: !!cfg.canvasSpan, why };
+  const home = _canvasHomeDisplay();   // before the switch flips: the screen the Canvas is on now
+  cfg.canvasSpan = !!on;
+  // Home is pinned to it, so it does not wander with EverQuest's window once the layout is keyed by it and
+  // the panels on it carry no `scr`.
+  if (on && !screen.getAllDisplays().some(d => String(d.id) === String(cfg.canvasDisplayId))) cfg.canvasDisplayId = home.id;
+  saveConfig(cfg);
+  _fitCanvasToDisplay();
+  _canvasLayoutRev++;
+  try { if (canvasWindow && !canvasWindow.isDestroyed()) canvasWindow.webContents.send('canvas-group-ops'); } catch { /* mid-close */ }
+  try { buildTrayMenu(); } catch { /* */ }
+  pushStatus();
+  return { ok: true, span: !!on, why: '' };
+}
+// The layout the Canvas is using now: { res: home display's WxH, key: the saved layout's key, layout }.
+function _canvasLayoutNow(cfg) {
+  const all = (cfg.canvasLayouts && typeof cfg.canvasLayouts === 'object') ? cfg.canvasLayouts : {};
+  const b = _canvasHomeDisplay().bounds;
+  const res = b.width + 'x' + b.height;
+  const key = all[res] ? res : (all[cfg.canvasLastRes] ? cfg.canvasLastRes : null);
+  return { res, key, layout: key ? all[key] : null };
+}
+// Panels that sat on a screen that was there before this change and is not now, as screen rects keyed
+// 'canvas:<id>' for _displayChangePlan. A panel on a screen that is merely not shown (span off) is not "away".
+function _canvasAwayRects(cfg, prevSig) {
+  const out = {};
+  const { layout } = _canvasLayoutNow(cfg);
+  const was = _parseSigDisplays(prevSig).map(d => d.x + ',' + d.y + ',' + d.width + 'x' + d.height);
+  let here;
+  try { here = screen.getAllDisplays().map(_canvasScreenSig); } catch { return out; }
+  for (const p of (layout && Array.isArray(layout.panels)) ? layout.panels : []) {
+    if (!p || typeof p.scr !== 'string' || here.includes(p.scr) || !was.includes(p.scr)) continue;
+    const f = _parseSigDisplays(p.scr)[0];
+    if (!f) continue;
+    out['canvas:' + p.id] = { x: Math.round(f.x + (+p.x || 0) * f.width), y: Math.round(f.y + (+p.y || 0) * f.height),
+      width: Math.round(+p.w || 200), height: Math.round(+p.h || 100) };
+  }
+  return out;
+}
+// "Move them": each away panel goes where the plan put it, as fractions of the screen it lands on. With span off
+// the only screen shown is home, so they land there at the same relative spot.
+function _applyCanvasMoves(moves) {
+  const ids = Object.keys(moves || {}).filter(k => k.startsWith('canvas:'));
+  if (!ids.length) return 0;
+  const cfg = loadConfig();
+  const cur = _canvasLayoutNow(cfg);
+  if (!cur.layout || !Array.isArray(cur.layout.panels)) return 0;
+  const all = screen.getAllDisplays(), home = _canvasHomeDisplay(), span = _canvasSpanOn(cfg);
+  const frac = (v) => Math.max(0, Math.min(1, v));
+  let n = 0;
+  for (const p of cur.layout.panels) {
+    const r = p && moves['canvas:' + p.id];
+    if (!r) continue;
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const at = all.find(d => cx >= d.bounds.x && cx < d.bounds.x + d.bounds.width && cy >= d.bounds.y && cy < d.bounds.y + d.bounds.height) || home;
+    p.x = frac((r.x - at.bounds.x) / at.bounds.width);
+    p.y = frac((r.y - at.bounds.y) / at.bounds.height);
+    const dest = span ? at : home;
+    if (dest.id === home.id) delete p.scr; else p.scr = _canvasScreenSig(dest);
+    n++;
+  }
+  cfg.canvasLayouts = Object.assign({}, cfg.canvasLayouts, { [cur.key]: cur.layout });
+  saveConfig(cfg);
+  _canvasLayoutRev++;
+  try { if (canvasWindow && !canvasWindow.isDestroyed()) canvasWindow.webContents.send('canvas-group-ops'); } catch { /* mid-close */ }
+  return n;
+}
+// ── Where the cursor is, told to the Canvas (the guild lead, 2026-10-21: "canvas needs to be able to click on these
+// dropdowns and its not working with EQ in focus") ──
+// The Canvas is click-through, and a control inside a panel's frame is clickable only once the Canvas page has armed the
+// window over it. It learns the pointer is there from mouse moves Windows forwards into the window, and nothing proves
+// those reach a panel's frame (three arms from inside the pages failed). The cursor's own position does not depend on
+// them, so main reads it (cheap, and only while the Canvas is up) and the Canvas hit-tests that point itself.
+function _canvasCursorRel(b, p, zoom) {
+  if (!b || !p) return null;
+  if (!(p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height)) return null;
+  const z = (Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
+  return { x: (p.x - b.x) / z, y: (p.y - b.y) / z };
+}
+let _canvasCursorTimer = null, _canvasCursorLast = '';
+function _canvasCursorTick() {
+  if (!_live(canvasWindow)) { if (_canvasCursorTimer) { clearInterval(_canvasCursorTimer); _canvasCursorTimer = null; } return; }
+  if (!canvasWindow.isVisible()) return;
+  let rel = null;
+  try { rel = _canvasCursorRel(canvasWindow.getBounds(), screen.getCursorScreenPoint(), canvasWindow.webContents.getZoomFactor()); } catch { return; }
+  const key = rel ? rel.x + ',' + rel.y : 'out';
+  if (key === _canvasCursorLast) return;   // a still cursor costs nothing
+  _canvasCursorLast = key;
+  try { canvasWindow.webContents.send('canvas-cursor', rel); } catch { /* mid-close */ }
+}
 function createCanvasWindow() {
   if (_agentOnly()) return;
-  const d = _canvasDisplay();
+  const d = { bounds: _canvasBounds() };
   canvasWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Canvas',
+    title: 'Raid Mimic — Canvas',
     x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
     frame: false, transparent: true, resizable: false, movable: false,
     alwaysOnTop: true, skipTaskbar: true, focusable: true, show: false,
-    webPreferences: _wpPrefs('Timers canvas', { nodeIntegrationInSubFrames: true }),
+    webPreferences: _wpPrefs('Timers canvas', { nodeIntegrationInSubFrames: true, backgroundThrottling: false }),   // the Weaving timer piece paints on animation frames too
   });
   canvasWindow.setAlwaysOnTop(true, 'screen-saver');
   canvasWindow.setVisibleOnAllWorkspaces(true);
   canvasWindow.setIgnoreMouseEvents(true, { forward: true });
   canvasWindow.loadFile('canvas.html');
+  if (_canvasCursorTimer) clearInterval(_canvasCursorTimer);
+  _canvasCursorLast = '';
+  _canvasCursorTimer = setInterval(_canvasCursorTick, 50);
   canvasWindow.once('ready-to-show', () => {
     canvasWindow.webContents.send('agent-port', agentPort);
     applyCanvasVisibility();
@@ -7584,13 +9094,11 @@ function applyCanvasVisibility() {
 // A monitor added, removed or re-sized: the canvas re-covers its screen.
 function _fitCanvasToDisplay() {
   if (!canvasWindow || canvasWindow.isDestroyed()) return;
-  try { canvasWindow.setBounds(_canvasDisplay().bounds); } catch { /* mid-close */ }
+  try { canvasWindow.setBounds(_canvasBounds()); } catch { /* mid-close */ }
 }
 function _canvasStatePayload() {
   const cfg = loadConfig();
-  let d;
-  try { d = (canvasWindow && !canvasWindow.isDestroyed()) ? screen.getDisplayMatching(canvasWindow.getBounds()) : _canvasDisplay(); }
-  catch { d = screen.getPrimaryDisplay(); }
+  const d = _canvasHomeDisplay();
   const res = d.bounds.width + 'x' + d.bounds.height;
   const all = (cfg.canvasLayouts && typeof cfg.canvasLayouts === 'object') ? cfg.canvasLayouts : {};
   // Per resolution, like EQ's own ini; a new resolution starts from the last
@@ -7598,14 +9106,24 @@ function _canvasStatePayload() {
   const layout = all[res] || all[cfg.canvasLastRes] || null;
   // backdrop: the Canvas's default Background (cfg.overlayBackdrop.canvas). Each item has its own now; this is
   // what an item that never chose follows, and what a layout saved before that is stamped with, once.
-  return { res, layout, edit: _canvasArrange, displays: screen.getAllDisplays().length,
+  // screens: the displays this window covers, relative to its corner (one while not spanning); span / spanWhy:
+  // the switch and, when it cannot be on, why; rev: bumped when main rewrote the layout under the Canvas.
+  const scrs = screen.getAllDisplays(), span = _canvasSpanOn(cfg);
+  return { res, layout, edit: _canvasArrange, displays: scrs.length, splitFitOff: !!cfg.canvasSplitFitOff,
+    screens: _canvasScreens(scrs, d, span), span, spanWhy: _canvasSpanWhy(scrs) || '', rev: _canvasLayoutRev,
     backdrop: !!((cfg.overlayBackdrop && typeof cfg.overlayBackdrop === 'object') ? cfg.overlayBackdrop : {}).canvas };
 }
-// Arrange from the tray or the dashboard. Turning it on turns the canvas on.
-function _setCanvasArrange(on) {
-  _canvasArrange = !!on;
+// Arrange from the tray or the dashboard. Arranging needs the Canvas on, and the Canvas is a choice (the guild lead,
+// 2026-10-22: "Canvas needs to not turn on by default"), so this never turns it on by itself: with it off, `consented`
+// must say the person was asked and said yes (_arrangeCanvasAsked). A call without that leaves everything as it was.
+function _setCanvasArrange(on, consented) {
   const cfg = loadConfig();
-  if (_canvasArrange && !cfg.showCanvas) { cfg.showCanvas = true; saveConfig(cfg); }
+  if (on && !cfg.showCanvas && consented !== true) {
+    appendAgentLog('[canvas] arrange asked for while the Canvas is off — not turned on without a yes\n');
+    return false;
+  }
+  _canvasArrange = !!on;
+  if (_canvasArrange && !cfg.showCanvas) { cfg.showCanvas = true; _noteCanvasChoice(cfg); saveConfig(cfg); }
   if (_canvasArrange && !canvasWindow) createCanvasWindow();
   applyCanvasVisibility();
   applyTriggerVisibility();
@@ -7614,11 +9132,27 @@ function _setCanvasArrange(on) {
   pushStatus();
   return _canvasArrange;
 }
+// The way in for every "Arrange the canvas" the person clicks (tray, Overlays page, the canvas's own button). With the
+// Canvas on it is just the arrange switch; with it off it asks first, in plain words, and "Not now" is the default.
+async function _arrangeCanvasAsked(on) {
+  if (!on || loadConfig().showCanvas) return _setCanvasArrange(on, true);
+  let ask;
+  try {
+    ask = await dialog.showMessageBox({
+      type: 'question', title: 'Raid Mimic', noLink: true, buttons: ['Turn the Canvas on and arrange it', 'Not now'], defaultId: 1, cancelId: 1,
+      message: 'The Canvas is off.',
+      detail: 'The Canvas pulls your callouts and timers apart into pieces you can place anywhere on the screen. Arranging it turns it on. '
+        + 'You can turn it off again any time from the tray or the Overlays page.',
+    });
+  } catch { return false; }
+  if (ask.response !== 0) return false;
+  return _setCanvasArrange(true, true);
+}
 function createCharmOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('charmBounds', 'charmBoundsSig', { x: 700, y: 420, width: 300, height: 180 });
   charmWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Charm tracker overlay',
+    title: 'Raid Mimic — Charm tracker overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: 200, minHeight: 80,
     frame: false, transparent: true, resizable: true,
@@ -7653,7 +9187,7 @@ function createPetsOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('petsBounds', 'petsBoundsSig', { x: 700, y: 620, width: 300, height: 160 });
   petsWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Pet tracker overlay',
+    title: 'Raid Mimic — Pet tracker overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: 200, minHeight: 70,
     frame: false, transparent: true, resizable: true,
@@ -7688,7 +9222,7 @@ function createBuffQueueOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('buffQueueBounds', 'buffQueueBoundsSig', { x: 1020, y: 60, width: 330, height: 260 });
   buffQueueWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Buff queue overlay',
+    title: 'Raid Mimic — Buff queue overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 100,
     frame: false, transparent: true, resizable: true,
@@ -7725,7 +9259,7 @@ function createPopRaidOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('popRaidBounds', 'popRaidBoundsSig', { x: 880, y: 80, width: 440, height: 540 });
   popRaidWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — PoP raids overlay',
+    title: 'Raid Mimic — PoP raids overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 160,
     frame: false, transparent: true, resizable: true,
@@ -7761,12 +9295,14 @@ function createMeOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('meBounds', 'meBoundsSig', { x: 40, y: 620, width: 330, height: 300 });
   meWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — HUD overlay',
+    title: 'Raid Mimic — HUD overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 90,
     frame: false, transparent: true, resizable: true,
     alwaysOnTop: true, skipTaskbar: true, focusable: true, show: false,
-    webPreferences: _wpPrefs('Me'),
+    // backgroundThrottling:false: the Weave timer lane paints on animation frames, which Chromium stops for a window it
+    // counts as hidden or occluded (the guild lead, 2026-11-09: "need the weaving to work", the lane idle mid-fight).
+    webPreferences: _wpPrefs('Me', { backgroundThrottling: false }),
   });
   meWindow.setAlwaysOnTop(true, 'screen-saver');
   meWindow.setVisibleOnAllWorkspaces(true);
@@ -7798,7 +9334,7 @@ function createMapOverlay() {
   const wb = _resolveBounds('mapBounds', 'mapBoundsSig', { x: 60, y: 120, width: 760, height: 480 });
   const b = _mapFull ? _mapFullRect(wb) : wb;   // Full: EverQuest's client area (refined by a fresh read once the page is up)
   mapWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Map overlay',
+    title: 'Raid Mimic — Map overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 140,   // narrow: map.html drops its timer list below ~420px
     frame: false, transparent: true, resizable: !_mapFull,
@@ -7809,8 +9345,10 @@ function createMapOverlay() {
   mapWindow.setVisibleOnAllWorkspaces(true);
   mapWindow.loadFile('map.html');
   // In Full mode the window is the screen-sized cover, not the user's window: only Window mode saves its bounds.
-  mapWindow.on('moved',  () => { if (!_mapFull) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
-  mapWindow.on('resize', () => { if (!_mapFull) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  mapWindow.on('moved',  () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  mapWindow.on('resize', () => { if (!_mapFull && !_mapBlindCover) _persistBounds('mapBounds', mapWindow); _mapGeomPush(); });
+  // Blind: a click on the Map (its ⚙ opens settings) raises it over the HUD ring, which the full-screen radar then hides; put the HUD back on top.
+  mapWindow.on('focus', () => { try { if (_blindActive && _live(meWindow) && meWindow.isVisible()) meWindow.moveTop(); } catch { /* mid-close */ } });
   mapWindow.once('ready-to-show', () => {
     mapWindow.webContents.send('agent-port', agentPort);
     applyMapVisibility();
@@ -7824,9 +9362,9 @@ function applyMapVisibility() {
   const cfg = loadConfig();
   const unlocked  = setupMode || cfg.overlaysLocked === false;
   // Full mode covers the screen, so unlocking does not conjure it (see _overlayWanted): its own switch decides.
-  const shouldShow = _mapFull
+  const shouldShow = _blindForceOpen('map') || (_mapFull
     ? !!cfg.showMap && (unlocked || (!cfg.hideOverlays && _eqGateOk(cfg)))
-    : unlocked || (cfg.showMap && !cfg.hideOverlays && _eqGateOk(cfg));
+    : unlocked || (cfg.showMap && !cfg.hideOverlays && _eqGateOk(cfg)));
   if (shouldShow) mapWindow.showInactive(); else mapWindow.hide();
 }
 
@@ -7884,8 +9422,79 @@ async function _setMapMode(mode) {
   try { pushStatus(); buildTrayMenu(); } catch { /* tray not up yet */ }
   return _mapFull ? 'full' : 'window';
 }
+// The blind radar covers EverQuest (the guild lead, 2026-11-26, Desk radar-sense: "Should show full window (or at least full EQ
+// Window position size"). While the radar shows, a Map in Window mode grows to EverQuest's client area (_mapFullRect), turns
+// click-through (_coversScreen) and saves nothing; it goes back to the rectangle it had when the radar closes or blind ends.
+// Full mode already covers EverQuest, so it is left alone.
+// The Map's size while blind is cfg.blindMapSize (the guild lead, 2026-12-02: "The fullscreen versus mini versus regular size for
+// blind mode should be an option and default to the map size if set/used, otherwise go with fullscreen"). Pure, so a test runs it:
+//   'full' covers EverQuest, 'window' keeps the Map's rectangle, 'mini' puts the Map in mini mode (it goes back after),
+//   'auto' keeps the Map exactly as it is when the raider uses it (cfg.showMap: shown outside blind too) and covers EverQuest
+//   when blind is the only thing showing it. Full mode is left alone by every setting. Returns 'cover' | 'keep' | 'mini'.
+function _blindMapPlan(cfg, mapMode, miniOn) {
+  const c = cfg || {};
+  if (mapMode === 'full') return 'keep';
+  const want = c.blindMapSize === 'full' || c.blindMapSize === 'window' || c.blindMapSize === 'mini' ? c.blindMapSize : 'auto';
+  if (want === 'full') return 'cover';
+  if (want === 'window') return 'keep';
+  if (want === 'mini') return miniOn ? 'keep' : 'mini';
+  return c.showMap ? 'keep' : 'cover';
+}
+let _mapBlindMini = false;   // blind put the Map in mini mode (_blindMapPlan 'mini'): leaving blind takes it out again
+function _mapBlindMiniPush(on) { if (_live(mapWindow)) { try { mapWindow.webContents.send('map-blind-mini', !!on); } catch { /* loading */ } } }
+function _setMapBlindCover(on) {
+  if (!_live(mapWindow)) { _mapBlindCover = null; _mapBlindMini = false; return false; }
+  if (on && !_mapBlindCover && !_mapBlindMini) {
+    let cfg = {}; try { cfg = loadConfig(); } catch { /* defaults */ }
+    const plan = _blindMapPlan(cfg, _mapFull ? 'full' : 'window', !!cfg.mapPreMini);
+    if (plan === 'mini') { _mapBlindMini = true; _mapBlindMiniPush(true); return false; }
+    if (plan === 'keep') return false;
+  } else if (on && _mapBlindMini) { _mapBlindMiniPush(true); return false; }   // the page asked now it is up: say it again
+  if (!on && _mapBlindMini) { _mapBlindMini = false; _mapBlindMiniPush(false); return false; }
+  if (on && !_mapFull && !_mapBlindCover) {
+    _mapBlindCover = mapWindow.getBounds();
+    try { mapWindow.setBounds(_mapFullRect()); } catch { /* mid-close */ }
+  } else if (!on && _mapBlindCover) {
+    const back = _mapBlindCover;
+    _mapBlindCover = null;
+    try { mapWindow.setBounds(back); } catch { /* mid-close */ }
+  } else return !!_mapBlindCover;
+  applyOverlayInteractivity();
+  _mapGeomPush(true);
+  return !!_mapBlindCover;
+}
+ipcMain.handle('map-blind-cover', (_e, on) => _setMapBlindCover(!!on && _blindActive));
+// ⚙ → Blind → Map size: cfg.blindMapSize is the one copy (the page only shows it); read at boot, written on a change.
+const _BLIND_MAP_SIZES = ['auto', 'full', 'window', 'mini'];
+ipcMain.handle('map-blind-size-get', () => { try { const v = loadConfig().blindMapSize; return _BLIND_MAP_SIZES.includes(v) ? v : 'auto'; } catch { return 'auto'; } });
+ipcMain.handle('map-blind-size-set', (_e, v) => {
+  const next = _BLIND_MAP_SIZES.includes(v) ? v : 'auto';
+  try { const cfg = loadConfig(); cfg.blindMapSize = next; saveConfig(cfg); } catch { /* keeps the old one */ }
+  return next;
+});
 ipcMain.handle('map-mode-get', () => { try { return loadConfig().mapMode === 'full' ? 'full' : 'window'; } catch { return 'window'; } });
 ipcMain.handle('map-mode-set', (_e, mode) => _setMapMode(mode === 'full' ? 'full' : 'window'));
+// The Map's mini mode (2026-11-09): a small square window so the round map fits. Going in keeps the size it had in
+// cfg.mapPreMini (only the first time, so a restart inside mini mode does not overwrite it with 260); going out gives it back,
+// from the same top-left corner. Full mode owns the window's rectangle, so this does nothing there.
+const _MAP_MINI_PX = 260;
+function _mapMiniSize(on) {
+  if (!_live(mapWindow) || _mapFull) return false;
+  try {
+    const cfg = loadConfig(), b = mapWindow.getBounds();
+    if (on) {
+      if (!cfg.mapPreMini) { cfg.mapPreMini = { width: b.width, height: b.height }; saveConfig(cfg); }
+      mapWindow.setBounds({ x: b.x, y: b.y, width: _MAP_MINI_PX, height: _MAP_MINI_PX });
+    } else {
+      const p = cfg.mapPreMini || { width: 760, height: 480 };
+      if (cfg.mapPreMini) { delete cfg.mapPreMini; saveConfig(cfg); }
+      mapWindow.setBounds({ x: b.x, y: b.y, width: Math.max(_OVERLAY_MIN_W, p.width), height: Math.max(140, p.height) });
+    }
+    return true;
+  } catch { return false; }
+}
+ipcMain.handle('map-mini-size', (_e, on) => _mapMiniSize(!!on));
+ipcMain.handle('map-mini-toggle', () => { if (_live(mapWindow)) { try { mapWindow.webContents.send('map-mini-toggle'); } catch { /* loading */ } } return true; });
 
 // Keep-clear areas. (a) The windows EverQuest has open, from the active character's UI ini: read-only, in EverQuest's
 // own pixels (visibleUiRects), plus Zeal's raid and assist bars as auto-arrange counts them. (b) The raider's own boxes,
@@ -7903,7 +9512,13 @@ function _mapClearUiRects(char) {
     let phys = eq ? eq.client : null;
     try { if (eq && process.platform === 'win32') phys = screen.dipToScreenRect(null, eq.client); } catch { /* DIPs it is */ }
     const client = phys && phys.width > 0 && phys.height > 0 ? { w: Math.round(phys.width), h: Math.round(phys.height) } : null;
-    const r = visibleUiRects(fs.readFileSync(file, 'utf8'), { skip: _UI_PHANTOM_RX, client });
+    // A window the ini gives no Width/Height takes the skin's design size (the same scan UI Studio uses), not a flat stand-in.
+    const skinSizes = {};
+    try {
+      const scan = _scanSkinWindowSizes(path.dirname(file), { withDefault: true });
+      for (const k of Object.keys((scan && scan.ok && scan.sizes) || {})) skinSizes[k] = { w: scan.sizes[k].cx, h: scan.sizes[k].cy };
+    } catch { /* no skin sizes: the stand-in stays */ }
+    const r = visibleUiRects(fs.readFileSync(file, 'utf8'), { skip: _UI_PHANTOM_RX, client, skinSizes });
     const res = r.res || client;
     let rects = r.rects.slice();
     try {
@@ -8006,7 +9621,7 @@ function createMapTimersOverlay() {
   }
   const b = _resolveBounds('mapTimersBounds', 'mapTimersBoundsSig', def);
   mapTimersWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Map timers overlay',
+    title: 'Raid Mimic — Map timers overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 100,
     frame: false, transparent: true, resizable: true,
@@ -8064,7 +9679,7 @@ function createMobInfoOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('mobInfoBounds', 'mobInfoBoundsSig', { x: 700, y: 60, width: 320, height: 200 });
   mobInfoWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Target Info overlay',
+    title: 'Raid Mimic — Target Info overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 90,
     frame: false, transparent: true, resizable: true,
@@ -8096,7 +9711,7 @@ function createWhoOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('whoBounds', 'whoBoundsSig', { x: 40, y: 300, width: 320, height: 280 });
   whoWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — /who overlay',
+    title: 'Raid Mimic — /who overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 100,
     frame: false, transparent: true, resizable: true,
@@ -8131,7 +9746,7 @@ function createChatOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('chatBounds', 'chatBoundsSig', { x: 40, y: 620, width: 440, height: 260 });
   chatWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Chat overlay',
+    title: 'Raid Mimic — Chat overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 120,
     frame: false, transparent: true, resizable: true,
@@ -8254,7 +9869,7 @@ function createChatBreakout(wid, groups) {
   const n = chatBreakouts.size;
   const b = _resolveBounds(boundsKey, boundsKey + 'Sig', { x: 60 + 28 * n, y: 560 - 28 * n, width: 340, height: 200 });
   const win = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Chat overlay (' + wid + ')',
+    title: 'Raid Mimic — Chat overlay (' + wid + ')',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 90,
     frame: false, transparent: true, resizable: true,
@@ -8544,6 +10159,8 @@ function _chatWinCfg(w) {
   if (w.lineGap === 'compact' || w.lineGap === 'normal') o.lineGap = w.lineGap;
   if (typeof w.times === 'boolean') o.times = w.times;
   if (typeof w.tags === 'boolean') o.tags = w.tags;
+  if (typeof w.unread === 'boolean') o.unread = w.unread;   // this window's own say on new-message counts / the pulse; missing = follow the shared switch
+  if (typeof w.pulse === 'boolean') o.pulse = w.pulse;
   return o;
 }
 function _chatWinMap(raw) {
@@ -8573,6 +10190,7 @@ function _chatShowMap(raw, keys) {
   for (const k of keys) out[k] = o[k] !== false;
   return out;
 }
+function _chatQuietGroups(arr) { return Array.isArray(arr) ? arr.filter(x => typeof x === 'string' && /^[a-z]{1,16}$/.test(x)).slice(0, 32) : []; }
 function _chatPrefsPayload(cfg, char) {
   const p = (cfg.chatPrefs && typeof cfg.chatPrefs === 'object') ? cfg.chatPrefs : {};
   const mine = p.byChar && p.byChar[_chatCharKey(char)];
@@ -8582,9 +10200,15 @@ function _chatPrefsPayload(cfg, char) {
     spells: p.spells === true,   // spells and skills are floods too (2026-10-14): opt-in, default off
     skills: p.skills === true,
     loot: p.loot === true,       // Loot, Random and Other (2026-10-15): the same kind of opt-in, default off
-    random: p.random === true,
+    // Random is ON unless switched off (the guild lead, 2026-10-23: "chat overlay is missing random rolls"). Only a switch
+    // someone has touched is ever written (chat-prefs-set stores a boolean it was sent), so a saved false is a deliberate
+    // off and stays off, while an install that never touched it (no saved value) now gets the rolls.
+    random: p.random !== false,
     other: p.other === true,
     away: p.away !== false,      // guild and raid chat relayed from other members' Mimics while you are out of game (2026-10-15): ON unless switched off
+    unread: p.unread !== false,  // new-message counts on the chips (2026-12-02): ON unless switched off; a window or a group can opt out on its own
+    pulse: p.pulse !== false,    // one quiet pulse on a chip when a new message lands on it: ON unless switched off
+    quiet: _chatQuietGroups(p.quiet),   // groups whose chip never counts or pulses, in any window
     meleeShow: _chatMeleeShow(p.meleeShow),
     spellShow: _chatShowMap(p.spellShow, _SPELL_SHOW_KEYS),
     skillShow: _chatShowMap(p.skillShow, _SKILL_SHOW_KEYS),
@@ -8605,7 +10229,8 @@ ipcMain.handle('chat-prefs-set', (_e, char, patch) => {
   const p = (cfg.chatPrefs && typeof cfg.chatPrefs === 'object') ? cfg.chatPrefs : {};
   const inc = (patch && typeof patch === 'object') ? patch : {};
   if (inc.fontSize != null) { const n = Math.round(Number(inc.fontSize)); if (n >= 9 && n <= 24) p.fontSize = n; }
-  for (const k of ['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away']) if (typeof inc[k] === 'boolean') p[k] = inc[k];
+  for (const k of ['group', 'officer', 'custom', 'melee', 'spells', 'skills', 'loot', 'random', 'other', 'away', 'unread', 'pulse']) if (typeof inc[k] === 'boolean') p[k] = inc[k];
+  if (Array.isArray(inc.quiet)) p.quiet = _chatQuietGroups(inc.quiet);
   if (inc.meleeShow && typeof inc.meleeShow === 'object') {
     // Only the keys sent change, and only to a boolean: the other switches keep what they had.
     const cur = _chatMeleeShow(p.meleeShow);
@@ -8646,7 +10271,7 @@ function createMelodyOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('melodyBounds', 'melodyBoundsSig', { x: 40, y: 600, width: 280, height: 180 });
   melodyWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Melody overlay',
+    title: 'Raid Mimic — Melody overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: 200, minHeight: 80,
     frame: false, transparent: true, resizable: true,
@@ -8683,7 +10308,7 @@ function createZealHealthOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('zealBounds', 'zealBoundsSig', { x: 40, y: 800, width: 280, height: 220 });
   zealWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Tick overlay',
+    title: 'Raid Mimic — Tick overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 100,
     frame: false, transparent: true, resizable: true,
@@ -8721,7 +10346,7 @@ function createTankOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('tankBounds', 'tankBoundsSig', { x: 40, y: 480, width: 300, height: 280 });
   tankWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Tank overlay',
+    title: 'Raid Mimic — Tank overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 120,
     frame: false, transparent: true, resizable: true,
@@ -8757,7 +10382,7 @@ function createThreatMeterOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('threatBounds', 'threatBoundsSig', { x: 40, y: 320, width: 320, height: 200 });
   threatWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Threat meter overlay',
+    title: 'Raid Mimic — Threat meter overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 80,
     frame: false, transparent: true, resizable: true,
@@ -8793,7 +10418,7 @@ function createExtTargetOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('extTargetBounds', 'extTargetBoundsSig', { x: 40, y: 360, width: 320, height: 240 });
   extTargetWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Extended Target overlay',
+    title: 'Raid Mimic — Extended Target overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 80,
     frame: false, transparent: true, resizable: true,
@@ -8875,7 +10500,7 @@ function createCommandOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('commandBounds', 'commandBoundsSig', { x: 40, y: 40, width: 320, height: 360 });
   commandWindow = new BrowserWindow({
-    title: 'Wolf Pack miMIC — Command Center',
+    title: 'Raid Mimic — Command Center',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 160,
     frame: false, transparent: true, resizable: true,
@@ -8914,7 +10539,7 @@ function createChChainOverlay() {
   if (_agentOnly()) return;
   const b = _resolveBounds('chChainBounds', 'chChainBoundsSig', { x: 40, y: 540, width: 280, height: 240 });
   chChainWindow = new BrowserWindow({
-    title: 'Wolf Pack Mimic — CH chain overlay',
+    title: 'Raid Mimic — CH chain overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 90,
     frame: false, transparent: true, resizable: true,
@@ -8961,7 +10586,7 @@ function createDockWindow() {
   if (_agentOnly()) return;
   const b = _resolveBounds('dockBounds', 'dockBoundsSig', { x: 40, y: 40, width: 360, height: 620 });
   dockWindow = new BrowserWindow({
-    title: 'Wolf Pack Mimic — Dock',
+    title: 'Raid Mimic — Dock',
     width: b.width, height: b.height, x: b.x, y: b.y,
     minWidth: _OVERLAY_MIN_W, minHeight: 140,
     frame: false, transparent: true, resizable: true,
@@ -9135,7 +10760,7 @@ function _canvasHostedKeys(cfg) {
   let res = null;
   try {
     if (canvasWindow && !canvasWindow.isDestroyed()) {
-      const b = screen.getDisplayMatching(canvasWindow.getBounds()).bounds;
+      const b = _canvasHomeDisplay().bounds;   // the home screen, which keys the layout (not the screen a spanning window mostly covers)
       res = b.width + 'x' + b.height;
     }
   } catch { /* mid-close */ }
@@ -9259,7 +10884,7 @@ function _overlayWanted(cfg, e) {
   if (_canvasHostedKeys(cfg).includes(e.key)) return false;
   // The Map in Full mode covers the screen, so setup / unlock do not conjure it for placement: its own switch decides.
   if (e.key === 'map' && _mapFull) {
-    return !!cfg.showMap && (setupMode || cfg.overlaysLocked === false || (!cfg.hideOverlays && _eqGateOk(cfg)));
+    return _blindForceOpen('map') || !!cfg.showMap && (setupMode || cfg.overlaysLocked === false || (!cfg.hideOverlays && _eqGateOk(cfg)));
   }
   if (_overlayForcedOn(cfg, e)) return true;
   if (!cfg[e.flag]) return false;
@@ -9309,6 +10934,36 @@ function _forgetClosedOverlay(win) {
     e.drop();
     appendAgentLog(`[overlay] ${e.key} window was closed from outside Mimic (Alt+F4, the taskbar or the window menu) — forgot it; it is rebuilt when it is next wanted\n`);
   }
+}
+
+// A renderer that dies leaves its window up and blank, and nothing brought it back: only the dashboard listened for
+// 'render-process-gone' (the guild lead, 2026-10-22: an overlay that crashed stayed gone until Mimic restarted). Now the
+// overlay is let go and destroyed like any freed one, and the normal build pass (_materializeEnabledOverlays, via
+// applyAllVisibility - the same one the show pass uses) makes it again. A page that crashes as it loads would loop
+// forever, so a rebuild is allowed OVERLAY_CRASH_MAX times per overlay per OVERLAY_CRASH_WINDOW_MS; past that the
+// window stays down and the next ordinary visibility pass (a toggle, EverQuest starting) builds it as usual.
+const OVERLAY_CRASH_MAX = 3;
+const OVERLAY_CRASH_WINDOW_MS = 5 * 60 * 1000;
+// Pure: `stamps` = the times this overlay's renderer went; returns whether to rebuild now and the list to keep.
+function _crashRebuildAllowed(stamps, now) {
+  const keep = (stamps || []).filter(t => now - t < OVERLAY_CRASH_WINDOW_MS);
+  if (keep.length >= OVERLAY_CRASH_MAX) return { ok: false, stamps: keep };
+  keep.push(now);
+  return { ok: true, stamps: keep };
+}
+const _overlayCrashes = new Map();   // key → [timestamps]
+function _overlayRendererGone(win, reason) {
+  if (reason === 'clean-exit') return;   // the page closed itself; the 'closed' path owns that
+  const e = _OVERLAY_WINDOWS.find(x => x.get() === win);
+  if (!e) return;                         // the dashboard has its own handler; panels and breakouts are rebuilt by their owners
+  const r = _crashRebuildAllowed(_overlayCrashes.get(e.key), Date.now());
+  _overlayCrashes.set(e.key, r.stamps);
+  appendAgentLog(`[overlay] ${e.key} renderer gone (${reason})${r.ok ? ' — rebuilding' : ` — ${OVERLAY_CRASH_MAX} crashes in ${OVERLAY_CRASH_WINDOW_MS / 60000} min, not rebuilding it now`}\n`);
+  try { _flushBounds(_boundsKeyForEntry(e.key, win), win); } catch { /* best effort */ }
+  e.drop();                               // before destroy(), so _forgetClosedOverlay does not log it as an outside close
+  try { if (!win.isDestroyed()) win.destroy(); } catch { /* already gone */ }
+  if (!r.ok) return;
+  setTimeout(() => { try { applyAllVisibility(); } catch (err) { appendAgentLog(`[overlay] rebuild of ${e.key} failed: ${err && err.message}\n`); } }, 500);
 }
 
 // Free the renderer behind an overlay the user has switched off. Deliberately
@@ -9376,12 +11031,17 @@ function applyAllVisibility() {
 // creator has to remember to wire its own 'closed' (none of the eighteen did).
 app.on('browser-window-created', (_e, win) => {
   try { win.once('closed', () => _forgetClosedOverlay(win)); } catch (e) { void e; }
+  // A crashed overlay renderer is rebuilt (see _overlayRendererGone). The window's own entry is looked up when it
+  // fires: the creator has not assigned its reference yet at this point.
+  try { win.webContents.on('render-process-gone', (_ev, details) => { try { _overlayRendererGone(win, details && details.reason); } catch (e) { void e; } }); } catch (e) { void e; }
   // A hand-dragged height becomes that overlay's floor (see "Height floor" above).
   // Windows that are not overlays resolve no bounds key and fall straight through.
   try { win.on('will-resize', (_ev, newBounds) => _noteUserResize(win, newBounds)); } catch (e) { void e; }
   // Overlays follow EverQuest's z-order: a window that comes up (or comes back from hide) while another app is in front
   // must not appear on top of it. Non-overlays resolve no entry and fall straight through.
   try { win.on('show', () => { try { _applyOverlayZ(win); } catch (e) { void e; } }); } catch (e) { void e; }
+  // A shown overlay is "used" by whoever is playing: it orders the overlay picker (see _noteOverlayShown).
+  try { win.on('show', () => { try { _noteOverlayShown(win); } catch (e) { void e; } }); } catch (e) { void e; }
 });
 
 // ── Hide-all-overlays toggle ────────────────────────────────────────────────
@@ -9855,8 +11515,9 @@ function registerHideAllHotkey() {
 // config.
 //
 // CRITICAL: pass the explicit `name` matching what the NSIS installer writes
-// ("WolfPackMimic"). Without this, Electron uses the app's executable-name
-// default ("Wolf Pack Mimic" or "wolfpack-mimic" depending on packaging),
+// ("WolfPackMimic" — kept across the Raid Mimic rename so an existing install's Startup entry is
+// overwritten in place, never doubled; the installer rewrites its value to the new exe path). Without this, Electron uses the app's executable-name
+// default ("Raid Mimic" or "wolfpack-mimic" depending on packaging),
 // which is DIFFERENT from the installer's key — so Windows ends up with TWO
 // Run keys for the same app, and the Startup apps page shows two entries.
 // _AUTOSTART_REG_NAME is the canonical key name; cleanupDuplicateAutostart
@@ -9899,7 +11560,8 @@ function cleanupDuplicateAutostartEntries() {
       (err, stdout) => {
         if (err || !stdout) return;
         const exeHint = (app.getPath('exe') || '').toLowerCase();
-        const myExeName = 'wolf pack mimic.exe';   // also covers older builds
+        // Both exe names: the build before the Raid Mimic rename was "Wolf Pack Mimic.exe".
+        const myExeNames = ['raid mimic.exe', 'wolf pack mimic.exe'];
         const lines = stdout.split(/\r?\n/);
         const toDelete = [];
         for (const line of lines) {
@@ -9911,7 +11573,7 @@ function cleanupDuplicateAutostartEntries() {
           if (name === _AUTOSTART_REG_NAME) continue;        // canonical — keep
           // Only touch entries that actually point at Mimic (don't go
           // wiping unrelated apps the user has in their Run key).
-          if (data.includes(myExeName) || (exeHint && data.includes(exeHint))) {
+          if (myExeNames.some((n) => data.includes(n)) || (exeHint && data.includes(exeHint))) {
             toDelete.push(name);
           }
         }
@@ -9945,7 +11607,7 @@ function currentStatus() {
     hotkeysBlocked: Object.assign({}, _blockedHotkeys),
     // ▭ Mini mode for the dashboard's Overlays table: which overlays have a
     // mini, which are mini now, which are pinned mini (📌), and the Ctrl+Shift+M latch.
-    miniCapable: _MINI_KEYS.slice(),
+    miniCapable: _MINI_KEYS.concat(_FOLD_KEYS),
     overlayMini: Object.assign({}, (cfg.overlayMini && typeof cfg.overlayMini === 'object') ? cfg.overlayMini : {}),
     overlayMiniPinned: Object.assign({}, (cfg.overlayMiniPinned && typeof cfg.overlayMiniPinned === 'object') ? cfg.overlayMiniPinned : {}),
     miniAllActive: !!_miniAllActive,
@@ -9965,6 +11627,7 @@ function currentStatus() {
     showHud: !!cfg.showHud,
     enableTriggerTts: !!cfg.enableTriggerTts,
     triggerTimersTopDown: !!cfg.triggerTimersTopDown,
+    triggerLockSize: !!cfg.triggerLockSize,   // 🔒 the alerts window keeps the size it was given
     showCharm: !!cfg.showCharm,
     showPets: !!cfg.showPets,
     showMobInfo: !!cfg.showMobInfo,
@@ -9992,6 +11655,9 @@ function currentStatus() {
     showCanvas: !!cfg.showCanvas,
     canvasOwnsTriggers: !!cfg.showCanvas,
     canvasArrange: !!_canvasArrange,
+    // "Span all screens": the switch, and why it cannot be on (blank = it can) — the tray and the dashboard read these.
+    canvasSpan: !!cfg.canvasSpan,
+    canvasSpanWhy: (() => { try { return _canvasSpanWhy(screen.getAllDisplays()) || ''; } catch { return ''; } })(),
     // 💥 Damage-taken audio alert — drives the tray checkbox (and is available
     // to any renderer that wants to show the state). Default off.
     damageAlert: !!cfg.damageAlert,
@@ -10041,6 +11707,8 @@ function currentStatus() {
     // crash-loop auto-rollback so the dashboard/settings can surface it).
     lkgReverted: _lkgReverted && (Date.now() - _lkgReverted.at < 30 * 60_000) ? _lkgReverted : null,
     botUrl: cfg.botUrl,
+    // The guild this install points at ({ slug, display_name, url, site }); the pages name it in the sign-in copy.
+    hub: hubs.hubOf(cfg),
     // Mimic Discord login (v1). `mimicSession` is the cached identity if
     // we've completed the device-code dance; `mimicLinking` is the in-flight
     // user code so the Settings window can show it while polling.
@@ -10048,7 +11716,11 @@ function currentStatus() {
       discord_id:   cfg.session.identity?.discord_id   || null,
       display_name: cfg.session.identity?.display_name || null,
       is_officer:   !!cfg.session.identity?.is_officer,
-      linked_at:    cfg.session.linked_at || null,
+      // The guild a hub session belongs to ({ slug, display_name, role }); null for a Wolf Pack session.
+      guild:        hubs.sessionGuild(cfg.session.identity, hubs.hubOf(cfg)),
+      // A flag-sync-only link (no guild): the pages say "Signed in to Raid Mimic (flag sync)" and leave the guild features out.
+      player:       hubs.isPlayerSession(cfg.session.identity),
+      linked_at:   cfg.session.linked_at || null,
     } : null,
     mimicLinking: _linkInFlight ? {
       user_code:        _linkInFlight._pub.user_code,
@@ -10074,33 +11746,34 @@ function pushStatus() {
 }
 function tooltipFor(s) {
   const v = `v${app.getVersion()}`;
-  if (!s.agentRunning) return `Wolf Pack miMIC ${v} — agent starting…`;
+  if (!s.agentRunning) return `Raid Mimic ${v} — agent starting…`;
   // Setup state wins the tooltip when something's wrong — the tray icon is the
   // last visible Mimic surface for users who hide the window, so the tooltip
   // should call out what to fix when they finally hover.
   const issue = _setupIssue();
-  if (issue) return `⚠ Wolf Pack miMIC ${v} — SETUP NEEDED: ${issue}`;
+  if (issue) return `⚠ Raid Mimic ${v} — SETUP NEEDED: ${issue}`;
   // Overlays hidden outranks the normal tooltip: when every overlay is gone
   // the tray icon is the ONLY Mimic surface left, and "nothing is showing" is
   // indistinguishable from "Mimic is broken" without this line.
   if (_hideAllActive) {
-    return `⚠ Wolf Pack miMIC ${v} — OVERLAYS HIDDEN · right-click → Show overlays`
+    return `⚠ Raid Mimic ${v} — OVERLAYS HIDDEN · right-click → Show overlays`
       + (_hideAllHotkeyBound() ? '' : ' (hotkey blocked by another app)');
   }
   const mode = s.localOnly ? 'Local only' : 'Uploading';
   const quiet = (s.quietMode ? ' · Muted' : '') + (s.hideOverlays ? ' · Overlays off' : '') + (s.runModeNow === 'agent' ? ' · Agent only' : '');
   const upd = s.updatePending ? ` · update ${s.updatePending} ready` : '';
-  return `Wolf Pack miMIC ${v} — ${mode} · port ${s.agentPort}${quiet}${upd}`;
+  return `Raid Mimic ${v} — ${mode} · port ${s.agentPort}${quiet}${upd}`;
 }
 
 // ── Self-uninstall ──────────────────────────────────────────────────────────
 // electron-builder always generates an uninstaller (Add/Remove Programs entry +
 // Uninstall <App>.exe in the install dir) — but a tray app gives no obvious way
 // to FIND it, which testers hit. Surface it directly from the tray. The exe
-// lives next to our own (process.execPath = <INSTDIR>\Wolf Pack Mimic.exe), so
-// the uninstaller is <INSTDIR>\Uninstall Wolf Pack Mimic.exe. Returns null in
-// dev mode / non-Windows / if the file isn't there, so the tray item hides
-// rather than offering a dead action.
+// lives next to our own (process.execPath = <INSTDIR>\Raid Mimic.exe), so
+// the uninstaller is <INSTDIR>\Uninstall Raid Mimic.exe. (An install that predates the
+// rename keeps its old "Uninstall Wolf Pack Mimic.exe" until the update replaces it;
+// the installer sweeps it then.) Returns null in dev mode / non-Windows / if the file
+// isn't there, so the tray item hides rather than offering a dead action.
 function _uninstallerPath() {
   if (process.platform !== 'win32') return null;
   try {
@@ -10109,8 +11782,10 @@ function _uninstallerPath() {
     // the exact casing/name has drifted (install dir is "wolfpack-mimic" but the
     // exe may be productName-cased), so glob rather than hardcode. Take the
     // first "Uninstall*.exe" sitting next to our own exe.
-    const exact = path.join(dir, 'Uninstall Wolf Pack Mimic.exe');
-    if (fs.existsSync(exact)) return exact;
+    for (const name of ['Uninstall Raid Mimic.exe', 'Uninstall Wolf Pack Mimic.exe']) {
+      const exact = path.join(dir, name);
+      if (fs.existsSync(exact)) return exact;
+    }
     const hit = fs.readdirSync(dir).find(f => /^uninstall.*\.exe$/i.test(f));
     return hit ? path.join(dir, hit) : null;
   } catch { return null; }
@@ -10121,9 +11796,9 @@ async function runUninstaller() {
     try {
       await dialog.showMessageBox({
         type: 'info',
-        title: 'Uninstall Wolf Pack Mimic',
+        title: 'Uninstall Raid Mimic',
         message: 'Uninstall from Windows Settings',
-        detail: 'Open Windows Settings → Apps → Installed apps → Wolf Pack Mimic → Uninstall. (The in-app uninstaller is only available on packaged installs.)',
+        detail: 'Open Windows Settings → Apps → Installed apps → Raid Mimic → Uninstall. (The in-app uninstaller is only available on packaged installs.)',
       });
     } catch (e) { void e; }
     return;
@@ -10133,8 +11808,8 @@ async function runUninstaller() {
     buttons: ['Uninstall', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
-    title: 'Uninstall Wolf Pack Mimic',
-    message: 'Uninstall Wolf Pack Mimic?',
+    title: 'Uninstall Raid Mimic',
+    message: 'Uninstall Raid Mimic?',
     detail: 'This closes Mimic and launches the uninstaller. Your saved Wolf Pack login, agent token, and settings on this machine will be removed.',
   });
   if (res.response !== 0) return;
@@ -10231,7 +11906,7 @@ function _setRunMode(mode, ask) {
 }
 function _trayFallbackMenu() {
   return Menu.buildFromTemplate([
-    { label: 'Open Wolf Pack Mimic', click: () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } } },
+    { label: 'Open Raid Mimic', click: () => { if (mainWindow) { mainWindow.show(); mainWindow.focus(); } } },
     { label: 'Settings…', click: () => { try { openSettings(); } catch {} } },
     { label: 'Restart agent', click: () => { if (agentProc) { try { agentProc.kill(); } catch {} } } },
     { type: 'separator' },
@@ -10263,14 +11938,76 @@ function _sortOverlayMenuItems(menu) {
   return menu;
 }
 
+// 🎟 Raid code (the guild lead, 2026-10-21): the agent owns the pass (GET/POST /api/raid-code); the tray keeps the
+// last answer for at most 20 s and rebuilds its menu when the code changes. A pass lasts six hours and ends by itself.
+let _raidCodeTray = null;
+let _raidCodeTrayAt = 0;
+function _raidCodeTrayRefresh() {
+  const now = Date.now();
+  if (!agentPort || now - _raidCodeTrayAt < 20000) return;
+  _raidCodeTrayAt = now;
+  _agentCall('GET', '/api/raid-code').then((r) => {
+    const next = r && r.ok && r.raid && r.raid.code ? r.raid : null;
+    const was = _raidCodeTray && _raidCodeTray.code;
+    _raidCodeTray = next;
+    if ((next && next.code) !== was) { try { buildTrayMenu(); } catch (e) { void e; } }
+  });
+}
+function _raidCodeTrayItems() {
+  _raidCodeTrayRefresh();
+  const r = _raidCodeTray;
+  if (!r || !(r.expires > Date.now())) return [{ label: '🎟 Join a raid with a code…', click: () => showDashboardTab('raidcode') }];
+  const min = Math.max(0, Math.floor((r.expires - Date.now()) / 60000));
+  const left = min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
+  return [
+    { label: `🎟 Raid code ${r.code} · ${left} left`, click: () => showDashboardTab('raidcode') },
+    { label: '✕ Leave raid code', click: () => { _agentCall('POST', '/api/raid-code', { clear: true }).then(() => { _raidCodeTray = null; _raidCodeTrayAt = 0; try { buildTrayMenu(); } catch (e) { void e; } }); } },
+  ];
+}
+// 🐺 Raid Mimic party: the agent owns it (GET/POST /api/party); the tray keeps the last answer for at most 20 s and
+// rebuilds its menu when the code changes. Create and join are typed on the dashboard card (the tray has no text box);
+// the tray opens it and can leave.
+let _partyTray = null;
+let _partyTrayAt = 0;
+function _partyTrayRefresh() {
+  const now = Date.now();
+  if (!agentPort || now - _partyTrayAt < 20000) return;
+  _partyTrayAt = now;
+  _agentCall('GET', '/api/party').then((r) => {
+    const live = r && r.ok && r.code && r.status && r.status !== 'off' && r.status !== 'ended';
+    const next = r && r.ok ? { code: live ? r.code : null, members: live ? (r.members || 0) : 0, share: !!r.share } : null;
+    const was = _partyTray ? `${_partyTray.code}|${_partyTray.share}` : '';
+    _partyTray = next;
+    if ((next ? `${next.code}|${next.share}` : '') !== was) { try { buildTrayMenu(); } catch (e) { void e; } }
+  });
+}
+// "Share with my in-game group and raid" (default off): the same setting as the dashboard card and Settings, through the agent.
+function _partySetShare(on) {
+  return _agentCall('POST', '/api/party', { action: 'share', on: !!on }).then((r) => {
+    _partyTray = null; _partyTrayAt = 0;
+    try { buildTrayMenu(); } catch (e) { void e; }
+    return { ok: !!(r && r.ok), on: !!(r && r.share) };
+  });
+}
+function _partyTrayItems() {
+  _partyTrayRefresh();
+  const p = _partyTray;
+  const share = { label: '🐺 Share with my in-game group and raid', type: 'checkbox', checked: !!(p && p.share), click: (mi) => { _partySetShare(!!mi.checked); } };
+  if (!p || !p.code) return [{ label: '🐺 Raid Mimic party…', click: () => showDashboardTab('party') }, share];
+  return [
+    { label: `🐺 Raid Mimic party ${p.code}${p.members ? ` · ${p.members} in it` : ''}`, click: () => showDashboardTab('party') },
+    share,
+    { label: '✕ Leave party', click: () => { _agentCall('POST', '/api/party', { action: 'leave' }).then(() => { _partyTray = null; _partyTrayAt = 0; try { buildTrayMenu(); } catch (e) { void e; } }); } },
+  ];
+}
 function buildTrayMenu() {
   if (!tray) return;
   const s = currentStatus();
   const v = `v${app.getVersion()}`;
   const agentOnly = _agentOnly();   // this run has no overlay windows: hide the overlay-only items below
   const headerLabel = s.localOnly
-    ? `🐺 Wolf Pack Mimic ${v} — Local only · :${s.agentPort}`
-    : `🐺 Wolf Pack Mimic ${v} — Connected · :${s.agentPort}`;
+    ? `🐺 Raid Mimic ${v} — Local only · :${s.agentPort}`
+    : `🐺 Raid Mimic ${v} — Connected · :${s.agentPort}`;
 
   // Overlays — the actual on-screen overlays + their placement controls. Renamed
   // from the old "Live alerts" (misleading: these are overlays, not alerts).
@@ -10399,8 +12136,13 @@ function buildTrayMenu() {
         _toggleOverlay('canvas');
         buildTrayMenu();
       } },
+    // Same setter as the Canvas's own button and the dashboard's. Greyed, with the reason, when it cannot be on.
+    { label: s.canvasSpanWhy ? '  ↳ Span all screens — ' + s.canvasSpanWhy : '  ↳ Span all screens', type: 'checkbox', checked: !!s.canvasSpan,
+      enabled: !s.hideOverlays && (!s.canvasSpanWhy || !!s.canvasSpan), click: (mi) => {
+        _canvasSetSpan(mi.checked);
+      } },
     { label: _canvasArrange ? '  ↳ ✓ Done arranging the canvas' : '  ↳ Arrange the canvas…', enabled: !s.hideOverlays, click: () => {
-        _setCanvasArrange(!_canvasArrange);
+        _arrangeCanvasAsked(!_canvasArrange);
       } },
     ..._canvasGroupTrayItems(s),
     { type: 'separator' },
@@ -10535,7 +12277,7 @@ function buildTrayMenu() {
         buttons: ['Revert to stable', 'Cancel'],
         defaultId: 0,
         cancelId: 1,
-        title: 'Wolf Pack miMIC — revert to stable',
+        title: 'Raid Mimic — revert to stable',
         message: 'Switch back to the stable release?',
         detail: 'Mimic will download the current stable build and install it on your next restart. Your settings, overlays, and login are untouched. You can rejoin the beta any time from this menu.',
       });
@@ -10626,7 +12368,7 @@ function buildTrayMenu() {
     // Uninstall lives in the maintenance block — deliberately NOT next to Quit.
     // The tray menu opens upward with the cursor resting at the BOTTOM, so a
     // bottom-adjacent uninstall was far too easy to mis-click (tester feedback).
-    ...(_uninstallerPath() ? [{ label: 'Uninstall Wolf Pack Mimic…', click: () => { runUninstaller(); } }] : []),
+    ...(_uninstallerPath() ? [{ label: 'Uninstall Raid Mimic…', click: () => { runUninstaller(); } }] : []),
     { type: 'separator' },
     { label: 'Settings…', click: openSettings },
   ];
@@ -10648,6 +12390,16 @@ function buildTrayMenu() {
     // Tray ↔ dashboard parity: the dashboard's 📈 My parses tab is the other half of this item (a member,
     // 2026-10-06: "is there a page in mimic that'll graph out my parses over a variable time window").
     { label: '📈 My parses', click: () => showDashboardTab('myparses') },
+    // Tray ↔ dashboard parity: the dashboard rail's "On this PC › Inventory" opens this same window (openLocalSite).
+    { label: '🎒 Inventory (on this PC)', click: () => { if (!openLocalSite('inventory')) shell.openExternal(`http://127.0.0.1:${agentPort}/local/inventory/`); } },
+    { label: '🗺️ PoP flags (on this PC)', click: () => { if (!openLocalSite('flags')) shell.openExternal(`http://127.0.0.1:${agentPort}/local/flags/`); } },
+    { label: '📊 My fights (on this PC)', click: () => { if (!openLocalSite('parses')) shell.openExternal(`http://127.0.0.1:${agentPort}/local/parses/`); } },
+    { label: '🎬 My replay (on this PC)', click: () => { if (!openLocalSite('replay')) shell.openExternal(`http://127.0.0.1:${agentPort}/local/replay/`); } },
+    // Tray ↔ dashboard parity: the dashboard rail's "On this PC › Join a raid with a code" is the other half. A code is
+    // typed on the dashboard card (the tray has no text box); the tray shows the pass while it runs and can end it.
+    ..._raidCodeTrayItems(),
+    // Tray ↔ dashboard parity: the Logsync tab's "Raid Mimic party" card is the other half (create / join there).
+    ..._partyTrayItems(),
     { label: 'Open wolfpack.quest ↗', click: () => shell.openExternal(WOLFPACK_URL) },
     { label: 'Open dashboard in browser', click: () => shell.openExternal(`http://127.0.0.1:${agentPort}/`) },
     // Same folder as the dashboard's Sounds card button: drop .wav / .mp3 / .ogg files here to use them in triggers.
@@ -10655,18 +12407,16 @@ function buildTrayMenu() {
     { label: 'Show agent log…', click: () => shell.openPath(AGENT_LOG()) },
     { label: 'UI Studio — rescale EQ UI for a new resolution', click: () => openUiStudio() },
     { label: 'Resource use — what Mimic costs this machine', click: () => openResources() },
+    { label: '🧍 Models — every race, old and new looks', click: () => openModels() },
   ];
 
   // Help › — the walkthrough, feedback, and the agent restart.
   const helpSubmenu = [
-    // ✨ The setup walkthrough, both layouts until the guild lead picks one (§93). Same IPC
-    // as the dashboard Setup card's two buttons. Beta and alpha builds only: two unpicked
-    // layouts do not ship to the stable fleet (the UI-options rule), so a stable cut can still
-    // be the beta byte for byte.
-    ...(/-/.test(String(app.getVersion() || '')) ? [{ label: '✨ Setup walkthrough', submenu: [
-        { label: 'A · one step at a time', click: () => openWelcome('a') },
-        { label: 'B · essentials, then unlocks', click: () => openWelcome('b') },
-      ] }] : []),
+    // ✨ The setup walkthrough: the trail, one step at a time (picked 2026-10-19, §383). Same IPC
+    // as the dashboard Setup card's button. On every build: the pick lifted the beta-only hold (§93, §111).
+    { label: '✨ Setup walkthrough', click: () => openWelcome() },
+    // 🧭 The tour of the overlays, any time (the guild lead, 2026-10-21). Same function as the dashboard's button.
+    { label: '🧭 Take the tour again', click: () => openTour() },
     // Tray ↔ dashboard parity (CLAUDE.md): the feedback card lives on the
     // dashboard, so it needs a tray route too. Same destination, same internals
     // — Mimic's Feedback window (the dashboard page in feedback-only mode), the very
@@ -10674,6 +12424,10 @@ function buildTrayMenu() {
     // to load, so the old browser route stays as the fallback.
     { label: 'Send feedback — bug or idea',
       click: () => { if (!openFeedback()) shell.openExternal(`http://127.0.0.1:${agentPort}/#feedback`); } },
+    // Tray ↔ dashboard parity: the card lives in Settings (next to the Windows Defender and clock repairs);
+    // this opens Settings scrolled to it, so the tray and Settings drive the same two IPC handlers.
+    { label: 'Fix EQ file dates (time-zone crash)…', visible: process.platform === 'win32',
+      click: () => { try { openSettings('eqdates'); } catch { /* */ } } },
     { label: 'Restart agent', click: async () => {
         appendAgentLog('[mimic] tray "Restart agent" clicked\n');
         if (agentProc) { try { agentProc.kill(); } catch {} } else { await launchAgent(); }
@@ -10785,18 +12539,24 @@ function _agentVersionNewer(a, b) {
   }
   return false;
 }
-function _httpsGetBuffer(url) {
-  const lib = new URL(url).protocol === 'http:' ? require('http') : require('https');
+const _agentSig = require('./agentSignature');
+// The agent download: https only, allowlisted host + repo path, same-host redirects only (audit #6).
+function _httpsGetBuffer(url, hops = 0) {
+  const chk = _agentSig.checkUrl(url);
+  if (!chk.ok) return Promise.reject(new Error('agent download refused: ' + chk.reason));
   return new Promise((resolve, reject) => {
-    const req = lib.get(url, { timeout: 30000 }, (res) => {
-      // Follow a single redirect (GitHub raw → CDN).
+    const req = require('https').get(url, { timeout: 30000 }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
-        return resolve(_httpsGetBuffer(res.headers.location));
+        if (hops >= 3) return reject(new Error('too many redirects'));
+        const to = new URL(res.headers.location, url).href;
+        const rc = _agentSig.checkRedirect(url, to);
+        if (!rc.ok) return reject(new Error('agent download refused: ' + rc.reason));
+        return resolve(_httpsGetBuffer(to, hops + 1));
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
+      const chunks = []; let n = 0;
+      res.on('data', (c) => { n += c.length; if (n > 20 * 1024 * 1024) return req.destroy(new Error('too large')); chunks.push(c); });
       res.on('end', () => resolve(Buffer.concat(chunks)));
     });
     req.on('error', reject);
@@ -10835,7 +12595,7 @@ function _notifyLkgRevert(badVer, lkgVer) {
   try {
     if (tray && typeof tray.displayBalloon === 'function') {
       tray.displayBalloon({
-        title: 'Wolf Pack Mimic — agent reverted',
+        title: 'Raid Mimic — agent reverted',
         content: `The v${badVer || '?'} agent crash-looped; reverted to last-known-good v${lkgVer}. It won't be re-offered until a newer build ships.`,
       });
     }
@@ -10845,7 +12605,7 @@ function _notifyAgentCrashLoop() {
   try {
     if (tray && typeof tray.displayBalloon === 'function') {
       tray.displayBalloon({
-        title: 'Wolf Pack Mimic — agent unstable',
+        title: 'Raid Mimic — agent unstable',
         content: 'The agent is restarting repeatedly. Open the dashboard → Zeal health / diagnostics. Restarts are backing off automatically.',
       });
     }
@@ -10915,17 +12675,32 @@ async function checkAgentUpdate(opts) {
 
     appendAgentLog(`[mimic] agent update ${current} → ${latest} available; downloading…\n`);
     const buf = await _httpsGetBuffer(url);
+    let hashOk = true;
     if (sha) {
-      const crypto = require('crypto');
-      const got = crypto.createHash('sha256').update(buf).digest('hex');
+      const got = require('crypto').createHash('sha256').update(buf).digest('hex');
       if (got.toLowerCase() !== String(sha).toLowerCase()) {
         // Common + benign during the Railway redeploy window: the bot still
         // serves its OLD image's sha while `url` (GitHub main) already has the
         // new file. Fail safe — keep the working agent, retry next cycle.
         appendAgentLog(`[mimic] agent update held: sha256 mismatch (bot redeploy in progress?) expected ${String(sha).slice(0,12)}… got ${got.slice(0,12)}…\n`);
-        return;
+        hashOk = false;
       }
     }
+    // Audit #6 — Ed25519 signature over the exact bytes, published at <url>.sig. The .sig URL is derived
+    // here from the checked url, never taken from the bot. SIG_MODE is a build constant (agentSignature.js).
+    let sigResult = null;
+    // No trusted key in this build yet: nothing could verify, so the .sig is not fetched (verify answers "no-keys").
+    if (hashOk && _agentSig.normalizeMode(_agentSig.SIG_MODE) !== 'off' && !_agentSig.TRUSTED_PUBLIC_KEYS.length) {
+      sigResult = _agentSig.verifyAgentSignature(buf, '');
+    } else if (hashOk && _agentSig.normalizeMode(_agentSig.SIG_MODE) !== 'off') {
+      try {
+        const sigBuf = await _httpsGetBuffer(url + '.sig');
+        sigResult = _agentSig.verifyAgentSignature(buf, sigBuf.toString('utf8'));
+      } catch (e) { sigResult = null; appendAgentLog(`[mimic] agent signature not fetched: ${e && e.message}\n`); }
+    }
+    const decision = _agentSig.decideUpdate({ mode: _agentSig.SIG_MODE, hashOk, sig: sigResult });
+    if (decision.log && hashOk) appendAgentLog(`[mimic] agent ${latest} ${decision.log}\n`);   // a hash miss already logged its own line above
+    if (!decision.accept) return;
     // #74 Part 3 — snapshot the CURRENT working agent as last-known-good BEFORE
     // we overwrite it, so a crash-loop on the new version can auto-revert.
     _saveAgentLkg();
@@ -10985,9 +12760,16 @@ async function checkAgentUpdate(opts) {
 // of beta pushes would push an alpha out of it (the 2026-07-30 Linux lesson).
 // Same two inputs as beta: an alpha build stays on alpha until the raider
 // leaves it (cfg.alphaChannel === false), and anyone can opt in.
-const _ALPHA_FEED  = { provider: 'generic', url: 'https://github.com/davehess/QuarmBossTracker/releases/download/mimic-alpha/', channel: 'alpha' };
-const _GITHUB_FEED = { provider: 'github', owner: 'davehess', repo: 'QuarmBossTracker' };
+const _ALPHA_FEED  = { provider: 'generic', url: 'https://github.com/davehess/raidmimic/releases/download/mimic-alpha/', channel: 'alpha' };
+const _GITHUB_FEED = { provider: 'github', owner: 'davehess', repo: 'raidmimic' };   // renamed from QuarmBossTracker 2026-11-10 (GitHub redirects the old name)
 let _alphaFeedSet = false;
+// The Windows 7 build (the guild lead, 2026-11-04: "a beta release for Windows 7 specifically"). It is built on
+// Electron 22, the last Electron that starts on Windows 7, so it must NEVER take a normal update: every other build is
+// Electron 31 and would not open there. It follows the beta line as <version>-win7.<run> on ONE rolling release, tag
+// `mimic-win7` (build-mimic-win7.yml), read from its fixed address like the alpha, and ignores every channel toggle.
+const _IS_WIN7_BUILD = Number(String(process.versions.electron || '99').split('.')[0]) < 23;
+const _WIN7_FEED     = { provider: 'generic', url: 'https://github.com/davehess/raidmimic/releases/download/mimic-win7/', channel: 'win7' };
+let _win7FeedSet = false;
 // → 'alpha' | 'beta' | 'stable'
 function _updateTrack(cfg, version) {
   if (cfg.forceStable === true) return 'stable';
@@ -10997,6 +12779,13 @@ function _updateTrack(cfg, version) {
 }
 function _applyUpdaterChannel() {
   if (!autoUpdater) return false;
+  if (_IS_WIN7_BUILD) {
+    if (!_win7FeedSet) { autoUpdater.setFeedURL(_WIN7_FEED); _win7FeedSet = true; }
+    autoUpdater.allowPrerelease = true;
+    autoUpdater.channel         = 'win7';
+    autoUpdater.allowDowngrade  = false;
+    return true;
+  }
   // Steam Deck / Linux (#156): the AppImage auto-updates off its OWN dedicated
   // `linux` channel (build-mimic-linux.yml publishes prereleases carrying
   // linux.yml). Fully isolated from the Windows stable/beta/alpha channels —
@@ -11162,7 +12951,7 @@ function wireAutoUpdater() {
         buttons: ['Restart now', 'Later'],
         defaultId: 0,
         cancelId: 1,
-        title: 'Wolf Pack miMIC — update ready',
+        title: 'Raid Mimic — update ready',
         message: `Mimic v${updatePending.version} is ready to install.`,
         detail: 'Restart now to apply the update. Your settings and agent state are preserved.',
       }).then(({ response }) => {
@@ -11239,6 +13028,7 @@ ipcMain.handle('overlay-set-bounds', (e, b) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win || win.isDestroyed() || !b) return false;
+    if (_holdForMove(win, 'page-set bounds')) return false;
     win.__wpHeightMode = 'page';   // the page sizes its own window now: a drag is not a height floor
     const wa = screen.getDisplayMatching(win.getBounds()).workArea;
     const width  = Math.max(200, Math.min(wa.width,  Math.round(+b.width  || 0)));
@@ -11275,22 +13065,50 @@ function _fitHeldWidth(win, readW) {
   win.__wpFitW = readW;
   return readW;
 }
+// 🔒 Lock size on the alerts window (FB-110, a raider: "the alerts window keeps growing as countdowns and callouts
+// appear and can't be resized"). cfg.triggerLockSize: overlay-auto-height leaves the window's bounds alone, so the
+// size set by dragging (the ◢ / ◥ grips, a native edge) or a size preset is the size, across restarts too (the
+// bounds are saved as always). The page keeps its countdown rows inside the window (triggers.html lockedRowCap).
+// The one setter: the right-click menu, the dashboard and any later tray item land here. Unlocking is "↕ Fit height
+// to content" (overlay-fit-height): the height dragged to is forgotten, and the next fit takes the content exactly.
+function _setTriggerLockSize(on) {
+  const cfg = loadConfig();
+  cfg.triggerLockSize = !!on;
+  saveConfig(cfg);
+  if (_live(triggerWindow)) {
+    if (!cfg.triggerLockSize) {
+      const key = _boundsKeyForWindow(triggerWindow);
+      triggerWindow.__wpResizeGesture = null;   // a drag still settling must not set the floor back
+      if (key) _setFloor(triggerWindow, key, 0);
+      triggerWindow.__wpFitNowAt = Date.now();
+    }
+    try {
+      triggerWindow.webContents.send('status', Object.assign(currentStatus(), hideAllStatusForRenderer()));
+      if (!cfg.triggerLockSize) triggerWindow.webContents.send('wp-refit');
+    } catch { /* mid-close */ }
+  }
+  try { pushStatus(); } catch { /* */ }
+  return !!cfg.triggerLockSize;
+}
 ipcMain.handle('overlay-auto-height', (e, h) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win || win.isDestroyed()) return false;
     win.__wpHeightMode = 'fit';   // this page fits its window: a drag can set a height floor
+    // 🔒 Lock size (FB-110): the alerts window is the size the person gave it; the page keeps its rows inside it.
+    if (_boundsKeyForWindow(win) === 'triggerBounds' && loadConfig().triggerLockSize) return true;
     // Not under a drag: the drag writes its own bounds every 16 ms. Held, and asked for again when it ends.
-    if (win.__wpDragging) { win.__wpFitPending = true; return true; }
+    if (_holdForMove(win, 'fit')) { win.__wpFitPending = true; return true; }
     // ↕ Fit height to content asks for an exact fit, once (see overlay-fit-height).
     const fitNow = (Date.now() - (win.__wpFitNowAt || 0)) < 3000;
     win.__wpFitNowAt = 0;
-    let wanted = Math.max(50, Math.round(+h || 0));
+    let wanted = Math.max(win.__wpFolded ? 24 : 50, Math.round(+h || 0));
     if (!wanted) return false;
     // The height the user dragged this overlay to is a floor (see "Height floor"):
     // content grows the window above it, and shrinking content stops there.
     // Compared in CSS px, before the zoom multiply, because the floor is stored unscaled.
-    wanted = Math.round(Math.max(wanted, _heightFloorFor(win)));
+    // A folded window (▭ Fold) is one row tall on purpose, so the floor does not apply to it.
+    if (!win.__wpFolded) wanted = Math.round(Math.max(wanted, _heightFloorFor(win)));
     // Setup chrome allowance: overlays measure #wrap.scrollHeight, which has
     // never included the setup bar — and now that the bar is position:fixed
     // with #wrap pushed 102 painted px down (preload counter-zoom CSS), a
@@ -11357,6 +13175,7 @@ ipcMain.handle('overlay-auto-height', (e, h) => {
         appendAgentLog(`[grow-up] ${key} h ${bounds.height}->${target} y ${bounds.y}->${y}${clampedAtTop ? ' CLAMPED-AT-TOP(no room above)' : ''} workAreaY=${disp.workArea.y}\n`);
       }
     }
+    if (win.__wpFolded) win.__wpFoldDY = (win.__wpFoldDY || 0) + (y - bounds.y);   // remembered so unfold and the saved bounds can undo it
     win.setBounds({ x: bounds.x, y, width: _fitHeldWidth(win, bounds.width), height: target });
     return true;
   } catch { return false; }
@@ -11399,6 +13218,129 @@ function _overlayGrowsUp(win) {
 // whose stylesheet has never heard of it, which would be a no-op the user reads
 // as a broken hotkey. Adding one here without adding its CSS is that bug.
 const _MINI_KEYS = ['hud', 'tank', 'mobinfo', 'chchain', 'charm', 'exttarget', 'pets', 'popraid', 'buffQueue'];
+// ▭ Fold (the guild lead, 2026-10-28: "everything can minimize"). These have no DESIGNED mini, so a mini one folds to its
+// title row (preload's body.wp-fold: everything but the row with the name goes, the window shrinks to the row, and the old
+// height comes back on un-mini). Same cfg.overlayMini, same _setOverlayMini, same wp-mini push as the nine above.
+// ⚠ _MINI_KEYS stays the nine: Ctrl+Shift+M (toggleMinimizeAllOverlays) and the 📌 are theirs alone. Folding the alerts
+// window mid-raid would hide the callouts, so the hotkey must never reach it; pressing a window's name, the right-click
+// row and the dashboard's switch are the ways to fold these. NOT here: the Timers canvas (a screen-sized window) and the dock.
+const _FOLD_KEYS = ['trigger', 'who', 'chat', 'melody', 'zeal', 'threat', 'command', 'me', 'map', 'maptimers'];
+function _miniCapable(key) { return !!key && (_MINI_KEYS.includes(key) || _FOLD_KEYS.includes(key) || /^chat:b[0-9]{1,3}$/.test(key)); }
+// A Chat breakout window (key 'chat:<id>', see _overlayEntries) folds like the Chat window itself, each on its own flag.
+function _isFoldKey(key) { return !!key && (_FOLD_KEYS.includes(key) || /^chat:b[0-9]{1,3}$/.test(key)); }
+
+// ── Per-character overlay state (the guild lead, 2026-10-28) ────────────────────
+// cfg.overlayCharState[<character, lower-case>] = { mini: { <overlay>: bool }, used: { <overlay>: last-shown ms }, at }.
+// The character is the same one the per-character layout saves use (_activeCharName, the agent's activeCharacter off
+// the 1s state poll). `mini` is put back when that character becomes active; with no entry the global cfg.overlayMini
+// stands. `used` orders the overlay picker (most recently shown first). Capped, oldest dropped, so the config stays small.
+const _CHAR_STATE_CAP = 40;
+function _charStateKey(name) {
+  const k = String(name || '').toLowerCase();
+  return /^[a-z]{1,24}$/.test(k) ? k : null;
+}
+function _charStateNote(cfg, charKey, field, key, value, now) {
+  if (!charKey || (field !== 'mini' && field !== 'used')) return;
+  const all = (cfg.overlayCharState && typeof cfg.overlayCharState === 'object') ? cfg.overlayCharState : {};
+  const ent = (all[charKey] && typeof all[charKey] === 'object') ? all[charKey] : {};
+  ent[field] = (ent[field] && typeof ent[field] === 'object') ? ent[field] : {};
+  ent[field][key] = value;
+  ent.at = now;
+  all[charKey] = ent;
+  const names = Object.keys(all);
+  if (names.length > _CHAR_STATE_CAP) {
+    names.sort((a, b) => ((all[b] && all[b].at) || 0) - ((all[a] && all[a].at) || 0));
+    for (const n of names.slice(_CHAR_STATE_CAP)) delete all[n];
+  }
+  cfg.overlayCharState = all;
+}
+// Put a character's remembered mini flags over the global map; keys they never set keep the global value.
+// Returns true when anything changed.
+function _charMiniRestore(cfg, charKey) {
+  const ent = charKey && cfg.overlayCharState && cfg.overlayCharState[charKey];
+  if (!ent || !ent.mini || typeof ent.mini !== 'object') return false;
+  const map = (cfg.overlayMini && typeof cfg.overlayMini === 'object') ? cfg.overlayMini : {};
+  let changed = false;
+  for (const k of Object.keys(ent.mini)) {
+    if (!_miniCapable(k)) continue;
+    const v = !!ent.mini[k];
+    if (!!map[k] !== v) { map[k] = v; changed = true; }
+  }
+  cfg.overlayMini = map;
+  return changed;
+}
+// The overlays offered by the picker (right-click or long-press an overlay's name). STANDARD first, then ▸ MORE.
+// `toggle` is the name main's _toggleOverlay takes ('pet', not 'pets'); `flag` is the cfg switch that says it is on.
+const _PICKER_STANDARD = [
+  { key: 'hud',       toggle: 'hud',       flag: 'showHud',          label: 'DPS/Tank meter' },
+  { key: 'tank',      toggle: 'tank',      flag: 'showTank',         label: 'Tank' },
+  { key: 'mobinfo',   toggle: 'mobinfo',   flag: 'showMobInfo',      label: 'Target Info' },
+  { key: 'buffQueue', toggle: 'buffQueue', flag: 'showBuffQueue',    label: 'Buff queue' },
+  { key: 'chchain',   toggle: 'chchain',   flag: 'showChChain',      label: 'CH chain' },
+  { key: 'charm',     toggle: 'charm',     flag: 'showCharm',        label: 'Charm' },
+  { key: 'pets',      toggle: 'pet',       flag: 'showPets',         label: 'Pets' },
+  { key: 'trigger',   toggle: 'trigger',   flag: 'enableTriggerTts', label: 'Alerts & timers' },
+  { key: 'map',       toggle: 'map',       flag: 'showMap',          label: 'Map' },
+];
+const _PICKER_MORE = [
+  { key: 'exttarget', toggle: 'exttarget', flag: 'showExtTarget',    label: 'Extended Target' },
+  { key: 'who',       toggle: 'who',       flag: 'showWho',          label: '/who' },
+  { key: 'chat',      toggle: 'chat',      flag: 'showChat',         label: 'Chat' },
+  { key: 'melody',    toggle: 'melody',    flag: 'showMelody',       label: 'Melody' },
+  { key: 'zeal',      toggle: 'zeal',      flag: 'showZeal',         label: 'Tick' },
+  { key: 'threat',    toggle: 'threat',    flag: 'showThreat',       label: 'Threat meter' },
+  { key: 'command',   toggle: 'command',   flag: 'showCommand',      label: 'Command Center' },
+  { key: 'popraid',   toggle: 'popraid',   flag: 'showPopRaid',      label: 'PoP raids' },
+  { key: 'me',        toggle: 'me',        flag: 'showMe',           label: 'HUD' },
+  { key: 'maptimers', toggle: 'maptimers', flag: 'showMapTimers',    label: 'Map timers' },
+  { key: 'dock',      toggle: 'dock',      flag: 'showDock',         label: 'Dock' },
+];
+// Catalog order, except what THIS character has shown before comes first, most recent first (ties keep catalog order).
+// `alpha` sorts by name instead (leading punctuation ignored, so "/who" files under W).
+function _pickerOrder(items, used, alpha) {
+  const u = (used && typeof used === 'object') ? used : {};
+  const idx = new Map(items.map((c, i) => [c.key, i]));
+  const name = (c) => String(c.label).replace(/^\W+/, '').toLowerCase();
+  return items.slice().sort((a, b) => {
+    if (alpha) return name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : idx.get(a.key) - idx.get(b.key);
+    const ta = +u[a.key] || 0, tb = +u[b.key] || 0;
+    if ((ta > 0) !== (tb > 0)) return ta > 0 ? -1 : 1;
+    if (ta !== tb) return tb - ta;
+    return idx.get(a.key) - idx.get(b.key);
+  });
+}
+// A window that just came up counts as "used" by whoever is playing, at most once a minute per overlay (a show on an
+// already-visible window repeats, and each note is a config write).
+const _usedNotedAt = {};
+function _noteOverlayShown(win) {
+  const ck = _charStateKey(_activeCharName);
+  if (!ck || !win || win.isDestroyed()) return;
+  let key = null;
+  for (const [k, w] of _overlayEntries()) if (w === win) { key = k; break; }
+  if (!key || ![..._PICKER_STANDARD, ..._PICKER_MORE].some(c => c.key === key)) return;
+  const now = Date.now();
+  if (now - (_usedNotedAt[ck + ':' + key] || 0) < 60_000) return;
+  _usedNotedAt[ck + ':' + key] = now;
+  const cfg = loadConfig();
+  _charStateNote(cfg, ck, 'used', key, now, now);
+  saveConfig(cfg);
+}
+// The character has just become active: its mini flags come back, and whatever is on screen counts as theirs.
+function _applyCharOverlayState(charKey) {
+  const cfg = loadConfig();
+  const changed = _charMiniRestore(cfg, charKey);
+  const now = Date.now();
+  for (const [k, w] of _overlayEntries()) {
+    if (!w || w.isDestroyed() || !w.isVisible()) continue;
+    if ([..._PICKER_STANDARD, ..._PICKER_MORE].some(c => c.key === k)) _charStateNote(cfg, charKey, 'used', k, now, now);
+  }
+  if (changed && _miniAllActive && !_MINI_KEYS.some(k => cfg.overlayMini[k])) {
+    _miniAllActive = false; _miniAllPrev = null;
+    cfg.miniAllActive = false; cfg.miniAllPrev = null;
+  }
+  saveConfig(cfg);
+  if (changed) { applyAllOverlayMini(); pushStatus(); }
+}
 
 function _miniSetting(cfg, key) {
   if (!key) return false;
@@ -11417,7 +13359,41 @@ function _miniPinSetting(cfg, key) {
 // a window created while mini was on must come up mini, or the setting silently
 // resets itself every time an overlay is re-enabled.
 function _sendOverlayMini(key, win, on) {
-  try { win.webContents.send('wp-mini', { key, mini: !!on }); } catch { /* window mid-close */ }
+  const fold = _isFoldKey(key);
+  try { if (win) win.__wpMini = !!on; } catch { /* window mid-close */ }   // which height floor the window reads (_floorSlot)
+  if (fold) _foldWindow(win, !!on);
+  try { win.webContents.send('wp-mini', { key, mini: !!on, fold }); } catch { /* window mid-close */ }
+}
+// A folded window is only its title row tall. The height it had is kept, and is what _applyBounds saves while it is
+// folded, so a restart never reopens the window one row tall. The height floor and the window's minimum height step
+// aside while folded, and un-folding gives the height back (a page that fits itself then fits again). Idempotent: it
+// runs on every push, including the load-time pull.
+function _foldWindow(win, on) {
+  try {
+    if (!win || win.isDestroyed()) return;
+    if (on && !win.__wpFolded) {
+      const min = win.getMinimumSize();
+      win.__wpFoldPrev = { h: win.getBounds().height, minH: min[1] };
+      win.__wpFolded = true;
+      win.__wpFoldDY = 0;   // how far folding moved the top edge (a grow-upward window keeps its bottom: overlay-auto-height adds to this)
+      win.setMinimumSize(min[0], 24);
+    } else if (!on && win.__wpFolded) {
+      const prev = win.__wpFoldPrev;
+      const dy = win.__wpFoldDY || 0;
+      win.__wpFolded = false;
+      win.__wpFoldPrev = null;
+      win.__wpFoldDY = 0;
+      if (prev) {
+        win.setMinimumSize(win.getMinimumSize()[0], prev.minH);
+        const b = win.getBounds();
+        if (b.height < prev.h) win.setBounds({ x: b.x, y: b.y - dy, width: b.width, height: prev.h });
+      }
+    }
+  } catch { /* window mid-close */ }
+}
+// An overlay hosted on the Canvas has no window to push to; the Canvas reads the flag back (canvas-state) on this ping.
+function _pingCanvasMini() {
+  try { if (_live(canvasWindow)) canvasWindow.webContents.send('canvas-mini'); } catch { /* mid-close */ }
 }
 function applyOverlayMini(win, key, cfg) {
   if (!win || win.isDestroyed() || !key) return;
@@ -11427,9 +13403,10 @@ function applyOverlayMini(win, key, cfg) {
 function applyAllOverlayMini() {
   const cfg = loadConfig();
   for (const [k, w] of _overlayEntries()) {
-    if (!_MINI_KEYS.includes(k)) continue;
+    if (!_miniCapable(k)) continue;
     applyOverlayMini(w, k, cfg);
   }
+  _pingCanvasMini();
 }
 // Ctrl+Shift+M. First press takes every mini-capable overlay to mini and
 // remembers what each one was. Second press restores that snapshot — EXCEPT
@@ -11477,6 +13454,10 @@ ipcMain.handle('overlay-ensure-min-height', (e, h) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win || win.isDestroyed()) return false;
+    // The menu borrows height by writing the window's bounds (and, growing upward, its top edge). Under a ✥ drag that
+    // write is overwritten 16 ms later by the drag's stale height, then handed back by overlay-menu-closed: the window
+    // pulses between thin and tall. The preload does not open the menu mid-drag either; this is the backstop.
+    if (_holdForMove(win, 'menu height loan')) return false;
     let wanted = Math.max(50, Math.round(+h || 0));
     // Same CSS-px → painted-px conversion as overlay-auto-height above: the
     // chrome menu is rendered inside the zoomed page, so its measured height
@@ -11524,6 +13505,7 @@ ipcMain.handle('overlay-menu-closed', (e, keepRoom) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win || win.isDestroyed()) return false;
+    if (_holdForMove(win, 'menu height give-back')) return false;
     const s = win.__wpPreMenuBounds;
     if (!s || s.grownH == null || keepRoom) return false;
     const b = win.getBounds();
@@ -11564,11 +13546,8 @@ ipcMain.handle('overlay-resize-preset', (e, preset) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
     if (!win || win.isDestroyed()) return false;
-    // L is 420, not 400: at 400 the DPS HUD's title row (−/+, DPS, Tank,
-    // History) ran under the ✕ (a member, 2026-09-24: "the large 400px preset
-    // cuts off a bit on the dps window. and the xl is just a bit too wide").
-    const widths = { xs: _OVERLAY_MIN_W, sm: 260, md: 320, lg: 420, xl: 500 };
-    const w = widths[String(preset || '').toLowerCase()];
+    // The widths (and why L is 420) live in overlaySizes.js, shared with the Canvas's Width row.
+    const w = overlaySizes.widthOf(preset);
     if (!w) return false;
     const b = win.getBounds();
     win.setBounds({ x: b.x, y: b.y, width: w, height: b.height });
@@ -11583,6 +13562,61 @@ ipcMain.handle('overlay-resize-preset', (e, preset) => {
 // momentarily make ITS window interactive while the cursor is over it, then
 // restore the click-through state on mouseleave. Standard Electron recipe.
 const _hoverArmFrames = new Set();
+// The safety net under the handshake (the guild lead, 2026-11-03: "often when i alt tab and open a different window
+// and switch back to everquest, sometimes clicks (right and left) dont make it to the game until i hide all
+// overlays"). Disarming used to rest on the page alone reporting that the pointer left a control. A lost report
+// (alt-tab while pointing at one is the usual way) left that window catching clicks; for the screen-sized Canvas
+// (or the Map in Full mode) that is the whole screen, and moving the mouse could never heal it, because the pointer
+// cannot leave a window that covers the screen. So main keeps its own list of armed windows and puts one back to
+// click-through when: another app comes to the front or EverQuest comes back (_focusDeb below); the pointer is
+// off a normal overlay; or a screen-covering one stopped being re-armed (the preload re-arms every 150 ms while the
+// pointer moves over a control) and the pointer has moved since its last arm.
+const HOVER_ARM_RENEW_MS = 1500;
+const _hoverArmed = new Map();      // armed window -> { at, x, y } of its last arm
+let _hoverArmWatch = null;
+// Pure: should an armed window go back to click-through now? `cursor` = screen point or null, `insideBounds` = the
+// pointer is within the window's rectangle.
+function _hoverArmStale(rec, now, cursor, coversScreen, insideBounds) {
+  if (!rec) return true;
+  if (!coversScreen) return !insideBounds;
+  if (now - rec.at <= HOVER_ARM_RENEW_MS) return false;
+  return !(cursor && cursor.x === rec.x && cursor.y === rec.y);   // a parked pointer keeps it; a moved one without a re-arm drops it
+}
+// What the lock state says this overlay should be when nothing is hovered.
+function _restoreClickThrough(win) {
+  if (!win || win.isDestroyed()) return;
+  // A window in SINGLE-overlay setup mode stays interactive (its Done button and resize edges).
+  if (_inSingleSetup(win)) { win.setIgnoreMouseEvents(false); return; }
+  // The Timers canvas (and the Map in Full mode) is screen-sized: back to click-through, unlocked or not.
+  if (win === canvasWindow || (win === mapWindow && _mapFull)) { win.setIgnoreMouseEvents(true, { forward: true }); return; }
+  const cfg = loadConfig();
+  const locked = !setupMode && cfg.overlaysLocked !== false;
+  if (locked) win.setIgnoreMouseEvents(true, { forward: true });
+  else        win.setIgnoreMouseEvents(false);
+}
+function _disarmHover(win) {
+  _hoverArmed.delete(win);
+  try { _restoreClickThrough(win); } catch (e) { void e; }
+  if (!_hoverArmed.size && _hoverArmWatch) { clearInterval(_hoverArmWatch); _hoverArmWatch = null; }
+}
+function _disarmAllHover() {
+  for (const w of [..._hoverArmed.keys()]) _disarmHover(w);
+}
+function _watchHoverArms() {
+  if (_hoverArmWatch) return;
+  _hoverArmWatch = setInterval(() => {
+    let p = null;
+    try { p = screen.getCursorScreenPoint(); } catch (e) { void e; }
+    const now = Date.now();
+    for (const [w, rec] of [..._hoverArmed]) {
+      if (!w || w.isDestroyed()) { _hoverArmed.delete(w); continue; }
+      const hit = _overlayEntries().find(([, x]) => x === w);
+      const covers = !!(hit && _coversScreen(hit[0]));
+      if (_hoverArmStale(rec, now, p, covers, _cursorInsideWindow(w))) _disarmHover(w);
+    }
+    if (!_hoverArmed.size && _hoverArmWatch) { clearInterval(_hoverArmWatch); _hoverArmWatch = null; }
+  }, 250);
+}
 ipcMain.handle('overlay-hover-interactive', (e, wantInteractive) => {
   try {
     const win = BrowserWindow.fromWebContents(e.sender);
@@ -11606,18 +13640,14 @@ ipcMain.handle('overlay-hover-interactive', (e, wantInteractive) => {
         }
       } catch { /* a log line is never worth the handshake */ }
       win.setIgnoreMouseEvents(false);
+      let at = { x: null, y: null };
+      try { at = screen.getCursorScreenPoint(); } catch (err) { void err; }
+      _hoverArmed.set(win, { at: Date.now(), x: at.x, y: at.y });
+      _watchHoverArms();
     } else {
-      // Restore whatever the lock state dictates for this window. A window
-      // in SINGLE-overlay setup mode stays interactive — this restore path
-      // is exactly what used to re-lock it on the first mouseleave, making
-      // its Done button and resize edges unclickable.
-      if (_inSingleSetup(win)) { win.setIgnoreMouseEvents(false); return true; }
-      // The Timers canvas is screen-sized: back to click-through, unlocked or not.
-      if (win === canvasWindow || (win === mapWindow && _mapFull)) { win.setIgnoreMouseEvents(true, { forward: true }); return true; }
-      const cfg = loadConfig();
-      const locked = !setupMode && cfg.overlaysLocked !== false;
-      if (locked) win.setIgnoreMouseEvents(true, { forward: true });
-      else        win.setIgnoreMouseEvents(false);
+      // Restore whatever the lock state dictates for this window (_restoreClickThrough: single-overlay setup stays
+      // interactive, which is exactly what used to re-lock on the first mouseleave; the Canvas goes click-through).
+      _disarmHover(win);
     }
   } catch {}
   return true;
@@ -11801,7 +13831,7 @@ function _toggleOverlay(name) {
     case 'canvas':
       // The Timers canvas. On, the trigger overlay hands it the timers and
       // callouts; off, they come back to the trigger overlay.
-      cfg.showCanvas = !cfg.showCanvas; saveConfig(cfg);
+      cfg.showCanvas = !cfg.showCanvas; _noteCanvasChoice(cfg); saveConfig(cfg);
       if (!cfg.showCanvas) _canvasArrange = false;
       if (cfg.showCanvas && !canvasWindow) createCanvasWindow(); else applyCanvasVisibility();
       applyTriggerVisibility();
@@ -11887,18 +13917,27 @@ ipcMain.handle('wp-overlay-menu-state', (e) => {
   let key = null;
   for (const [k, w] of _overlayEntries()) if (w === win) { key = k; break; }
   const cfg = loadConfig();
+  // The page pulls this at load, so it is also where a window that CAME UP folded learns it (before the page asks
+  // for its folded height, which the height floor must not stretch).
+  if (key && _isFoldKey(key)) _foldWindow(win, _miniSetting(cfg, key));
   return {
     key,
     screens: key && !_coversScreen(key) ? _otherScreensFor(win) : [],
     backdrop: key ? !!((cfg.overlayBackdrop || {})[key]) : false,
     arrangeOnShow: !!cfg.autoArrangeOnShow,
-    pointer: cfg.standInPointer !== false,   // the stand-in mouse pointer switch (preload _wpPointerOn)
+    canvasOn: !!cfg.showCanvas,   // the "Arrange the canvas" row is offered only while the Canvas is on (it is a choice)
+    pointer: cfg.standInPointer !== false,  // the stand-in mouse pointer switch (preload _wpPointerOn)
     growUp: _growUpSetting(cfg, key),
     timersTopDown: !!cfg.triggerTimersTopDown,
+    triggerLockSize: !!cfg.triggerLockSize,
     theme: cfg.overlayTheme || 'default',
     // ▭ / 📌 rows are built only for overlays that HAVE a mini rendition, so
-    // the menu never offers a switch that would do nothing (see _MINI_KEYS).
-    miniCapable: !!key && _MINI_KEYS.includes(key),
+    // the menu never offers a switch that would do nothing (see _MINI_KEYS). Every
+    // foldable overlay (_FOLD_KEYS) is capable too; the 📌 is the nine designed ones' alone (miniDesigned).
+    miniCapable: _miniCapable(key),
+    miniDesigned: !!key && _MINI_KEYS.includes(key),
+    fold: _isFoldKey(key),
+    label: key ? ((_PICKER_STANDARD.concat(_PICKER_MORE).find(c => c.key === key) || {}).label || null) : null,
     mini: _miniSetting(cfg, key),
     miniPinned: _miniPinSetting(cfg, key),
     // "Stay on top" is offered only where it does something: Windows with follow-EQ on.
@@ -11945,6 +13984,40 @@ ipcMain.handle('wp-bg-alpha-all', (_e, v) => _setOpacityAll('overlayBgAlpha', v)
 // Direct theme set (dashboard Overlays-tab picker) — same broadcast path.
 // All-overlay backdrop flip — same as the Ctrl+Shift+B hotkey.
 ipcMain.handle('wp-backdrop-toggle-all', () => { try { toggleAllBackdrops(); return true; } catch { return false; } });
+// ── The guild theme (docs/DESIGN-theming.md section 4) ───────────────────────────────────────────────────────────────
+// The guild's colour slots reach Mimic twice: in the sign-in reply (the bot's `linked` answer) and then every ~10 min on
+// the agent's /api/state as `theme`. The last good copy sits in userData/brand/theme.json so a cold start paints before
+// the first poll. It goes to every window as 'wp-guild-theme'; preload.js injects it as :root variables and only on a page
+// that loads theme.css. It sits BELOW the raider's own look (cfg.overlayTheme is a body filter and still applies on top)
+// and a null theme removes it. Sign-out and a guild switch clear it: a theme belongs to one guild's session.
+const guildTheme = require('./guildTheme');
+const GUILD_THEME_FILE = () => path.join(app.getPath('userData'), 'brand', 'theme.json');
+let _guildThemeNow;   // undefined = not read yet, null = none
+function _guildThemeGet() {
+  if (_guildThemeNow === undefined) {
+    try { _guildThemeNow = guildTheme.clean(JSON.parse(fs.readFileSync(GUILD_THEME_FILE(), 'utf8'))); }
+    catch { _guildThemeNow = null; }
+  }
+  return _guildThemeNow;
+}
+function _guildThemeSet(raw) {
+  const next = guildTheme.clean(raw);
+  if (JSON.stringify(next) === JSON.stringify(_guildThemeGet())) return false;
+  _guildThemeNow = next;
+  try {
+    if (next) {
+      fs.mkdirSync(path.dirname(GUILD_THEME_FILE()), { recursive: true });
+      fs.writeFileSync(GUILD_THEME_FILE(), JSON.stringify(next));
+    } else {
+      fs.rmSync(GUILD_THEME_FILE(), { force: true });
+    }
+  } catch (e) { void e; /* a read-only profile still paints for this run */ }
+  for (const win of BrowserWindow.getAllWindows()) {
+    try { win.webContents.send('wp-guild-theme', next); } catch { /* mid-close */ }
+  }
+  return true;
+}
+ipcMain.handle('wp-guild-theme-get', () => _guildThemeGet());
 ipcMain.handle('wp-theme-set', (_e, theme) => {
   if (!_WP_THEMES.includes(theme)) return false;
   const cfg = loadConfig();
@@ -12009,6 +14082,23 @@ ipcMain.handle('wp-timers-order-toggle', () => {
   }
   return cfg.triggerTimersTopDown;
 });
+// 🔒 Lock size (right-click menu on the alerts window, and the dashboard's Overlays tab — same setter).
+ipcMain.handle('wp-trigger-lock-size', (_e, on) => _setTriggerLockSize(on === undefined ? !loadConfig().triggerLockSize : !!on));
+// 🧩 Split callouts and timers into their own boxes (FB-110): the Timers canvas, on. The SAME internals as the
+// tray's Canvas checkbox (_toggleOverlay('canvas') + buildTrayMenu); the person's click on this item is the yes
+// the Canvas being a choice asks for. A first-time Canvas starts from its default Callouts / Timers / Charm panels
+// with Fit height off (cfg.canvasSplitFitOff, read by canvas.html when it has no saved layout), so a size the
+// person gives a box sticks; a layout of their own is left exactly as it was. Already on: nothing to switch, the
+// menus say "Open the Timers canvas to arrange" and that row is canvas-edit.
+function _splitCalloutsAndTimers() {
+  const cfg = loadConfig();
+  if (cfg.showCanvas) return { ok: true, already: true };
+  if (!_canvasLayoutNow(cfg).layout) { cfg.canvasSplitFitOff = true; saveConfig(cfg); }
+  _toggleOverlay('canvas');
+  buildTrayMenu();
+  return { ok: true, already: false };
+}
+ipcMain.handle('canvas-split', () => _splitCalloutsAndTimers());
 ipcMain.handle('wp-backdrop-toggle', (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   let key = null;
@@ -12030,7 +14120,7 @@ ipcMain.handle('wp-mini-toggle', (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   let key = null;
   for (const [k, w] of _overlayEntries()) if (w === win) { key = k; break; }
-  if (!key || !_MINI_KEYS.includes(key)) return false;
+  if (!_miniCapable(key)) return false;
   return _setOverlayMini(key, !_miniSetting(loadConfig(), key));
 });
 // Single writer for one overlay's mini flag — the chrome menu, the dashboard
@@ -12045,8 +14135,11 @@ function _setOverlayMini(key, next) {
     _miniAllActive = false; _miniAllPrev = null;
     cfg.miniAllActive = false; cfg.miniAllPrev = null;
   }
+  // Remembered for whoever is playing, and put back when they next become the active character (_charMiniRestore).
+  _charStateNote(cfg, _charStateKey(_activeCharName), 'mini', key, !!next, Date.now());
   saveConfig(cfg);
   for (const [k, w] of _overlayEntries()) if (k === key) applyOverlayMini(w, k, cfg);
+  _pingCanvasMini();
   pushStatus();
   return !!map[key];
 }
@@ -12070,13 +14163,15 @@ ipcMain.handle('wp-mini-state', (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   let key = null;
   for (const [k, w] of _overlayEntries()) if (w === win) { key = k; break; }
-  if (!key || !_MINI_KEYS.includes(key)) return { key, mini: false, capable: false };
-  return { key, mini: _miniSetting(loadConfig(), key), capable: true };
+  if (!_miniCapable(key)) return { key, mini: false, capable: false };
+  const mini = _miniSetting(loadConfig(), key);
+  try { win.__wpMini = mini; } catch { /* window mid-close */ }   // a window that comes up mini reads the mini floor from its first fit
+  return { key, mini, capable: true, fold: _isFoldKey(key) };
 });
 // Dashboard-driven flip (Overlays tab). Named rather than sender-derived,
 // because the caller is the dashboard window, not the overlay.
 ipcMain.handle('wp-mini-set', (_e, name, on) => {
-  if (!_MINI_KEYS.includes(name)) return null;
+  if (!_miniCapable(name)) return null;
   return _setOverlayMini(name, !!on);
 });
 // …and its 📌, named for the same reason (the right-click menu's pin toggle
@@ -12088,10 +14183,49 @@ ipcMain.handle('wp-mini-pin-set', (_e, name, on) => {
   map[name] = !!on;
   cfg.overlayMiniPinned = map;
   saveConfig(cfg);
+  _pingCanvasMini();
   pushStatus();
   return !!map[name];
 });
 ipcMain.handle('wp-mini-all', () => { try { toggleMinimizeAllOverlays(); return true; } catch { return false; } });
+
+// ☰ Overlay picker (right-click, or long-press, an overlay's name). The rows only NAME overlays and say which are on; a
+// click flips one through the existing 'toggle-overlay' (_toggleOverlay), the dashboard's and the hotkeys' own path.
+// Ordered per character: what the active character has shown before comes first, most recent first (_pickerOrder).
+ipcMain.handle('wp-overlay-picker', () => {
+  const cfg = loadConfig();
+  const ck = _charStateKey(_activeCharName);
+  const ent = ck && cfg.overlayCharState && cfg.overlayCharState[ck];
+  const used = (ent && ent.used) || {};
+  const alpha = !!cfg.pickerMoreAlpha;
+  const row = (c) => ({ key: c.key, toggle: c.toggle, label: c.label, on: !!cfg[c.flag] });
+  return {
+    standard: _pickerOrder(_PICKER_STANDARD, used, false).map(row),
+    more: _pickerOrder(_PICKER_MORE, used, alpha).map(row),
+    alpha,
+    canvasOn: !!cfg.showCanvas,
+    // ▸ MORE and ▸ CANVAS are sections that start collapsed and remember how the person left them.
+    open: _pickerOpenOf(cfg),
+  };
+});
+function _pickerOpenOf(cfg) {
+  const o = (cfg && cfg.pickerOpen && typeof cfg.pickerOpen === 'object') ? cfg.pickerOpen : {};
+  return { more: o.more === true, canvas: o.canvas === true };
+}
+ipcMain.handle('wp-picker-open-set', (_e, name, on) => {
+  if (name !== 'more' && name !== 'canvas') return null;
+  const cfg = loadConfig();
+  cfg.pickerOpen = Object.assign(_pickerOpenOf(cfg), { [name]: !!on });
+  saveConfig(cfg);
+  return cfg.pickerOpen[name];
+});
+// ▸ MORE's "A–Z" switch, kept in the config.
+ipcMain.handle('wp-picker-alpha-toggle', () => {
+  const cfg = loadConfig();
+  cfg.pickerMoreAlpha = !cfg.pickerMoreAlpha;
+  saveConfig(cfg);
+  return !!cfg.pickerMoreAlpha;
+});
 
 // Hide the overlay that sent this — the ✕ in an overlay's corner. For the
 // named overlays (hud/trigger/charm) we flip the matching pref OFF (so it
@@ -12106,7 +14240,8 @@ ipcMain.handle('wp-mini-all', () => { try { toggleMinimizeAllOverlays(); return 
 function _canvasOverlayList() {
   const cfg = loadConfig();
   let B;
-  try { B = ((canvasWindow && !canvasWindow.isDestroyed()) ? screen.getDisplayMatching(canvasWindow.getBounds()) : _canvasDisplay()).bounds; }
+  // B is what the Canvas's fractions are of: the window, which is every screen's union while it spans.
+  try { B = (canvasWindow && !canvasWindow.isDestroyed()) ? canvasWindow.getBounds() : _canvasBounds(); }
   catch { B = screen.getPrimaryDisplay().bounds; }
   const docked = _dockedKeys(cfg);
   return _CANVAS_CATALOG.map(c => {
@@ -12129,9 +14264,12 @@ function _canvasOverlayList() {
     // answering yet leaves a panel that never loads (the guild lead, 2026-10-19: "Command center is blank").
     // The bundled page is byte-identical to the served one (check:dashboard) and reads its data from the
     // agent's port the same way.
+    // mini: the overlay's own ▭ Mini mode and 📌 pin (null for an overlay with no mini rendition), so a frame can offer
+    // and show the same setting its window's right-click menu does.
     return { key: c.key, label: c.label,
       src: c.file,
-      showing: !!at, docked: docked.includes(c.key), at, w: size[0], h: size[1] };
+      showing: !!at, docked: docked.includes(c.key), at, w: size[0], h: size[1],
+      mini: _MINI_KEYS.includes(c.key) ? { on: _miniSetting(cfg, c.key), pin: _miniPinSetting(cfg, c.key) } : null };
   });
 }
 // groupOps: the group-hotkey presses made since the Canvas last asked (read once, then gone);
@@ -12159,6 +14297,7 @@ ipcMain.handle('canvas-save', (e, layout) => {
   const before = _canvasHostedKeys(cfg);
   cfg.canvasLayouts = Object.assign({}, (cfg.canvasLayouts && typeof cfg.canvasLayouts === 'object') ? cfg.canvasLayouts : {}, { [res]: JSON.parse(json) });
   cfg.canvasLastRes = res;
+  delete cfg.canvasSplitFitOff;   // the split's one-shot: the layout it seeded is saved now
   const after = _canvasHostedKeys(cfg);
   // An overlay newly on the canvas: its own switch goes on, so removing the
   // panel later gives it its window back visible (undocking's rule), and it
@@ -12223,11 +14362,13 @@ ipcMain.handle('canvas-group-hotkey', (_e, id, accel) => {
 });
 // Show or hide a saved group: the key's own toggle, for any UI that lists the groups.
 ipcMain.handle('canvas-group-toggle', (_e, id) => _toggleCanvasGroup(String(id)));
-ipcMain.handle('canvas-edit', (_e, on) => _setCanvasArrange(!!on));
+ipcMain.handle('canvas-edit', (_e, on) => _arrangeCanvasAsked(!!on));
+// "Span all screens": the Canvas's own toolbar, the tray and the dashboard all land here. → { ok, span, why }
+ipcMain.handle('canvas-span', (_e, on) => _canvasSetSpan(!!on));
 ipcMain.handle('canvas-next-display', () => {
   if (!canvasWindow || canvasWindow.isDestroyed()) return _canvasStatePayload();
   const all = screen.getAllDisplays();
-  if (all.length < 2) return _canvasStatePayload();
+  if (all.length < 2 || _canvasSpanOn()) return _canvasStatePayload();   // spanning covers them all: nothing to move to
   const cur = screen.getDisplayMatching(canvasWindow.getBounds());
   const next = all[(Math.max(0, all.findIndex(d => d.id === cur.id)) + 1) % all.length];
   const cfg = loadConfig();
@@ -12417,6 +14558,11 @@ ipcMain.handle('dock-auto-height', (_e, h) => {
   if (!dockWindow || dockWindow.isDestroyed()) return false;
   const cfg = loadConfig();
   if (cfg.dockAutoFit === false) return false;
+  // Not under a drag. This was the one fit handler without the guard (overlay-auto-height has had it since 2026-10-19):
+  // the Dock's 1 s fit loop landed mid-drag, wrote a new height (and, growing upward, a new top edge), and the drag's
+  // next 16 ms step wrote the height it began with back - the Dock flipping between sizes, a thin bar and a tall one,
+  // under the cursor. Held, and the loop asks again a second later.
+  if (_holdForMove(dockWindow, 'dock fit')) return true;
   // Same CSS-px → painted-px conversion as overlay-auto-height: the dock page
   // measures #shell in CSS px, and with an overlay scale the painted height is
   // that × zoom. Sizing the window in the unconverted unit made the dock's
@@ -12525,7 +14671,7 @@ ipcMain.handle('hide-overlay', (e) => {
     } else if (win === canvasWindow) {
       // Turning the canvas off gives the timers and callouts back to the
       // trigger overlay — same as the tray / dashboard switch.
-      cfg.showCanvas = false; _canvasArrange = false; saveConfig(cfg);
+      cfg.showCanvas = false; _canvasArrange = false; _noteCanvasChoice(cfg); saveConfig(cfg);
       try { canvasWindow.hide(); } catch {}
       applyTriggerVisibility();
       try { buildTrayMenu(); } catch {}
@@ -12611,8 +14757,10 @@ ipcMain.handle('ui-studio-defer-save', (_e, params) => {
     const edits     = _cleanUiKeyEdits(params?.edits);
     if (!character || !eqDir || !edits.length) return { ok: false, error: 'character + eqDir + edits required' };
     const charLower = character.toLowerCase();
-    // A queued layout switch stays: edits queued after it apply on top once it has run.
-    _uiDeferred = _uiDeferred.filter(e => !(String(e.character).toLowerCase() === charLower && e.eqDir === eqDir && e.kind !== 'layout'));
+    // A queued layout switch stays: edits queued after it apply on top once it has run. So does a queued bring-in
+    // (kind 'restore'): a Save made while one waits used to drop it without a word, and the setup never arrived.
+    _uiDeferred = _uiDeferred.filter(e => !(String(e.character).toLowerCase() === charLower && e.eqDir === eqDir
+      && e.kind !== 'layout' && e.kind !== 'restore'));
     _uiDeferred.push({
       character, eqDir, edits,
       tgtSuffix: params?.tgtSuffix || null,
@@ -12672,7 +14820,9 @@ ipcMain.handle('ui-studio-layout-switch', async (_e, params) => {
   const id = String(params && params.id || '');
   let eqRunning = _uiCharActiveInZeal(a.c.toLowerCase());
   if (!eqRunning) { try { eqRunning = await _isEqRunning(); } catch { eqRunning = false; } }
-  return _layoutCall(s => s.switchTo(a.c, a.d, id, { eqRunning, queue: _queueUiLayoutSwitch }));
+  // Queued (EQ up) writes nothing now; written now, the files as they were are kept first.
+  const doSwitch = () => _layoutCall(s => s.switchTo(a.c, a.d, id, { eqRunning, queue: _queueUiLayoutSwitch }));
+  return eqRunning ? doSwitch() : _uiVersioned(a.d, a.c, 'layout', doSwitch);
 });
 ipcMain.handle('ui-studio-layout-cancel-switch', (_e, params) => {
   const c = String(params && params.character || '').trim().toLowerCase(), d = String(params && params.eqDir || '').trim();
@@ -12693,16 +14843,592 @@ ipcMain.handle('ui-studio-cancel-defer', (_e, params) => {
   return { ok: true, removed: before - _uiDeferred.length };
 });
 
+// ── UI Studio: compare-first restore + Keep in sync + This PC (the guild lead, 2026-11-01) ────────────────────
+// "UI studio should also bring over keybinds, socials, hotkeys, and zeal options. give the user a prompt to update
+// those too when updating the UI from backup or from another system. add options to keep them up to date whenever
+// signed out, and set the current machines expectations for screen size." Picked B: compare first.
+// The part rules (which file and section is hotkeys, what is never copied) live in uiRestorePlan.js; the sync
+// decisions in uiSync.js. Everything here is timing and disk.
+
+// The game's resolution from a bundle's eqclient.ini [VideoMode] (same reading as UI Studio's _videoModeRes).
+function _eqResOf(files) {
+  const name = Object.keys(files || {}).find(k => /^eqclient\.ini$/i.test(k));
+  if (!name) return null;
+  let inVm = false, w = 0, h = 0;
+  for (const line of String(files[name]).split(/\r?\n/)) {
+    const sec = /^\s*\[([^\]]+)\]/.exec(line);
+    if (sec) { inVm = /^videomode$/i.test(sec[1].trim()); continue; }
+    if (!inVm) continue;
+    const kv = /^\s*(width|height)\s*=\s*(-?\d+)/i.exec(line);
+    if (kv) { if (/^width$/i.test(kv[1])) w = parseInt(kv[2], 10); else h = parseInt(kv[2], 10); }
+  }
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+// A display's size in REAL pixels. Electron reports a display in Windows' scaled units: a 2560x1440 screen set to 150%
+// reads 1707x960, and UI Studio then offered that as the game's screen size. EverQuest counts real pixels. Windows can
+// convert exactly; elsewhere multiply by the scale and round to an even number (1707 x 1.5 is 2560.5).
+function _displayPixels(d) {
+  try {
+    if (process.platform === 'win32' && typeof screen.dipToScreenRect === 'function') {
+      const r = screen.dipToScreenRect(null, d.bounds);
+      if (r && r.width > 0 && r.height > 0) return { w: r.width, h: r.height };
+    }
+  } catch { /* fall through to the arithmetic */ }
+  const sf = d.scaleFactor > 0 ? d.scaleFactor : 1;
+  const even = (n) => Math.round(n * sf / 2) * 2;
+  return sf === 1 ? { w: d.size.width, h: d.size.height } : { w: even(d.size.width), h: even(d.size.height) };
+}
+function _primarySize() {
+  try { return _displayPixels(screen.getPrimaryDisplay()); } catch { return null; }
+}
+// The active skin's window sizes on this PC as { name: { w, h } }, for fitting a layout whose ini gives a window no
+// size (uiRestorePlan.fitLayout). Empty when the EQ folder or the skin cannot be read.
+function _uiSkinSizes(eqDir) {
+  const out = {};
+  try {
+    const scan = _scanSkinWindowSizes(eqDir, { withDefault: true });
+    for (const k of Object.keys((scan && scan.ok && scan.sizes) || {})) out[k] = { w: scan.sizes[k].cx, h: scan.sizes[k].cy };
+  } catch { /* no skin: sizes fall back to the stand-in */ }
+  return out;
+}
+function _thisMachine() { try { return require('os').hostname(); } catch { return null; } }
+function _uiEqDirs() {
+  const cfg = loadConfig();
+  const dirs = (Array.isArray(cfg.eqPaths) && cfg.eqPaths.length ? cfg.eqPaths : (cfg.eqPath ? [cfg.eqPath] : [])).filter(p => _dirHasEqLogs(p));
+  if (!dirs.length) { const auto = detectEqDir(null); if (auto) dirs.push(auto); }
+  return dirs;
+}
+// Other characters with files in this EQ folder: a restore never touches their zeal.ini sections.
+function _knownCharsIn(eqDir, except) {
+  const out = new Set();
+  let entries = [];
+  try { entries = fs.readdirSync(eqDir); } catch { return []; }
+  for (const f of entries) {
+    const m = f.match(/^eqlog_([A-Za-z]+)_/i) || f.match(/^UI_([A-Za-z]+)_/i) || f.match(/^([A-Za-z]+)_pq\.proj\.ini$/i);
+    if (m && m[1].toLowerCase() !== String(except || '').toLowerCase()) out.add(m[1]);
+  }
+  return [...out];
+}
+function _uiDirForChar(character) {
+  const c = String(character || '').toLowerCase();
+  if (!/^[a-z]+$/.test(c)) return null;
+  for (const d of _uiEqDirs()) {
+    try {
+      if (fs.readdirSync(d).some(f => { const l = f.toLowerCase(); return l === `${c}_pq.proj.ini` || l.startsWith(`ui_${c}_`); })) return d;
+    } catch { /* next folder */ }
+  }
+  return null;
+}
+async function _fetchUiSnapshot(cfg, token, character, id) {
+  const snap = await _httpsJson(`${_botBaseUrl(cfg)}/api/agent/ui_layout/${encodeURIComponent(id)}?character=${encodeURIComponent(character)}`,
+    { headers: { 'Authorization': `Bearer ${token}` } });
+  if (!snap || !snap.files) throw new Error('snapshot empty');
+  // Mimic's own overlay layout is taken out BEFORE the filter: it is not an EQ file and never goes to the EQ folder.
+  const overlays = typeof snap.files[overlayBackup.FILE] === 'string' ? overlayBackup.parse(snap.files[overlayBackup.FILE]) : null;
+  return { ...snap, overlays, files: filterRestorable(snap.files).files };   // UI settings files only (uiRestoreGuard.js)
+}
+// A restore source: a cloud backup, or a version Mimic kept on this computer ('local-<stamp>', localVersions.js).
+async function _loadUiSource(cfg, token, character, id) {
+  if (localVersions.isLocalId(id)) {
+    const files = localVersions.readVersion(_localVersionsRoot(), character, id);
+    if (!files) throw new Error('that saved version is gone');
+    return { files: filterRestorable(files).files, overlays: typeof files[overlayBackup.FILE] === 'string' ? overlayBackup.parse(files[overlayBackup.FILE]) : null, source_width: _eqResOf(files) ? _eqResOf(files).w : null,
+      source_height: _eqResOf(files) ? _eqResOf(files).h : null, label: null, local: true };
+  }
+  if (!token) throw new Error('no token configured');
+  return _fetchUiSnapshot(cfg, token, character, id);
+}
+function _localVersionsRoot() { return path.join(app.getPath('userData'), 'char-versions'); }
+// Was this backup made on THIS computer (a version Mimic kept here, or a cloud backup carrying this PC's name)? Such
+// a backup is put back as it was: its layout is not re-fitted from the screen size the game ran at that day.
+function _uiSameMachine(snap) {
+  if (!snap) return false;
+  if (snap.local === true) return true;
+  const me = String(_thisMachine() || '').trim();
+  const theirs = typeof snap.machine_name === 'string' ? snap.machine_name.trim() : '';
+  // Windows computer names are not case-sensitive (uiSync.newerElsewhere compares them the same way). An empty
+  // or blank name never matches anything.
+  // ponytail: ceiling: two PCs that share a computer name (a cloned image, 'steamdeck' on every Deck) still read
+  // as one machine; telling them apart needs a per-install id in the upload, not a guess from the screen size.
+  return !!me && !!theirs && theirs.toLowerCase() === me.toLowerCase();
+}
+// The screen size a snapshot says it came from, for a backup that carries no eqclient.ini of its own.
+function _uiSnapSource(snap) {
+  const w = Number(snap && snap.source_width), h = Number(snap && snap.source_height);
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+// ── Overlay positions as a part of a backup (the guild lead, 2026-11-11) ─────────────────────────────────────
+function _overlayBackupText(stable) {
+  try {
+    if (_agentOnly()) return null;
+    const cfg = loadConfig();
+    const sig = _screenSignature();
+    const flagsSrc = _hideAllActive && _hideAllPrev ? _hideAllPrev : cfg;       // hide-all has every flag off in cfg
+    const flags = {};
+    for (const f of _HIDEALL_FLAGS) flags[f] = f === 'showTriggerOverlay' ? flagsSrc[f] !== false : !!flagsSrc[f];
+    const remembered = ((cfg.overlayLayoutBySig || {})[sig] || {}).rects || {};
+    const rects = Object.assign({}, remembered, _overlayRectsNow());
+    const eq = _eqMainWindow(10 * 60 * 1000);
+    return overlayBackup.build({
+      rects, flags, sig, machine: _thisMachine(), now: stable ? 1 : Date.now(),
+      displays: screen.getAllDisplays().map(d => d.bounds),
+      eq: eq ? { x: eq.client.x, y: eq.client.y, width: eq.client.width, height: eq.client.height } : null,
+    });
+  } catch { return null; }
+}
+// Fit a backup's overlay layout onto THIS computer's screens, with the same planner the screen-change question
+// uses (an overlay keeps its side: with EverQuest's screen or on another one), then bring anything still off every
+// screen to EverQuest's. Written to the saved layout either way; windows are moved and shown/hidden only while
+// overlays are locked and not being dragged, otherwise it takes effect at the next Mimic start.
+function _applyOverlayBackup(ob) {
+  if (!ob || _agentOnly()) return { applied: false };
+  const cfg = loadConfig();
+  const curSig = _screenSignature();
+  const eqWin = _eqMainWindow();
+  let target;
+  try { target = eqWin ? screen.getDisplayMatching(eqWin.client) : screen.getPrimaryDisplay(); } catch { target = screen.getPrimaryDisplay(); }
+  const displays = screen.getAllDisplays();
+  let rects = ob.rects;
+  if (ob.sig && ob.sig !== curSig) {
+    const plan = _displayChangePlan({
+      prevSig: ob.sig, curSig, memory: { [ob.sig]: { rects: ob.rects, eq: ob.eq } }, currentRects: ob.rects,
+      curDisplays: displays.map(d => ({ bounds: d.bounds, workArea: d.workArea })),
+      target: { bounds: target.bounds, workArea: target.workArea },
+    });
+    rects = Object.assign({}, ob.rects, plan.moves);
+  }
+  rects = overlayBackup.landOnScreens(rects, displays.map(d => d.workArea), target.workArea);
+  for (const [k, r] of Object.entries(rects)) {
+    if (!/Bounds(_|$)/.test(k) || k.startsWith('canvas:')) continue;          // only keys the windows restore from
+    cfg[k] = r;
+    _rememberLayout(cfg, curSig, k, r);
+  }
+  const flagStore = _hideAllActive && _hideAllPrev ? _hideAllPrev : cfg;
+  for (const [f, v] of Object.entries(ob.flags)) if (_HIDEALL_FLAGS.includes(f)) flagStore[f] = v;
+  saveConfig(cfg);
+  const live = cfg.overlaysLocked !== false && !setupMode;
+  if (live) {
+    for (const [key, win] of _overlayEntries()) {
+      const bk = _boundsKeyForEntry(key, win);
+      if (bk && rects[bk] && win && !win.isDestroyed() && !_holdForMove(win, 'overlay backup restore')) { try { win.setBounds(rects[bk]); } catch { /* mid-close */ } }
+    }
+    if (!_hideAllActive) { try { applyAllVisibility(); } catch { /* next start */ } }
+  }
+  appendAgentLog(`[ui-restore] overlay positions applied (${Object.keys(rects).length} overlay(s), ${live ? 'now' : 'at next start'})\n`);
+  return { applied: true, live, count: Object.keys(rects).length };
+}
+// The character's main layout file (UI_<char>_pq.proj.ini, else any UI_<char>*.ini), for the preview.
+function _uiMainLayoutText(files, character) {
+  const c = String(character).toLowerCase();
+  const names = Object.keys(files || {});
+  const name = names.find(n => n.toLowerCase() === `ui_${c}_pq.proj.ini`) ||
+    names.find(n => n.toLowerCase().startsWith(`ui_${c}_`) || n.toLowerCase().startsWith(`ui_${c}.`));
+  return name ? files[name] : null;
+}
+// Why a restore cannot write now: 'camp' (the character is in game), 'close' (EverQuest is running), or null.
+// The parts that write the two files EVERY running EverQuest rewrites when it exits (eqclient.ini, zeal.ini): those wait
+// for all of EverQuest to close. Every other part writes only this character's own files, which only this character's
+// client rewrites (a member, 2026-11-11, FB-126 / FB-127: with the guild lead's EverQuest running, a bring-in of a
+// character that was not logged in anywhere was queued "until EverQuest closes" and so never landed in the session).
+// 'zealchar' is the character's own sections, but they sit INSIDE those two shared files, so it waits as well.
+function _uiNeedsEqClosed(parts) {
+  return !Array.isArray(parts) || parts.some(k => k === 'keybinds' || k === 'zeal' || k === 'zealchar' || k === 'keysplit');
+}
+// A character that is in game without Zeal's pipe reporting it (the pipe fails on some PCs) still writes its log.
+function _uiCharLogFresh(eqDir, charLower) {
+  try {
+    for (const f of fs.readdirSync(eqDir)) {
+      if (!_isEqLogFile(eqDir, f)) continue;
+      const n = _characterFromLogName(f);
+      if (!n || n.toLowerCase() !== charLower) continue;
+      if (Date.now() - fs.statSync(path.join(eqDir, f)).mtimeMs < 120000) return true;
+    }
+  } catch { /* no folder to look in */ }
+  return false;
+}
+async function _uiEqBusyFor(character, parts, eqDir) {
+  const cl = String(character).toLowerCase();
+  // A half that writes eqclient.ini / zeal.ini waits for EverQuest to close even when this character is the one
+  // logged in: answering "camp" there promised something the queue does not do (it holds that half until every
+  // client is closed). With no part list (the compare card asking about the character as a whole) it answers for the
+  // character's OWN files; the card asks again with a shared part for the other half (busyShared in ui-restore-plan).
+  // Treating "no list" as shared made another running EverQuest read 'close' for own files that are written at once.
+  if (!Array.isArray(parts)) parts = [];
+  if (_uiCharActiveInZeal(cl)) return _uiNeedsEqClosed(parts) ? 'close' : 'camp';
+  let up = false;
+  try { up = await _isEqRunning(); } catch { up = false; }
+  if (!up) return null;
+  if (_uiNeedsEqClosed(parts)) return 'close';
+  return eqDir && _uiCharLogFresh(eqDir, cl) ? 'camp' : null;
+}
+// The resolution EverQuest runs at on THIS PC, which the layout is fitted to (the guild lead, 2026-11-11: "resized for
+// the window"): eqclient.ini [VideoMode] when it holds one, else the EverQuest window that is open, else the screen.
+async function _uiTargetRes(local) {
+  const ini = _eqResOf(local);
+  if (ini) return { ...ini, from: 'eqclient.ini' };
+  try {
+    await _eqWindowGeometry(3000);
+    const win = _eqMainWindow(10000);
+    if (win) return { w: Math.round(win.client.width), h: Math.round(win.client.height), from: 'the EverQuest window' };
+  } catch { /* no window to measure */ }
+  const s = _primarySize();
+  return s ? { ...s, from: 'the screen' } : null;
+}
+function _uiPartKeys(parts) {
+  // 'overlays' is Mimic's own overlay layout (overlayBackup.js); the rest are EverQuest's files (uiRestorePlan.PARTS).
+  // 'keysplit' is the bring-in's one shared step (every character gets its own keys on a shared-keys PC; uiRestorePlan.splitKeysWrites).
+  return (Array.isArray(parts) ? parts : []).filter(k => k === 'overlays' || k === 'keysplit' || uiRestorePlan.PARTS.some(p => p.key === k));
+}
+// The two files every character on this PC shares get a dated copy before ANY restore touches the folder, whether
+// or not their parts are ticked (the guild lead, 2026-11-11): a keybind or Zeal section, or a write from another
+// path, must always be undoable. _backupAndWriteFile adds the same copy for every other write to them.
+function _uiSafetyCopies(eqDir) {
+  const out = [];
+  for (const n of ['eqclient.ini', 'zeal.ini']) { const c = localVersions.stampedCopy(eqDir, n); if (c) out.push(c); }
+  return out;
+}
+// Merge the chosen parts of a backup into the files as they are on disk NOW, and write what changed.
+// Returns the names written; `.savedCopies` lists the dated copies taken first, `.overlays` the overlay result.
+function _uiWriteRestore(entry, backupTag) {
+  const savedCopies = _uiSafetyCopies(entry.eqDir);
+  const local = _readUiBundle(entry.eqDir, entry.character);
+  // The undo copy; _uiVersionAfter below records which keys the restore changed.
+  const ver = _uiVersionBefore(entry.eqDir, entry.character, 'restore');
+  // eqclient.ini as it is NOW, else what was measured when the restore was asked for (a queued one), else the screen.
+  const target = _eqResOf(local) || entry.target || _primarySize();
+  const r = uiRestorePlan.buildRestore({
+    backupFiles: entry.files, localFiles: local, character: entry.character,
+    parts: _uiPartKeys(entry.parts), knownChars: _knownCharsIn(entry.eqDir, entry.character), target,
+    skinSizes: _uiSkinSizes(entry.eqDir), sameMachine: !!entry.sameMachine, sourceRes: entry.sourceRes || null,
+    // every character with files here, read now (a queued step applies later); the step skips any that already have keys of their own
+    splitChars: _uiPartKeys(entry.parts).includes('keysplit') ? _knownCharsIn(entry.eqDir, '') : undefined,
+  });
+  const written = [];
+  for (const [name, text] of Object.entries(r.writes || {})) {
+    if (!restorableName(name) || typeof text !== 'string') continue;
+    _backupAndWriteFile(path.join(entry.eqDir, name), text, backupTag || null);
+    written.push(name);
+  }
+  _uiVersionAfter(ver);
+  written.savedCopies = savedCopies;
+  written.fileParts = r.fileParts || {};
+  written.overlays = _uiPartKeys(entry.parts).includes('overlays') && entry.overlays ? _applyOverlayBackup(entry.overlays) : null;
+  _tellUiStudioRestored(entry.character, entry.eqDir, written);
+  return written;
+}
+// An open UI Studio must re-read when a restore is actually WRITTEN, whichever surface started it (its own card, Settings,
+// the welcome walkthrough, quiet keep-in-sync) and whether it ran at once or after a camp / EverQuest closing. A queued
+// restore sends nothing until it lands, so the canvas never reloads early (and never saves guesses over it meanwhile).
+function _tellUiStudioRestored(character, eqDir, written) {
+  if (!uiStudioWindow || uiStudioWindow.isDestroyed() || !Array.isArray(written) || !written.length) return;
+  try { uiStudioWindow.webContents.send('ui-studio-restored', { character, eqDir, files: written.slice() }); } catch { /* window closing */ }
+}
+function _queueUiRestore(entry) {
+  const cl = String(entry.character).toLowerCase();
+  // A restore is queued in up to two halves (own files until the character camps, shared-file parts until EverQuest
+  // closes); a new half replaces only the same half for that character.
+  const shared = _uiNeedsEqClosed(entry.parts);
+  // The keys step is its own entry: a character's later keys half must not replace it (it has to run first).
+  const isSplit = (p) => Array.isArray(p) && p.includes('keysplit');
+  _uiDeferred = _uiDeferred.filter(e => !(e.kind === 'restore' && String(e.character).toLowerCase() === cl && e.eqDir === entry.eqDir
+    && _uiNeedsEqClosed(e.parts) === shared && isSplit(e.parts) === isSplit(entry.parts)));
+  _uiDeferred.push({ ...entry, kind: 'restore', queuedAt: Date.now(), sawActive: _uiCharActiveInZeal(cl) });
+  _saveUiDeferred();
+}
+function _applyDeferredRestore(entry) {
+  let written;
+  try { written = _uiWriteRestore(entry, 'eq'); }
+  catch (err) { appendAgentLog(`[ui-studio] queued restore for ${entry.character} not applied: ${err && err.message}\n`); return false; }
+  _uiSyncPatchState(entry.character, { lastSyncAt: Date.now() });
+  appendAgentLog(`[ui-studio] restored ${entry.parts.join(', ')} for ${entry.character} (${written.length} file(s)) after logout\n`);
+  try {
+    if (Notification.isSupported()) new Notification({
+      title: 'UI Studio — restore applied',
+      body: `${entry.character} is signed out, so the backup was applied (${written.length} file(s)). Log in to see it.`,
+      silent: true,
+    }).show();
+  } catch {}
+  return true;
+}
+
+ipcMain.handle('ui-restore-plan', async (_e, params) => {
+  const character = String(params?.character || '').trim(), eqDir = String(params?.eqDir || '').trim(), id = String(params?.id || '').trim();
+  if (!character || !eqDir || !id) return { ok: false, error: 'character + eqDir + id required' };
+  const cfg = loadConfig();
+  const token = resolveUploadToken(cfg);
+  if (!token && !localVersions.isLocalId(id)) return { ok: false, error: 'no token configured' };
+  try {
+    const snap = await _loadUiSource(cfg, token, character, id);
+    const local = _readUiBundle(eqDir, character);
+    const knownChars = _knownCharsIn(eqDir, character);
+    const target = await _uiTargetRes(local);
+    const skinSizes = _uiSkinSizes(eqDir);
+    const sameMachine = _uiSameMachine(snap);
+    const parts = uiRestorePlan.PARTS.map(p => ({ key: p.key, label: p.label, scope: p.scope,
+      ...uiRestorePlan.compare(p.key, snap.files, local, character, { knownChars, target, skinSizes, sameMachine, sourceRes: _uiSnapSource(snap) }) }));
+    // Mimic's own overlay layout: a part of its own when the backup holds one (no per-item compare; it is a layout).
+    if (snap.overlays) {
+      const n = Object.keys(snap.overlays.rects).length;
+      parts.push({ key: 'overlays', label: 'Overlay positions', scope: 'pc', inBackup: n, same: false, added: n, changed: 0, removed: 0,
+        summary: n + ' overlay' + (n === 1 ? '' : 's') + ', fitted to this PC\'s screens' });
+    }
+    const bl = _uiMainLayoutText(snap.files, character), ml = _uiMainLayoutText(local, character);
+    const fitted = bl && target
+      ? uiRestorePlan.fitLayout(bl, target.w, target.h, uiRestorePlan.fitOpts(snap.files, skinSizes, target, sameMachine, _uiSnapSource(snap))).text : null;
+    return {
+      ok: true,
+      source: { machine: params?.machine ? String(params.machine).slice(0, 64) : null,
+        w: snap.source_width || null, h: snap.source_height || null, label: snap.label || null },
+      target: { machine: _thisMachine(), w: target ? target.w : null, h: target ? target.h : null, from: target ? target.from : null },
+      sameMachine,
+      // how keys are kept on the backup's PC and on this one (the bring-in card's key options read this)
+      keys: uiRestorePlan.keysInfo(snap.files, local, character),
+      parts,
+      preview: {
+        backup: fitted ? uiRestorePlan.windowRects(fitted, target.w, target.h) : [],
+        mine: ml && target ? uiRestorePlan.windowRects(ml, target.w, target.h) : [],
+      },
+      busy: await _uiEqBusyFor(character, undefined, eqDir),                 // the character's own files
+      busyShared: await _uiEqBusyFor(character, ['keybinds'], eqDir),        // the parts inside eqclient.ini / zeal.ini
+    };
+  } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+});
+// Restore the chosen parts: now when nothing can overwrite them, else queued for after the character camps
+// (or, for keybinds, after every EverQuest closes; _tickUiDeferred).
+ipcMain.handle('ui-restore-parts', async (_e, params) => {
+  const character = String(params?.character || '').trim(), eqDir = String(params?.eqDir || '').trim(), id = String(params?.id || '').trim();
+  const parts = _uiPartKeys(params?.parts);
+  if (!character || !eqDir || !id) return { ok: false, error: 'character + eqDir + id required' };
+  if (!parts.length) return { ok: false, error: 'pick at least one part to restore' };
+  const cfg = loadConfig();
+  const token = resolveUploadToken(cfg);
+  if (!token && !localVersions.isLocalId(id)) return { ok: false, error: 'no token configured' };
+  try {
+    const snap = await _loadUiSource(cfg, token, character, id);
+    if (!localVersions.isLocalId(id)) _uiSyncPatchState(character, { seenId: id });
+    // The size the layout is fitted to is measured now (the EverQuest window needs an async look); a queued
+    // restore keeps it for the case eqclient.ini has no [VideoMode] when it applies.
+    const target = await _uiTargetRes(_readUiBundle(eqDir, character));
+    const sameMachine = _uiSameMachine(snap);
+    // Two halves, so one never holds the other back: the character's own files go now (or when that character camps),
+    // and the parts inside eqclient.ini / zeal.ini wait for EverQuest to close, since a running client rewrites them.
+    const halves = [parts.filter(k => !_uiNeedsEqClosed([k])), parts.filter(k => _uiNeedsEqClosed([k]))].filter(g => g.length);
+    const queued = [];
+    const written = [], fileParts = {}, savedCopies = [];
+    let overlays = null;
+    for (const g of halves) {
+      const busy = await _uiEqBusyFor(character, g, eqDir);
+      if (busy) {
+        _queueUiRestore({ character, eqDir, files: snap.files, overlays: snap.overlays || null, parts: g, label: snap.label || null, target, sameMachine, sourceRes: _uiSnapSource(snap) });
+        queued.push({ parts: g, busy });
+        continue;
+      }
+      const w = _uiWriteRestore({ character, eqDir, files: snap.files, overlays: snap.overlays || null, parts: g, target, sameMachine, sourceRes: _uiSnapSource(snap) });
+      for (const n of w) if (!written.includes(n)) written.push(n);
+      for (const [n, ps] of Object.entries(w.fileParts || {})) fileParts[n] = [...new Set([...(fileParts[n] || []), ...ps])];
+      for (const s of (w.savedCopies || [])) if (!savedCopies.includes(s)) savedCopies.push(s);
+      if (w.overlays) overlays = w.overlays;
+    }
+    if (written.length) _uiSyncPatchState(character, { lastSyncAt: Date.now() });
+    // What was written, file by file with the parts that cover it, so the card can show it (FB-123).
+    const partLabel = (k) => k === 'keysplit' ? 'Per-character keys' : (uiRestorePlan.PARTS.find(p => p.key === k) || { label: k }).label;
+    const files = written.map(name => ({ name, parts: (fileParts[name] || []).map(partLabel) }));
+    return { ok: true, character, queued: queued.length > 0, busy: queued.length ? queued[0].busy : null, queuedParts: queued,
+      written, files, savedCopies, overlays, target: target ? { w: target.w, h: target.h, from: target.from } : null };
+  } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+});
+
+// Keep in sync. cfg.uiSync = the member's choices (uiSync.cleanSyncCfg); cfg.uiSyncState[<char>] = what this PC
+// last did for that character: lastHash (the last automatic backup's files), lastSyncAt (this PC's copy is at least
+// this new), seenId (the newest other-PC backup already offered, so it is offered once).
+function _uiSyncCfg() { return uiSync.cleanSyncCfg(loadConfig().uiSync); }
+function _uiSyncPatchState(character, patch) {
+  const k = String(character || '').toLowerCase();
+  if (!k) return;
+  const cfg = loadConfig();
+  cfg.uiSyncState = cfg.uiSyncState && typeof cfg.uiSyncState === 'object' ? cfg.uiSyncState : {};
+  cfg.uiSyncState[k] = { ...(cfg.uiSyncState[k] || {}), ...patch };
+  saveConfig(cfg);
+}
+// What a copy kept on THIS PC holds: the character's EverQuest files WHOLE (it never leaves the machine, and a
+// restore of a redacted eqclient.ini would wipe the player's channel passwords — the guild lead, 2026-11-11), plus
+// Mimic's own overlay layout as mimic-overlays.json (overlayBackup.js; a restore writes only .ini names, so the
+// layout never lands in the EQ folder). The layout is stamped with a fixed time so an unchanged layout is not a new
+// version. Works with no account and no network.
+function _localBackupFiles(whole) {
+  const files = { ...whole };
+  const ob = _overlayBackupText(true);
+  if (ob) files[overlayBackup.FILE] = ob;
+  return files;
+}
+// The same view of "the files now" and of a kept version, so the Changes panel compares like with like.
+const _comparableFiles = (f) => { const o = uiSync.redactForAutoBackup(f); delete o[overlayBackup.FILE]; return o; };
+const _uiAutoTimers = new Map();
+// Called when a character leaves the Zeal pipe (camped, swapped, client closed). EQ writes its files on the way
+// out, so the backup waits 15 s, and skips itself if the character came straight back.
+function _uiScheduleAutoBackup(character) {
+  // No autoBackup check here any more: the local copy (below) always runs; only the cloud upload honours the setting.
+  const k = String(character || '').toLowerCase();
+  if (!/^[a-z]+$/.test(k)) return;
+  clearTimeout(_uiAutoTimers.get(k));
+  _uiAutoTimers.set(k, setTimeout(() => { _uiAutoTimers.delete(k); _uiAutoBackup(character).catch(() => {}); }, 15000));
+}
+async function _uiAutoBackup(character) {
+  const k = String(character).toLowerCase();
+  if (_uiCharActiveInZeal(k)) return;
+  const eqDir = _uiDirForChar(character);
+  if (!eqDir) return;
+  const whole = _readUiBundle(eqDir, character);
+  if (!Object.keys(whole).length) return;
+  // The last few versions of the character's files stay on THIS computer (newest 5, only when something changed),
+  // so a mess-up can be undone offline (the guild lead, 2026-11-11). Kept whole: it never leaves the machine.
+  // source 'game': the files as the game left them on camp, so the Changes panel can show what the game changed.
+  try { localVersions.saveVersion(_localVersionsRoot(), character, _localBackupFiles(whole), undefined, undefined, { source: 'game' }); } catch { /* best effort */ }
+  if (!_uiSyncCfg().autoBackup) return;
+  const files = uiSync.redactForAutoBackup(whole);
+  const hash = uiSync.bundleHash(files);
+  const cfg = loadConfig();
+  if (((cfg.uiSyncState || {})[k] || {}).lastHash === hash) return;   // nothing changed since the last one
+  const token = resolveUploadToken(cfg);
+  if (!token) return;
+  // On by default now, so on a PC shared with another player it must not upload (or file a link request for)
+  // a character that is not the signed-in account's: only characters the bot already lists for this account.
+  try {
+    const mine = await _httpsJson(`${_botBaseUrl(cfg)}/api/agent/ui_layout/characters`, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!uiSync.markOnThisPc(mine && mine.characters, []).some(c => c.character.toLowerCase() === k)) return;
+  } catch { return; }
+  const r =await _uiUploadBundle(cfg, token, character, files, uiSync.AUTO_LABEL);
+  if (!r.ok) { appendAgentLog(`[ui-sync] backup after camp failed for ${character}: ${r.error}\n`); return; }
+  _uiSyncPatchState(character, { lastHash: hash, lastSyncAt: Date.now() });
+  appendAgentLog(`[ui-sync] backed up ${character} after camp (${r.file_count} file(s))\n`);
+}
+// Characters worth checking for a newer copy: played on this PC in the last 14 days, most recent first, 8 at most.
+function _uiSyncCandidates() {
+  const seen = new Map();
+  const cutoff = Date.now() - 14 * 24 * 3600 * 1000;
+  for (const dir of _uiEqDirs()) {
+    let entries = [];
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    for (const f of entries) {
+      if (!_isEqLogFile(dir, f)) continue;
+      const name = _characterFromLogName(f);
+      if (!name) continue;
+      let mt = 0;
+      try { mt = fs.statSync(path.join(dir, f)).mtimeMs || 0; } catch { continue; }
+      if (mt < cutoff) continue;
+      const prev = seen.get(name.toLowerCase());
+      if (!prev || mt > prev.mt) seen.set(name.toLowerCase(), { character: name, eqDir: dir, mt });
+    }
+  }
+  return [...seen.values()].sort((a, b) => b.mt - a.mt).slice(0, 8);
+}
+const _uiSyncPrompts = new Map();   // char lower → { character, eqDir, id, machine, created_at } waiting for a yes
+let _uiSyncCheckBusy = false;
+async function _uiSyncCheck() {
+  const sc = _uiSyncCfg();
+  if (sc.newer === 'never' || !sc.since || _uiSyncCheckBusy) return;
+  const cfg = loadConfig();
+  const token = resolveUploadToken(cfg);
+  if (!token) return;
+  _uiSyncCheckBusy = true;
+  try {
+    const me = _thisMachine();
+    for (const { character, eqDir } of _uiSyncCandidates()) {
+      const k = character.toLowerCase();
+      if (_uiCharActiveInZeal(k)) continue;
+      const st = (loadConfig().uiSyncState || {})[k] || {};
+      let list;
+      try {
+        list = await _httpsJson(`${_botBaseUrl(cfg)}/api/agent/ui_layout?character=${encodeURIComponent(character)}`,
+          { headers: { 'Authorization': `Bearer ${token}` } });
+      } catch { continue; }
+      const snap = uiSync.newerElsewhere(list && list.snapshots, { machine: me, since: sc.since, lastSyncAt: st.lastSyncAt, seenId: st.seenId });
+      if (!snap) continue;
+      _uiSyncPatchState(character, { seenId: snap.id });
+      const from = String(snap.machine_name).slice(0, 64);
+      if (sc.newer === 'quiet') {
+        let parts = _uiPartKeys(sc.parts).filter(k => k !== 'keysplit');
+        if (!parts.length) continue;
+        try {
+          const full = await _fetchUiSnapshot(cfg, token, character, snap.id);
+          // Never flip the shared [KeyMaps] between characters in the background: a per-character backup on a PC that
+          // shares one set is a decision for the bring-in card (which character's keys, or a set each), not for sync.
+          if (parts.includes('keybinds')) {
+            const ki = uiRestorePlan.keysInfo(full.files, _readUiBundle(eqDir, character), character);
+            if (ki.backupPerChar && !ki.pcPerChar) { parts = parts.filter(k => k !== 'keybinds'); if (!parts.length) continue; }
+          }
+          if (await _uiEqBusyFor(character, parts, eqDir)) _queueUiRestore({ character, eqDir, files: full.files, parts, label: snap.label || null });
+          else {
+            const written = _uiWriteRestore({ character, eqDir, files: full.files, parts });
+            _uiSyncPatchState(character, { lastSyncAt: Date.now() });
+            appendAgentLog(`[ui-sync] applied ${character}'s newer UI from ${from} (${written.length} file(s))\n`);
+          }
+        } catch (err) { appendAgentLog(`[ui-sync] newer UI for ${character} not applied: ${err && err.message}\n`); }
+        continue;
+      }
+      _uiSyncPrompts.set(k, { character, eqDir, id: snap.id, machine: from, created_at: snap.created_at });
+      try {
+        if (Notification.isSupported()) {
+          const n = new Notification({ title: 'UI Studio — newer UI on another PC',
+            body: `${character} has a newer UI backup from ${from}. Click to compare and choose what to bring over.`, silent: true });
+          n.on('click', () => openSettings('uistudio'));
+          n.show();
+        }
+      } catch {}
+    }
+  } finally { _uiSyncCheckBusy = false; }
+}
+ipcMain.handle('ui-sync-get', () => ({ ...(_uiSyncCfg()), machine: _thisMachine(), prompts: [..._uiSyncPrompts.values()] }));
+ipcMain.handle('ui-sync-set', (_e, patch) => {
+  const cfg = loadConfig();
+  const next = uiSync.cleanSyncCfg({ ...(uiSync.cleanSyncCfg(cfg.uiSync)), ...(patch && typeof patch === 'object' ? patch : {}) });
+  // Only backups made after sync was first switched on count as "newer": an old backup from a PC long retired
+  // must not be offered over this one's layout the day sync is turned on.
+  if (!next.since && (next.autoBackup || next.newer !== 'never')) next.since = Date.now();
+  cfg.uiSync = next;
+  saveConfig(cfg);
+  return next;
+});
+ipcMain.handle('ui-sync-dismiss', (_e, character) => { _uiSyncPrompts.delete(String(character || '').toLowerCase()); return true; });
+// This PC: what the game runs at, the screens, and the overlay size they suggest (uiSync.suggestScale).
+ipcMain.handle('ui-this-pc', () => {
+  let eq = null;
+  for (const d of _uiEqDirs()) {
+    try { eq = _eqResOf({ 'eqclient.ini': fs.readFileSync(path.join(d, 'eqclient.ini'), 'utf8') }); } catch { /* none here */ }
+    if (eq) break;
+  }
+  let displays = [], home = null;
+  try {
+    const primary = screen.getPrimaryDisplay();
+    displays = screen.getAllDisplays().map(d => ({ id: d.id, w: d.size.width, h: d.size.height, scale: d.scaleFactor || 1, primary: d.id === primary.id }));
+    const hd = _overlayHomeDisplay();
+    home = hd ? displays.find(d => d.id === hd.id) || null : null;
+  } catch { /* no screens to read */ }
+  const inches = Number(loadConfig().screenInches) || null;
+  const scr = home || displays.find(d => d.primary) || null;
+  return {
+    eq, displays, homeId: scr ? scr.id : null, inches,
+    suggestion: scr ? uiSync.suggestScale({ width: scr.w, height: scr.h, scaleFactor: scr.scale, inches }) : null,
+    scale: overlayScale(),
+  };
+});
+ipcMain.handle('ui-this-pc-inches', (_e, value) => {
+  const n = Number(value);
+  const cfg = loadConfig();
+  cfg.screenInches = n >= 10 && n <= 100 ? Math.round(n * 10) / 10 : null;
+  saveConfig(cfg);
+  return cfg.screenInches;
+});
+
 ipcMain.handle('ui-studio-list-displays', () => {
   try {
     const primary = screen.getPrimaryDisplay();
     const all = screen.getAllDisplays();
     const displays = all.map((d, i) => {
       const isPrimary = d.id === primary.id;
-      // size = full pixel resolution; workAreaSize subtracts taskbar etc.
-      // EQ renders fullscreen → use `size`, not `workAreaSize`.
-      const w = (d.size && d.size.width)  || d.workAreaSize.width;
-      const h = (d.size && d.size.height) || d.workAreaSize.height;
+      // The whole display (EQ renders fullscreen, so not workAreaSize), in REAL pixels: _displayPixels.
+      const { w, h } = _displayPixels(d);
       return {
         id: d.id,
         label: `Display ${i + 1}${isPrimary ? ' (primary)' : ''} — ${w}×${h}`,
@@ -12712,7 +15438,7 @@ ipcMain.handle('ui-studio-list-displays', () => {
       };
     });
     return {
-      primary: { w: primary.size.width, h: primary.size.height },
+      primary: _displayPixels(primary),
       displays,
     };
   } catch (err) {
@@ -12722,7 +15448,8 @@ ipcMain.handle('ui-studio-list-displays', () => {
 
 // UI Studio — list characters available for capture across configured EQ
 // folders. Returns [{ character, eqDir, ini_count, has_eqclient }, ...].
-ipcMain.handle('ui-studio-list-characters', () => {
+ipcMain.handle('ui-studio-list-characters', () => _uiStudioDiskCharacters());
+function _uiStudioDiskCharacters() {
   const cfg = loadConfig();
   const userPaths = Array.isArray(cfg.eqPaths) && cfg.eqPaths.length > 0
                   ? cfg.eqPaths
@@ -12767,6 +15494,95 @@ ipcMain.handle('ui-studio-list-characters', () => {
   // Biggest log first (most-played characters at the top of the picker).
   out.sort((a, b) => (b.log_size || 0) - (a.log_size || 0));
   return out;
+}
+
+// "Bring your setup to this computer": the signed-in account's characters that have cloud backups, each marked with
+// whether this PC has files for it. The per-character calls above all start from a name read off the disk, so a
+// person with no files here could not reach their own backups (the guild lead, 2026-11-10).
+// The versions of one character's files this PC kept itself, newest first (localVersions.js).
+// "Back up on this PC": a kept copy now, no account and no network. -> { ok, created, file_count }.
+ipcMain.handle('ui-local-backup-now', (_e, params) => {
+  try {
+    const character = String(params?.character || '').trim(), eqDir = String(params?.eqDir || '').trim();
+    if (!/^[A-Za-z]+$/.test(character) || !eqDir) return { ok: false, error: 'character + eqDir required' };
+    const whole = _readUiBundle(eqDir, character);
+    if (!Object.keys(whole).length) return { ok: false, error: 'no ini files found for this character' };
+    const files = _localBackupFiles(whole);
+    const r = localVersions.snapshot(_localVersionsRoot(), character, files, undefined, undefined, { source: 'manual' });
+    return r ? { ok: true, created: !!r.created, file_count: Object.keys(files).length } : { ok: false, error: 'could not write the backup' };
+  } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+});
+ipcMain.handle('ui-local-versions', (_e, character) => localVersions.listVersions(_localVersionsRoot(), character));
+
+// UI Studio's "Changes since previous version" panel (the guild lead, 2026-11-11). The versions this PC kept for the
+// character, each marked `same` when it is exactly what is on disk now (so the panel defaults to the newest one that
+// is not), and the key-by-key diff of one of them against the files now.
+const _sameFiles = (a0, b0) => {
+  const a = _comparableFiles(a0), b = _comparableFiles(b0);
+  const ka = Object.keys(a || {}).sort(), kb = Object.keys(b || {}).sort();
+  return ka.length === kb.length && ka.every((n, i) => n === kb[i] && a[n] === b[n]);
+};
+ipcMain.handle('ui-studio-versions', (_e, character, eqDir) => {
+  try {
+    const c = String(character || '').trim(), d = String(eqDir || '').trim();
+    if (!c || !d) return { ok: false, error: 'character + eqDir required' };
+    const now = _readUiBundle(d, c);
+    const versions = localVersions.listVersions(_localVersionsRoot(), c)
+      .map(v => ({ ...v, same: _sameFiles(localVersions.readVersion(_localVersionsRoot(), c, v.id), now) }));
+    return { ok: true, versions };
+  } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+});
+ipcMain.handle('ui-studio-diff', (_e, character, eqDir, id) => {
+  try {
+    const c = String(character || '').trim(), d = String(eqDir || '').trim();
+    if (!c || !d || !localVersions.isLocalId(id)) return { ok: false, error: 'character + eqDir + version required' };
+    const root = _localVersionsRoot();
+    const list = localVersions.listVersions(root, c);
+    const at = list.findIndex(v => v.id === id);
+    const prev = at < 0 ? null : localVersions.readVersion(root, c, id);
+    if (!prev) return { ok: false, error: 'that version is no longer kept' };
+    // What Mimic itself wrote since: the write records of this version and every newer one, oldest first. If any of
+    // them has no record (a version from before records existed) a change nobody claims is "unknown", not "game".
+    const records = [];
+    let complete = true;
+    for (let i = at; i >= 0; i--) {
+      const m = localVersions.readMeta(root, c, list[i].id);
+      if (!m) { complete = false; continue; }
+      for (const w of (Array.isArray(m.writes) ? m.writes : [])) records.push(w);
+    }
+    const diff = iniDiff.diffBundles(_comparableFiles(prev), _comparableFiles(_readUiBundle(d, c)), { origin: iniDiff.makeOrigin(records, complete) });
+    return { ok: true, base: list[at], complete, ...diff };
+  } catch (err) { return { ok: false, error: err && err.message ? err.message : String(err) }; }
+});
+ipcMain.handle('ui-account-characters', async () => {
+  const cfg = loadConfig();
+  const token = resolveUploadToken(cfg);
+  if (!token) return { ok: false, error: 'no token configured' };
+  try {
+    const r = await _httpsJson(`${_botBaseUrl(cfg)}/api/agent/ui_layout/characters`, { headers: { 'Authorization': `Bearer ${token}` } });
+    const disk = _uiStudioDiskCharacters();
+    const names = disk.map(d => d.character);
+    // + the versions this PC kept itself ("On this computer"), newest first, so a mess-up can be undone offline.
+    const characters = uiSync.markOnThisPc(r && r.characters, names)
+      .map(c => ({ ...c, local: localVersions.listVersions(_localVersionsRoot(), c.character) }));
+    // A restore needs a folder to write into: the first EverQuest folder this PC has (none = nothing to bring into).
+    const eqDir = (disk[0] && disk[0].eqDir) || _uiEqDirs()[0] || null;
+    return {
+      ok: true, characters, eqDir,
+      otherAccountsOnPc: uiSync.otherCharsOnPc(characters, names).length > 0,
+      // Zeal's per-character keys switch on THIS PC (zeal.ini), for the bring-in card's key options
+      pcPerCharKeys: (() => { try { return uiRestorePlan.perCharFlag(eqDir ? _readUiBundle(eqDir, (names[0] || 'x')) : {}) === true; } catch { return false; } })(),
+      // What a bring-in restores before the member's own ticks (bring-setup.js reads this). It was never sent, so the
+      // card restored no part but overlays and the shared ticks (a member, 2026-11-11, FB-124 / FB-126 / FB-127).
+      // Does this PC have a zeal.ini at all (Zeal installed)? Without one the per-character switch has nothing to turn on.
+      pcHasZealIni: (() => { try { return uiRestorePlan.perCharFlag(eqDir ? _readUiBundle(eqDir, (names[0] || 'x')) : {}) !== null; } catch { return false; } })(),
+      parts: uiSync.defaultParts({ otherAccountsOnPc: uiSync.otherCharsOnPc(characters, names).length > 0 }),
+      otherCharsOnPc: uiSync.otherCharsOnPc(characters, names),
+      thisPc: { machine: _thisMachine(), w: (_primarySize() || {}).w || null, h: (_primarySize() || {}).h || null },
+    };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
 });
 
 // Enumerate every character detected in the user's configured EQ folders by
@@ -12830,33 +15646,39 @@ ipcMain.handle('ui-studio-capture', async (_e, params) => {
   }
   const fileCount = Object.keys(files).length;
   if (fileCount === 0) return { ok: false, error: 'no ini files found for this character' };
-  // Source resolution — we use the primary display as a best-guess. The
-  // user can override at restore time if their tuning resolution differs.
-  let srcW = null, srcH = null;
-  try {
-    const d = screen.getPrimaryDisplay();
-    srcW = d.workAreaSize.width; srcH = d.workAreaSize.height;
-  } catch {}
-
+  return _uiUploadBundle(cfg, _uiToken, character, files, label);
+});
+// One upload for a hand-made and an automatic backup. The resolution stamped on it is the game's own
+// (eqclient.ini [VideoMode]) when the bundle has it, so a restore on another PC knows what the layout was made
+// for; else the main screen's full size (EQ runs fullscreen, so not the work area).
+async function _uiUploadBundle(cfg, token, character, files, label) {
+  // Mimic's own overlay layout rides in the bundle as one extra entry (overlayBackup.js), except in a named layout,
+  // which holds only the layout file.
+  if (!/^Layout: /.test(label || '') && !files[overlayBackup.FILE]) {
+    const ob = _overlayBackupText();
+    if (ob) files = { ...files, [overlayBackup.FILE]: ob };
+  }
+  const fileCount = Object.keys(files).length;
+  const res = _eqResOf(files) || _primarySize();
   try {
     const result = await _httpsJson(`${_botBaseUrl(cfg)}/api/agent/ui_layout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${_uiToken}` },
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
       // machine_name: which computer this backup came from. With two machines
       // backing up the same character, a timestamp alone can't tell you whose
       // snapshot you are about to restore (the guild lead, 2026-08-09).
       body: {
         character, label, server_short: 'pq.proj',
-        source_width: srcW, source_height: srcH, files,
+        source_width: res ? res.w : null, source_height: res ? res.h : null, files,
         agent_version: app.getVersion(),
-        machine_name: (() => { try { return require('os').hostname(); } catch { return null; } })(),
+        machine_name: _thisMachine(),
       },
     });
     return { ok: true, id: result?.id, file_count: fileCount, pending_link: !!result?.pending_link };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
-});
+}
 
 // List snapshots for a character.
 ipcMain.handle('ui-studio-list-snapshots', async (_e, character) => {
@@ -12894,9 +15716,13 @@ ipcMain.handle('ui-studio-get-snapshot', async (_e, params) => {
       { headers: { 'Authorization': `Bearer ${_uiToken}` } },
     );
     if (!snap || !snap.files) return { ok: false, error: 'snapshot empty' };
+    // Only UI settings files (.ini) go on to the editor, the layout import and any later save.
+    const kept = filterRestorable(snap.files);
     return {
       ok: true,
-      files: snap.files,
+      files: kept.files,
+      skipped: kept.skipped.slice(0, 20).map(n => String(n).slice(0, 80)),
+      skipped_count: kept.skipped.length,
       source_width:  snap.source_width  || null,
       source_height: snap.source_height || null,
       label: snap.label || null,
@@ -12938,23 +15764,31 @@ ipcMain.handle('ui-studio-restore', async (_e, params) => {
   try { const d = screen.getPrimaryDisplay(); targetW = d.workAreaSize.width; targetH = d.workAreaSize.height; } catch {}
   const written = [];
   const errors  = [];
+  const skipped = [];
+  const ver = _uiVersionBefore(eqDir, character, 'restore');
   for (const [name, contents] of Object.entries(snap.files)) {
+    // Restore writes only the settings files UI Studio backs up (uiRestoreGuard.js): a bare .ini name.
+    // Anything else is skipped, never written, and reported.
+    if (!restorableName(name) || typeof contents !== 'string') { skipped.push(String(name).slice(0, 80)); continue; }
     try {
-      const safeName = path.basename(name); // never let a path escape eqDir
-      const targetPath = path.join(eqDir, safeName);
+      const targetPath = path.join(eqDir, name);
       const body = clamp ? _clampUiIni(contents, targetW, targetH) : contents;
       const backupPath = _backupAndWriteFile(targetPath, body);
-      written.push({ name: safeName, backup: path.basename(backupPath) });
+      written.push({ name, backup: path.basename(backupPath) });
     } catch (err) {
       errors.push({ name, error: err && err.message ? err.message : String(err) });
     }
   }
+  _uiVersionAfter(ver);
+  if (skipped.length) appendAgentLog(`[ui-studio] restore skipped ${skipped.length} file(s) that are not UI settings\n`);
+  const skipNote = skipped.length ? ` Skipped ${skipped.length} file(s) that are not UI settings.` : '';
   return {
     ok: errors.length === 0,
     written, errors,
-    note: clamp
+    skipped: skipped.slice(0, 20), skipped_count: skipped.length,
+    note: (clamp
       ? `Wrote ${written.length} file(s). Positions clamped to ${targetW}×${targetH}.`
-      : `Wrote ${written.length} file(s). Resolution unchanged.`,
+      : `Wrote ${written.length} file(s). Resolution unchanged.`) + skipNote,
   };
 });
 
@@ -13021,13 +15855,50 @@ ipcMain.handle('voice:install', async (_e, engine, voice, accept) => {
     return { ok: false, error: e && e.message ? e.message : String(e) };
   }
 });
+// A custom Piper voice (the guild lead, 2026-10-28: "link to a custom one"): two https links, or two files picked from
+// this PC (`src.files` true opens the picker for a .onnx and its .onnx.json). `accept.terms` is the ticked "I am
+// responsible for its licence" box; neuralVoice.addCustomVoice checks the links, size, file shape and that box.
+ipcMain.handle('voice:add-custom', async (e, src, accept) => {
+  try {
+    const a = accept && typeof accept === 'object' ? { terms: accept.terms === true } : {};
+    const s = src && typeof src === 'object' ? src : {};
+    let spec;
+    if (s.files === true) {
+      const early = neuralVoice.acceptanceProblem({ id: neuralVoice.CUSTOM_PREFIX + 'x', tier: 'custom' }, a);
+      if (early) throw new Error(early.replace('Nothing was downloaded', 'Nothing was added'));
+      const win = BrowserWindow.fromWebContents(e.sender);
+      const r = await dialog.showOpenDialog(win || null, {
+        title: 'Select a Piper voice: the .onnx model and its .onnx.json settings file', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Piper voice files', extensions: ['onnx', 'json'] }, { name: 'All files', extensions: ['*'] }],
+      });
+      if (r.canceled || !Array.isArray(r.filePaths) || !r.filePaths.length) return { ok: true, cancelled: true, status: neuralVoice.status(VOICES_DIR()) };
+      const onnxPath = r.filePaths.find(f => /\.onnx$/i.test(f)), configPath = r.filePaths.find(f => /\.onnx\.json$/i.test(f));
+      if (!onnxPath || !configPath) throw new Error('Pick both files at once: the .onnx model and its .onnx.json settings file.');
+      spec = { onnxPath, configPath };
+    } else {
+      spec = { onnxUrl: String(s.onnxUrl || ''), configUrl: String(s.configUrl || '') };
+    }
+    const st = await neuralVoice.addCustomVoice(VOICES_DIR(), spec, a);
+    appendAgentLog(`[voice] added a custom Piper voice\n`);
+    return { ok: true, status: st };
+  } catch (err) {
+    appendAgentLog(`[voice] custom voice failed: ${err && err.message}\n`);
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+});
 ipcMain.handle('voice:remove', (_e, engine, voice) => {
   try { return { ok: true, status: neuralVoice.remove(VOICES_DIR(), String(engine || ''), process.platform, String(voice || '')) }; }
   catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
 });
 ipcMain.handle('voice:synth', (_e, text, spec) => {
   const s = spec && typeof spec === 'object' ? spec : {};
-  return neuralVoice.synthesize(VOICES_DIR(), { engine: s.engine, voice: s.voice, rate: s.rate, test: s.test === true, text });
+  // A multi-speaker Piper voice: a ▶ Test sends the number being tried; a live callout sends none, so it is read from
+  // the player's saved choice (cfg.voice.piperSpeakers[<voice id>], default 0). neuralVoice.normalizeSpeaker clamps it.
+  let speaker = s.speaker;
+  if (speaker == null && s.engine === 'piper') {
+    try { const m = ((loadConfig() || {}).voice || {}).piperSpeakers; speaker = m && typeof m === 'object' ? m[s.voice] : 0; } catch { speaker = 0; }
+  }
+  return neuralVoice.synthesize(VOICES_DIR(), { engine: s.engine, voice: s.voice, rate: s.rate, speaker, test: s.test === true, text });
 });
 // Mute (cfg.quietMode) reaches every overlay renderer as one boolean, so the
 // three places that speak or play a sound (triggers.html, chchain.html,
@@ -13053,7 +15924,13 @@ function _broadcastPointer(cfg) {
 }
 
 ipcMain.handle('save-config', async (_e, incoming) => {
+  const _guestBefore = loadConfig().guestCharacters;
   const merged = Object.assign(loadConfig(), incoming || {});
+  // Guest characters: keep only plain names, then tell the running agent (it also reads the list at launch).
+  if (incoming && Object.prototype.hasOwnProperty.call(incoming, 'guestCharacters')) {
+    merged.guestCharacters = _guestListOf(merged.guestCharacters);
+    _pushGuestCharacters(_guestBefore, merged.guestCharacters).catch(() => {});
+  }
   // Manual /token paste comes in as { token: "wpms_..." }. Route it through
   // the encrypted-at-rest path instead of persisting plaintext, then relaunch
   // the agent so the new token takes effect. A blank/cleared token signs out.
@@ -13176,7 +16053,21 @@ ipcMain.handle('overlay-sets-command', (_e, cmd) => {
 // Share a layout as a file — Settings and the dashboard's Overlays tab; the tray runs the same two functions.
 ipcMain.handle('overlay-layout-export', (_e, opts) => _exportLayoutFile(opts));
 ipcMain.handle('overlay-layout-import', () => _importLayoutFile());
+// Share a WHOLE setup (file or code) — the same four functions as the tray's items.
+ipcMain.handle('overlay-setup-export', (_e, opts) => _exportSetupFile(opts));
+ipcMain.handle('overlay-setup-code', (_e, opts) => _getSetupCode(opts));
+ipcMain.handle('overlay-setup-import', () => _importSetupFile());
+ipcMain.handle('overlay-setup-enter-code', () => _enterSetupCode());
 ipcMain.handle('get-agent-port', () => agentPort);
+// The planned raid routes shipped with Mimic (raidRoutes.json) for the Map's "Planned route" layer: map.html is a file:// page, so main
+// reads the file once and hands it over (null when it is missing or unreadable; the layer then draws nothing).
+let _raidRoutesCache;
+ipcMain.handle('get-raid-routes', () => {
+  if (_raidRoutesCache === undefined) {
+    try { _raidRoutesCache = JSON.parse(fs.readFileSync(path.join(__dirname, 'raidRoutes.json'), 'utf8')); } catch (e) { _raidRoutesCache = null; }
+  }
+  return _raidRoutesCache;
+});
 // "Set up for me" from Settings — bridge to the agent's single writer
 // (POST /api/eq-setup → _applyEqSetup). Routed through main (Node, no CORS) so
 // Settings can READ the full result (incl. the "EQ is running" warning); a raw
@@ -13199,17 +16090,17 @@ ipcMain.handle('eq-setup-for-me', () => new Promise((resolve) => {
   req.on('timeout', () => { req.destroy(); resolve({ ok: false, message: 'The engine did not respond in time.' }); });
   req.end();
 }));
-// The setup walkthrough (welcome.html, DECISIONS §93): open it in the main window as layout
-// a or b, and relay its two agent POSTs — a file:// page cannot read the agent's reply to a
+// The setup walkthrough (welcome.html, DECISIONS §93, §383): open it in the main window, and
+// relay its two agent POSTs — a file:// page cannot read the agent's reply to a
 // POST, the same reason eq-setup-for-me exists. Only the two actions the page needs pass:
 // `import` (old logs, exactly the dashboard's importer) and `backfill` (the main's log).
-function openWelcome(v) {
+function openWelcome() {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
-  mainWindow.loadFile('welcome.html', { query: { v: v === 'b' ? 'b' : 'a' } });
+  mainWindow.loadFile('welcome.html');
   try { mainWindow.show(); mainWindow.focus(); } catch { /* */ }
   return true;
 }
-ipcMain.handle('open-welcome', (_e, v) => openWelcome(v));
+ipcMain.handle('open-welcome', () => openWelcome());
 ipcMain.handle('welcome-optin', (_e, action, paths) => new Promise((resolve) => {
   if (action !== 'import' && action !== 'backfill') return resolve({ ok: false, error: 'unsupported action' });
   const list = (Array.isArray(paths) ? paths : []).filter(p => typeof p === 'string' && p && p.length <= 1024).slice(0, 200);
@@ -13232,6 +16123,16 @@ ipcMain.handle('welcome-optin', (_e, action, paths) => new Promise((resolve) => 
   appendAgentLog(`[welcome] ${action} ${list.length} path(s)\n`);
   req.end(body);
 }));
+// 🧭 Take the tour again (the guild lead, 2026-10-21: "let users rejoin the tour later"): the tour is the overlay
+// steps of the same walkthrough page, opened at the first of them. Tray and dashboard both land here.
+// It never writes a setting: what is on or off stays as the person left it.
+function openTour() {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  mainWindow.loadFile('welcome.html', { hash: 'tour' });
+  try { mainWindow.show(); mainWindow.focus(); } catch { /* */ }
+  return true;
+}
+ipcMain.handle('open-tour', () => openTour());
 // A JSON POST to one of the engine's local routes, for the setup walkthrough's "Say your name" (a file://
 // page cannot read the reply to a POST). Only the routes listed here, only JSON, only 127.0.0.1.
 const _AGENT_POST_OK = new Set(['/api/pronunciation', '/api/pronunciations/local']);
@@ -13286,6 +16187,27 @@ function _agentCall(method, pathname, body) {
     req.on('timeout', () => { req.destroy(); resolve(null); });
     req.end(data || undefined);
   });
+}
+// Guest characters (the guild lead, 2026-11-09): "when a friend is going to take his files and play as a guest on my
+// machine". cfg.guestCharacters is the saved list (the agent reads it at launch as WOLFPACK_GUEST_CHARS); a change saved
+// through save-config is told to the RUNNING agent here, so a name goes private at once with no restart. The agent is
+// the only judge of what is sent: this only keeps the two lists the same.
+function _guestListOf(list) {
+  const seen = new Set(), out = [];
+  for (const raw of (Array.isArray(list) ? list : [])) {
+    const n = String(raw || '').trim();
+    if (!/^[A-Za-z]{1,24}$/.test(n) || seen.has(n.toLowerCase())) continue;
+    seen.add(n.toLowerCase());
+    out.push(n);
+  }
+  return out;
+}
+async function _pushGuestCharacters(before, after) {
+  const b = new Set(_guestListOf(before).map(s => s.toLowerCase()));
+  const a = new Set(_guestListOf(after).map(s => s.toLowerCase()));
+  for (const n of _guestListOf(after)) if (!b.has(n.toLowerCase())) await _agentCall('POST', '/api/guest-character', { character: n, on: true });
+  for (const n of _guestListOf(before)) if (!a.has(n.toLowerCase())) await _agentCall('POST', '/api/guest-character', { character: n, on: false });
+  appendAgentLog(`[mimic] guest characters: ${[...a].join(', ') || '(none)'}\n`);
 }
 ipcMain.handle('character-modes-get', async () => {
   const r = await _agentCall('GET', '/api/character-modes');
@@ -13404,8 +16326,27 @@ ipcMain.handle('open-settings', (_e, section) => { openSettings(section); return
 // Dashboard ⏻ Quit — the tray's Quit, same internals (tray ↔ dashboard parity).
 ipcMain.handle('quit-app', () => { setImmediate(_quitMimic); return true; });
 ipcMain.handle('open-resources', () => { openResources(); return true; });
+// Models window (dashboard's 🧍 Models button and the tray item). load/clear are STRICT in ipcGuard.js.
+ipcMain.handle('open-models', () => { openModels(); return true; });
+ipcMain.handle('models-status', () => _models().status());
+ipcMain.handle('models-load', (e, req) => _models().load(req || {}, (text) => {
+  try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
+}));
+ipcMain.handle('models-clear-cache', () => _models().clearCache());
+// My replay's look (old / new) and "Build all" for it. Set and build are STRICT in ipcGuard.js.
+ipcMain.handle('models-prefs-get', () => _models().getPrefs());
+ipcMain.handle('models-prefs-set', (_e, p) => _models().setPrefs(p || {}));
+ipcMain.handle('models-build-all', (e, set) => _models().buildAll(set, (text) => {
+  try { if (!e.sender.isDestroyed()) e.sender.send('models-progress', String(text || '')); } catch { /* window closed */ }
+}));
+ipcMain.handle('open-party-card', () => { showDashboardTab('party'); return true; });   // 🐺 Raid Mimic party (Settings' button)
+// 🐺 "Share with my in-game group and raid" in Settings: read and set through the agent, the same setting as the tray and the card.
+ipcMain.handle('party-share-get', async () => { const r = await _agentCall('GET', '/api/party'); return { ok: !!(r && r.ok), on: !!(r && r.share) }; });
+ipcMain.handle('party-share-set', (_e, on) => _partySetShare(!!on));
 // 💬 Feedback in its own window (the dashboard button and the tray item). False = no agent port yet.
 ipcMain.handle('open-feedback', () => openFeedback());
+// 🎒 "On this PC" pages (the dashboard rail group and the tray item). False = no agent port yet.
+ipcMain.handle('open-local-site', (_e, page) => openLocalSite(page));
 // "Send this panel to its own overlay window" — increment 2d of the
 // customizable-dashboard work. Renderer passes a normalized panel key
 // (stable <h2> prefix); spawns a transparent always-on-top window that
@@ -13593,13 +16534,18 @@ ipcMain.handle('char-profile-save', () => {
   }
   return false;
 });
+// ↩ Restore saved layout (the tray item's twin): → { ok, message }. The dashboard paints its own answer, so no flash.
+ipcMain.handle('layout-restore', () => {
+  try { return _restoreSavedLayout(true); } catch (e) { return { ok: false, message: String(e && e.message || e) }; }
+});
 ipcMain.handle('char-profile-forget', (_e, name) => {
   const key = String(name || '').trim().toLowerCase();
   if (!key) return false;
   const cfg = loadConfig();
-  if (!(cfg.charProfiles && cfg.charProfiles[key])) return false;
-  delete cfg.charProfiles[key];
-  saveConfig(cfg);
+  const hadProfile = !!(cfg.charProfiles && cfg.charProfiles[key]);
+  if (hadProfile) { delete cfg.charProfiles[key]; saveConfig(cfg); }
+  const hadLast = _forgetLastLayout(key);   // the automatic one goes with it
+  if (!hadProfile && !hadLast) return false;
   buildTrayMenu(); pushStatus();
   return true;
 });
@@ -13610,8 +16556,14 @@ ipcMain.handle('char-profile-forget', (_e, name) => {
 // guild lead, 2026-10-08): only that one page, text rides in the # so it never reaches a server log.
 ipcMain.handle('open-external', (_e, url) => {
   if (typeof url !== 'string') return false;
-  const ALLOW = /^https:\/\/(wolfpack\.quest|github\.com\/davehess\/QuarmBossTracker|(www\.)?eqprogression\.com\/|(www\.)?pqdi\.cc\/|(www\.)?youtube\.com\/watch|youtu\.be\/|eqmimic\.quest\/feedback(#|$))/i;
-  if (!ALLOW.test(url)) {
+  // The repo was renamed QuarmBossTracker -> raidmimic (2026-11-10): links already in this app may use either name.
+  const ALLOW = /^https:\/\/(wolfpack\.quest|github\.com\/davehess\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)|(www\.)?eqprogression\.com\/|(www\.)?pqdi\.cc\/|(www\.)?youtube\.com\/watch|youtu\.be\/|eqmimic\.quest\/feedback(#|$))/i;
+  // The page being linked to right now (the code-prefilled address the guild's server gave, already checked as https) and
+  // the chosen guild's own site open too: a guild's website is not on the list above, and the "Open page" retry needs it.
+  const linkNow = _linkInFlight && (_linkInFlight._pub.verification_url_complete || _linkInFlight._pub.verification_url);
+  const hubSite = hubs.hubOf(loadConfig()).site;
+  const ownGuild = (linkNow && url === linkNow) || (hubSite && (url === hubSite || url.startsWith(hubSite + '/')));
+  if (!ALLOW.test(url) && !ownGuild) {
     appendAgentLog(`[mimic] refused open-external: ${url}\n`);
     return false;
   }
@@ -14007,6 +16959,39 @@ ipcMain.handle('defender-add-exclusions', async () => {
   return { ok: failed.length === 0, added: done, failed };
 });
 
+// ── EverQuest file creation dates (the "only starts after I change my time zone" fix) ──
+// Players on the Project Quarm Discord found that some game files have an invalid creation date, and that
+// the game then only starts after the Windows time zone is changed. Scan finds those files; Fix gives each
+// a valid creation date. Only dates change, never file contents. The fix re-scans on its own, so the
+// renderer cannot hand over a path list: nothing but what the scan found ever reaches PowerShell.
+// Settings → "EverQuest won't start…" and the tray's Help item are the two doors to the same two handlers.
+async function _eqDatesPrecheck() {
+  if (process.platform !== 'win32') return { ok: false, error: 'Windows only.' };
+  const dir = _zealEqDir();
+  if (!dir) return { ok: false, error: 'Mimic could not find your EverQuest folder. Set it in Settings first.' };
+  if (await _isEqRunning()) return { ok: false, error: 'Close EverQuest first.' };
+  return { ok: true, dir };
+}
+ipcMain.handle('eq-file-dates-scan', async () => {
+  const pre = await _eqDatesPrecheck();
+  if (!pre.ok) return pre;
+  const r = await eqFileDates.scanEqFileDates(pre.dir);
+  if (r.error) return { ok: false, error: r.error };
+  appendAgentLog(`[eqdates] scan: ${r.scanned} files, ${r.bad.length} with a broken creation date`
+    + (r.errors ? `, ${r.errors} unreadable` : '') + (r.truncated ? ', stopped at the file limit' : '') + '\n');
+  return { ok: true, scanned: r.scanned, bad: r.bad.length, errors: r.errors, truncated: !!r.truncated };
+});
+ipcMain.handle('eq-file-dates-fix', async () => {
+  const pre = await _eqDatesPrecheck();
+  if (!pre.ok) return pre;
+  const r = await eqFileDates.scanEqFileDates(pre.dir);
+  if (r.error) return { ok: false, error: r.error };
+  if (!r.bad.length) return { ok: true, fixed: 0, failed: 0, remaining: 0 };
+  const out = await eqFileDates.fixEqFileDates(pre.dir, r.bad);
+  appendAgentLog(`[eqdates] fix: ${out.fixed} fixed, ${out.failed.length} failed, ${out.remaining} still broken\n`);
+  return { ok: out.failed.length === 0 && !out.remaining, fixed: out.fixed, failed: out.failed.length, remaining: out.remaining };
+});
+
 // ── Windows clock sync ──────────────────────────────────────────────────────
 //
 // Three installs are drifting ~1.5-3 s/day, one of them ~a minute behind after
@@ -14082,11 +17067,73 @@ ipcMain.handle('clock-resync', async () => {
 });
 
 // Local status only — no network. Feeds the Settings "Zeal" card on open.
+// ── The Weave timer (apps/mimic/weave.js) ───────────────────────────────────────────────────────────────────────────
+// The engine runs HERE so a swing is timed the instant the pipe delivers it — not on the log's one-second stamps, not
+// after the agent's poll. It reads the pipe objects the onEvent handler above hands it, ignores everything but YOUR melee
+// lines (colours 265/267) and bandolier loads, and pushes its state to the windows that asked (me.html's lane, the Canvas
+// piece). What goes to the Chat overlay and the agent is untouched, and nothing here presses a key: it only displays timing.
+const _weaveSubs = new Set();   // webContents that called onWeaveState
+function _weaveSend(st) {
+  for (const wc of [..._weaveSubs]) {
+    try {
+      if (wc.isDestroyed()) { _weaveSubs.delete(wc); continue; }
+      // The Canvas draws panels in iframes (the preload runs in each), and webContents.send reaches only the top frame.
+      const frames = wc.mainFrame ? wc.mainFrame.framesInSubtree : [];
+      if (frames && frames.length) for (const f of frames) { try { f.send('weave-state', st); } catch { /* frame gone */ } }
+      else wc.send('weave-state', st);
+    } catch { /* mid-close */ }
+  }
+  _weaveHub.setEnabled(_weaveSubs.size > 0);
+}
+// Every weave attempt, the landed ones too (the guild lead, 2026-11-09: "capture the successful weave attempts as well"), one
+// JSON line each in <userData>/weave-attempts.ndjson: when it was pressed, the window it fell in, when the fist and the 2H
+// came, the outcome, and for a voided press the bandolier failure that voided it. Rotated at 5 MB; best effort only.
+const WEAVE_ATTEMPTS_LOG = () => path.join(app.getPath('userData'), 'weave-attempts.ndjson');
+const WEAVE_ATTEMPTS_CAP = 5 * 1024 * 1024;
+function _writeWeaveAttempt(rec) {
+  let line;
+  try { line = JSON.stringify(Object.assign({ iso: new Date(rec.at).toISOString() }, rec)) + '\n'; } catch { return; }
+  try {
+    const f = WEAVE_ATTEMPTS_LOG();
+    let size = 0; try { size = fs.statSync(f).size; } catch { /* first line */ }
+    if (size + line.length > WEAVE_ATTEMPTS_CAP) { try { fs.renameSync(f, f + '.1'); } catch { /* keep going */ } }
+    fs.appendFile(f, line, () => {});
+  } catch { /* best effort: never throw into the pipe handler */ }
+}
+// Weave outcome sounds go to the trigger window, the one voice (it honours mute and plays library names); none when it is gone.
+function _weaveSound(s) {
+  try { if (triggerWindow && !triggerWindow.isDestroyed()) triggerWindow.webContents.send('weave-sound', s); } catch { /* window gone */ }
+}
+const _weaveHub = createWeaveHub({ send: _weaveSend, onAttempt: _writeWeaveAttempt, onSound: _weaveSound });
+ipcMain.on('weave-subscribe', (e) => {
+  const wc = e.sender;
+  if (_weaveSubs.has(wc)) return;
+  _weaveSubs.add(wc);
+  wc.once('destroyed', () => { _weaveSubs.delete(wc); _weaveHub.setEnabled(_weaveSubs.size > 0); });
+  _weaveHub.setEnabled(true);
+  for (const st of _weaveHub.snapshots()) _weaveSend(st);   // a window that opens mid-fight starts from where it is
+});
+ipcMain.on('weave-config', (_e, c) => { try { if (c && typeof c.character === 'string') _weaveHub.setConfig(c.character, c); } catch { /* a bad config must never throw into main */ } });
+setInterval(() => { try { _weaveHub.tick(); } catch { /* never throw from a timer */ } }, 50);
+
 ipcMain.handle('zeal-status', () => {
   try {
     const cfg = loadConfig();
-    return { ...zealUpdater.localStatus(_zealEqDir(), cfg.zealInstalledTag), source: zealUpdater._zealSource(cfg.zealSource) };
-  } catch (e) { return { eqDir: null, hasZealAsi: false, installedTag: null, source: 'official' }; }
+    return { ...zealUpdater.localStatus(_zealEqDir(), cfg.zealInstalledTag), source: zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds), watch: zealUpdater.cleanWatch(cfg.zealWatch),
+      guildPrefixes: zealUpdater.cleanGuildBuilds(cfg.zealGuildBuilds).map(g => g.prefix) };
+  } catch (e) { return { eqDir: null, hasZealAsi: false, installedTag: null, source: 'official', watch: [] }; }
+});
+// The watch list: saved extra sources (zealUpdater.cleanWatch says what a valid entry is). The Settings card
+// sends the whole list back on every change; a removed entry that was the active source falls back to official.
+ipcMain.handle('zeal-watch-save', (_e, list) => {
+  try {
+    const cfg = loadConfig();
+    cfg.zealWatch = zealUpdater.cleanWatch(list);
+    cfg.zealSource = zealUpdater._zealSource(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
+    saveConfig(cfg);
+    _zealNotifiedTag = null;
+    return { ok: true, watch: cfg.zealWatch, source: cfg.zealSource };
+  } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
 });
 // Switch where Zeal installs come from. Saved at once, not with the Settings
 // form, because the Check / Install buttons beside it act straight away. Nothing
@@ -14094,12 +17141,29 @@ ipcMain.handle('zeal-status', () => {
 ipcMain.handle('zeal-set-source', (_e, source) => {
   try {
     const cfg = loadConfig();
-    cfg.zealSource = zealUpdater._zealSource(source);
+    cfg.zealSource = zealUpdater._zealSource(source, cfg.zealWatch, cfg.zealGuildBuilds);
     saveConfig(cfg);
     _zealNotifiedTag = null;     // the other source's newest build is news again
     appendAgentLog(`[zeal-update] Zeal source set to ${cfg.zealSource}\n`);
     return { ok: true, source: cfg.zealSource };
   } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+});
+// The fixed choices' current builds, for Settings to label them (zealUpdater.sourcesInfo; each part null when unreadable).
+// `guildBuilds` = the guild's offered builds (id, label, note), each merged with its fetched tag / summary when readable,
+// so Settings can draw a row even when GitHub could not be read.
+ipcMain.handle('zeal-sources-info', async () => {
+  let offered = [];
+  try {
+    const list = zealUpdater.cleanGuildBuilds(loadConfig().zealGuildBuilds);
+    offered = list.filter(g => !g.hidden);
+    const info = await zealUpdater.sourcesInfo(list);
+    const byId = new Map((info.guild || []).map(x => [x.id, x]));
+    return { ...info, guildBuilds: offered.map(g => ({ id: g.id, label: g.label, note: g.note, prefix: g.prefix,
+      tag: (byId.get(g.id) || {}).tag || null, summary: (byId.get(g.id) || {}).summary || '' })) };
+  } catch {
+    return { stable: null, pre: null, upstreamRead: false, guild: [],
+      guildBuilds: offered.map(g => ({ id: g.id, label: g.label, note: g.note, prefix: g.prefix, tag: null, summary: '' })) };
+  }
 });
 // Check GitHub for the latest release (network). Returns the comparison the UI
 // needs; never writes anything.
@@ -14108,7 +17172,7 @@ ipcMain.handle('zeal-check-update', async () => {
     const cfg = loadConfig();
     const eqDir = _zealEqDir();
     const local = zealUpdater.localStatus(eqDir, cfg.zealInstalledTag);
-    const latest = await zealUpdater.checkLatest(cfg.zealSource);
+    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     return {
       ok: true,
       source: latest.source,
@@ -14155,7 +17219,7 @@ ipcMain.handle('zeal-install-update', async () => {
         + (process.platform === 'linux' ? 'in a terminal, `pgrep -af eqgame` lists it and `pkill -f eqgame.exe` (or `wineserver -k` in its prefix) ends it.' : 'Task Manager → Details → eqgame.exe → End task.') };
     }
     const cfg = loadConfig();
-    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource });
+    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch, guild: cfg.zealGuildBuilds });
     cfg.zealInstalledTag = res.tag || cfg.zealInstalledTag;
     saveConfig(cfg);
     appendAgentLog(`[zeal-update] installed ${res.tag} into ${eqDir} — ${res.written.length} file(s), ${res.backedUp.length} backed up\n`);
@@ -14396,7 +17460,7 @@ async function checkZealUpdate({ manual = false } = {}) {
     if (!manual && cfg.zealAutoCheck === false) return;
     const eqDir = _zealEqDir();
     if (!eqDir) return;                              // no EQ folder yet — nothing to update
-    const latest = await zealUpdater.checkLatest(cfg.zealSource);
+    const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     if (!latest.tag) return;
     const current = latest.tag === cfg.zealInstalledTag;
     // Tell the agent on EVERY check, before the once-per-tag latch below.
@@ -14410,9 +17474,9 @@ async function checkZealUpdate({ manual = false } = {}) {
     appendAgentLog(`[zeal-update] newer Zeal available: ${latest.tag} (installed: ${cfg.zealInstalledTag || 'unknown'})\n`);
     if (Notification.isSupported()) {
       const n = new Notification({
-        title: latest.source === 'test' ? 'New Zeal test build' : 'Zeal update available',
-        body: latest.source === 'test'
-          ? `Zeal test build ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
+        title: String(latest.source).startsWith('g:') ? 'New guild Zeal build' : 'Zeal update available',
+        body: String(latest.source).startsWith('g:')
+          ? `Your guild's Zeal build ${latest.tag} is ready. Open Mimic Settings → Zeal to install it in one click.`
           : `Zeal ${latest.tag} is out. Open Mimic Settings → Zeal to install it in one click.`,
         silent: true,
       });
@@ -14516,10 +17580,56 @@ ipcMain.handle('ui-pack-set-options', async (_e, id, ids) => {
     return { ok: false, error: e && e.message ? e.message : String(e) };
   }
 });
+// Item-icon sheets in the active custom UI's EQUI_Animations.xml (uiDragItems.js; a member, 2026-11-15: items on a newer
+// DragItem sheet drew as a pearl necklace). The custom UI is the one eqclient.ini UISkin= names (_activeUiSkin); the
+// default skin, or a custom UI with no EQUI_Animations.xml of its own, has nothing to fix. Files are read and written as
+// latin1 so every byte outside the inserted blocks survives untouched.
+const uiDragItems = require('./uiDragItems');
+function _uiIconSheetsRead(eqDir) {
+  const skin = _activeUiSkin(eqDir);
+  if (skin.toLowerCase() === 'default') return { skin, status: 'nothing', message: 'You are on the default UI, which has every item-icon sheet.' };
+  const find = (dir) => {
+    try { const n = fs.readdirSync(dir).find(f => f.toLowerCase() === 'equi_animations.xml'); return n ? path.join(dir, n) : null; } catch { return null; }
+  };
+  const customPath = find(path.join(eqDir, 'uifiles', skin));
+  if (!customPath) return { skin, status: 'nothing', message: 'This custom UI has no EQUI_Animations.xml of its own, so it uses the default one.' };
+  const defPath = find(path.join(eqDir, 'uifiles', 'default'));
+  if (!defPath) return { skin, status: 'malformed', message: 'The default UI’s EQUI_Animations.xml was not found, so Mimic cannot tell what is missing.' };
+  return { skin, customPath, defPath, customXml: fs.readFileSync(customPath, 'latin1'), defXml: fs.readFileSync(defPath, 'latin1') };
+}
+ipcMain.handle('ui-icon-sheets-check', () => {
+  try {
+    const eqDir = _zealEqDir();
+    if (!eqDir) return { ok: true, status: 'nothing', missing: [], message: 'Set your EverQuest folder first.' };
+    const r = _uiIconSheetsRead(eqDir);
+    const c = r.customXml ? uiDragItems.check(r.customXml, r.defXml) : r;
+    return { ok: true, skin: r.skin, status: c.status, missing: (c.missing || []).map(m => m.n), message: c.message };
+  } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+});
+ipcMain.handle('ui-icon-sheets-fix', () => {
+  try {
+    const eqDir = _zealEqDir();
+    if (!eqDir) return { ok: false, error: 'Set your EverQuest folder first.' };
+    const r = _uiIconSheetsRead(eqDir);
+    if (!r.customXml) return { ok: false, error: r.message };
+    const f = uiDragItems.fix(r.customXml, r.defXml);
+    if (!f.changed) return { ok: f.status === 'ok', status: f.status, message: f.message };
+    // backupAndWriteBinary keeps a dated copy (EQUI_Animations.xml.sheetsbak-<time>) before it writes.
+    const backup = require('./ghDownload').backupAndWriteBinary(r.customPath, Buffer.from(f.text, 'latin1'), 'sheets');
+    appendAgentLog(`[ui-sheets] ${r.skin}: ${f.message} backup=${backup ? path.basename(backup) : 'none'}\n`);
+    return { ok: true, status: 'fixed', message: f.message, backup: backup ? path.basename(backup) : null };
+  } catch (e) {
+    appendAgentLog(`[ui-sheets] fix failed: ${e && e.message}\n`);
+    return { ok: false, error: e && e.message ? e.message : String(e) };
+  }
+});
 // Mimic Discord login (device-code flow).
 ipcMain.handle('mimic-link-start',   async () => await startMimicLink());
 ipcMain.handle('mimic-link-cancel',  () => { cancelMimicLink(); return true; });
 ipcMain.handle('mimic-link-signout', async () => { await signOutMimic(); return true; });
+// The guild picker: the directory (cached, at most daily) plus the guild this install points at, and the switch.
+ipcMain.handle('hub-list', async () => ({ hubs: await getHubDirectory(false), current: hubs.hubOf(loadConfig()) }));
+ipcMain.handle('hub-set', async (_e, choice) => await setHub(choice));
 ipcMain.handle('check-for-updates', () => { safeCheckForUpdates(true); checkAgentUpdate({ manual: true }); checkZealUpdate({ manual: true }); return true; });
 // Revert to stable from the dashboard header's link (next to the BETA badge).
 // The native confirm lives HERE so the page-side control is a plain link and
@@ -14530,7 +17640,7 @@ ipcMain.handle('revert-to-stable', async () => {
     buttons: ['Revert to stable', 'Cancel'],
     defaultId: 0,
     cancelId: 1,
-    title: 'Wolf Pack miMIC — revert to stable',
+    title: 'Raid Mimic — revert to stable',
     message: 'Switch back to the stable release?',
     detail: 'Mimic will download the current stable build and install it on your next restart. Your settings, overlays, and login are untouched. You can rejoin the beta any time from the tray menu.',
   });
@@ -14551,7 +17661,7 @@ ipcMain.handle('set-beta-channel', async (_e, on) => {
     buttons: [join ? 'Join the beta' : 'Leave the beta', 'Cancel'],
     defaultId: 0,
     cancelId: 1,
-    title: 'Wolf Pack miMIC — beta updates',
+    title: 'Raid Mimic — beta updates',
     message: join ? 'Get beta builds of Mimic?' : 'Go back to stable updates only?',
     detail: join
       ? 'Mimic will download the newest beta and install it on your next restart. Betas get fixes and new features first, and now and then a new bug. Your settings, overlays, and login are untouched. You can go back any time with ↩ stable at the top of the dashboard.'
@@ -14580,7 +17690,7 @@ ipcMain.handle('set-alpha-channel', async (_e, on) => {
     buttons: [join ? 'Join the alpha' : 'Leave the alpha', 'Cancel'],
     defaultId: 0,
     cancelId: 1,
-    title: 'Wolf Pack miMIC — alpha updates',
+    title: 'Raid Mimic — alpha updates',
     message: join ? 'Try the Mimic 3.0 alpha?' : 'Leave the alpha?',
     detail: join
       ? 'Mimic will download the newest alpha and install it on your next restart. The alpha is where the 3.0 overlay builder is tried first: expect rough edges, and now and then something that does not work. Your settings, overlays, and login are untouched. You can leave any time from the same button.'
@@ -14857,6 +17967,9 @@ app.whenReady().then(async () => {
   // the background watcher that applies them once the character logs out.
   _loadUiDeferred();
   setInterval(() => { _tickUiDeferred().catch(() => {}); }, 8000);
+  // Keep in sync: look for a newer UI backup from another PC shortly after boot, then every 20 minutes.
+  setTimeout(() => { _uiSyncCheck().catch(() => {}); }, 90 * 1000);
+  setInterval(() => { _uiSyncCheck().catch(() => {}); }, 20 * 60 * 1000);
 
   // First-launch + every-launch nudge: if setup is incomplete, fire a Windows
   // toast notification so the user knows something needs their attention even
@@ -14871,7 +17984,7 @@ app.whenReady().then(async () => {
     try {
       if (Notification.isSupported()) {
         new Notification({
-          title: '⚠ Wolf Pack miMIC — setup needed',
+          title: '⚠ Raid Mimic — setup needed',
           body:  issue + ' — open Mimic to finish.',
           silent: false,
         }).show();
@@ -14902,6 +18015,9 @@ app.whenReady().then(async () => {
   // Begin polling eqgame.exe presence so overlays auto-hide when the user
   // isn't in EverQuest. No-op on non-Windows.
   _startEqPolling();
+
+  // Each character's last layout: once a second, write a settled change to the character being played.
+  setInterval(() => { try { _lastLayoutWatch(); } catch (e) { void e; } }, 1000);
 
   // Hide-all overlays global hotkey (Ctrl+Shift+H on Windows). Single-shot
   // toggle: snapshots current prefs, hides everything, restores on second

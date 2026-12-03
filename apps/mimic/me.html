@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>me</title>
+<link rel="stylesheet" href="theme.css">
 <style>
   /* Me overlay (the guild lead, 2026-09-24): "a 'me' overlay. my target, my
      casting, my health, mana, XP detail. avg DPS per fight, total per
@@ -20,13 +21,13 @@
        (C, Role — the class's own numbers first — was retired the same day.)
      Colour is semantic, never decoration: green/orange/red = HP health,
      blue = mana and casting, gold = XP, purple = AA, red = danger. */
-  :root{ --bg-alpha:0.55; --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#c9d1d9;
-         --dim:#6e7681; --blue:#58a6ff; --gold:#d29922; --green:#56d364; --red:#f85149;
-         --orange:#ffa657; --purple:#a371f7; }
+  :root{ --bg-alpha:0.55; --bg:var(--wp-bg); --panel:var(--wp-panel); --border:var(--wp-border); --text:var(--wp-text);
+         --dim:var(--wp-dim); --blue:var(--wp-blue); --gold:var(--wp-gold); --green:var(--wp-green); --red:var(--wp-red);
+         --orange:var(--wp-orange); --purple:var(--wp-purple); }
   html,body{margin:0;height:100%;background:transparent;overflow:hidden;
     font-family:'Cascadia Code',ui-monospace,Consolas,monospace;color:var(--text);user-select:none;}
   #wrap{padding:4px 6px 6px}
-  .card{background:rgb(13 17 23 / var(--bg-alpha));border:1px solid rgb(48 54 61 / 0.8);border-radius:6px;
+  .card{background:rgba(var(--wp-bg-rgb),var(--bg-alpha));border:1px solid rgb(48 54 61 / 0.8);border-radius:6px;
     padding:6px 8px;text-shadow:0 1px 2px #000}
   .title{display:flex;align-items:center;gap:6px;font-size:12px;min-height:20px;padding-left:22px;padding-right:26px}
   /* The name is never cut short (the guild lead, 2026-10-13: "We can afford to show the character's name"); the level and
@@ -36,10 +37,10 @@
   .title .sp{flex:1}
   .conn{font-size:10px} .conn.ok{color:var(--green)} .conn.bad{color:var(--dim)}
   #picker{display:inline-flex;border:1px solid var(--border);border-radius:4px;overflow:hidden;flex:none}
-  #picker button{background:rgba(22,27,34,0.85);color:var(--dim);border:0;border-left:1px solid var(--border);
+  #picker button{background:rgba(var(--wp-panel-rgb),0.85);color:var(--dim);border:0;border-left:1px solid var(--border);
     font:inherit;font-size:10px;padding:1px 6px;cursor:pointer;line-height:1.4}
   #picker button:first-child{border-left:0}
-  #picker button.on{background:#1f6feb;color:#fff}
+  #picker button.on{background:var(--wp-accent);color:#fff}
   #picker button:hover{color:var(--text)}
   .blind{margin:4px 0;padding:3px 6px;border:1px solid var(--red);color:var(--red);border-radius:4px;
     font-size:11px;font-weight:700;letter-spacing:.5px;text-align:center}
@@ -97,12 +98,12 @@
   body.hud #build-btn{display:inline-block}
   #builder{position:fixed;right:0;top:0;bottom:0;width:calc(var(--panel-w) - 8px);box-sizing:border-box;z-index:80;overflow-y:auto;overflow-x:hidden;
     overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#484f58 transparent;
-    background:rgba(13,17,23,0.95);border:1px solid var(--border);border-radius:8px;padding:0 12px 8px;
+    background:rgba(var(--wp-bg-rgb),0.95);border:1px solid var(--border);border-radius:8px;padding:0 12px 8px;
     font-size:11px;box-shadow:0 4px 18px rgba(0,0,0,.55)}
   #builder::-webkit-scrollbar{width:10px}
-  #builder::-webkit-scrollbar-thumb{background:#484f58;border-radius:5px;border:2px solid rgba(13,17,23,0.95)}
-  #builder::-webkit-scrollbar-thumb:hover{background:#6e7681}
-  #builder .bsticky{position:sticky;top:0;z-index:1;background:rgba(13,17,23,0.98);padding:8px 0 6px;border-bottom:1px solid var(--border)}
+  #builder::-webkit-scrollbar-thumb{background:#484f58;border-radius:5px;border:2px solid rgba(var(--wp-bg-rgb),0.95)}
+  #builder::-webkit-scrollbar-thumb:hover{background:var(--wp-dim)}
+  #builder .bsticky{position:sticky;top:0;z-index:1;background:rgba(var(--wp-bg-rgb),0.98);padding:8px 0 6px;border-bottom:1px solid var(--border)}
   #builder .ball{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:10.5px}
   #builder .ball .bl{flex:1}
   #builder .brs{flex:none;width:20px;padding:0 !important;line-height:16px;color:var(--dim) !important}
@@ -118,9 +119,24 @@
   #builder .grp{margin:8px 0 2px;color:var(--dim);text-transform:uppercase;font-size:10px;letter-spacing:.5px}
   #builder label{display:flex;align-items:center;gap:7px;padding:2px 0;cursor:pointer}
   #builder label .bl{flex:1;min-width:0}
-  #builder .bsz{width:54px;flex:none;margin:0;accent-color:#58a6ff;cursor:ew-resize}
-  #builder select,#builder button{background:rgba(22,27,34,.9);color:var(--text);border:1px solid var(--border);
+  #builder .bnote{padding:3px 0 4px;color:var(--dim);font-size:10px;line-height:1.35}
+  #builder .bsz{width:54px;flex:none;margin:0;accent-color:var(--wp-blue);cursor:ew-resize}
+  #builder select,#builder button,#builder input[type=text]{background:rgba(var(--wp-panel-rgb),.9);color:var(--text);border:1px solid var(--border);
     border-radius:4px;font:inherit;font-size:10px;padding:1px 6px;cursor:pointer}
+  #builder input[type=text]{cursor:text;min-width:0}
+  /* The Weave timer lane (weaveDraw.js paints it). On the ring it covers the ring's square and curves along the mana arc
+     (placed in px by layoutWeave);
+     in the Box it is a slim column at the right edge, and the rows give it room. Never clickable. */
+  #weavecv{display:none;position:absolute;pointer-events:none;z-index:6}
+  body.wv-on #weavecv{display:block}
+  /* height spelled out: a canvas is a replaced element, so top + bottom with height:auto would keep its pixel height */
+  body:not(.hud).wv-on #weavecv{right:3px;top:26px;width:16px;height:calc(100% - 32px)}
+  /* FB-128: folded to its title row (preload's body.wp-fold), the lane becomes the Thin bar along the window's bottom edge
+     (layoutWeave picks the kind; !important beats the ring's inline px box). Idle, weaveDraw paints nothing. */
+  body.wp-fold.wv-on #weavecv{left:6px!important;right:6px!important;top:auto!important;bottom:1px;width:auto!important;height:5px!important}
+  body:not(.hud).wv-on #body{padding-right:22px}
+  body:not(.hud) .card{position:relative}
+  body:not(.hud).wv-on .card{min-height:150px}   /* a short Box still gives the lane room to scroll */
   #builder .bfoot{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
   /* The clicky picker (FB-65): a tickable row per clicky — name and kind, charges, "Recharged". */
   #builder .cpk-note{font-size:10px;margin:2px 0 3px 4px}
@@ -180,7 +196,7 @@
     display:flex;align-items:center;justify-content:center;border-radius:4px;
     background:rgba(14,17,22,0.6);color:#8b949e;border:1px solid rgba(110,118,129,0.3);
     font-size:11px;line-height:1;cursor:move;opacity:0.45;transition:opacity .12s}
-  #move-btn:hover{opacity:1;color:#58a6ff;border-color:#58a6ff}
+  #move-btn:hover{opacity:1;color:var(--wp-blue);border-color:var(--wp-blue)}
   body.setup #move-btn{top:30px}
   /* HUD: one row at the bottom of the ring, centred — ✥ [Box|HUD|⚙] ✕ — below
      the tick and swing timers (the guild lead, 2026-09-24: "Put the Move icon
@@ -265,7 +281,7 @@
     <div class="card">
       <div class="title">
         <span id="conn" class="conn bad">○</span>
-        <span id="tname" class="nm">HUD</span><span id="tclass" class="cl"></span>
+        <span id="tname" class="nm" data-wp-name>HUD</span><span id="tclass" class="cl"></span>
         <span class="sp"></span>
         <span id="picker" title="Pick a layout">
           <button data-v="a" title="Box — every number, Nillipuss-style bars">Box</button><button data-v="hud" title="HUD — a ring around your character; pick its parts with ⚙">HUD</button><button id="build-btn" title="Build your HUD — pick which parts it shows">⚙</button>
@@ -273,6 +289,7 @@
       </div>
       <div id="body"></div>
       <svg id="hudlanes" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+      <canvas id="weavecv" data-wp-weave="lane" aria-hidden="true"></canvas>
       <div id="empty" style="display:none">Log a character in with Zeal running and this fills in.</div>
     </div>
   </div>
@@ -579,7 +596,7 @@
       c.push(chip('stuns', m.stuns, 'var(--gold)', 'Stuns and aggro spells you landed on the target', !m.stuns));
     }
     if (ds && ds.off) {
-      c.push(chip('DS OFF', ds.off.seconds != null ? mmss(ds.off.seconds * 1000) : '—', '#f85149', 'A shield-cancelling debuff is on you', false));
+      c.push(chip('DS OFF', ds.off.seconds != null ? mmss(ds.off.seconds * 1000) : '—', 'var(--wp-red)', 'A shield-cancelling debuff is on you', false));
     } else if (ds) {
       c.push(chip('DS' + dsMark(ds), ds.per_hit != null ? n0(ds.per_hit) : '—', dsColor(ds.kind),
         ds.measured === true ? 'Your damage shield per hit, as it landed' : 'Your damage shield per hit, estimated from your buffs and gear until one lands', false));
@@ -713,14 +730,14 @@
   }
   var CD_SHORT = { 'Flying Kick': 'FK', 'Round Kick': 'RK', 'Dragon Punch': 'DP', 'Eagle Strike': 'ES', 'Tiger Claw': 'TC',
     'Kick': 'KICK', 'Bash': 'BASH', 'Backstab': 'BS', 'Mend': 'MEND', 'Taunt': 'TNT', 'Harm Touch': 'HT',
-    'Feign Death': 'FD', 'Lay on Hands': 'LOH', 'Boastful Bellow': 'BB' };
+    'Feign Death': 'FD', 'Lay on Hands': 'LOH', 'Boastful Bellow': 'BB', 'Shield': 'SHLD', 'Purify Body': 'PURE' };
   function cdShort(c){ return c.key === 'disc' ? 'DISC' : (CD_SHORT[c.label] || String(c.label || '').slice(0, 4).toUpperCase()); }
   // A class cooldown not used yet this session is UNKNOWN — dim, never green:
   // we cannot tell ready from used-before-Mimic-started.
   // A failed Feign Death is red with a ✗ (round seven: "FD cooldown in the Hud
   // should show an X on it"); the agent keeps `failed` until 5 s after it is back.
-  function cdColor(c){ return !c.seen ? 'var(--dim)' : (c.failed ? 'var(--red)' : (c.left <= 0 ? 'var(--green)' : (c.key === 'disc' ? 'var(--purple)' : '#c9d1d9'))); }
-  function cdValue(c){ return !c.seen ? '—' : (c.failed ? '✗' + (c.left > 0 ? ' ' + tfmt(c.left) : '') : (c.left > 0 ? tfmt(c.left) : 'ready')); }
+  function cdColor(c){ return !c.seen ? 'var(--dim)' : (c.failed ? 'var(--red)' : (c.on > 0 || c.left <= 0 ? 'var(--green)' : (c.key === 'disc' ? 'var(--purple)' : 'var(--wp-text)'))); }
+  function cdValue(c){ return !c.seen ? '—' : (c.failed ? '✗' + (c.left > 0 ? ' ' + tfmt(c.left) : '') : (c.on > 0 ? 'on ' + tfmt(c.on) : (c.left > 0 ? tfmt(c.left) : 'ready'))); }
   // Round six (the guild lead, 2026-09-24): "Corpses shouldn't ever say 'not
   // slowed'" · "If a mob is unslowable it should say that in its place, but
   // also smaller text."
@@ -770,7 +787,10 @@
     d.cds = (s.cooldowns || []).map(function(c){
       var seen = c.seen !== false && c.ms_left != null;
       var l = seen ? Math.max(0, c.ms_left - dt) : null;
-      return { key: c.key, label: c.label, left: l, frac: seen && c.total_ms ? l / c.total_ms : 0, est: c.est, seen: seen, failed: c.failed === true };
+      // A shield being held up counts its own 12 s (active_ms_left, the Shield row only) over the 3-minute reuse.
+      var on = seen && c.active_ms_left > 0 ? Math.max(0, c.active_ms_left - dt) : 0;
+      return { key: c.key, label: c.label, left: l, frac: on ? on / (c.active_total_ms || on) : (seen && c.total_ms ? l / c.total_ms : 0),
+        est: c.est, seen: seen, failed: c.failed === true, on: on };
     });
     var t = s.target;
     if (t) {
@@ -850,8 +870,11 @@
   }
   function pctTxt(p){ return p == null ? '—' : Math.round(p) + '%'; }
   function blindRing(s){
-    return s.blind ? '<circle cx="200" cy="200" r="194" fill="none" stroke="var(--red)" stroke-width="3" stroke-dasharray="10 6"/>' + T(CX, 128, '👁 BLINDED', 11, 'var(--red)', 'middle', 700) : '';
+    return s.blind ? '<circle cx="200" cy="200" r="194" fill="none" stroke="var(--red)" stroke-width="3" stroke-dasharray="10 6"/>' + T(CX, 128, '👁 BLINDED' + blindLeftTxt(s), 11, 'var(--red)', 'middle', 700) : '';
   }
+  // The countdown (the guild lead, 2026-11-25: "Also a timer on the blind"): " · 21s", or " · ~21s" when the end is the
+  // agent's 30 s guess rather than the spell's own duration.
+  function blindLeftTxt(s){ return s.blind_left == null ? '' : ' · ' + (s.blind_est ? '~' : '') + s.blind_left + 's'; }
   function svgWrap(inner, weight){ return '<svg id="hudsvg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" class="w-' + (weight || 'thin') + '">' + inner + '</svg>'; }
   // Round two (the guild lead, 2026-09-24, after playing all three): "Bars are a
   // little too thick" · "The way the text wraps on H1 for the name up top is
@@ -902,7 +925,7 @@
     return null;
   }
   function cdItems(d, p){
-    return p.cooldowns ? d.cds.map(function(c){ return { label: cdShort(c), value: cdValue(c), frac: c.frac, color: cdColor(c), ready: c.seen && c.left <= 0 && !c.failed }; }) : [];
+    return p.cooldowns ? d.cds.map(function(c){ return { label: cdShort(c), value: cdValue(c), frac: c.frac, color: cdColor(c), ready: c.seen && c.left <= 0 && !c.failed && !(c.on > 0) }; }) : [];
   }
 
   // ── The builder: which parts the HUD draws ─────────────────────────────────
@@ -917,10 +940,44 @@
   // below; the ⚙ in its corner switches each on or off, saved on this
   // computer. Every part has a fixed place on the ring, so switching one off
   // leaves a gap rather than moving the others under the player's eye.
+  var WEAVE_SOUNDS = ['weave-punch', 'weave-smash', 'weave-slash', 'weave-thud', 'slap', 'pop', 'off'];
+  var WEAVE_DELAYS = [20, 22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 40, 42, 45];
   var HUD_PARTS = [
     ['Target', [['target', 'Name, health, level, class'], ['tot', 'Its target (on top)'], ['tres', 'Its resists'], ['status', 'Slow · F/R · summon · enrage']]],
     ['You', [['hp', 'Health'], ['mana', 'Mana (right arc)'], ['end', 'Endurance (thin arc; right arc with no mana)'], ['regen', 'Regen per tick (+N, glows before the tick)'], ['dps', 'Damage per second (in · out)'], ['focus', 'Class number (CHs left…)']]],
     ['Timers', [['cooldowns', 'Cooldowns'], ['tick', 'Server tick'], ['swing', 'Swing timer'], ['cast', 'Cast bar (in the swing\'s place)']]],
+    // The Weave timer (the guild lead, 2026-11-07): a slim vertical lane on the right of the ring, where the mana
+    // arc is, timing a monk's bandolier weave. apps/mimic/weave.js runs it in Mimic's main process from the Zeal pipe.
+    ['Weave timer', [['weave', 'Lane on the right (auto = Monk and Beastlord)', ['auto', 'on', 'off']],
+      // The recommended macro (the guild lead, 2026-11-09: "the new pipe commands. We should start recommending those"): the
+      // /pipe line marks each press exactly, so the timer scores it from the press, not from guessing at the swap lines.
+      ['weaveMacro', 'Recommended: end your weave macro with /pipe weave (after both /band load lines). Comparing offhands? '
+        + 'Make two more ending /pipe weave1hb (a one-hand blunt like Ribcracker) and /pipe weave2hb (empty offhand).', 'note'],
+      // The guild lead, 2026-11-09: "the sidebar on weaving for the Hud should have the option to go to the top ... i mean bottom to top".
+      ['weaveDir', 'Lane moves: down to the hit line, or up to it', ['down', 'up']],
+      // Swap time: from the press to the 2H back in hand. 400 ms is what Basketweaver measured ("Weave Off Delay"); the old 150
+      // (key weaveMargin) left the last quarter second of green clipping (the guild lead, 2026-11-09: "Our weaving timer is
+      // being unreliable"). A new key, so a save holding the old default does not keep it.
+      // Celestial Fists and Iksar fists are read from the character (the inventory export's Hands slot, /who's race), not set
+      // here (2026-11-09: "auto-detect epic fists instead of the checkbox"); the race below is only the fallback.
+      ['weaveDelay', 'Your 2H weapon delay', WEAVE_DELAYS], ['weaveSwapMs', 'Swap time, press to 2H back (ms)', [200, 300, 400, 500, 600, 700]],
+      ['weaveRace', 'Monk race if /who has not seen you', ['human', 'iksar']],
+      // 2026-11-09 (Ribcracker, secondary only, delay 25; Primal Velium Fist Wraps, delay 20): the weave set's offhand.
+      // /pipe weave1hb in a macro switches to this delay; /pipe weave2hb to the empty slot (bare fists); /pipe weave to the one above.
+      ['weaveOffDelay1hb', 'After /pipe weave1hb: the one-hand-blunt offhand delay', [16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 30]],
+      ['weaveOffDelay', 'Offhand in the weave set: fists, or its weapon delay (Ribcracker 25, fist wraps 20)', ['fists', 16, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 30]],
+      // Sounds (2026-11-09: "lets add some sounds into ours"): Mimic's sound library by name; sounds/CREDITS.md. Off until
+      // ticked (same day: "need to be able to turn on the sounds (off by default)").
+      ['weaveSnd', 'Weave sounds'],
+      ['weaveSndLanded', 'Sound: weave landed', WEAVE_SOUNDS], ['weaveSndBig', 'Sound: big fist hit', WEAVE_SOUNDS],
+      ['weaveBigHit', 'Big fist hit from', [100, 150, 200, 300, 400]], ['weaveSndClip', 'Sound: clipped', WEAVE_SOUNDS],
+      ['weaveSndVol', 'Weave sound volume', ['0.4', '0.6', '0.8', '1']],
+      ['weaveTally', 'Fight tally (on the wide Canvas piece)'],
+      // The guild lead, 2026-11-09: "our config talks about hits vs crushes though": the offhand can be a weapon (Ribcracker
+      // crushes like the staff), so the words are named for the hand, not for fists. A word in both is the offhand when it
+      // lands right after a press (weave.js), so it only needs listing under the 2H.
+      ['weave2hVerbs', 'Main hand (2H) words, e.g. crush', 'text'],
+      ['weaveFistVerbs', 'Offhand words (fists or the weave set weapon); a 2H word right after a press counts as offhand', 'text']]],
     ['Hits', [['hitsIn', 'Hits on you (left)'], ['hitsOut', 'Your hits (right)'], ['ds', 'Damage shield'],
       ['procs', 'Procs and stuns/aggro on target'],
       ['rounds', 'Rounds listed', [3, 4, 5, 6, 8]], ['split', 'Newest rounds hit by hit', [1, 2, 3]],
@@ -937,7 +994,18 @@
   var HUD_WEIGHTS = { thin: 0.55, normal: 0.8, bold: 1 };
   var HUD_DEFAULTS = { target: 1, tot: 1, status: 1, hp: 1, mana: 1, end: 1, regen: 1, dps: 1, focus: 1, tick: 1, swing: 1, cast: 1, cooldowns: 1,
     hitsIn: 1, hitsOut: 1, ds: 1, procs: 1, rounds: 5, split: 2, hitsSide: 'inside', resists: 1, tres: 1, weight: 'thin',
-    track: 1, trackShow: 'all', ramp: 1, lowhp: 1, clickies: 1, clickyRows: 1, clickyPick: [], sizes: {} };
+    track: 1, trackShow: 'all', ramp: 1, lowhp: 1, clickies: 1, clickyRows: 1, clickyPick: [], sizes: {},
+    weave: 'auto', weaveDir: 'down', weaveOffDelay: 'fists', weaveOffDelay1hb: 25, weaveSndLanded: 'weave-punch', weaveSndBig: 'weave-smash',
+    weaveBigHit: 200, weaveSndClip: 'weave-thud', weaveSndVol: '0.8', weaveDelay: 30, weaveSwapMs: 400, weaveRace: 'human', weaveTally: 1, weaveSnd: 0,
+    weave2hVerbs: 'crush, crushes', weaveFistVerbs: 'punch, punches, hit, hits, strike, strikes' };
+  // The Weave timer lane is on when picked, or by default for the two classes that hand-to-hand weave. It takes the right
+  // arc's place (the mana or endurance BAR; the label beside it stays).
+  function weaveOn(s){
+    var w = hudParts.weave;
+    return w === 'on' || (w !== 'off' && /^(monk|beastlord)$/i.test(String((s && s['class']) || '')));
+  }
+  // The lane canvas's idle mark (weaveDraw.js sets data-wp-idle when you are not fighting), read by layoutWeave.
+  var _weaveIdle = false;
   // Text size per part, from the small slider beside it in the builder (the
   // guild lead, round six: "small sliders next to each of the hud's elements for
   // font size"). 1 = as designed; kept to 0.7–1.6 so a label cannot swallow
@@ -1388,7 +1456,7 @@
   // A line's text: the number, and a small "OH" when your off hand swung it
   // (only known when the two hands swing different verbs).
   function laneInner(it){
-    return esc(it.text) + (it.hand === 'OH' ? '<tspan font-size="6" fill="#6e7681"> OH</tspan>' : '');
+    return esc(it.text) + (it.hand === 'OH' ? '<tspan font-size="6" fill="var(--wp-dim)"> OH</tspan>' : '');
   }
 
   // ── HUD ────────────────────────────────────────────────────────────────────
@@ -1544,7 +1612,7 @@
         var totSize = fitSize(8 * sz('tot'), totLabel.length, 60, totR);
         var totSpan = Math.min(60, totLabel.length * totSize * 0.6 / totR * 180 / Math.PI + 6);
         h += gauge(totBarR, -totSpan / 2, totSpan / 2, (d.t.tot.hp || 0) / 100, hpColor(d.t.tot.hp), 1.8 * W);
-        h += ringLabel('htt', totR, -30, 30, '<tspan fill="#c9d1d9">→ ' + esc(d.t.tot.name) + ' </tspan><tspan fill="' + hpColor(d.t.tot.hp) + '">' + pctTxt(d.t.tot.hp) + '</tspan>', totSize);
+        h += ringLabel('htt', totR, -30, 30, '<tspan fill="var(--wp-text)">→ ' + esc(d.t.tot.name) + ' </tspan><tspan fill="' + hpColor(d.t.tot.hp) + '">' + pctTxt(d.t.tot.hp) + '</tspan>', totSize);
       }
       // Inside the bar: level and class, curved to fit it.
       var inR = R - 5;
@@ -1562,7 +1630,7 @@
         var plain = (showRes ? d.t.res.map(function(x){ return x[0] + (x[1] == null ? '—' : x[1]); }).join(' ') : '') + (showRes && showSlow ? ' · ' : '') + (showSlow ? d.t.slow.s : '');
         var fsR = fitSize(rs, plain.length, 80, inR - 6);
         inR -= 0.72 * fsR;
-        h += ringLabel('htr', inR, -40, 40, (showRes ? resTspans(d.t.res) : '') + (showRes && showSlow ? '<tspan fill="#6e7681"> · </tspan>' : '')
+        h += ringLabel('htr', inR, -40, 40, (showRes ? resTspans(d.t.res) : '') + (showRes && showSlow ? '<tspan fill="var(--wp-dim)"> · </tspan>' : '')
           + (showSlow ? '<tspan font-size="' + f1(fsR * ss * sz('status')) + '" fill="' + d.t.slow.c + '">' + d.t.slow.s + '</tspan>' : ''), fsR);
         inR -= 3;
       }
@@ -1577,11 +1645,14 @@
     // The right arc belongs to Mana, or to Endurance for a class with none (d.right.part); each part
     // switches only its own drawing (FB-12). Endurance on a class WITH mana is the thin arc under health.
     if (p[d.right.part] && d.right.pct != null) {
-      h += gauge(R, 56, 124, d.right.pct / 100, d.right.color, 6 * W, true);
+      // With the Weave timer lane on, the lane (a canvas over the ring, layoutWeave) takes the arc's place; the label stays.
+      // ...but only while it shows: not fighting, weaveDraw.js marks the canvas idle and the arc comes back (2026-11-09).
+      var lane = weaveOn(s) && !_weaveIdle;
+      if (!lane) h += gauge(R, 56, 124, d.right.pct / 100, d.right.color, 6 * W, true);
       // Fitted to the arc (68°): a bard's three counts with the damage out beside them is longer than
       // "MANA 45%" ever was, and a label the arc cuts off reads as a different number.
       var rl = rightLabel(d, p.dps, p.focus, rg);
-      if (rg && rg.mana && d.right.part === 'mana') h += regenEdge(R, 124 - 68 * Math.max(0, Math.min(1, d.right.pct / 100)), W, rg.pulse);
+      if (!lane && rg && rg.mana && d.right.part === 'mana') h += regenEdge(R, 124 - 68 * Math.max(0, Math.min(1, d.right.pct / 100)), W, rg.pulse);
       h += ringLabel('hrt', R + 10, 56, 124, rl, fitSize(11 * sz(d.right.part), plainLen(rl), 68, R + 10));
     }
     if (p.end && !d.noMana && d.end != null) h += gauge(R - 10, 240, 300, d.end / 100, 'var(--orange)', 2 * W);
@@ -1619,7 +1690,7 @@
       // A shield-cancelling debuff (Mark of the Plague Lords): no shield at all,
       // and each hit heals the mob — red, no thorns or lava, with the time left
       // (the guild lead, 2026-10-02: "should be reflected in the hud").
-      var op = [286, 272], oc = '#f85149', ol = d.ds.off.seconds != null ? mmss(d.ds.off.seconds * 1000) : '—';
+      var op = [286, 272], oc = 'var(--wp-red)', ol = d.ds.off.seconds != null ? mmss(d.ds.off.seconds * 1000) : '—';
       h += '<circle cx="' + f1(op[0]) + '" cy="' + f1(op[1]) + '" r="13" fill="rgba(60,8,8,0.82)" stroke="' + oc + '" stroke-width="' + f1(1.2 * W + 0.3) + '" stroke-dasharray="3 2"/>'
         + T(op[0], op[1] - 3.5, 'DS OFF', 5.5, oc, 'middle', 700)
         + T(op[0], op[1] + 7, ol, 8 * Math.min(1.2, sz('ds')), oc, 'middle', 700);
@@ -1640,9 +1711,9 @@
     // The same thin bar as its target's, in the ring's upper corners, each
     // further one a step outward — nothing new reaches toward the middle.
     var SIDE_R = R + 19, sideSz = 8 * sz('tot');
-    if (p.ramp && d.ramp) h += sideArc('hrp', SIDE_R, 34, 56, 'R ' + d.ramp.name, d.ramp.hp, d.ramp.fresh ? 'var(--orange)' : '#c9d1d9', W, sideSz);
+    if (p.ramp && d.ramp) h += sideArc('hrp', SIDE_R, 34, 56, 'R ' + d.ramp.name, d.ramp.hp, d.ramp.fresh ? 'var(--orange)' : 'var(--wp-text)', W, sideSz);
     if (p.lowhp) d.low.forEach(function(m, i){
-      h += sideArc('hlh' + i, SIDE_R + i * 13 * sz('tot'), -56, -34, m.name, m.hp, '#c9d1d9', W, sideSz);
+      h += sideArc('hlh' + i, SIDE_R + i * 13 * sz('tot'), -56, -34, m.name, m.hp, 'var(--wp-text)', W, sideSz);
     });
     if (p.resists && d.res) h += ringLabel('hrs', 136, 146, 214, resTspans(d.res), 8 * sz('resists'), true);
     // Clicky counters (the guild lead, 2026-10-02: "On the hud, there should be
@@ -1663,8 +1734,8 @@
       cfit.rows.forEach(function(row, ri){
         if (!row.length && cfit.tail !== ri) return;
         var cspans = row.map(function(e, i){
-          var col = e.c.left === 0 ? 'var(--red)' : (e.c.left === 1 ? 'var(--orange)' : '#c9d1d9');
-          return (i ? '<tspan fill="#6e7681"> · </tspan>' : '') + '<tspan fill="#e6edf3">' + esc(e.nm) + '</tspan>'
+          var col = e.c.left === 0 ? 'var(--red)' : (e.c.left === 1 ? 'var(--orange)' : 'var(--wp-text)');
+          return (i ? '<tspan fill="var(--wp-dim)"> · </tspan>' : '') + '<tspan fill="#e6edf3">' + esc(e.nm) + '</tspan>'
             + (e.n ? '<tspan fill="' + col + '" font-weight="700"> ' + e.n + '</tspan>' : '');
         }).join('') + (cfit.tail === ri ? '<tspan fill="#8b949e"> +' + cfit.more + '</tspan>' : '');
         h += ringLabel(ri ? 'hcl2' : 'hcl', Math.round((CLICKY_R - ri * CLICKY_PITCH * cfit.size) * 10) / 10, 140, 220, cspans, cfit.size, true);
@@ -1742,7 +1813,11 @@
     HUD_PARTS.forEach(function(g){
       h += '<div class="grp">' + esc(g[0]) + '</div>';
       g[1].forEach(function(it){
-        if (it[2]) {
+        if (it[2] === 'note') { h += '<div class="bnote">' + esc(it[1]) + '</div>'; return; }
+        if (it[2] === 'text') {
+          h += '<label><span class="bl">' + esc(it[1]) + '</span><input type="text" data-part="' + it[0] + '" value="' + esc(hudParts[it[0]]) + '" maxlength="80" spellcheck="false" style="width:120px">'
+            + '<button type="button" class="brs" data-reset="' + it[0] + '" title="Back to default">↺</button></label>';
+        } else if (it[2]) {
           h += '<label><span class="bl">' + esc(it[1]) + '</span><select data-part="' + it[0] + '">'
             + it[2].map(function(v){ return '<option value="' + v + '"' + (String(hudParts[it[0]]) === String(v) ? ' selected' : '') + '>' + v + '</option>'; }).join('')
             + '</select><button type="button" class="brs" data-reset="' + it[0] + '" title="Back to default">↺</button></label>';
@@ -1950,6 +2025,59 @@
     reshapeForHits(was, hudParts.hitsSide);
     renderBuilder(); saveParts();
   });
+  // ── the Weave timer lane ───────────────────────────────────────────────────
+  // The engine lives in Mimic's main process (weave.js, fed straight from the Zeal pipe); weaveDraw.js paints the lane
+  // from the states it pushes. This page only (1) tells main who this is and how they weave, and (2) puts the canvas
+  // where the ring's mana arc would be: x 353–367, y 112–288 of the 400-unit ring, in px from the ring's own box.
+  var _weaveCfgSent = '', _weaveBox = '';
+  function weaveConfig(s){
+    var p = hudParts;
+    var g = s.gear || {};
+    return { character: s.character, cls: String(s['class'] || '').toLowerCase(), level: s.level,
+      // Read from the character (agent /api/me `gear`): the server's own test is Celestial Fists (10652) in the Hands slot.
+      race: g.race ? (/iksar/i.test(g.race) ? 'iksar' : 'human') : p.weaveRace, epic: g.hands_id === 10652,
+      // The haste the buffs and gear add up to (agent gear.haste, the server's own sum): the engine knows the new swing time the moment a buff lands or fades.
+      hasteN: g.haste && g.haste.value > 0 ? g.haste.value : null,
+      twoHDelay: p.weaveDelay, marginMs: p.weaveSwapMs, offDelay: p.weaveOffDelay === 'fists' ? 0 : p.weaveOffDelay, offDelay1hb: p.weaveOffDelay1hb,
+      sndLanded: p.weaveSndLanded, sndBig: p.weaveSndBig, sndClip: p.weaveSndClip, sndVol: Number(p.weaveSndVol), bigHit: p.weaveBigHit, sound: !!p.weaveSnd, showTally: !!p.weaveTally, twoVerbs: p.weave2hVerbs, fistVerbs: p.weaveFistVerbs };
+  }
+  var _weaveLastS = null;
+  window.addEventListener('wp-mini-change', function(){ if (_weaveLastS) layoutWeave(_weaveLastS); });   // fold/unfold: re-pick the lane's kind now, not on the next poll
+  function layoutWeave(s){
+    _weaveLastS = s;
+    var cv = document.getElementById('weavecv');
+    if (!cv) return;
+    _weaveIdle = cv.getAttribute('data-wp-idle') === '1';   // the ring's next paint (100 ms) gives the arc back or takes it
+    var on = !!(s && s.character) && weaveOn(s);
+    document.body.classList.toggle('wv-on', on);
+    if (!on) return;
+    if (window.WpWeaveDraw) WpWeaveDraw.start();   // idempotent; the scripts load after this one, before the first poll answers
+    var cfg = JSON.stringify(weaveConfig(s));
+    if (cfg !== _weaveCfgSent) { _weaveCfgSent = cfg; try { window.mimic.setWeaveConfig(JSON.parse(cfg)); } catch (e) {} }
+    if (cv.getAttribute('data-wp-char') !== s.character) cv.setAttribute('data-wp-char', s.character);
+    // The ring curves the lane along its right arc (the guild lead, 2026-11-07: "please curve the line to match the arc
+    // for the circle"): the canvas covers the ring's square and weaveDraw.js paints the arc at the ring's own radius and
+    // angles (renderHud: R 172, 56° to 124°). The Box keeps the straight column.
+    var folded = document.body.classList.contains('wp-fold');   // ▭ folded: the Thin bar, never the ring's arc or the column
+    var kind = folded ? 'bar' : isHud(style) ? 'arc' : 'lane';
+    var dir = hudParts.weaveDir === 'up' ? 'up' : 'down';   // which way the windows travel to the hit line
+    if (cv.getAttribute('data-wp-dir') !== dir) { cv.setAttribute('data-wp-dir', dir); if (window.WpWeaveDraw) WpWeaveDraw.redraw(); }
+    // A switch between the two drops the ring's square placement, so the Box's CSS column applies again.
+    if (cv.getAttribute('data-wp-weave') !== kind) { cv.setAttribute('data-wp-weave', kind); cv.removeAttribute('style'); _weaveBox = ''; }
+    if (kind === 'arc' && cv.getAttribute('data-wp-arc') !== '172 56 124') cv.setAttribute('data-wp-arc', '172 56 124');
+    if (!isHud(style) || folded) { if (_weaveBox) { cv.removeAttribute('style'); _weaveBox = ''; } return; }   // the Box places it in CSS
+    var sv = document.getElementById('hudsvg'), card = cv.parentNode;
+    if (!sv) return;
+    var r = sv.getBoundingClientRect(), c = card.getBoundingClientRect(), side = Math.min(r.width, r.height);
+    var box = [Math.round(r.left - c.left + (r.width - side) / 2), Math.round(r.top - c.top + (r.height - side) / 2),
+      Math.round(side), Math.round(side)];
+    var key = box.join(',');
+    if (key === _weaveBox) return;
+    _weaveBox = key;
+    cv.style.left = box[0] + 'px'; cv.style.top = box[1] + 'px'; cv.style.width = box[2] + 'px'; cv.style.height = box[3] + 'px';
+    cv.style.right = 'auto'; cv.style.bottom = 'auto';
+    if (window.WpWeaveDraw) WpWeaveDraw.redraw();
+  }
   function render(s){
     var html = '';
     if (s && s.character) useCharacterParts(s.character);
@@ -1957,7 +2085,7 @@
       document.getElementById('tname').textContent = s.character;
       document.getElementById('tclass').textContent = (s.level != null ? s.level + ' ' : '') + (s.class || '');
       // The HUDs draw their own blind ring inside the SVG.
-      if (s.blind && !isHud(style)) html += '<div class="blind">👁 BLINDED — this panel still works</div>';
+      if (s.blind && !isHud(style)) html += '<div class="blind">👁 BLINDED' + blindLeftTxt(s) + ' — this panel still works</div>';
       html += isHud(style) ? renderHud(s) : renderA(s);
     }
     document.body.classList.toggle('hud', isHud(style));
@@ -1970,6 +2098,7 @@
       // A HUD is sized to its window, not the other way round.
       if (!isHud(style)) _requestAutoHeight();
     }
+    layoutWeave(s);
     if (!builderEl.hidden) refreshClickyPicker();
   }
   function _requestAutoHeight(){
@@ -1994,4 +2123,6 @@
   // write when nothing visible moved.
   setInterval(function(){ if (isHud(style) && _last && _last.character) render(_last); }, 100);
 </script>
+<script src="weave.js"></script>
+<script src="weaveDraw.js"></script>
 </body></html>

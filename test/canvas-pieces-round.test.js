@@ -32,7 +32,7 @@ describe('A: backing is only a plate', () => {
   it('the plate adds no padding, border or margin of its own: the box and content area are the same with or without it', () => {
     const plain = body('.panel.part > .pbody'), back = body('.panel.part.back > .pbody');
     expect(plain).toMatch(/padding:1px 3px/);
-    expect(back).toMatch(/background:rgba\(13,17,23,var\(--bg-alpha,0\.72\)\)/);
+    expect(back).toMatch(/background:rgba\(var\(--wp-bg-rgb\),var\(--bg-alpha,0\.72\)\)/);
     expect(back).not.toMatch(/padding|margin|(?:^|;)\s*border\s*:|border-width/);
     // the outline is drawn, not laid out
     expect(back).toMatch(/box-shadow:inset 0 0 0 1px/);
@@ -82,7 +82,7 @@ describe('B: one choice for a whole group', () => {
     bulkSet(ps, bulkPatch('back', '0')); expect(ps.map(p => p.back)).toEqual([false, false, false]);
     const ids = bulkModes(ps).map(m => m[0]);
     expect(ids).toEqual(expect.arrayContaining(['bar', 'thin', 'vbar']));
-    expect(ids).not.toContain('seg');                       // a Ring arc needs the ring around it
+    expect(ids).toContain('seg');                           // Ring arc is on offer for a whole group (laid out as a ring, canvas-pieces-fixes.test.js)
     expect(bulkSet(ps, {})).toEqual({ changed: 3, skipped: 0 });
   });
 });
@@ -193,7 +193,9 @@ describe('F: a click on a row that is already on the screen shows where', () => 
     const els = {};
     placed.forEach(q => { els[q.id] = { root: { offsetLeft: q.x, offsetTop: q.y, offsetWidth: q.w, offsetHeight: q.h, classList: { remove() {}, add() { flashed.push(q.id); } } } }; });
     const f = new Function('_els', 'note', 'placedFor', 'groupBox', 'window',
-      slice('  function whereText(b) {') + '\n' + slice('  function boxOf(ps) {') + '\n' + slice('  function locate(ps, label) {') + '\n' + slice('  function clickLocates(what, label) {')
+      'var num = function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };\n'
+      + slice('  var _screens = null, _conv', '  // ── Routing: which panel shows a countdown') + '\n'   // the screens: with one, the window
+      + slice('  function whereText(b) {') + '\n' + slice('  function boxOf(ps) {') + '\n' + slice('  function locate(ps, label) {') + '\n' + slice('  function clickLocates(what, label) {')
       + '\nreturn { whereText, locate, clickLocates };')(els, (m) => notes.push(m), () => placed,
       (ms) => ({ x: Math.min(...ms.map(m => m.x0)), y: Math.min(...ms.map(m => m.y0)), w: Math.max(...ms.map(m => m.x0 + m.w0)) - Math.min(...ms.map(m => m.x0)), h: Math.max(...ms.map(m => m.y0 + m.h0)) - Math.min(...ms.map(m => m.y0)) }),
       { innerWidth: 1000, innerHeight: 900 });

@@ -19,8 +19,11 @@
 import { NextResponse, type NextRequest, type NextFetchEvent } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { isEqmimicHost, eqmimicLandingTarget } from './lib/eqmimicHost';
-import { isRaidmimicHost, raidmimicLandingTarget } from './lib/raidmimicHost';
+import { isRaidmimicAsset, isRaidmimicHost, isRaidmimicOpenPath, raidmimicLandingTarget } from './lib/raidmimicHost';
+import { otherGuildHostSlug, otherGuildHostRedirect } from './lib/guildHost';
 import { isLockedOut } from './lib/lockout';
+import { DS_COOKIE, DS_HEADER, DS_MAX_AGE, dsChoice } from './lib/designPreview';
+import { ADMIN_SHELL_COOKIE, ADMIN_SHELL_MAX_AGE, adminShellChoice, isAdminPath } from './lib/adminShell';
 
 // Routes we never log: API/RSC payloads, auth callbacks, admin pages
 // (officers checking dashboards would dominate the data), the analytics page
@@ -101,13 +104,35 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     return NextResponse.rewrite(url);
   }
 
+  // Another guild's address, <slug>.raidmimic.com (the guild lead, 2026-11-12, DECISIONS §569; web/lib/guildHost.ts):
+  // the hub's pages for that guild. Sign-in, /guilds and My characters take the normal flow below; a platform page goes
+  // to raidmimic.com; everything else goes to the guild's page. Decided before the raidmimic branch, because such a host
+  // also counts as a raidmimic host and would otherwise be rewritten to the landing page. The HOME guild's address
+  // (wolfpack.raidmimic.com) is not handled here at all: it is the whole site, so it falls through like wolfpack.quest.
+  const guildSlug = otherGuildHostSlug(request.headers.get('host'));
+  if (guildSlug) {
+    if (isRaidmimicAsset(request.nextUrl.pathname)) return NextResponse.next();
+    const to = otherGuildHostRedirect(guildSlug, request.nextUrl.pathname);
+    if (to) {
+      if (to.startsWith('https://')) return NextResponse.redirect(to, 307);
+      const url = request.nextUrl.clone();
+      url.pathname = to;
+      url.search = '';
+      return NextResponse.redirect(url, 307);
+    }
+  }
+
   // raidmimic.com / .net / .quest (the guild lead, 2026-10-18): the same shape as the branch above, for the
-  // game-agnostic guild-leader page. One page, so every path rewrites to it with the whole query dropped.
-  // Also before any session work, for the same reasons.
-  if (isRaidmimicHost(request.headers.get('host'))) {
-    if (request.nextUrl.pathname.startsWith('/_next/')) return NextResponse.next();
+  // game-agnostic guild-leader page. /setup rewrites to the set-up guide (2026-10-21), /robots.txt and /sitemap.xml to
+  // their own files (2026-10-23, the site is indexed on these hosts), every other path to the landing page, the whole
+  // query dropped either way. Also before any session work, for the same reasons.
+  // The sign-in paths and /guilds (2026-10-31, DECISIONS §492) are the exception: they skip this branch and take the
+  // normal flow below (session refresh, lockout), because they read the session.
+  if (isRaidmimicHost(request.headers.get('host')) && !isRaidmimicOpenPath(request.nextUrl.pathname)) {
+    // /_next/ assets and the page's own files (captures, clips, mascot, the How-it-works scene) are served as they are.
+    if (request.nextUrl.pathname.startsWith('/_next/') || isRaidmimicAsset(request.nextUrl.pathname)) return NextResponse.next();
     const url = request.nextUrl.clone();
-    const to = raidmimicLandingTarget();
+    const to = raidmimicLandingTarget(request.nextUrl.pathname);
     url.pathname = to.pathname;
     url.search = to.search;
     return NextResponse.rewrite(url);
@@ -134,11 +159,34 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     return NextResponse.next({ request: { headers: h } });
   }
 
+  // The admin sidebar preview (the guild lead, 2026-10-31, DECISIONS §493): `?v=b` on any admin page turns it on and the
+  // cookie keeps it on; `?v=a` turns it off. The admin layout cannot read a query string, so the choice is made here and
+  // written onto the REQUEST as well, which is what lets the page that carries `?v=` see it on that same load.
+  const shell = request.method === 'GET' && isAdminPath(request.nextUrl.pathname)
+    ? adminShellChoice(request.nextUrl.searchParams.get('v'), request.cookies.get(ADMIN_SHELL_COOKIE)?.value)
+    : null;
+  if (shell?.action === 'set') request.cookies.set(ADMIN_SHELL_COOKIE, 'b');
+  if (shell?.action === 'clear') request.cookies.delete(ADMIN_SHELL_COOKIE);
+
+  // The design-system preview (2026-11-16, lib/designPreview.ts): `?ds=a|b|c` sets the wp_ds cookie, `?ds=off` stores
+  // "off" (today's look); no cookie means the picked default. Beta build only (dsChoice answers "off" on production),
+  // and written onto the REQUEST too so the layout sees it on the same load that carries `?ds=`.
+  const ds = request.method === 'GET'
+    ? dsChoice(request.nextUrl.searchParams.get('ds'), request.cookies.get(DS_COOKIE)?.value, process.env.NEXT_PUBLIC_IS_BETA === '1')
+    : null;
+  if (ds?.action === 'set' && ds.on) request.cookies.set(DS_COOKIE, ds.on);
+  if (ds?.action === 'off') request.cookies.set(DS_COOKIE, 'off');
+  // The layout reads the decision from this header (it must not call cookies()); never trust one a client sent. "off"
+  // is sent explicitly, because a missing header means the default.
+  request.headers.delete(DS_HEADER);
+  if (ds) request.headers.set(DS_HEADER, ds.on ?? 'off');
+
   let response = NextResponse.next({ request });
 
+  // Server key, as in lib/supabase-server.ts (2026-10-29): the public key is the browser's alone.
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
       cookies: {
         get(name: string) {
@@ -223,12 +271,27 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     }
   }
 
+  // Last, on the final `response`: the session refresh above can rebuild it, and a cookie set on the old one is lost.
+  if (shell?.action === 'set') {
+    response.cookies.set({ name: ADMIN_SHELL_COOKIE, value: 'b', path: '/admin', maxAge: ADMIN_SHELL_MAX_AGE, sameSite: 'lax' });
+  } else if (shell?.action === 'clear') {
+    response.cookies.set({ name: ADMIN_SHELL_COOKIE, value: '', path: '/admin', maxAge: 0 });
+  }
+
+  if (ds?.action === 'set' && ds.on) {
+    response.cookies.set({ name: DS_COOKIE, value: ds.on, path: '/', maxAge: DS_MAX_AGE, sameSite: 'lax' });
+  } else if (ds?.action === 'off') {
+    response.cookies.set({ name: DS_COOKIE, value: 'off', path: '/', maxAge: DS_MAX_AGE, sameSite: 'lax' });
+  }
+
   return response;
 }
 
 export const config = {
   matcher: [
-    // Run on everything except Next.js static assets, favicon, and image files.
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    // Run on everything except Next.js static assets, favicon, and image, video, caption and sound files. A playing
+    // video is fetched in many byte-range requests, and each one that reaches middleware spends Vercel's monthly CPU
+    // allowance for nothing (the guild lead, 2026-10-25, on the 75% warning: pick A, "trim the waste").
+    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4|webm|vtt|wav|mp3|ogg|tga)$).*)',
   ],
 };

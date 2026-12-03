@@ -33,9 +33,10 @@
 // right pad is free to hold the label gutter. /raid/review still uses
 // FightTimeline standalone — no cross-chart alignment to preserve.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Band, MTSegment } from '@/lib/fightCurve';
-import { groupSeriesByClass } from '@/lib/fightCurve';
+import { groupSeriesByClass, hpScale, fitAxis } from '@/lib/fightCurve';
+import { classBucket } from '@/lib/parseClasses';
 
 // Validated 2026-08-13 against surface #0d1117 (dataviz validator): lightness
 // band PASS, chroma floor PASS, normal-vision floor PASS (worst adjacent ΔE
@@ -84,8 +85,10 @@ type DrawBand = {
 
 export function DamageCurve({
   buckets, bands, totalDamage, mt, durationSec,
-  observedHp = [], classOf = {}, repeatPullWarning = false, series,
+  observedHp = [], classOf = {}, repeatPullWarning = false, series, bossHp = null, killed = true, bare = false,
 }: {
+  /** Drop the chart's own box when it already sits inside a card (the parse page's Damage tab). */
+  bare?: boolean;
   buckets: number[];
   bands: Band[];
   totalDamage: number;
@@ -98,6 +101,10 @@ export function DamageCurve({
    *  grouping falls back to the folded bands and the long tail lumps into
    *  whatever the fold called it. */
   series?: Band[];
+  /** Catalog HP of the boss. Only used when `killed` is false (see hpScale). */
+  bossHp?: number | null;
+  /** False for a wipe: the Y axis then divides by the catalog HP, not the damage dealt. */
+  killed?: boolean;
 }) {
   // View state: which class we're drilled into (null = class overview), which
   // band key the pointer is on (chip, legend row, or ribbon), pinned highlight
@@ -107,6 +114,7 @@ export function DamageCurve({
   const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
 
+  const { denom, basis, showHp } = hpScale(totalDamage, bossHp, killed);
   const perChar = (series && series.length ? series : bands.filter(b => !b.isOther));
   const classGroups = useMemo(
     () => groupSeriesByClass(perChar, classOf),
@@ -155,13 +163,28 @@ export function DamageCurve({
     return out;
   }, [classGroups, drilled, buckets.length]);
 
-  // Geometry. PADR carries the right-edge label gutter.
-  const W = 1000, PADL = 8, PADR = 148, plotW = W - PADL - PADR;
+  // Geometry. PADR carries the right-edge label gutter. W follows the box's real width, so one viewBox unit is one
+  // screen pixel and the labels keep their size on a phone (a fixed 1000-wide viewBox drew them at ~4px there).
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(1000);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(320, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const PADL = 8, PADR = 148, plotW = W - PADL - PADR;
   const PLOT_H = 220, TOP = 14, AXIS_Y = TOP + PLOT_H;
   const MT_Y = AXIS_Y + 30, MT_H = 14;
   const H = MT_Y + MT_H + 26;
 
-  const dur = Math.max(1, durationSec);
+  // The axis ends where the data does, not at the fight record's length (fitAxis); the record's empty tail becomes a
+  // note under the chart instead of dead space. A text note rather than a shaded tail, because shading the tail needs
+  // the axis to run out to it, which is the half-empty chart this replaces. Boss-HP line, MT strip, ribbons and ticks
+  // all read `dur`, so they share the one fitted axis.
+  const fit = useMemo(() => fitAxis(buckets, bands, mt, durationSec), [buckets, bands, mt, durationSec]);
+  const dur = Math.max(1, fit.spanSec);
   const xFor = (tSec: number) => PADL + plotW * Math.min(1, Math.max(0, tSec / dur));
   const yFor = (pct: number) => TOP + PLOT_H * (1 - Math.min(1, Math.max(0, pct / 100)));
 
@@ -187,7 +210,7 @@ export function DamageCurve({
   // character in the drill.
   const mtOn = (name: string) => {
     if (!active) return true;
-    const key = drilled ? name : (classOf[name] || 'Unknown');
+    const key = drilled ? name : classBucket(classOf[name]);
     return active.has(key) || active.has(name);
   };
 
@@ -215,8 +238,8 @@ export function DamageCurve({
       const lower = below.slice();
       for (let i = 0; i < buckets.length; i++) below[i] += band.cum[i] || 0;
       const upper = below.slice();
-      const top = upper.map((v, i) => `${xFor(buckets[i])},${yFor((v / totalDamage) * 100)}`);
-      const bot = lower.map((v, i) => `${xFor(buckets[i])},${yFor((v / totalDamage) * 100)}`).reverse();
+      const top = upper.map((v, i) => `${xFor(buckets[i])},${yFor((v / denom) * 100)}`);
+      const bot = lower.map((v, i) => `${xFor(buckets[i])},${yFor((v / denom) * 100)}`).reverse();
       return {
         band, bi,
         points: [...top, ...bot].join(' '),
@@ -224,7 +247,7 @@ export function DamageCurve({
         hiFinal: upper[upper.length - 1] || 0,
       };
     });
-  }, [drawBands, buckets, totalDamage, dur]);
+  }, [drawBands, buckets, totalDamage, denom, dur, W]);
 
   // Right-edge labels (ask #3): name + % of the fight's damage, sitting beside
   // each band's final span. A simple downward collision pass keeps them 13px
@@ -235,7 +258,7 @@ export function DamageCurve({
     for (const r of ribbons) {
       const share = totalDamage > 0 ? ((r.band.total / totalDamage) * 100) : 0;
       if (share < 1.5) continue;
-      const yMid = (yFor((r.loFinal / totalDamage) * 100) + yFor((r.hiFinal / totalDamage) * 100)) / 2;
+      const yMid = (yFor((r.loFinal / denom) * 100) + yFor((r.hiFinal / denom) * 100)) / 2;
       out.push({
         key: r.band.key,
         text: `${r.band.label} ${share.toFixed(1)}%`,
@@ -260,7 +283,7 @@ export function DamageCurve({
       ceil = out[i].y + GAP;
     }
     return out;
-  }, [ribbons, totalDamage]);
+  }, [ribbons, totalDamage, denom]);
 
   // MT-lane gaps ≥10s (ask #2): nobody was taking hits — the mob was moving,
   // kited, feared, or off the raid entirely. Sub-10s holes were already
@@ -276,15 +299,17 @@ export function DamageCurve({
     return gaps;
   }, [mt, dur]);
 
-  const step = niceStep(dur);
+  // Thin the ticks until each mm:ss label has ~44px, or a narrow chart prints them on top of each other.
+  let step = niceStep(dur);
+  while ((dur / step) * 44 > plotW) step *= 2;
   const gridPcts = [0, 25, 50, 75, 100];
 
   const derivedHp = useMemo(() => {
-    if (!totalDamage || !buckets.length) return '';
+    if (!totalDamage || !buckets.length || !showHp) return '';
     const running = new Array(buckets.length).fill(0);
     for (const b of drawBands) for (let i = 0; i < buckets.length; i++) running[i] += b.cum[i] || 0;
-    return running.map((v, i) => `${xFor(buckets[i])},${yFor(100 - (v / totalDamage) * 100)}`).join(' ');
-  }, [drawBands, buckets, totalDamage, dur]);
+    return running.map((v, i) => `${xFor(buckets[i])},${yFor(100 - (v / denom) * 100)}`).join(' ');
+  }, [drawBands, buckets, totalDamage, denom, showHp, dur, W]);
 
   const enterDrill = (klass: string) => {
     setDrill(klass); setPinned(new Set()); setHover(null);
@@ -298,14 +323,17 @@ export function DamageCurve({
     });
 
   return (
-    <div style={{ background: C.panel, border: `1px solid ${C.base}`, borderRadius: 8, padding: 12 }}>
+    <div ref={boxRef} style={bare ? undefined : { background: C.panel, border: `1px solid ${C.base}`, borderRadius: 8, padding: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <b style={{ color: C.ink }}>
           Damage over the fight
           {drilled && <span style={{ color: C.dim, fontWeight: 400 }}> · {drilled.klass}</span>}
         </b>
         <span style={{ color: C.dim, fontSize: 11 }}>
-          share of the boss&rsquo;s health bar &middot; {fmt(totalDamage)} total &middot; {mmss(dur)}
+          {basis === 'catalog'
+            ? <>share of the boss&rsquo;s {fmt(denom)} health &middot; not killed</>
+            : killed ? <>share of the boss&rsquo;s health bar</> : <>share of the damage dealt &middot; not killed</>}
+          {' '}&middot; {fmt(totalDamage)} total &middot; {mmss(dur)}{fit.showTail ? <> of {mmss(durationSec)}</> : null}
         </span>
       </div>
 
@@ -487,14 +515,23 @@ export function DamageCurve({
       </div>
 
       <div style={{ display: 'flex', gap: 14, marginTop: 8, color: C.dim, fontSize: 11, flexWrap: 'wrap' }}>
-        <span><span style={{ display: 'inline-block', width: 14, height: 2, background: C.hp,
-                              verticalAlign: 'middle', marginRight: 4 }} />boss HP (from damage dealt)</span>
+        {showHp && (
+          <span><span style={{ display: 'inline-block', width: 14, height: 2, background: C.hp,
+                                verticalAlign: 'middle', marginRight: 4 }} />{basis === 'catalog' ? 'boss HP (catalog HP minus damage dealt)' : 'boss HP (from damage dealt)'}</span>
+        )}
         {observedHp.length > 1 && (
           <span><span style={{ display: 'inline-block', width: 14, height: 2, background: C.hpObs,
                                 verticalAlign: 'middle', marginRight: 4 }} />boss HP (observed)</span>
         )}
-        <span>bands stack to 100% of damage done — the top edge is the health removed</span>
+        <span>{basis === 'catalog'
+          ? 'the top edge is the health removed; the boss was not killed, so it need not reach 100%'
+          : 'bands stack to 100% of damage done — the top edge is the health removed'}</span>
         <span>MT gaps = nobody taking hits (mob moving / kited / off the raid)</span>
+        {fit.showTail && (
+          <span style={{ color: '#ffa657' }}>
+            fight record continues {mmss(fit.tailSec)} past the last damage{killed ? '' : ' (wipe)'} &mdash; chart ends at {mmss(dur)}
+          </span>
+        )}
       </div>
     </div>
   );

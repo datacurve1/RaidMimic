@@ -174,6 +174,8 @@ const L = {
   giwin: { npc: 'Giwin Mirakon', zone: 'poinnovation', y: -52, x: 49, note: 'inside the factory door' },
   muon: { npc: 'Chronographer Muon', zone: 'poinnovation', y: 34, x: -310 },
   askr: { npc: 'Askr the Lost', zone: 'postorms', y: -1255, x: -2576 },
+  // Relv_the_Mysterious (npc 210090): his eqemu_spawn2 row, 2026-10-30.
+  relv: { npc: 'Relv the Mysterious', zone: 'postorms', y: 2169, x: 1683 },
   // The shrine in the heart of Mount Grenidor (postorms door 4, BOTPOSPORT500): clicking it IS the
   // "Talisman of Thunderous Foyer" (postorms/player.lua).
   stormsShrine: { npc: 'The shrine in Mount Grenidor', zone: 'postorms', y: -163, x: -362, note: 'the stone in the middle of Storms' },
@@ -406,7 +408,7 @@ const BASE_ITEMS: GuideItem[] = [
   { key: 'flag_tthule', section: 't2', who: 'raid', must: true, flag: 'tthule_dead', title: 'Kill Terris Thule (Lair of Terris Thule)',
     detail: PROJECTION, link: popZone('ponb') },
   { key: 'nightmare_poxbourne', section: 't2', who: 'solo', must: true, title: 'Hail Elder Poxbourne in Tranquility',
-    detail: 'He answers as Thelin, and only once your Thelin flag stands at 3: Terris Thule dead and her projection hailed. Before that Adroha says there is no response to be had from Thelin. This hail is the other half of the Torment portal check, with the second Elder Fuirstel visit. His script prints “You receive a character flag!” (no “have”).',
+    detail: 'He answers as Thelin, and only once your Thelin flag stands at 3: Terris Thule dead and her projection hailed. Before that Adroha says there is no response to be had from Thelin. This hail is the other half of the Torment portal check, with the second Elder Fuirstel visit. His script prints “You receive a character flag!” (no “have”). Self-found characters can also bring him a Raw Diamond, Nightmare Mephit Blood and 500 platinum for a [[Black Diamond of Nightmares#29990]].',
     says: [{ to: 'Elder Poxbourne', text: 'Hail', src: 'potranquility/Elder_Poxbourne.lua' }], where: [L.poxbourne] },
   // Crypt of Decay
   { key: 'cod_fuirstel_before', section: 't2', who: 'solo', must: true, title: 'Crypt of Decay, first: hail Elder Fuirstel',
@@ -434,6 +436,24 @@ const BASE_ITEMS: GuideItem[] = [
   { key: 'storms_zone_bot', section: 't2', who: 'solo', must: true, flag: 'askr_quest', title: 'Click the shrine in Mount Grenidor to enter the Bastion of Thunder',
     detail: 'Needs Askr’s flag AND your Justice flag (the last Mavuin hail). The “Talisman of Thunderous Foyer” is this click, a flag, not a keyring item. Without both flags the shrine says it finds no mystic symbol. You land in the lower halls.',
     where: [L.stormsShrine] },
+  // The Relv / Falto event (the guild lead, 2026-10-30: "add this to the pop guide for plane of storms as an optional
+  // event"). SecretsOTheP/quests 572bc06: postorms/encounters/Relv.lua:214-293 (the say states: "hail" at 221, then "destruction"
+  // or "continue" at 242, "continue" twice more at 251, then "courageous" at 266 starts it; "ready" at 272 moves the group at any
+  // time, groups >= 4 refused), :107-120 (StartEvent: the decrepit ent and 30 random blazing or burning mephits), :122-132
+  // (EndEvent), :134-149 (every mephit death spawns 3 mepheekas; Falto when no blazing or burning mephit is left), :151-171 (every
+  // 60 s in combat a wave of 1, 2, 3 ... adds, the count reset on each combat join), :173-177 (Falto's death: the vivacious ent),
+  // :179-200 (the 3 hour timer, the 24 client check every 30 s), :202-212 (the vivacious ent's check), :330-339 (its "ready to
+  // return"), :320-328 (the hand-in). It sets no flag, so no `flag` here and no auto-tick. The drops and the item scores are on
+  // /pop/events (read live from the server's loot tables).
+  { key: 'storms_relv_falto', section: 't2', who: 'raid', title: 'Optional: Relv the Mysterious and Falto, Lord of Thunder (Plane of Storms)',
+    detail: 'Loot and experience, no flag. Hail Relv, say “continue” three times, then “courageous”: that opens a 3 hour event for up to 4 groups, one at a time, 24 players inside. Say “ready” and your group (within 100 units) is sent into the burning forest. Kill all 30 mephits (each leaves 3 mepheekas) and Falto, Lord of Thunder (level 70, 305,000 HP) appears. In combat he adds a wave of mephits every 60 seconds, one more each time, and they stay after he dies. He drops [[Stout Water Repellant Boots#19097]], [[Carved Jetsam Short Staff#21891]], [[Tempest Mace#22882]] and [[Ironbound Quarterstaff#24779]] (25% each) and [[Lightning Crystals#28784]] (50%). Hand the crystals to Relv for [[Ruby Pendant with a Gold Chain#7755]] and 50,000 experience. After the kill, say “ready to return” to the vivacious ent to be sent back.',
+    says: [
+      { to: 'Relv the Mysterious', text: 'continue', src: 'postorms/encounters/Relv.lua' },
+      { to: 'Relv the Mysterious', text: 'courageous', src: 'postorms/encounters/Relv.lua' },
+      { to: 'Relv the Mysterious', text: 'ready', src: 'postorms/encounters/Relv.lua' },
+      { to: 'A vivacious ent (after Falto dies)', text: 'ready to return', src: 'postorms/encounters/Relv.lua' },
+    ],
+    where: [L.relv], link: { href: '/pop/events#postorms-relv-falto', label: 'Event loot and ranking' } },
   // Valor
   // A click and no words (povalor/player.lua doors 8 and 9, the switches by the glass door 2).
   { key: 'valor_globe', section: 't2', who: 'group', title: 'Optional: [[A Crystalline Globe#25596]] for Aerin`Dar’s door',
@@ -446,16 +466,25 @@ const BASE_ITEMS: GuideItem[] = [
   { key: 'torment_fahlia', section: 't2', who: 'solo', must: true, title: 'Torment, first: tell Fahlia Shadyglade you will go',
     detail: 'Needs the Disease, Crypt and Nightmare flags done in order.',
     says: [{ to: 'Fahlia Shadyglade', text: 'i will go' }], where: [L.fahlia] },
+  // SecretsOTheP/quests ea0c766: potorment/Tylis_Newleaf.lua:5-42 (RaidHasKey: the client's own bags and key ring, then
+  // every raid member's, or every group member's when there is no raid) and :57-70 (the check on "will assist you" and
+  // "ready"; qglobals.tylis is read from the person speaking, so every person needs their own Tylis flag).
   { key: 'torment_sphere', section: 't2', who: 'raid', title: 'Optional: [[A Screaming Sphere#22954]] for Saryrn’s tower door',
-    detail: 'One person needs it. An Unimaginable Horror now respawns in 30 minutes. For 30 minutes after the Keeper of Sorrows dies, the temporary entrance Tylis does not require it (you still need the Tylis pre-flag).' },
+    detail: 'One person needs it. An Unimaginable Horror now respawns in 30 minutes. For 30 minutes after the Keeper of Sorrows dies, the temporary entrance Tylis does not require it (you still need the Tylis pre-flag). Tylis counts a sphere on the key ring of anyone in your raid (or group), so one holder covers everyone; your own Tylis flag is still required.' },
+  // SecretsOTheP/quests ea0c766: potorment/The_Keeper_of_Sorrows.lua:3-21 (rescued #Tylis spawn2 at x -176 y 368, the
+  // entrance 207014 depopped and re-spawned at its own position, one shared 1800 s deadline); FLAG_LIMIT 72 in
+  // potorment/#Tylis_Newleaf.lua:3 and A_Planar_Projection.lua:1; Saryrn.lua:118 spawns the one projection.
   { key: 'flag_keeper', section: 't2', who: 'raid', flag: 'keeper_dead', title: 'The Keeper of Sorrows, then hail Tylis Newleaf',
-    detail: 'A small raid; resets every 2 hours. Whoever asks for it must be flagged this far. Tylis stands in Torment after the kill, and a second, temporary entrance Tylis appears beside him; both stay 30 minutes (the rescued Tylis used to stay 10). For those 30 minutes the entrance Tylis needs no Screaming Sphere, but you still need the Tylis pre-flag. His hail gives the flag (your Tylis flag from 1 to 2) only if Fahlia’s “will go” came first; otherwise it is a checklist flag the Seer’s “unlock my memories” turns into the real one. “ready to return” asks him to send you out of the plane.',
+    detail: 'A small raid; resets every 2 hours. Whoever asks for it must be flagged this far. When the Keeper dies, the rescued Tylis appears down by the Keeper (/loc 368, -176, -764): hail him there. At the same moment the entrance Tylis (/loc -6, 0, 466, where he always stands) is swapped for a temporary copy in the same spot, not beside the rescued one. Both stay 30 minutes from the kill (the rescued Tylis used to stay 10) and each flags up to 72 players. For those 30 minutes the entrance copy needs no Screaming Sphere, but you still need the Tylis pre-flag. The rescued Tylis’s hail gives the flag (your Tylis flag from 1 to 2) only if Fahlia’s “will go” came first; otherwise it is a checklist flag the Seer’s “unlock my memories” turns into the real one. “ready to return” asks him to send you out of the plane.',
     says: [
       { to: 'Tylis Newleaf (in Torment)', text: 'Hail', src: 'potorment/#Tylis_Newleaf.lua' },
       { to: 'Tylis Newleaf (in Torment)', text: 'ready to return', src: 'potorment/#Tylis_Newleaf.lua' },
     ],
     link: popZone('torment') },
-  { key: 'flag_saryrn', section: 't2', who: 'raid', must: true, flag: 'saryrn_dead', title: 'Kill Saryrn', detail: `${PROJECTION} Her projection stays 30 minutes (it used to be 20).`, link: popZone('torment') },
+  // Alts (SecretsOTheP/quests ea0c766): lua_modules/projection_eligibility.lua:1-2,128-152 (CanFlag matches the hailer's
+  // CURRENT raid id against the killer's, never a guild) and potorment/A_Planar_Projection.lua:1,11-13,29-47 (30-minute
+  // depop, 72 claims, and the Tylis-at-2 branch the text already carries).
+  { key: 'flag_saryrn', section: 't2', who: 'raid', must: true, flag: 'saryrn_dead', title: 'Kill Saryrn', detail: `${PROJECTION} There is only one, where she died; it stays 30 minutes (it used to be 20) and flags up to 72 players. It answers the raid or group that killed her, or anyone saved at the kill. It gives the real flag only if your Tylis flag is at 2 (the Keeper step); otherwise a checklist flag the Seer’s “unlock my memories” turns into the real one. Alts can take it from any raid that kills Saryrn, even another guild’s: it checks the raid, never the guild, so get the alt into that raid and hail within the 30 minutes.`, link: popZone('torment') },
   { key: 'torment_return', section: 't2', who: 'solo', title: 'Hail Fahlia Shadyglade and Tylis Newleaf in the sick bay, then Maelin',
     detail: 'Story only: neither hail gives a flag. Fahlia thanks you, and Tylis points you at the Grand Librarian in Knowledge for the cipher.',
     says: [
@@ -466,23 +495,41 @@ const BASE_ITEMS: GuideItem[] = [
 
   // ── Tier three ────────────────────────────────────────────────────────────
   // Bastion of Thunder
+  // SecretsOTheP/quests ea0c766: bothunder/player.lua:9-17 (HasKey: cursor, then key ring), :47-84 (AddRaid: the holder's
+  // raid or group id gets 300 s, and a second holder click only resets that expiry), :164-190 (door 51: FindRaid, then
+  // MovePC of e.self alone, so each person clicks for themselves).
   { key: 'bot_symbol', section: 't3', who: 'raid', title: 'The [[Symbol of Torden#9433]] opens Agnarr’s tower: one per raid, and the raid needs it',
-    detail: 'Combine the [[Sandstorm Sphere#9429]], [[Lightning Sphere#9430]], [[Blizzard Sphere#9431]] and [[Tornado Sphere#9432]] inside an [[Unadorned Symbol of Torden#17169]]. Each sphere is a 25% drop from wing trash; the Unadorned Symbol drops from Auliffe Chaoswind, Brynju Thunderclap, Eindride Icestorm, Kuanbyr Hailstorm or Agnarr’s four adds. The holder puts it on the cursor and clicks the courtyard tower portal; the raid then has 5 minutes to click in. Anyone else clicking wakes the storm watchers.',
+    detail: 'Combine the [[Sandstorm Sphere#9429]], [[Lightning Sphere#9430]], [[Blizzard Sphere#9431]] and [[Tornado Sphere#9432]] inside an [[Unadorned Symbol of Torden#17169]]. Each sphere is a 25% drop from wing trash; the Unadorned Symbol drops from Auliffe Chaoswind, Brynju Thunderclap, Eindride Icestorm, Kuanbyr Hailstorm or Agnarr’s four adds. The holder puts it on the cursor and clicks the courtyard tower portal; the raid then has about 1 minute to click in. Anyone else clicking wakes the storm watchers. Each person clicks the portal themselves: the holder’s click opens it for everyone in the same raid, and every click by the holder restarts that minute, so the holder clicks again for anyone late. The first click puts the Symbol on the holder’s key ring for good, so they can reopen it any time; a raid that is disbanded and re-formed needs a fresh holder click.',
     where: [L.botTower] },
+  // Alts (SecretsOTheP/quests ea0c766): bothunder/#Askr_the_Lost.lua:8-12 ("transport" moves whoever says it) and
+  // bothunder/##Askr_the_Lost.lua:8-10 ("what storm" spawns the vortex); bothunder/player.lua:218-228 (the vortex click
+  // moves e.self); lua_modules/flagging_travel.lua:75-100 (CanUse tests only the deadline). None of them reads a flag
+  // or a raid.
   { key: 'bot_tower', section: 't3', who: 'raid', must: true, title: 'In the tower: Evynd Firestorm, then Askr; Emmerik Skyfury, then Askr again',
-    detail: 'Everyone does both. When Evynd Firestorm dies, hail Askr the Lost and say “transport”. When Emmerik Skyfury dies, hail him again and say “what storm”; he opens A Chaotic Vortex. Click it to reach Agnarr. Askr and the vortex stay until Karana’s flagging window ends.',
+    detail: 'Everyone does both. When Evynd Firestorm dies, hail Askr the Lost and say “transport”. When Emmerik Skyfury dies, hail him again and say “what storm”; he opens A Chaotic Vortex. Click it to reach Agnarr. Askr and the vortex stay until Karana’s flagging window ends. Once Emmerik is dead, alts can wait on the second floor and use the vortex any time until that window ends: nothing on that path checks a flag or a raid.',
     says: [{ to: 'Askr the Lost', text: 'transport' }, { to: 'Askr the Lost', text: 'what storm' }],
     where: [L.askrTower1, L.askrTower2] },
+  // SecretsOTheP/quests ea0c766: bothunder/Karana.lua:8-24 (ClientCanFlag compares the hailer's CURRENT raid, group or
+  // self with the killer's, so someone who left the raid fails it), :46-50 (20-minute depop), :58-62 and :67-86
+  // (every answer is behind that check).
   { key: 'flag_agnarr', section: 't3', who: 'raid', must: true, flag: 'agnarr_dead', title: 'Kill Agnarr the Storm Lord, then speak to Karana',
-    detail: 'Karana answers only the raid that got the kill, up to 72 people, for 20 minutes. “Follow the path of the Fallen” gives the real flag only if you came into the Bastion through the Storms shrine. “Send me on my path” casts Gate: you land at your bind point.',
+    detail: 'Karana answers only the raid that got the kill, up to 72 people, for 20 minutes. Hailing him only gets his speech: you have to say “follow the path of the Fallen”. That gives the real flag only if you came into the Bastion through the Storms shrine. “Send me on my path” casts Gate: you land at your bind point. An alt has to be in that raid at the moment it hails him, inside the 20 minutes; someone who has left the raid cannot claim.',
     says: [{ to: 'Karana', text: 'I will follow the path of the Fallen.' }, { to: 'Karana', text: 'Send me on my path.' }],
     where: [L.karana], link: popZone('bot') },
   // Halls of Honor
   // The three trial givers (hohonora/encounters/RyddaDar.lua, Villagers.lua, Crazed.lua). Each starts the
   // trial on "ready"; after a win a second copy of the same NPC stands there and its hail is your credit
   // (one digit of hohtrials), printed as an "ethereal mist" line rather than the usual flag message.
+  // The 10-minute stand and the 18-hour gap (SecretsOTheP/quests ea0c766): the winner's second copy depops on a
+  // 600000 ms timer (RyddaDar.lua:50-57, Villagers.lua:78-84, Crazed.lua:100-106) and credits a hail through
+  // ClientCanFlag (RyddaDar.lua:15-31, 59-76; Villagers.lua:43-60, 86; Crazed.lua:65-82, 108), which compares the
+  // hailer's CURRENT raid or group with the one recorded off the killing blow (RyddaDar.lua:136-146, Villagers.lua:114-128,
+  // Crazed.lua:138-150), so a late joiner passes.
+  // SUCCESS_RESPAWN_TIME = 64800 * 1000, "18 hours" (RyddaDar.lua:6, Villagers.lua:5, Crazed.lua:5), is the delay
+  // EnableSpawns puts on the room's spawns when the trial is won (RyddaDar.lua:128-129, Villagers.lua:261-262,
+  // Crazed.lua:329-330).
   { key: 'hoh_trial_dragon', section: 't3', who: 'raid', must: true, title: 'Halls of Honor trial 1 (the dragon), then hail Trydan Faye',
-    detail: 'Only “ready” starts the trial; Hail and “trials” are his story. After the win he stands here again; hail him while you are in the group or raid that won. That is your credit for this trial, with a line about an ethereal mist instead of the usual flag message.',
+    detail: 'Only “ready” starts the trial; Hail and “trials” are his story. After the win he stands here again; hail him while you are in the group or raid that won. That is your credit for this trial, with a line about an ethereal mist instead of the usual flag message. After a win he stands 10 minutes and credits whoever is in the winning raid or group when they hail, late joiners included; a won trial does not come back for about 18 hours.',
     says: [
       { to: 'Trydan Faye (to start the trial)', text: 'Hail', src: 'hohonora/encounters/RyddaDar.lua' },
       { to: 'Trydan Faye (to start the trial)', text: 'trials', src: 'hohonora/encounters/RyddaDar.lua' },
@@ -491,7 +538,7 @@ const BASE_ITEMS: GuideItem[] = [
     ],
     where: [L.trydan] },
   { key: 'hoh_trial_villagers', section: 't3', who: 'raid', must: true, title: 'Trial 2 (save the villagers), then hail Rhaliq Trell',
-    detail: 'Only “ready” starts the trial; Hail is his story. After the win he stands here again; hail him while you are in the group or raid that won, for your credit (the same ethereal mist line).',
+    detail: 'Only “ready” starts the trial; Hail is his story. After the win he stands here again; hail him while you are in the group or raid that won, for your credit (the same ethereal mist line). He stands 10 minutes and credits late joiners to the winning raid or group too; a won trial does not come back for about 18 hours.',
     says: [
       { to: 'Rhaliq Trell (to start the trial)', text: 'Hail', src: 'hohonora/encounters/Villagers.lua' },
       { to: 'Rhaliq Trell (to start the trial)', text: 'ready', src: 'hohonora/encounters/Villagers.lua' },
@@ -499,7 +546,7 @@ const BASE_ITEMS: GuideItem[] = [
     ],
     where: [L.rhaliq] },
   { key: 'hoh_trial_villager', section: 't3', who: 'raid', must: true, title: 'Trial 3 (save one villager), then hail Alekson Garn',
-    detail: 'A failed trial can be retried after 10 minutes. Only “ready” starts the trial; Hail is his story. After the win he stands here again; hail him while you are in the group or raid that won, for your credit. All three credits together are what opens the Temple of Marr portals and what Mithaniel Marr’s projection checks.',
+    detail: 'A failed trial can be retried after 10 minutes. Only “ready” starts the trial; Hail is his story. After the win he stands here again; hail him while you are in the group or raid that won, for your credit. All three credits together are what opens the Temple of Marr portals and what Mithaniel Marr’s projection checks. After a win he stands 10 minutes and credits late joiners to the winning raid or group too; a won trial does not come back for about 18 hours.',
     says: [
       { to: 'Alekson Garn (to start the trial)', text: 'Hail', src: 'hohonora/encounters/Crazed.lua' },
       { to: 'Alekson Garn (to start the trial)', text: 'ready', src: 'hohonora/encounters/Crazed.lua' },
@@ -547,8 +594,11 @@ const BASE_ITEMS: GuideItem[] = [
   // The five wings are clicks and no words (solrotower/player.lua doors 12, 7, 10, 6, 11 and the Xuzl,
   // Arlyxir, Protector of Dresolik, #Rizlona and Jiva scripts that spawn the cauldron). Each click sets one
   // digit of the server's sol_room; 11111 is what the chamber portals and Solusek Ro's projection check.
+  // Alts (SecretsOTheP/quests ea0c766): solrotower/a_flaming_cauldron.lua:1-17 (a 1,800,000 ms depop armed at spawn, one
+  // cauldron each; only combat pauses it) and solrotower/player.lua:27-90 (a wing's door sets its digit for whoever
+  // clicks while that cauldron's NPC is spawned: no raid or group is read). Each boss's event_death_complete spawns its own.
   { key: 'flag_solro_minis', section: 't3', who: 'raid', flag: 'solro_minis', title: 'The five Tower of Solusek Ro minis',
-    detail: 'Xuzl, Arlyxir, the Protector of Dresolik, Rizlona and Jiva, in any order. Each wing is a boss fight and then a click, and everyone clicks their own: when the boss dies a flaming cauldron appears for 30 minutes, and while it is up you click the cauldron to take that wing’s flag. Click when it is not there and you only become disoriented. Dresolik’s Protector appears when the last of the four Guardians of Dresolik dies; Rizlona has a second form where she falls, and it is that one’s death that leaves the cauldron. Nobody speaks to anything here. All five wings, with your Zeks flag at 7 (every flag up to Rallos Zek and the Zek notes), open the lava runes that take you into Solusek Ro’s chamber, and his projection checks all five too.',
+    detail: 'Xuzl, Arlyxir, the Protector of Dresolik, Rizlona and Jiva, in any order. Each wing is a boss fight and then a click, and everyone clicks their own: when the boss dies a flaming cauldron appears for 30 minutes, and while it is up you click the cauldron to take that wing’s flag. Click when it is not there and you only become disoriented. Dresolik’s Protector appears when the last of the four Guardians of Dresolik dies; Rizlona has a second form where she falls, and it is that one’s death that leaves the cauldron. Nobody speaks to anything here. All five wings, with your Zeks flag at 7 (every flag up to Rallos Zek and the Zek notes), open the lava runes that take you into Solusek Ro’s chamber, unless your raid is let in by the raid-in rule. His projection no longer checks the wings: the Fire flag needs only Miak and your Zeks flag at 7. Alts take a wing the same way: whoever reaches a cauldron and clicks it inside its 30 minutes gets that wing. Each cauldron runs its own 30 minutes from its own boss’s death, so send the alts to each wing right after its kill; clearing all five first and clicking later misses the early ones.',
     where: [L.xuzl, L.xuzlCauldron, L.arlyxir, L.arlyxirCauldron, L.dresolik, L.dresolikCauldron, L.rizlona, L.rizlonaCauldron, L.jiva, L.jivaCauldron],
     link: popZone('solro') },
   { key: 'flag_solro', section: 't3', who: 'raid', must: true, flag: 'solro_dead', title: 'Kill Solusek Ro',
@@ -576,28 +626,38 @@ const BASE_ITEMS: GuideItem[] = [
   { key: 'earth_key', section: 't4', who: 'raid', title: 'Optional: [[A Gem-Etched Key#28636]] from Tantisala Jaggedtooth',
     detail: 'One person needs it to open the door to the tunnels in Plane of Earth A.' },
   { key: 'flag_arbitor', section: 't4', who: 'raid', must: true, flag: 'arbitor_dead', check: true, title: 'The four earth rings and A Mystical Arbitor of Earth',
-    detail: 'Hail A Planar Projection for the Passkey of the Twelve, then click the door into Plane of Earth B. In Plane of Earth A the projection now flags up to 72 players (it was 54). If you were in the raid or group that made the kill you can still claim it after camping out or changing groups.', link: popZone('earth') },
+    detail: 'Hail A Planar Projection for the Passkey of the Twelve, then click the door into Plane of Earth B. In Plane of Earth A the projection now flags up to 72 players (it was 54). If you were in the raid or group that made the kill you can still claim it after camping out or changing groups. Each ring announces its stages to the zone, with a message at the halfway point and near the end of the larger waves. A ring attempt has 98 minutes. If the time runs out, or a guardian the ring needs despawns without being killed, the ring ends with a message and can be tried again after 15 minutes; a Mud Ring that is interrupted resets the same way (server patch 2026-10-28).', link: popZone('earth') },
   { key: 'flag_rathe', section: 't4', who: 'raid', must: true, flag: 'rathe_dead', title: 'Kill the Rathe Council (the Avatar of Earth)',
-    detail: 'Hail Essence of Earth, who appears where the Avatar of Earth falls, to receive the [[Mound of Living Stone#29146]].', link: popZone('poeb') },
+    detail: 'Hail Essence of Earth, who appears where the Avatar of Earth falls, to receive the [[Mound of Living Stone#29146]]. The Council round has no time limit. Once all twelve are down the Avatar spawns with 35 idle minutes (it was 50). The clock stops while it is in combat and does not refill after a wipe, and the Avatar speaks a warning at 20, 10 and 5 minutes left. If the clock runs out the attempt fails and can be tried again after 15 minutes.', link: popZone('poeb') },
   // Essences of Power, part 2 (poknowledge/Councilwoman_Kerasha.lua; the bowl recipe is tradeskill
-  // recipe 9921; each essence is 40% on its god's loot table, one per kill, and lore).
+  // recipe 9921; each essence is now 100% on its god's loot table, one per kill, and lore — the Oct 24 loot
+  // SQL at SecretsOTheP/quests 572bc06 sql/2026_10_24_Elemental_Essence_Parent_Chance.sql sets the four parent
+  // rolls to 100, and the item-level chance is EQMacEmu PR #425, per the 2026-10-28 patch notes).
   { key: 'essences_power', section: 't4', who: 'raid', title: 'Optional: the four Essences of Power for a [[Jade Hoop of Speed#32106]] or another reward (part 2)',
-    detail: 'Carry the [[Tiny Gold Fist#16260]]: Councilwoman Kerasha answers only while you have it, and checks no flags. Say “essences of power” for a [[Sacred Bowl#17183]]. Put in the [[Essence of Fire#16262]] (Fennin Ro), [[Essence of Wind#16263]] (Xegony), [[Essence of Water#16265]] (Coirnav) and [[Essence of Earth#32111]] (the Avatar of Earth, the Rathe Council), and combine for [[Power of the Planes#16266]]. Each god drops its essence on 40% of kills, one per kill, and you can hold only one of each, so they are a loot call. They are not the four the Plane of Time needs. Give her Power of the Planes for the Jade Hoop of Speed. To change it, hand the reward back for the next one, in this order: [[Frizzniks Endless Coin Purse#17209]], [[Cord of Invigoration#32107]], [[Mace of the Ancients#32108]], [[Ring of Farsight#32109]], then the Hoop again.',
+    detail: 'Carry the [[Tiny Gold Fist#16260]]: Councilwoman Kerasha answers only while you have it, and checks no flags. Say “essences of power” for a [[Sacred Bowl#17183]]. Put in the [[Essence of Fire#16262]] (Fennin Ro), [[Essence of Wind#16263]] (Xegony), [[Essence of Water#16265]] (Coirnav) and [[Essence of Earth#32111]] (the Avatar of Earth, the Rathe Council), and combine for [[Power of the Planes#16266]]. Each god now always drops its essence (before the server patch of 2026-10-28 it was only a chance), one per kill, and you can hold only one of each, so they are a loot call. They are not the four the Plane of Time needs. Give her Power of the Planes for the Jade Hoop of Speed. To change it, hand the reward back for the next one, in this order: [[Frizzniks Endless Coin Purse#17209]], [[Cord of Invigoration#32107]], [[Mace of the Ancients#32108]], [[Ring of Farsight#32109]], then the Hoop again.',
     link: pqdiNpc(202126),
     says: [{ to: 'Councilwoman Kerasha', text: 'essences of power' }],
     where: [L.kerasha] },
   // The Binden Concerrentia, part 3 (potranquility/Elder_Clinka.lua; recipe 9980). The fragments are 8-9% trash
-  // drops: none is lore or no drop, which is why this has no loot call to make, unlike the essences above.
+  // drops, and EVERY one is lore and no drop (eqemu_items: `nodrop = false` is NO DROP, lib/itemDecode.ts isNoDrop; a
+  // leading asterisk on `lore` is LORE). This step said the opposite until 2026-11-13, from the flag read the obvious way.
+  // Talisman Gate (spell 3046): teleport_zone poknowledge, components1 = 29356 x1 in the server's spells_new; the server's
+  // item-click code exempts only instant-cast and expendable items, and the talismans cast in 20 seconds.
   { key: 'binden_final', section: 't4', who: 'group', title: 'Optional: [[The Binden Concerrentia#28296]] (part 3)',
-    detail: 'Needs the Powered Clockwork Talisman and The Talisman Schematic from part two. Give the schematic to Elder Clinka in the Plane of Tranquility for a [[Small Lined Case#17279]]. In the case combine the Powered Talisman with [[A Living Fragment of Air#28292]] (the Temple Guardians in Air, 9%), [[A Living Fragment of Water#28293]] (the triloun in the Reef of Coirnav, 9%), [[A Living Fragment of Fire#28294]] (the jopal in Fire, 8%) and [[A Living Fragment of Earth#28295]] (the Vekerchiki and the Earthcrafted Assassins in Earth, 9%) for a [[Sealed Lined Case#28297]], and give that to Clinka for the Binden. New over the source page: the fragments drop from those mobs, not from mephits. Nothing here is lore or no drop, so unlike the essences there is no loot call: anyone can hold, trade or hand on a fragment. The Binden casts Talisman Gate with no charge limit; EQProgression says it lands you on the good side of the Plane of Knowledge, which our data cannot confirm.',
+    detail: 'Needs the Powered Clockwork Talisman and The Talisman Schematic from part two. Give the schematic to Elder Clinka in the Plane of Tranquility for a [[Small Lined Case#17279]]. In the case combine the Powered Talisman with [[A Living Fragment of Air#28292]] (the Temple Guardians in Air, 9%), [[A Living Fragment of Water#28293]] (the triloun in the Reef of Coirnav, 9%), [[A Living Fragment of Fire#28294]] (the jopal in Fire, 8%) and [[A Living Fragment of Earth#28295]] (the Vekerchiki and the Earthcrafted Assassins in Earth, 9%) for a [[Sealed Lined Case#28297]], and give that to Clinka for the Binden. New over the source page: the fragments drop from those mobs, not from mephits. Every fragment is lore and no drop, like every part before it: each raider loots their own, one of each, and nobody can hand one on. The Binden casts Talisman Gate with no charge limit. It takes you to the Plane of Knowledge and uses up one [[Quintessence of Knowledge#29356]] each time, as the two lesser talismans do. A shaman makes those from Tanaan Ginko and Erudition Vine (about 100 platinum together from Severg O’Danos in the Plane of Knowledge; the combine cannot fail) and can hand them to anyone.',
     link: pqdiNpc(203405),
     where: [L.clinka] },
 
   // ── Time ──────────────────────────────────────────────────────────────────
-  { key: 'time_vial', section: 'time', who: 'solo', title: 'Optional: craft an [[Odylic Vial#17186]]',
-    detail: 'A tradable four-slot pottery container; one per raid is enough.' },
+  // The vial and the combine, from the mirror (the guild lead, 2026-11-11: "the combine for getting into time is 4 items in
+  // a tradeable container and each of the components comes from hailing an avatar after each elemental plane's boss
+  // dies"): recipe 9042 makes the vial (pottery); recipe 9148 is the combine, nofail, replace_container 0, so the vial
+  // is kept. eqemu_items: the vial is tradable; the four hailed items and the Quintessence are NO DROP (the mirror's
+  // nodrop column is inverted, lib/itemDecode.ts isNoDrop).
+  { key: 'time_vial', section: 'time', who: 'solo', title: 'Optional: craft an [[Odylic Vial#17186]], or borrow one',
+    detail: 'A tradable four-slot pottery container. The combine does not use it up, so one vial can make the whole raid’s Quintessences: pass it to the next raider.' },
   { key: 'time_quintessence', section: 'time', who: 'solo', must: true, title: 'Combine the four essences into the [[Quintessence of Elements#29165]]',
-    detail: 'In the Odylic Vial: the Globe of Dancing Flame, Amorphous Cloud of Air, Sphere of Coalesced Water and Mound of Living Stone.' },
+    detail: 'In the Odylic Vial: the Globe of Dancing Flame, Amorphous Cloud of Air, Sphere of Coalesced Water and Mound of Living Stone. Each comes from hailing the Essence that appears where that elemental plane’s god falls (Fennin Ro, Xegony, Coirnav, the Avatar of Earth; see those steps). All four are no drop, and so is the Quintessence, so every raider earns and combines their own; only the vial can be traded. The combine cannot fail.' },
   // time_1 is the click on the machine (poinnovation/player.lua door 145), not either NPC: Muon only carries
   // you up, and Loreseeker Maelin's "researched" is story that the click never checks.
   { key: 'time_muon', section: 'time', who: 'solo', must: true, flag: 'time_1', title: 'Enter the Plane of Time from Innovation',
@@ -610,8 +670,15 @@ const BASE_ITEMS: GuideItem[] = [
     where: [L.muon, L.loreseeker, L.timeMachine] },
   { key: 'time_timelockout', section: 'time', who: 'solo', title: 'Type #timelockout',
     detail: 'Shows your guild’s timeline, when it retires, and which encounters are open in each phase. Since the October 18 patch your guild has one fixed cycle of 6 days 18 hours from its first entry: kills no longer extend it, and when it ends the next run starts fresh.' },
+  // Read from the scripts on 2026-11-11 (the guild lead asked whether someone flagged for Time who missed the earlier
+  // raids can fight later ones): potimea/player.lua (doors 8-12: level 65, a raid of 7+, the foreign-guild lockout
+  // check), potimea/219053.lua (signal 3: the cap of 90, 18 per Phase 1 wing, 36/18/36 in Phase 2, and the phase's
+  // landing spot; no check of earlier phases) and potimeb/223077.lua (signal 8: a non-portal zone-in while a boss is
+  // engaged goes to the graveyard unless inside before the pull or just resurrected).
+  { key: 'time_join_late', section: 'time', who: 'raid', title: 'Missed the first nights? You can still join',
+    detail: 'You arrive in the first Plane of Time zone (Time A); every phase is fought in your guild’s own copy of the second (Time B), for the whole cycle. The five portals in Time A put you in at whatever phase your guild has reached, so missing the Phase 1 to 3 raids does not stop you fighting in the later ones. The portal asks for level 65, a raid of at least 7, and room inside (90 in all; 18 per wing in Phase 1). It refuses you with “Your fate is bound to another guild’s thread of time” while you are saved to another guild’s Plane of Time whose boss timers are still running, so anyone who raided Time with another guild this cycle should try the portal before the raid. Always go in by the portal: someone who zones or logs into the fighting area another way while a boss is engaged is moved to the graveyard, unless they were inside before the pull or were just resurrected.' },
   { key: 'flag_quarm', section: 'time', who: 'raid', must: true, flag: 'quarm_dead', title: 'Kill Quarm', link: popZone('time'),
-    detail: 'Loot from Phase 1 bosses is limited for 12 hours and from Phases 2 and 3 for 3.5 days (never past the end of the cycle); Phase 4 to 6 bosses stay down until the cycle ends. Once your guild clears Phase 3 it keeps a checkpoint for the cycle: later visits clear Phase 1, then continue at the first unfinished phase from Phase 4. A visit ends after 10 minutes with no participating players in the zone. The raid cap is 90, with 18 straight into each Phase 1 wing.' },
+    detail: 'Loot from Phases 1, 2 and 3 is limited for 3.5 days (never past the end of the cycle; Phase 1 was 12 hours before the 2026-11-23 patch); Phase 4 to 6 bosses stay down until the cycle ends. Once your guild reaches the Phase 4 checkpoint (clearing Phase 3, or any god already killed), Phases 1 to 3 are skipped for the rest of the cycle: later visits go straight to the first unfinished phase from Phase 4. A visit ends after 10 minutes with no participating players in the zone. The raid cap is 90, with 18 straight into each Phase 1 wing.' },
 ];
 
 // ── The order of each step (the guild lead, 2026-10-03; see Act above) ──────────────────────────────
@@ -641,6 +708,7 @@ const TRIBUNAL = 'pojustice/The_Tribunal.lua';
 const MAVUIN = 'pojustice/#Mavuin.lua';
 const POJ_PLAYER = 'pojustice/player.lua';
 const ASKR = 'postorms/Askr_the_Lost.lua';
+const RELV = 'postorms/encounters/Relv.lua';
 const NITRAM = 'poinnovation/Nitram_Anizok.lua';
 const POI_PLAYER = 'poinnovation/player.lua';
 const TRANQ = 'potranquility/player.lua';        // the Tranquility portals set the zone flags on the click
@@ -921,6 +989,22 @@ const SEQ: Record<string, Act[]> = {
   storms_zone_bot: [
     zone('the shrine in the heart of Mount Grenidor', 'Click it: with Askr’s second flag and your Justice flag (Mavuin at 3) it sets your Bastion flag and sends you in; without both it refuses.', 'postorms/player.lua'),
   ],
+  // Relv.lua is a state machine per player (hail → "destruction" or "continue" → "continue" → "continue" → "courageous"); "ready"
+  // answers at any time, once the event is up. Falto's wave count and the 3 hour timer are in the step's detail, not acts.
+  storms_relv_falto: [
+    hail('Relv the Mysterious', RELV),
+    say('Relv the Mysterious', 'continue', RELV, { times: 3 }),
+    say('Relv the Mysterious', 'courageous', RELV),
+    note('That opens the event for 3 hours. Only the one who says it needs the whole conversation; the others just say “ready”. It starts only if no event is running and nobody is inside.', RELV),
+    say('Relv the Mysterious', 'ready', RELV),
+    note('Your group within 100 units is sent in; four groups at most, one at a time, and 24 players inside.', RELV),
+    kill('the 30 mephits', RELV, 'each leaves 3 mepheekas; Falto appears when none is left'),
+    kill('Falto, Lord of Thunder', RELV, 'level 70, 305,000 HP; a growing wave of mephits every 60 seconds while he fights'),
+    get(RELV, { items: [I('Lightning Crystals', 28784)], text: 'his gear drops are on the events page' }),
+    say('A vivacious ent', 'ready to return', RELV),
+    give('Relv the Mysterious', [I('Lightning Crystals', 28784)], RELV),
+    get(RELV, { items: [I('Ruby Pendant with a Gold Chain', 7755)], text: '50,000 experience' }),
+  ],
   valor_globe: [
     click('either switch by the glass door', 'povalor/player.lua', { items: [I('A Crystalline Globe', 25596)], text: 'hold the globe on your cursor; the glass door opens' }),
   ],
@@ -948,8 +1032,11 @@ const SEQ: Record<string, Act[]> = {
 
   // ── Tier three ──
   bot_symbol: [
-    click('the tower portal in the courtyard', 'bothunder/player.lua', { items: [I('Symbol of Torden', 9433)], text: 'the holder puts it on the cursor and clicks; their raid or group then has 5 minutes' }),
-    click('the tower portal in the courtyard', 'bothunder/player.lua', { text: 'everyone else, within those 5 minutes' }),
+    click('the tower portal in the courtyard', 'bothunder/player.lua', { items: [I('Symbol of Torden', 9433)], text: 'the holder puts it on the cursor and clicks; their raid or group then has about a minute, restarted by each holder click' }),
+    // The public scripts say 300 s since 2026-09-05 (bothunder/player.lua:9, SYMBOL_AUTHORIZATION_SECONDS; it was
+    // `now + 60` before), but on the live server on 2026-10-29 the window behaved like the old 60 s (the guild lead:
+    // "seems shorter than 5 minutes"). The guide states the live behaviour until a test shows the 5-minute script.
+    click('the tower portal in the courtyard', 'bothunder/player.lua', { text: 'everyone else, within that minute' }),
   ],
   // Askr in the tower is two different NPCs (#Askr_the_Lost after Evynd, ##Askr_the_Lost after Emmerik). Each
   // hail is story; "transport" and "what storm" are what act. "what storm" spawns the vortex, the vortex click carries you.

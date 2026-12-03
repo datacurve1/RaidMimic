@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { deUnderscore } from '@/lib/npcDecode';
 import FactionB from './FactionB';
 
@@ -43,6 +44,7 @@ export default async function DbFactionPage({ params, searchParams }: {
 
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect(`/auth/signin?next=/db/faction/${factionId}`);
+  await requireMember(user.id);
 
   // ?v=b — the variant (the guild lead, 2026-10-13). No ?v= is the page below, unchanged.
   const { v } = await searchParams;
@@ -91,7 +93,7 @@ export default async function DbFactionPage({ params, searchParams }: {
       <div className="text-sm text-dim">
         <Link href="/db" className="text-blue hover:underline">← database</Link>
         <span className="mx-2">·</span>
-        <span className="text-dim/70">wpqdi · faction #{factionId}</span>
+        <span className="text-dim/70">faction #{factionId}</span>
       </div>
 
       <section className="bg-panel border border-border rounded-lg p-4">

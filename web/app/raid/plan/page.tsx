@@ -17,6 +17,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { isOfficer } from '@/lib/officer';
 import { cleanBossName } from '@/lib/format';
@@ -44,6 +45,7 @@ const SUMMARY_CLS: Record<string, string> = {
 export default async function RaidPlanPage() {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect('/auth/signin?next=/raid/plan');
+  await requireMember(user.id);
   const officer = await isOfficer(user.id);
 
   const sb = supabaseAdmin();
@@ -205,7 +207,7 @@ export default async function RaidPlanPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-2xl text-gold">Fight cards</h2>
+        <h2 className="text-2xl text-gold">Fight cards <Link href="/raid/plan/routes" className="ml-2 text-xs font-normal text-blue hover:underline">Route planner &rarr;</Link></h2>
         <p className="text-xs text-dim mt-1 leading-5 max-w-3xl">
           The pre-raid checklist, one card per fight: the composition it needs, the kit to bring,
           the tactics that keep us from wasting time and wiping — and the callouts, read live from

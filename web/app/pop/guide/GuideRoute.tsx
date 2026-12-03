@@ -30,6 +30,8 @@ import { setGuideTick } from './actions';
 import { CharOptions, ChainView, Place, SeqView, WithItems } from './GuideChecklist';
 import SeerPaste, { useFocusStep, type SeerResult } from './SeerPaste';
 import ZoneMap, { type ZoneOutline } from './ZoneMap';
+import { WhoIcon } from '@/components/PlateIcons';
+import { lineFor, startsOfRuns, type GettingThere, type GuideGettingThere } from '@/lib/popGettingThereRuns';
 
 // How a step got its tick. mimic = Mimic saw it happen; database = our records already show it;
 // who = a raider's /who showed the character inside a plane that needs it (web/lib/popGuideAuto.ts).
@@ -42,7 +44,6 @@ export type RouteChar = {
   seenIn: { zone: string; at: string }[];   // gated planes /who has shown them in, earliest first
 };
 
-const WHO_ICON: Record<Who, string> = { solo: '🧍', group: '👥', raid: '⚔' };
 const WHOS: Who[] = ['solo', 'group', 'raid'];
 const plain = (s: string) => s.replace(/\[\[([^\]#]+)#\d+\]\]/g, '$1');
 
@@ -121,9 +122,10 @@ function MapPeek({ places, outlines, label, className, children }: {
   );
 }
 
-export default function GuideRoute({ chars, initial, cards, outlines, layout, noLevel }: {
+export default function GuideRoute({ chars, initial, cards, outlines, layout, noLevel, gettingThere }: {
   chars: RouteChar[]; initial: string | null; cards: Record<number, ItemCard>;
   outlines: Record<string, ZoneOutline>; layout: 'b' | 'c'; noLevel?: string[];
+  gettingThere?: GuideGettingThere;   // the finished "Getting there" sentences (popGettingThere.ts), both layouts
 }) {
   const [charName, setCharName] = useState<string | null>(initial);
   const [manualBy, setManualBy] = useState<Record<string, Set<string>>>(
@@ -301,7 +303,7 @@ export default function GuideRoute({ chars, initial, cards, outlines, layout, no
         {(['all', ...WHOS] as const).map(w => (
           <button key={w} type="button" onClick={() => setWho(w)} aria-pressed={who === w}
                   className={`px-2 py-0.5 rounded border ${who === w ? 'border-gold text-gold' : 'border-border text-dim hover:text-text'}`}>
-            {w === 'all' ? 'All' : `${WHO_ICON[w]} ${WHO_LABEL[w]}`}
+            {w === 'all' ? 'All' : <><WhoIcon who={w} /> {WHO_LABEL[w]}</>}
           </button>
         ))}
       </div>
@@ -340,6 +342,7 @@ export default function GuideRoute({ chars, initial, cards, outlines, layout, no
               const mustN = must.filter(i => done.has(i.key)).length;
               const next = items.find(i => i.must && !done.has(i.key)) ?? items.find(i => !done.has(i.key));
               const isOpen = open.has(l.key);
+              const nextGt = gettingThere && next ? lineFor(next.key, gettingThere) : undefined;
               return (
                 <section key={l.key} id={`lvl-${l.key}`} className="bg-panel border border-border rounded-lg scroll-mt-4"
                          style={{ borderLeft: `3px solid ${l.color}` }}>
@@ -360,6 +363,9 @@ export default function GuideRoute({ chars, initial, cards, outlines, layout, no
                     {!isOpen && next && (
                       <span className="text-[11px] text-dim truncate">Next: <span className="text-text">{plain(next.title)}</span></span>
                     )}
+                    {!isOpen && nextGt && (
+                      <span className="text-[11px] text-dim truncate">Getting there: <span className="text-text">{nextGt.main}</span></span>
+                    )}
                   </button>
                   {isOpen && (
                     <div id={`lvl-body-${l.key}`} className="px-3 pb-3">
@@ -367,6 +373,7 @@ export default function GuideRoute({ chars, initial, cards, outlines, layout, no
                         const s = GUIDE_SECTIONS.find(x => x.key === sk);
                         const rows = shown.filter(i => i.section === sk);
                         if (!s || rows.length === 0) return null;
+                        const gt = gettingThere ? startsOfRuns(rows, gettingThere) : null;
                         return (
                           <div key={sk} id={`sec-${sk}`} className="scroll-mt-4 pt-1">
                             {l.sections.length > 1 && <h3 className="text-xs text-text font-semibold mt-2">{s.title}</h3>}
@@ -376,7 +383,7 @@ export default function GuideRoute({ chars, initial, cards, outlines, layout, no
                                 <li key={i.key} className="border-t border-border first:border-t-0">
                                   <StepRow item={i} layout={layout} checked={done.has(i.key)} ev={auto[i.key]}
                                            seerNext={!!seer?.next.has(i.key)} manual={manual.has(i.key)} disabled={!char} onToggle={toggle} cards={cards}
-                                           outlines={outlines} picked={picked === i.key}
+                                           outlines={outlines} picked={picked === i.key} gettingThere={gt?.get(i.key)}
                                            onPick={() => setPicked(p => (p === i.key ? null : i.key))} />
                                 </li>
                               ))}
@@ -404,10 +411,20 @@ export default function GuideRoute({ chars, initial, cards, outlines, layout, no
   );
 }
 
-function StepRow({ item, layout, checked, ev, seerNext, manual, disabled, onToggle, cards, outlines, picked, onPick }: {
+// "Getting there" (?v=b): one line above the first step of a zone's run, the repeat-visit shortcut under it, muted.
+export function GettingThereLine({ gt }: { gt: GettingThere }) {
+  return (
+    <div className="mb-1 text-[11px] leading-snug">
+      <p className="text-text"><span className="text-dim">Getting there:</span> {gt.main}</p>
+      {gt.alt && <p className="text-dim">{gt.alt}</p>}
+    </div>
+  );
+}
+
+function StepRow({ item, layout, checked, ev, seerNext, manual, disabled, onToggle, cards, outlines, picked, onPick, gettingThere }: {
   item: GuideItem; layout: 'b' | 'c'; checked: boolean; ev?: Evidence; seerNext: boolean; manual: boolean; disabled: boolean;
   onToggle: (item: GuideItem, next: boolean) => void; cards: Record<number, ItemCard>;
-  outlines: Record<string, ZoneOutline>; picked: boolean; onPick: () => void;
+  outlines: Record<string, ZoneOutline>; picked: boolean; onPick: () => void; gettingThere?: GettingThere;
 }) {
   const id = `route-${item.key}`;
   const places = stepPlaces(item, STEP_MORE[item.key]);
@@ -418,11 +435,12 @@ function StepRow({ item, layout, checked, ev, seerNext, manual, disabled, onTogg
              className="mt-0.5 h-4 w-4 shrink-0 accent-green cursor-pointer disabled:cursor-default"
              title={ev ? ev.what : undefined} />
       <div className="flex-1 min-w-0">
+        {gettingThere && <GettingThereLine gt={gettingThere} />}
         <label htmlFor={id} className={`text-sm cursor-pointer ${checked ? 'text-dim' : 'text-text'}`}>
           <WithItems text={item.title} cards={cards} />
         </label>
         <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
-          <span className="px-1.5 rounded border border-border text-dim">{WHO_ICON[item.who]} {WHO_LABEL[item.who]}</span>
+          <span className="px-1.5 rounded border border-border text-dim"><WhoIcon who={item.who} /> {WHO_LABEL[item.who]}</span>
           {item.must && <span className="px-1.5 rounded border border-gold/60 text-gold">★ must</span>}
           <SourceBadge ev={ev} manual={manual && !ev} />
           {seerNext && <span className="px-1.5 rounded border border-gold/70 text-gold" title="The next step the Seer text you pasted leaves open on this plane">▶ next</span>}

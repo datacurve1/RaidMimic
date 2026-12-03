@@ -143,12 +143,54 @@ different failure for a raid night) and current egress against the 250 GB. The
 Management API exposes neither. Do not quote an egress figure until someone does.
 
 ## 3. Decisions already made that the wizard must carry
+- **2026-11-22 — keeping is what is paid** (DECISIONS §650): on the hosted Free plan every guild feature works for the
+  night being played, parse totals are kept 60 days, and the second-by-second detail and replay positions 7 days (a
+  trial, "while we can"); the paid plan keeps 60 days of reviews, chat and /who history, and only its larger size keeps
+  the second-by-second detail and replays for 60 days (no size keeps raids forever). Windows end at 6 AM guild time. A self-hosted guild sets its own windows: the sweep
+  is a hosting-bill choice, not a feature limit.
+- **2026-11-16 — the Discord consent screen names the auth address, so brand it** (DECISIONS §601): Discord shows the
+  Supabase project's callback host on its sign-in screen. Ours is a free vanity subdomain (`raidmimic.supabase.co`, set with
+  the Supabase CLI on a paid plan); the paid alternative is a custom domain (`auth.<domain>`, $10/month on Supabase, outside
+  the spend cap). A wizard should offer both and add the new callback to the Discord app's redirects BEFORE activating, or
+  every sign-in fails. Keep the client on the project URL: changing it renames the auth cookies and signs everyone out.
+- **2026-11-15 — the live party view runs on its own small service, in memory only** (`DESIGN-raidmimic-relay.md`): a Node
+  WebSocket relay on its own Railway project (not the bot's), holding the Supabase ANON key only and asking two `SECURITY DEFINER`
+  RPCs who a session token belongs to. It stores nothing, so a self-hosted guild runs it for the price of one small container;
+  the free/trial/pro caps are OUR plan rules (`hub_player_entitlements`, 14-day trial) and a wizard must ask which tier rule the
+  guild wants. Migration `20261115150000_raidmimic_relay.sql` is a setup step for any database that serves the relay.
+- **2026-11-13 — the bot's raid schedule comes from the guild's settings row** (DECISIONS §575): the raid window, night
+  keys and attendance tick slots read `guild_settings`; with no row the bot uses its built-in times, which are OURS
+  (Sun/Wed/Thu 20:30-23:30 Eastern, 6 AM night cutoff). So a wizard must write the row before the first raid night, or a
+  new guild's attendance runs on our schedule. `DEFAULT_TIMEZONE` and `RAID_NIGHT_ROLLOVER_HOUR`, where a deployment sets
+  them, still win for night keys; a new deployment should leave both unset and use the row.
+- **2026-11-12 — a guild's settings are a database row, and its address is `<guild>.raidmimic.com`** (DECISIONS §569):
+  `guild_settings` holds the raid time zone, days and hours, the role and job map, the DKP provider and numbers, the guest
+  rule and links, edited by officers on the site. OUR values (Sun/Wed/Thu 20:30-23:30 Eastern, OpenDKP pool 5, four ticks)
+  are Wolf Pack's seed row, not defaults: a wizard must ASK each of them, and the neutral defaults have no raid days. The
+  hosted shape is one bot and one website per guild sharing a database; a wildcard DNS record for the hosting domain and a
+  per-guild domain entry at the web host are setup steps. Guests on a raid (§568): the host keeps the raid's record only.
+- **2026-11-05 — a cheap-cloud deployment shape: Cloudflare in front, Supabase behind** (DECISIONS §540): the website on
+  Cloudflare Workers through the OpenNext adapter, files on R2, database + sign-in on Supabase, the bot on any always-on
+  container host (Cloudflare cannot hold a Discord gateway connection). Being proven as an isolated test clone first. Neon and
+  Clerk were weighed and deferred: they replace the database's sign-in and access rules, not just its host. A wizard that
+  offers this shape must ask for a separate Discord app per deployment and must never default an anchor to another guild's.
+- **2026-11-05 — a fight's snapshots are files in object storage, kept forever** (`utils/fightFiles.js`, DECISIONS §538): the bot
+  holds a fight in memory and writes one gzipped ndjson per fight to a private `fight-snapshots` bucket, instead of ~6 Postgres rows
+  a second. Hosted: Supabase Storage (bucket + `fight_snapshot_files` index, migration `20261105120000`). On-prem: a directory on
+  the box (same path scheme; the storage client is the only part that changes). The bot must stay ONE replica (the buffer is
+  process memory).
+- **2026-11-04 — hosted Supabase needs more than Micro for a raid night** (DECISIONS §538): our Micro instance ran out of its
+  Disk IO burst budget at 22:00 ET mid-raid and dropped to 11 MB/s, which hung every query for 90 minutes while the project
+  read "healthy". The guild lead upgraded compute. For the wizard: a hosted install that runs the fight feed should start above
+  Micro (or move the feed to files first), and an on-prem box needs disk that sustains raid-night writes, not burst credits.
 - **2026-08-16 — sentinel tiers split by deployment** (`docs/DESIGN-sentinel.md`): freshness invariants run next to the LIVE DB (hosted: the bot; on-prem: the box itself); heavy analytical invariants run on the backup replica (hosted: the guild lead's Unraid docker alongside the Supabase backup; on-prem: same DB, so the tiers collapse). The wizard should ship the battery file as config, not code.
 - **2026-09-27 — guild video goes on YouTube, not our storage** (`DECISIONS-2026-09-21.md` §61): the Aten Ha Ra film is hosted on YouTube and `/film` embeds it, so large media costs the platform no storage or egress (the two masters are 440 MB). The links are data (bot_kv `film_youtube`), never in the repo. The wizard must not assume a media bucket; if a guild wants members-only clips later, that is a private Supabase Storage bucket with signed links, sized against the storage and egress lines in §2.
 - **2026-09-28 — that media bucket now exists, as long-term per-character storage** (`DECISIONS-2026-09-21.md` §62): private bucket `guild-media` + table `guild_media`, no policies, served through server-signed links, **kept indefinitely with no pruning**. Ours holds 3.3 GB (the film's stills, takes, clips and outtakes; the 1080p masters stay on YouTube), which fits inside Pro's included 100 GB of storage. Reads cost egress, so pages sign one batch per render and load the rest on a click. For the wizard: this is optional per guild, its size is whatever the guild puts in, and on an on-prem box it is just disk. A guild on the free tier (1 GB of storage) could not hold a set this size.
 - **2026-09-28 — the PoP checklist stores one small row per hand tick** (`DECISIONS-2026-09-21.md` §65): table `pop_guide_ticks` (character, item key, when), no policies, written only by the web after an ownership check, kept with no pruning. Tens of bytes a row, about 46 items a character at most, so it never matters for size on any tier. The checklist items are code (`web/lib/popGuide.ts`), era-specific to PoP; another guild on a different era gets an empty table and a list it would rewrite.
 
+- **2026-10-26 — the website's wishlist writes go through the bot, on the raid screen's secret** (`DECISIONS-2026-09-21.md` §446). A wishlist bid is sealed with `WISHLIST_BID_KEY`, which only the bot holds, so `/me/upgrades` "add to wishlist" and pre-bid are server actions that sign a 60-second ticket (audience `wishlist`, same `SCREEN_TOKEN_SECRET`) and POST to the bot's `/api/web/wishlist`. The wizard needs nothing new if it already sets `SCREEN_TOKEN_SECRET` (both hosts) and `SCREEN_LIVE_URL` (website, Production and Preview); without them the controls are hidden. A guild with no bid key can still add to the wishlist, just not pre-bid.
 - **2026-10-05 — the spectator map caches zone maps per zone, fetched at run time** (`DECISIONS-2026-09-21.md` §160): table `zone_map_lines`, one row per zone asked for (~170 KB; ~30 MB if all 180 Quarm-era zones are opened), no pruning, service role only. Two outbound sources at run time: EQEmu/maps on GitHub (GPLv2+, the server collision meshes, sliced into walls) and Zeal's public repo for Brewall's lines. Brewall's lines carry no stated licence; we serve them only behind the Discord-gated sign-in and never commit them. A guild copying this must make its own call on that layer, or turn it off and keep the generated walls. The page polls every 3 s per open viewer (a small one-row-per-raider SQL call), so its cost scales with how many people watch a raid, not with the raid.
+- **2026-10-22 — the route planner fetches a zone's navmesh from EQMacEmu/Maps at run time and keeps it per process** (the guild lead: "we need to route players through the game and account for walls"): `GET /api/raid/navmesh?zone=` downloads Quarm's `<zone>.nav` (2 MB for the Tower; Next keeps it a day), slims and compresses it (0.7 MB over the wire), holds four zones in memory for 6 h, and the browser keeps the answer a day. No table, no committed binary, so nothing to store or migrate; the cost is one GitHub download per zone per day per Vercel instance, and a host with no outbound access to `raw.githubusercontent.com` gets no walk route (the planner keeps its own lines). Another server's maps need that server's navmesh files at the same place.
 - **2026-10-14 — the Charm overlay's "Best pets here" reads the NPC catalog per zone** (`DECISIONS-2026-09-21.md` §308): bot route `GET /api/agent/charm-pets` needs the spawn tables, `eqemu_npc_types` and `eqemu_npc_spells` mirrors; it caches 6 h per zone in memory only (no table). Each PC caches the zones it visits on disk (~30–60 KB each). A guild without the eqemu mirrors gets no list; the Charm overlay hides the section.
 - **2026-10-06 — always-on duties get one dedicated box; gaming PCs only help** (`DECISIONS-2026-09-21.md` §167). The local assistant, announcer voices, speech-to-text and the raid voice bot need a box that is always on, wired and never gamed on; a GPU in a gaming PC is unavailable exactly when the raid needs it (the game holds its memory). Gaming PCs run a small worker that takes picture jobs from a queue only when free (no game running, idle, GPU free), the larger-memory card first. Nothing reaches into the house: workers pull. The wizard asks which box is the home and lets any number of helpers join.
 - **2026-10-06 — the raid screen's live read comes from the bot host, not the website host** (`DECISIONS-2026-09-21.md` §166). `/screen` polls every 3 s per viewer. On Vercel Hobby (1M function invocations a month, then a 30-day wait) one 60-viewer raid night costs ~600k. The bot already keeps the raid's positions in memory, so it serves `GET /api/screen/live` against a 2-hour HMAC ticket the website mints. The wizard sets one shared secret, `SCREEN_TOKEN_SECRET`, on both hosts, plus `SCREEN_LIVE_URL` (website) and `SCREEN_ALLOWED_ORIGINS` (bot). Without them the page falls back to polling the website, which is fine for a small guild or a paid website plan. A Discord Activity version of the screen (`DESIGN-raid-screen-activity.md`) needs that guild's own verified Discord app: unverified Activities launch only in servers under 25 members, and verification ties the app to the owner's ID.
@@ -168,12 +210,52 @@ Management API exposes neither. Do not quote an egress figure until someone does
   permission check there, rather than editing Railway variables. Whatever lands must keep working when the
   web is down: the bot reads the stored choice, and the env var stays as an override.
 
+- **2026-10-23 — an open "commons" hub anyone can join, run as a SEPARATE project and a headless bot** (`DECISIONS-2026-09-21.md`
+  §423, `DESIGN-open-hub.md`): the guild lead's start on the free door, *"anyone can join, once a guild has 12 members they
+  need to stand up their own or pay for the 25 hosting"*. It is its own Supabase project (never Wolf Pack's, §358) and the same
+  bot code with `HUB_MODE=commons`: HTTP only, no Discord client, no boards, no midnight chain. Tenancy moves from the process
+  (`SUPABASE_GUILD_ID`, read 123 times in `index.js`) to the session token (`mimic_sessions.guild_id`) through one
+  request-scoped helper, `supabase.guildId()`; outside a request in commons mode it throws. For the wizard: it never sets
+  `HUB_MODE`, so a self-hosted deployment stays single-tenant and the new path is inert; its schema step creates the `hub_*`
+  registry only for a deployment that is itself a hub (migration `20261023160000_open_hub_registry.sql`, not applied anywhere
+  yet). Cost: one more Supabase project (about $10 a month marginal, estimated), migrations to apply in two places.
+- **2026-10-23 — 12 active players is where a free guild chooses** (`DECISIONS-2026-09-21.md` §423, `DESIGN-open-hub.md` §3): a
+  guild counts **distinct active PLAYERS** (uploads on 2 UTC days in 30, once, in their main guild; guests and characters never
+  count). Nine is the heads-up, three confirming daily counts at twelve make it real, then a 14-day grace (one 14-day extension),
+  then `limited`: raid-wide uploads and new joins stop; history, personal data and **a player's own Mimic never do**. Falling to
+  ten, not eleven, lifts it. A managed guild's cap is 60 and only reports. For the wizard: the two doors are this wizard
+  (stand up your own) and the $25 plan, so it must offer "move from the commons" before "start from nothing", and the count and
+  thresholds are rules in `utils/openHub.js`, not guild config; a self-hosted deployment is never counted.
+- **2026-10-23 — the $25 path is a plan flip, and billing is not in the first phases** (`DECISIONS-2026-09-21.md` §386, §423):
+  the managed plan is `plan='managed'` on the guild's registry row: cap 60, Wolf Pack's longer retention windows, the +$5 raw-data
+  add-on offered at signup, the 14-day trial. Until a billing rail exists the flip is the guild lead's by hand. Nothing is sold
+  to a player. For the wizard: "have it hosted" is the same engine behind the stubbed hosted path (2026-09-18, "talk to us"),
+  and a guild that later leaves for its own box takes the guild export (below) with it.
+- **2026-10-23 — the hub keeps usage logs SHORT and the player's Mimic keeps the history** (`DECISIONS-2026-09-21.md` §423,
+  `DESIGN-open-hub.md` §4–§5): the commons sweeps per stream, 6 h (live state, roster), 48 h (raw threat), 3 d (buff casts), 7 d
+  (position minutes), 14 d (events, rollup), 30 d (raw parses), 60 d (encounters and their players and threat graph); the
+  registry, the kill ledger and the gate log stay. About **8 MB per player** at steady state against about 79 MB per player after
+  six months at Wolf Pack's windows (rates measured 2026-10-23: 42 players, 14 days). The commons refuses tells, chat, PvP and
+  /who, XP, faction, inventory and spellbook outright, and takes **no nightly full dump** (the registry only). Mimic keeps
+  guild summaries (~5 MB a month) and the position recording (~40 MB a month, 90 days), raw streams only if the player turns
+  them on, and pulls down before the hub forgets (`local-sync` kinds). For the wizard: these windows are, nearly row for row, the
+  free-tier profile it should offer a guild on Supabase Free; `hub_retention` ships with the schema as that default; every window
+  still needs its index before the sweep is switched on, and the sweep must report what it removed.
+- **2026-10-23 — a tenant import loads a player's own local copy into a guild, one guild at a time** (`DECISIONS-2026-09-21.md`
+  §423, `DESIGN-open-hub.md` §6): after signing into a guild's tenant, Mimic previews what it holds for THAT guild (records
+  carry the guild stamp from when they were recorded), the player consents per guild and per kind, every character who is not the
+  player or not in that guild's roster at the time becomes `<Class>-<id>` on the PC and again on the server, the bundle is signed
+  and nonce-checked, rate-limited (one a day per guild, 20 MB, 180 days, 5,000 fights), written to an append-only audit table, and
+  revertable by import id. It can never create attendance, DKP, loot-ledger entries or timers. For the wizard: the import route
+  and `hub_import_audit` belong in the schema for any deployment that wants to accept a player's history (phase 5; not built);
+  a deployment that does not simply returns 404 and the Mimic preview says so.
+
 Append here as decisions land. Each entry: the choice, why, and what the wizard
 must therefore ask or verify.
 
 ### Third-party API citizenship (outbound call budgets)
 - **2026-08-25 — every third-party API the platform calls gets an outbound
-  budget at its HTTP primitives** (the Moncs/OpenDKP incident: one uncached
+  budget at its HTTP primitives** (the OpenDKP rate-limit incident: one uncached
   7s dashboard poll = 1,678 calls / 1.1 GB in an afternoon on someone ELSE'S
   AWS bill, and our IP blocked). The pattern (see `utils/opendkp.js`):
   per-service kill switch (`OPENDKP_HALT`), sliding per-minute budget
@@ -377,9 +459,14 @@ and the same never-refetch guarantee.
   migration creates plus the roles/extensions/publication a hosted project has.
   The wizard runs `selfhost-bootstrap-db.sh` and must check the ROLE LIST, not
   the healthcheck — a Postgres with no bootstrap still reports healthy.
-- **The `eqemu_*` catalog (~97 MB) has no self-serve import.** Still the largest
-  unsolved gap for a new guild; the standing recommendation is to publish it as
-  a shared read-only resource rather than have each guild rebuild it.
+- **The `eqemu_*` catalog (~97 MB) loads through `scripts/selfhost-load-game-data.js`**
+  (the guild lead, 2026-10-21, DECISIONS §392 option C). A wizard step after
+  `selfhost-bootstrap-db.sh`: it runs the same weekly importer against the guild's
+  own project, then counts every catalog table and fails if any is empty or
+  differs, so green means the data is there. A guild on its own EQEmu server sets
+  `DUMP_URL` (EQMacEmu schema only; others untested). A standalone raider with no
+  database needs none of this: Mimic will use the weekly data pack (option A, same
+  decision). Wolf Pack itself stays on the live database.
 - **Migrations can stall silently.** The hosted GitHub integration applied
   nothing for three days and nobody noticed until a feature failed. The wizard
   (and ideally CI) should compare the newest file in `supabase/migrations/`
@@ -391,16 +478,21 @@ and the same never-refetch guarantee.
   beside the 97 MB catalog, so unlike that one it does NOT force an on-prem
   decision — it fits a hosted tier comfortably. The wizard should fetch it by
   default and say what it is for: verifying that a trigger watches text which
-  actually exists. GPL-3.0 permits redistribution; do not confuse it with the
-  unlicensed `pq-companion` material.
-- **A competitor ships the whole catalog as one SQLite file inside the
-  installer** (`docs/pq-companion/06-data-provenance-and-gaps.md` §1) — offline,
-  zero latency, frozen at build time, every user downloading the lot. Ours is a
+  actually exists. GPL-3.0 permits redistribution.
+- **The whole catalog could instead ship as one SQLite file inside the
+  installer** — offline, zero latency, frozen at build time, every user
+  downloading the lot. Ours is a
   shared Postgres: fresh, tiny on the client, useless without network. **A
-  self-hosting guild on a flaky box may genuinely prefer their shape**, so the
+  self-hosting guild on a flaky box may genuinely prefer that shape**, so the
   wizard must not present the server-side answer as self-evidently correct.
 
 ### Identity & auth
+- **A session is not proof of membership, and the Discord id comes from the sign-in identity (2026-11-14, DECISIONS
+  §579).** Supabase lets a new account be made on any project that has not turned sign-ups off, and turning them off
+  also blocks a member's first Discord sign-in, so they stay on. Every gate therefore checks the members table by
+  login id, and the Discord id is read from `user.identities` or the server-only `app_metadata.discord_id`, never from
+  `user_metadata` (the account's owner can edit that). A deployment that adds its own pages must use
+  `discordIdOf()` in `web/lib/lockout.ts` for the same reason.
 - **A sandbox/self-host instance uses its OWN Discord application.** The
   "never a second Discord app" rule applies only to surfaces sharing the
   production Supabase project. Any app works: sign-in requests
@@ -538,6 +630,18 @@ and the same never-refetch guarantee.
 - The pinned list (zone ids 200–223) is ours. The wizard should derive it from
   whatever expansion the guild is heading into, not copy it.
 
+### Local-first: personal data lives on each PC (2026-10-21, DECISIONS §401–§403)
+- **Personal reads move off the hub.** Inventory, My replay, My parses and a rebuild of old raids come from files and a
+  small local store on the member's PC (`local/` beside the agent's queue file; recorded minutes 90 days, the guild's merged
+  fights 120 days). They cost the hub no database reads and no egress, and a guildless player needs no hub at all. The hub
+  keeps the shared raid record, which is the only thing a guild pays to store.
+- **A guild hub that wants "the difference" in My parses needs the change-cursor route** (`/api/agent/local-sync`: merged
+  encounters paged by a change cursor, plus tombstones) and its migration. It is not applied on our deployment yet; the
+  agent feature-detects a 404, so a hub without it simply shows no guild record. The wizard should create it with the rest
+  of the schema and treat it as optional.
+- **Raid codes hold raid-wide uploads while active**, so a member visiting another guild's raid feeds neither hub; the
+  per-guild separation rule above (no tenant's observations merged into another's) is kept on the client.
+
 ### Public catalogs and installers that carry them (2026-10-01)
 - **The bot serves the spell, clicky and item catalogs without sign-in**
   (`/api/public/catalog/*`, DECISIONS §118), and every Mimic build fetches them into the
@@ -574,7 +678,7 @@ and the same never-refetch guarantee.
   website Edge isolate at most every 20 s while signed-in traffic flows. Negligible on any plan. The wizard needs
   nothing guild-specific here beyond who counts as an officer.
 - **2026-10-14 — a persona chat agent is an OpenClaw gateway as a Coolify Compose resource** (`DECISIONS-2026-09-21.md`
-  §325, `deploy/openclaw-bristlebane/`): one container (`ghcr.io/openclaw/openclaw`, ~1.2 GB image, pinned tag), two
+  §325, `apps/openclaw-bristlebane/`, formerly `deploy/openclaw-bristlebane/`): one container (`ghcr.io/openclaw/openclaw`, ~1.2 GB image, pinned tag), two
   named volumes, no ports, its own Discord application; the model is wherever the guild has one (ours: a local model on a
   gaming PC over the LAN, free but only up while that PC is). Compose, not a plain image app, so redeploys never run
   two gateways on one bot token. A guild without a local GPU swaps the provider block for a hosted model (per-message
@@ -584,6 +688,61 @@ and the same never-refetch guarantee.
   (`web/lib/raidmimicHost.ts`). No new service, table or cost beyond the domains themselves (Porkbun registration). Until
   Porkbun's DNS points at Vercel, Vercel 307-redirects all six to eqmimic.quest; to serve the page there, remove the
   redirects. For the wizard: entirely ours and optional, like eqmimic.quest; a self-hosting guild needs none of it.
+- **2026-10-25 — the website stays on Vercel's free plan; its CPU is budgeted in code** (`DECISIONS-2026-09-21.md` §440):
+  Hobby includes 4 hours of Fluid Active CPU a month and pauses the project past it (we hit 75% in October). Every
+  server render and API call spends it; static files do not. So: middleware skips media files, and timed page refreshes
+  run at 30-60 s, with /raid refreshing only in the raid window. Pro ($20/month) was declined. For the wizard: a guild on
+  Vercel Hobby with our page set is near the cap; self-hosting the web (Tower/Coolify) has no CPU cap at all.
+- **2026-10-29 — the bot saves six raid streams it used to drop, kept 60 days in Supabase** (§465): mob sightings
+  (spawn id + position), mob HP on change, casts, zone changes, pet owners, trigger fires, written in batches. Estimated
+  a few tens of MB a raid night, so ~60 days is a few hundred MB on hosted Supabase (database size is the metered item
+  that only grows). The 60 days is a HOSTED number: an on-prem box keeps them forever for the price of disk, and
+  Wolf Pack's long-term copy is the Tower archive. Each stream has a `flag_shed_hist_*` switch.
+- **2026-10-31 — hosted guilds share ONE database: one Supabase project, one schema, `guild_id` on every row, RLS by membership**
+  (§485, `docs/DESIGN-raidmimic-hosted.md` §7b). Settles §460's §6 against §358's schema-per-guild; a separate project (the
+  fork) stays only as the exit for a guild that wants its data alone. Two guilds' fights merge into one `fight_id` only on a
+  shared spawn id, or, with none on either side, when a raider appears in both parses (same server + mob + window alone never
+  merges). For the wizard: a SELF-hosted guild is one tenant in its own project and needs none of this; the `guild_id`
+  columns still exist so it can federate or move into the hub later.
+- **2026-10-31 — hybrid bots, and the bot stops using `service_role` for guild data** (§490, hosted design §9). The commons
+  and guests share one bot; each PAYING guild gets its own process with its own Discord application and credential. Measured:
+  one guild's bot is about $1.20/mo of Railway usage (0.08 GB, 0.02 vCPU on average). For both shapes, guild data is read and
+  written under RLS with the guild set per request from the session token, so a missed filter returns nothing. This
+  supersedes the 2026-10-06 "ONE bot that does both jobs" line for the HOSTED product only (a guild standing up its own
+  deployment still creates one application). The wizard's hosted path creates the per-guild application; its self-host path
+  keeps `service_role` because the whole database is that guild's.
+- **2026-10-31 — guild subdomains are a Vercel wildcard on `*.raidmimic.com`** (§490, hosted design §9c). Needs the Vercel Pro
+  plan and the domain's nameservers at Vercel; Supabase Auth carries the matching redirect entries (`raidmimic.com`,
+  `www.raidmimic.com`, `*.raidmimic.com`, done 2026-10-31). The Hobby-plan caps in this section (CPU, deployments, storage) do
+  not carry over: a hosted deployment is Pro. A self-hosting guild uses its own domain and needs none of it.
+  **Superseded 2026-11-17 (§605):** no nameserver move and no Vercel wildcard. DNS stays at the registrar (Porkbun, DNSSEC on)
+  with one wildcard CNAME `*.raidmimic.com → cname.vercel-dns.com`, already in place; each guild's name is then added to the
+  Vercel project one by one (`<slug>.raidmimic.com`), and Vercel issues that name's certificate itself. Hobby allows 50 domains
+  per project (16 used on 2026-11-17), so the per-guild cost is one API call until roughly 30 guilds.
+- **2026-10-31 — the per-second threat feed leaves Postgres for object storage** (hosted design §7a, recommended in §484; not
+  built). 41 MB of a ~55 MB raid night is the threat feed; at 1,000 guilds it is 500 GB of hot rows, against about 20 GB of
+  gzipped files at roughly $0.02/GB/mo, with Postgres keeping the per-fight summary. This is the line that keeps $25 a guild
+  affordable. Until it is built the §3 "Threat data retention" rule stands, and its archive gate needs the Tower watermark
+  written by the nightly merge itself (§494: it had been set by hand and went stale). The wizard must ask where raw feeds live.
+- **2026-10-31 — billing is monthly only, nothing up front, and pauses itself when the guild stops raiding** (§495, supersedes
+  §385's annual option and §487's Personal tier). $25 a month per guild (no free month since 2026-11-17, §612: registering is the free part), cancel in one click, Stripe
+  `pause_collection` when the guild has had no raid upload for 30 days (resumes on the next upload with a notice to
+  officers); individuals pay nothing (local-first, the free column); tips stay on GitHub Sponsors and Ko-fi. Rail: Stripe
+  Payment Links / Billing with a webhook setting `hub_guilds.plan` and the pause state (a Stripe account the operator owns
+  directly; 2026-11-17, §610: a Connect account enrolled by a platform such as Discord only receives that platform's sales,
+  and is a separate thing). The `game` and `server` keys are
+  required so a guild keeps its record, theme and subscription if its server ends. For the wizard: billing is HOSTED-only; a
+  self-hosting guild has no plan, no webhook and no pause logic.
+- **2026-10-31 — a guild's look is a table row, not a deployment setting** (§488, `docs/DESIGN-theming.md`, web 2.1.80): table
+  `guild_theme` (`guild_id` primary key; named colour slots, logo URL, font, embed colour; RLS on, no policies, service
+  role), one `tokens.css` shared by the site, the overlays and the dashboard, the raider's own look above it. The meanings
+  red/green/gold/orange are never themable and a 3:1 text-contrast floor is enforced on save. A row at today's values emits
+  nothing, so a guild that never opens `/admin/theme` costs no bytes. For the wizard: seed one row per guild (the migration seeds today's
+  values); the table holds a logo URL, not the image.
+- **2026-11-02 — a guild's own website is configuration, and raidmimic.com redirects to it by default** (the guild lead; web
+  `web/lib/guildSites.ts`): a hosted guild keeps `hub_guilds.website_url` and `redirect_members` (default on); the built-in guild's come
+  from the server-only `GUILD_SITE_URL` / `GUILD_SITE_REDIRECT` (default: the production site, redirect OFF since 2026-11-09, §556; `1` turns it on). For the wizard: ask for the
+  guild's site once, store it on the guild row, and never write the address into a Raid Mimic page.
 
 ## 4. Open questions for whoever builds it
 
@@ -713,3 +872,5 @@ a **shared trial we run**. The decided architecture (do not re-derive):
 - **Front door:** `raidboss.quest` (to register) or `eqmimic.quest`; the Mimic sign-in URL is already bot-controlled
   (`MIMIC_LINK_VERIFICATION_URL`), so a trial bot can point clients at the trial site with no client change, but
   Mimic's hard-coded wolfpack.quest links (~20) need a manifest field.
+- 2026-10-31 (§496): the bot writes guild data under a per-request `guild_scoped` JWT when `GUILD_RLS=1` and `SUPABASE_JWT_SIGNING_JWK` (an ES256 private JWK imported into Supabase as a signing key; the legacy secret was disabled 2026-10-29) are
+  set; a self-hosted install that stays single-guild may leave both unset (service-role path, today's behaviour).

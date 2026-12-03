@@ -46,12 +46,14 @@ import MeCharacterCards, { type MeCard } from './MeCharacterCards';
 import { dayKey, RAID_TZ } from '@/lib/format';
 import { zonedDayRangeUtc } from '@/lib/raidReview';
 import {
-  windowStart, buildNights, nightNames, nightLabel,
+  windowStart, buildNights, nightTitles, nightLabel,
   attendedAlpha, ATTENDED, type NightRaid, type NightTick,
 } from '@/lib/raidHeatmap';
 import { type NightChip } from '@/components/RaidHeatmap';
 import { type StripNight } from '@/components/RaidNightsStrips';
 import AttendanceSection from './AttendanceSection';
+import MeHub from './MeHub';
+import YourData from './data/YourData';
 import { cookies } from 'next/headers';
 import { pickRaidLayout, RAID_LAYOUT_COOKIE } from '@/lib/raidLayout';
 import { GUILD_TAG } from '@/lib/guild';
@@ -567,8 +569,8 @@ async function loadFamilyAttendance(names: string[]): Promise<FamilyAttendance |
     if (n.date >= since30) { held30 += 1; if (got > 0) attended30 += 1; }
     const status = got > 0 ? `You were in ${got} of ${n.tickIds.length} ticks` : 'Missed';
     const look = { date: n.date, color: ATTENDED, alpha: got > 0 ? attendedAlpha(got, n.tickIds.length) : undefined, outline: got === 0, href: `/raid/review/${n.date}` };
-    chips.push({ ...look, lines: [nightLabel(n.date), ...nightNames(n), status] });
-    strips.push({ ...look, name: nightNames(n).join(' · ') || '(unnamed)', figure: got > 0 ? `${got}/${n.tickIds.length}` : 'missed' });
+    chips.push({ ...look, lines: [nightLabel(n.date), ...nightTitles(n), status] });
+    strips.push({ ...look, name: nightTitles(n).join(' · ') || '(unnamed)', figure: got > 0 ? `${got}/${n.tickIds.length}` : 'missed' });
   }
   chips.sort((a, b) => a.date.localeCompare(b.date));
   return { chips, strips, held60, attended60, held30, attended30 };
@@ -672,11 +674,16 @@ async function loadSuspectedCharacters(discordId: string | null): Promise<Suspec
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export default async function MePage({ searchParams }: { searchParams?: Promise<{ layout?: string }> }) {
+export default async function MePage({ searchParams }: { searchParams?: Promise<{ layout?: string; v?: string }> }) {
   const layout = pickRaidLayout((await searchParams)?.layout, (await cookies()).get(RAID_LAYOUT_COOKIE)?.value);
+  // ?v=b is the hub variant (MeHub.tsx, DECISIONS §481). It is chosen BEFORE any of this page's loaders run: the hub
+  // streams its own blocks, so nothing below may be awaited ahead of it. No ?v= is this page, unchanged.
+  const variantB = (await searchParams)?.v === 'b';
   const supabase = supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user && variantB) redirect('/auth/signin?next=%2Fme%3Fv%3Db');
   if (!user) redirect('/auth/signin?next=/me');
+  if (variantB) return <MeHub userId={user.id} />;
 
   const tz = await userTz();
 
@@ -830,6 +837,10 @@ export default async function MePage({ searchParams }: { searchParams?: Promise<
     bannerSub = lastFight
       ? `Streaming in the last 10 minutes · last fight uploaded ${relTime(lastFight)}.`
       : 'Streaming in the last 10 minutes · no fight uploaded yet this session.';
+    // The cards below show only the front characters; say where the other connected ones are (design review,
+    // 2026-11-16: the headline count did not match the list).
+    const liveBelow = live.filter(r => !isFront(r.name)).length;
+    if (liveBelow > 0 && liveCount > 1) bannerSub += ` ${liveBelow} of them ${liveBelow === 1 ? 'is' : 'are'} under "more characters" below.`;
   } else if (recentCount > 0) {
     bannerColor = 'orange';
     bannerHeadline = 'Mimic was connected earlier today but isn\'t right now.';
@@ -936,6 +947,7 @@ export default async function MePage({ searchParams }: { searchParams?: Promise<
             <Link href={`/character/${encodeURIComponent(c.name)}/quests`} className="text-blue hover:underline">quests →</Link>
             <Link href={`/character/${encodeURIComponent(c.name)}/spells`} className="text-blue hover:underline">spells →</Link>
             <Link href={`/character/${encodeURIComponent(c.name)}/inventory`} className="text-blue hover:underline">inventory →</Link>
+            <Link href={`/me/upgrades?c=${encodeURIComponent(c.name)}`} className="text-blue hover:underline">upgrades →</Link>
             {c.quarmy_url && (
               <a href={c.quarmy_url} target="_blank" rel="noreferrer" className="text-blue hover:underline">quarmy →</a>
             )}
@@ -1133,7 +1145,7 @@ export default async function MePage({ searchParams }: { searchParams?: Promise<
       )}
       <SuspectedCharacters suspects={suspects} />
 
-      <section data-tour="me-characters" className="bg-panel border border-border rounded-lg p-6">
+      <section id="my-characters" data-tour="me-characters" className="bg-panel border border-border rounded-lg p-6 scroll-mt-20">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
             <h2 className="text-xl text-gold mb-1">👤 My Characters</h2>
@@ -1151,6 +1163,12 @@ export default async function MePage({ searchParams }: { searchParams?: Promise<
             <Link href="/me/accounts" className="text-blue hover:underline text-sm whitespace-nowrap">
               🗂 Game accounts →
             </Link>
+            <Link href="/me/upgrades" className="text-blue hover:underline text-sm whitespace-nowrap">
+              ⬆ Gear upgrades →
+            </Link>
+            <Link href="/me/wishlist" className="text-blue hover:underline text-sm whitespace-nowrap">
+              ★ My wishlist →
+            </Link>
             <Link href="/me/voice" className="text-blue hover:underline text-sm whitespace-nowrap">
               🔊 Say your name →
             </Link>
@@ -1158,6 +1176,20 @@ export default async function MePage({ searchParams }: { searchParams?: Promise<
               📬 Inbound /tell →
             </Link>
           </div>
+        </div>
+
+        {/* Where the per-character switches are (FB-98, a member, 2026-10-26: "I couldn't easily find where to
+            turn on or off characters having their inventories synced or hidden"). They sit in each card's
+            header as small buttons, which is easy to miss; this says so in words. The same wording is on the
+            local site's /me page (web/local/app/me/page.tsx), which links here (#my-characters). */}
+        <div className="mt-3 bg-bg border border-blue/40 rounded p-3 text-xs text-dim leading-5">
+          <b className="text-text">⚙ Inventory sync and hiding are per character.</b> Find the small buttons in the top-right of
+          each character card below:{' '}
+          <span className="text-text">Inventory sync: on / EXCLUDED</span> (does Mimic upload that character&apos;s inventory),{' '}
+          <span className="text-text">Inventory page: private / PUBLIC</span> (who can open it) and{' '}
+          <span className="text-text">Hide from lists</span> (keep it out of lists and charts; it still counts in your{' '}
+          <Link href="/me/inventory" className="text-blue hover:underline">account inventory</Link>).
+          Hidden characters wait in a collapsed &quot;Hidden by you&quot; group, where the same button reads Unhide.
         </div>
 
         {/* Bank mules and never-raiding alts have no logs, so nothing else on
@@ -1286,6 +1318,8 @@ export default async function MePage({ searchParams }: { searchParams?: Promise<
       )}
 
       <MeCharacterCards items={cardItems} storageKey={discordId ?? ''} />
+
+      <YourData exportHref="/me/data/export" />
     </div>
   );
 }

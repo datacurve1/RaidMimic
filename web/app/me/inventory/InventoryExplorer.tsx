@@ -8,6 +8,7 @@
 
 import { useMemo, useState } from 'react';
 import WpDbLink from '@/components/WpDbLink';
+import MaskedAccount from '@/components/MaskedAccount';
 import { holdingVisible } from '@/lib/sharedBank';
 
 export type LocGroup = 'equipped' | 'bags' | 'bank' | 'shared';
@@ -18,7 +19,7 @@ export type Holding = {
   character: string;
   location: LocGroup;
   qty: number;
-  account?: { id: string; label: string; members: string[]; placed: boolean };
+  account?: { id: string; label: string; name: string | null; members: string[]; placed: boolean };
 };
 export type InvItem = {
   key: string;
@@ -50,7 +51,11 @@ const LOC_TAG: Record<LocGroup, { short: string; cls: string }> = {
 };
 
 export default function InventoryExplorer(
-  { items, characters }: { items: InvItem[]; characters: { name: string; cls: string | null; active: boolean }[] },
+  { items, characters }: {
+    items: InvItem[];
+    /** `stale` (local page only): the snapshot may be out of date, the chip says so. */
+    characters: { name: string; cls: string | null; active: boolean; stale?: boolean }[];
+  },
 ) {
   const [cats, setCats] = useState<Set<string>>(new Set());
   const [offChars, setOffChars] = useState<Set<string>>(new Set());
@@ -105,8 +110,8 @@ export default function InventoryExplorer(
           {characters.map(c => (
             <button key={c.name} type="button" className={chip(!offChars.has(c.name))}
               onClick={() => setOffChars(s => toggle(s, c.name))}
-              title={c.cls || undefined}>
-              {c.name}{!c.active && <span className="opacity-50"> ·</span>}
+              title={c.stale ? 'May be out of date: played after its inventory file was last written. Run /outputfile inventory on it.' : (c.cls || undefined)}>
+              {c.name}{!c.active && <span className="opacity-50"> ·</span>}{c.stale && <span className="text-orange" aria-label="may be out of date"> ⏳</span>}
             </button>
           ))}
         </div>
@@ -149,7 +154,9 @@ export default function InventoryExplorer(
                         {i > 0 && <span className="text-dim"> · </span>}
                         <span className="text-text"
                           title={h.account && !h.account.placed ? 'Grouped by matching shared-bank contents — not confirmed as one game account' : undefined}>
-                          {h.character}
+                          {h.account?.name
+                            ? <><MaskedAccount name={h.account.name} /> ({h.account.members.join(', ')})</>
+                            : h.character}
                         </span>
                         <span className="text-dim"> ×{h.qty} </span>
                         <span className={LOC_TAG[h.location].cls}>({LOC_TAG[h.location].short})</span>

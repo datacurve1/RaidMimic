@@ -253,13 +253,13 @@ describe('an overlay panel is the page, with nothing of the canvas\'s own around
     }
     // the plate that exists is the piece's, and a hand-set Background on a piece
     // (backing is only the plate, no border/padding of its own: see test/canvas-pieces-round.test.js)
-    expect(css).toMatch(/\.panel\.part\.back > \.pbody\{background:rgba\(13,17,23,var\(--bg-alpha,0\.72\)\);box-shadow:inset 0 0 0 1px #30363d/);
-    expect(css).toContain('body.edit .panel{outline:1px dashed');
+    expect(css).toMatch(/\.panel\.part\.back > \.pbody\{background:rgba\(var\(--wp-bg-rgb\),var\(--bg-alpha,0\.72\)\);box-shadow:inset 0 0 0 1px var\(--wp-border\)/);
+    expect(css).toContain(':is(body.edit .panel, .panel.one){outline:1px dashed');
   });
   it('click-through is untouched: arranging blocks the page, only an open builder gets the mouse back', () => {
-    expect(css).toContain('body.edit .panel > iframe{pointer-events:none}');
-    expect(css).toContain('body.edit .panel.building > iframe{pointer-events:auto}');
-    expect(c).toMatch(/if \(_edit\) e\.root\.setAttribute\('data-wp-interact', ''\); else e\.root\.removeAttribute\('data-wp-interact'\);/);
+    expect(css).toContain(':is(body.edit .panel, .panel.one) > iframe{pointer-events:none}');
+    expect(css).toContain(':is(body.edit .panel, .panel.one).building > iframe{pointer-events:auto}');
+    expect(c).toMatch(/if \(isEd\(p\.id\)\) e\.root\.setAttribute\('data-wp-interact', ''\); else e\.root\.removeAttribute\('data-wp-interact'\);/);
   });
   it('the always-on ✥ is still on every panel, a preset\'s included', () => {
     expect(c).toMatch(/mv\.className = 'mvbtn';\s*mv\.textContent = '✥';\s*mv\.setAttribute\('data-wp-interact', ''\);/);
@@ -459,7 +459,11 @@ describe('the HUD builder, docked: it widens the panel, never the window', () =>
     const run = (wd, p) => {
       const style = {};
       new Function('_widen', 'sizeFrame', 'e', 'p', 'window',
-        sliceBlock(canvas, '  function place(e, p) {', '\n  }\n') + '\nplace(e, p);')(wd ? { o1: wd } : {}, () => {},
+        'var num = function (v, lo, hi, d) { v = Number(v); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };\n'
+        + sliceBlock(canvas, '  var _screens = null, _conv', '  // ── Routing: which panel shows a countdown') + '\n'   // place() keeps a panel on its screen: with one, the window
+        + sliceBlock(canvas, '  function growsUp(p) {', '\n') + '\n' + sliceBlock(canvas, '  function isFree(q) {', '\n') + '\n'
+        + 'function isMin() { return false; }\n'   // (▭ Minimize: place() asks whether the panel is collapsed)
+        + sliceBlock(canvas, '  function place(e, p) {', '\n  }\n') + '\nplace(e, p);')(wd ? { o1: wd } : {}, () => {},
         { root: { style, classList: { toggle() {} } } }, p, { innerWidth: 1920, innerHeight: 1080 });
       return [style.left, style.width];
     };
@@ -469,7 +473,7 @@ describe('the HUD builder, docked: it widens the panel, never the window', () =>
     expect(run({ add: 300, left: true }, p)).toEqual(['660px', '643px']);
   });
   it('moving or sizing a panel closes its builder first; a page that loads again comes back closed; the menu opens it', () => {
-    const start = c.indexOf('function startDrag(ev, id, mode, anyTime) {');
+    const start = c.indexOf('function startDrag(ev, id, mode, anyTime, axis, playCorner) {');
     const body = c.slice(start, c.indexOf('\n  }\n', start));
     expect(body.indexOf('e.frame.contentWindow.wpCloseBuilder()')).toBeGreaterThan(0);
     expect(body.indexOf('e.frame.contentWindow.wpCloseBuilder()')).toBeLessThan(body.indexOf('_drag = {'));

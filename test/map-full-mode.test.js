@@ -287,7 +287,7 @@ describe('the Map page in Window and Full mode', () => {
     await tick();
     expect(g.S.mode).toBe('full');
     expect(g.doc.body.classList.contains('full')).toBe(true);
-    click(g.all.fullWinBtn);
+    click(g.all.modeBtn);   // the same column button reads "▢ Window" in Full mode
     expect(m.setMapMode).toHaveBeenLastCalledWith('window');
     await tick();
     expect(g.S.mode).toBe('window');
@@ -362,8 +362,9 @@ describe('the Map page in Window and Full mode', () => {
     expect(MAP_HTML).toMatch(/<select id="cfgMode">/);
     expect(MAP_HTML).toMatch(/<input type="checkbox" id="cfgAvoid">/);
     expect(MAP_HTML).toMatch(/camp or zone/);                   // the note: EverQuest saves window positions then
-    expect(sliceBlock(MAP_HTML, '<div id="fullCtl">', '</div>')).toMatch(/id="fullWinBtn"[\s\S]*id="fullCfgBtn"/);
-    expect(stripJs(MAP_HTML)).toMatch(/\(_unlocked && S\.mode !== 'full'\)/);   // Full is click-through: unlocking does not wall off the game
+    // Full mode keeps its way back to Window and to the settings in the left column (§628), one set of buttons, no duplicate.
+    expect(sliceBlock(MAP_HTML, '<div id="btnCol">', '</div>')).toMatch(/id="modeBtn"[\s\S]*id="cfgBtn"/);
+    expect(MAP_HTML).not.toMatch(/id="fullCtl"|id="fullWinBtn"|id="fullCfgBtn"/);    expect(stripJs(MAP_HTML)).toMatch(/\(_unlocked && S\.mode !== 'full'\)/);   // Full is click-through: unlocking does not wall off the game
     expect(stripJs(MAP_HTML)).toMatch(/S\.sideMode === 'grow' && S\.mode !== 'full'/);   // the timers column never widens a screen-sized window
   });
 });
@@ -373,13 +374,16 @@ describe('the Map page in Window and Full mode', () => {
 describe('main.js: Full mode is a screen-sized, click-through cover like the Canvas', () => {
   const js = stripJs(MAIN);
   it('the Canvas\'s exemptions now cover a Full-mode Map too: rescue, auto-arrange, screen change, move-to-screen, hover brighten', () => {
-    const { _coversScreen } = new Function('let _mapFull = false; function _set(v){ _mapFull = v; }\n'
+    const { _coversScreen } = new Function('let _mapFull = false, _mapBlindCover = null; function _set(v){ _mapFull = v; }\n'
       + sliceBlock(MAIN, 'function _coversScreen(key) {', '\n') + '\nreturn { _coversScreen, _set };')();
     expect(_coversScreen('canvas')).toBe(true);
     expect(_coversScreen('map')).toBe(false);                    // Window mode: an ordinary overlay
     expect(_coversScreen('hud')).toBe(false);
-    const f = new Function('let _mapFull = true;\n' + sliceBlock(MAIN, 'function _coversScreen(key) {', '\n') + '\nreturn _coversScreen;')();
+    const f = new Function('let _mapFull = true, _mapBlindCover = null;\n' + sliceBlock(MAIN, 'function _coversScreen(key) {', '\n') + '\nreturn _coversScreen;')();
     expect(f('map')).toBe(true);
+    // The blind radar's cover over EverQuest (2026-11-26) counts as covering too: click-through, exempt like Full.
+    const b = new Function('let _mapFull = false, _mapBlindCover = { x: 0, y: 0, width: 760, height: 480 };\n' + sliceBlock(MAIN, 'function _coversScreen(key) {', '\n') + '\nreturn _coversScreen;')();
+    expect(b('map')).toBe(true);
     for (const needle of [
       /function _boundsKeyForEntry\(key, win\) \{\s*if \(_coversScreen\(key\)\) return null;/,
       /if \(_coversScreen\(key\) \|\| !win \|\| win\.isDestroyed\(\)\) continue;/,                       // _rescueOffscreenOverlays
@@ -392,15 +396,17 @@ describe('main.js: Full mode is a screen-sized, click-through cover like the Can
   });
   it('click-through always: unlocking and the hover handshake leave a Full-mode Map click-through, as the Canvas', () => {
     expect(js).toMatch(/if \(_coversScreen\(key\)\) \{\s*win\.setIgnoreMouseEvents\(true, \{ forward: true \}\);\s*\} else if \(locked\)|if \(_coversScreen\(key\)\) \{[\s\S]{0,200}?win\.setIgnoreMouseEvents\(true, \{ forward: true \}\);/);
-    expect(js).toMatch(/if \(win === canvasWindow \|\| \(win === mapWindow && _mapFull\)\) \{ win\.setIgnoreMouseEvents\(true, \{ forward: true \}\); return true; \}/);
+    expect(js).toMatch(/if \(win === canvasWindow \|\| \(win === mapWindow && _mapFull\)\) \{ win\.setIgnoreMouseEvents\(true, \{ forward: true \}\); return(?: true)?; \}/);   // _restoreClickThrough (2026-11-03)
   });
   it('setup / unlock do not conjure a Full-mode Map that is switched off, and the EQ gate still applies', () => {
-    expect(js).toMatch(/if \(e\.key === 'map' && _mapFull\) \{\s*return !!cfg\.showMap && \(setupMode \|\| cfg\.overlaysLocked === false \|\| \(!cfg\.hideOverlays && _eqGateOk\(cfg\)\)\);/);
-    expect(js).toMatch(/const shouldShow = _mapFull\s*\? !!cfg\.showMap && \(unlocked \|\| \(!cfg\.hideOverlays && _eqGateOk\(cfg\)\)\)/);
+    // Blind is the one exception (test/map-blind.test.js): the game screen is black, so the Map shows whatever its switch says.
+    expect(js).toMatch(/if \(e\.key === 'map' && _mapFull\) \{\s*return _blindForceOpen\('map'\) \|\| !!cfg\.showMap && \(setupMode \|\| cfg\.overlaysLocked === false \|\| \(!cfg\.hideOverlays && _eqGateOk\(cfg\)\)\);/);
+    expect(js).toMatch(/const shouldShow = _blindForceOpen\('map'\) \|\| \(_mapFull\s*\? !!cfg\.showMap && \(unlocked \|\| \(!cfg\.hideOverlays && _eqGateOk\(cfg\)\)\)/);
   });
   it('only Window mode saves the Map\'s bounds (the cover must never overwrite the window\'s own spot)', () => {
-    expect(js).toMatch(/mapWindow\.on\('moved',\s+\(\) => \{ if \(!_mapFull\) _persistBounds\('mapBounds', mapWindow\); _mapGeomPush\(\); \}\);/);
-    expect(js).toMatch(/mapWindow\.on\('resize', \(\) => \{ if \(!_mapFull\) _persistBounds\('mapBounds', mapWindow\); _mapGeomPush\(\); \}\);/);
+    // …nor the blind radar's cover over EverQuest (2026-11-26, _mapBlindCover), for the same reason.
+    expect(js).toMatch(/mapWindow\.on\('moved',\s+\(\) => \{ if \(!_mapFull && !_mapBlindCover\) _persistBounds\('mapBounds', mapWindow\); _mapGeomPush\(\); \}\);/);
+    expect(js).toMatch(/mapWindow\.on\('resize', \(\) => \{ if \(!_mapFull && !_mapBlindCover\) _persistBounds\('mapBounds', mapWindow\); _mapGeomPush\(\); \}\);/);
   });
   it('a screen change re-covers EverQuest\'s client area without a question (it is a cover, not a placed window)', () => {
     expect(sliceBlock(js, 'async function _askAboutDisplays() {', 'const eqWin = _eqMainWindow();')).toMatch(/await _eqWindowGeometry\(0\);[\s\S]*await _fitMapFull\(false\);/);
@@ -678,7 +684,8 @@ describe('the Map page: outlines, the list in ⚙, and the pick', () => {
     m.mapClearPickSet = vi.fn((c, id, keep) => { m.picked.push([c, id, keep]); return Promise.resolve(null); });
     return m;
   };
-  const texts = (g) => g.canvas.seq.filter(s => s[0] === 'fillText').map(s => s[1]);
+  // (the compass's N / E / S / W are canvas text too, on every frame: they are not what these tests are about)
+  const texts = (g) => g.canvas.seq.filter(s => s[0] === 'fillText').map(s => s[1]).filter(t => !/^[NESW]$/.test(t));
   const rows = (g) => g.all.clearList.children;
 
   it('an ignored window is not cut out, and a guessed one starts that way; the kept window and your box are', async () => {

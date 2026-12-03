@@ -9,17 +9,33 @@
 // "Share…", which makes a public link to this exact window (/share/raid/<token>, lib/raidShare.ts). The same
 // loader and the same SessionReview render the public page, so a member sees exactly what a shared link shows,
 // plus the Brewall map layer the public route may not serve.
+//
+// Under the replay: "Start a new raid here" (lib/raidSplit.ts; two back-to-back raids are one recorded session) and
+// the night sliced into segments an officer confirms (lib/nightSlices.ts), with the night's named fights and mass
+// deaths. Both were beta previews (?v=split, ?v=segments) until the guild lead picked them, 2026-10-23.
+//
+// `&group=<id>` (with `gf`/`gt`, the window the raids were counted in) narrows the whole review to ONE raid of the
+// window: a window holds everyone any uploader saw, and two raids on the ground at once read as one roster (the guild
+// lead, 2026-10-26). lib/sessionGroups.ts finds the raids; RaidGroupsBar and the night strip name them.
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { supabaseServer } from '@/lib/supabase-server';
+import { requireMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { isOfficer } from '@/lib/officer';
 import { selectAll } from '@/lib/selectAll';
 import { GUILD_TAG } from '@/lib/guild';
 import { makeWindow, windowIso } from '@/lib/raidShare';
 import { loadSessionReview } from '@/lib/raidSessionLoad';
-import { sessionLabel, summarizeNights, type NightMinute } from '@/lib/raidReplay';
+import { ownedCharacters } from '@/lib/ownedCharacters';
+import { decodeRows, liveAvailable, sessionLabel, summarizeNights, type NightMinute } from '@/lib/raidReplay';
+import { buildOfficerStats, officerStatsFor } from '@/lib/raidOfficerStats';
+import { loadAwards } from '@/lib/raidAwardsLoad';
+import { loadRaidCuts } from '@/lib/raidCuts';
+import { deathCountsOf, loadNightMarks, loadSlices } from '@/lib/nightSlicesLoad';
+import { slicesIn } from '@/lib/nightSlices';
+import { groupIdsOf, groupKey, groupLabels, parseGroupIds } from '@/lib/sessionGroups';
 import NewPageTag from '@/components/NewPageTag';
 import SessionReview from './SessionReview';
 import ShareControls from './ShareControls';
@@ -37,13 +53,19 @@ const etStamp = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York',
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
 
-export default async function RaidSessionPage({ searchParams }: { searchParams: { from?: string | string[]; to?: string | string[] } }) {
+export default async function RaidSessionPage({ searchParams }: { searchParams: { from?: string | string[]; to?: string | string[]; group?: string | string[]; gf?: string | string[]; gt?: string | string[] } }) {
   const from = one(searchParams.from);
   const to = one(searchParams.to);
+  // `group` narrows the review to one raid of the window, or to several (`group=<id1>,<id2>`, the union of their raiders;
+  // lib/sessionGroups.ts parseGroupIds: at most 12). Anything but a plausible id is ignored.
+  const wanted = groupKey(parseGroupIds(one(searchParams.group))) || null;
   const { data: { user } } = await supabaseServer().auth.getUser();
-  if (!user) redirect('/auth/signin?next=' + encodeURIComponent('/raid/session' + (from && to ? `?from=${from}&to=${to}` : '')));
+  if (!user) redirect('/auth/signin?next=' + encodeURIComponent('/raid/session' + (from && to ? `?from=${from}&to=${to}${wanted ? `&group=${wanted}` : ''}` : '')));
+  await requireMember(user.id);
 
   const win = from && to ? makeWindow(Date.parse(from), Date.parse(to)) : null;
+  // `gf`/`gt`: the larger window the raids were counted in, when this one is a part of it (lib/sessionGroups.ts groupQuery).
+  const parent = wanted && one(searchParams.gf) && one(searchParams.gt) ? makeWindow(Date.parse(one(searchParams.gf)), Date.parse(one(searchParams.gt))) : null;
   const header = (
     <>
       <NewPageTag note="New page: a raid session, replayed with its attendance, kills, loot and rolls." />
@@ -78,8 +100,29 @@ export default async function RaidSessionPage({ searchParams }: { searchParams: 
   }
 
   const admin = supabaseAdmin();
-  const [review, officer] = await Promise.all([loadSessionReview(admin, win), isOfficer(user.id)]);
+  const officer = await isOfficer(user.id);
+  const [review, slices, mine, earlier, later] = await Promise.all([
+    loadSessionReview(admin, win, { breaks: true, groups: true, group: wanted, groupWin: parent, stats: officer }),
+    loadSlices(admin),
+    ownedCharacters(user.id).then(cs => cs.map(c => c.name)).catch(() => [] as string[]),   // the replay's Me button
+    neighbourSession(win, 'prev').catch(() => null),
+    neighbourSession(win, 'next').catch(() => null),   // null on the newest session: no Later
+  ]);
+  const raid = review.group && review.groupIndex ? { id: review.group, index: review.groupIndex } : null;
+  const marks = await loadNightMarks(admin, win, review.bundle.kills, raid).catch(() => ({ fights: [], deaths: [], mass: [] }));
+  // The awards need the deaths per name, so they follow the marks (their own three reads run in parallel inside).
+  const awards = review.awardsIn ? await loadAwards(admin, win, review.awardsIn, deathCountsOf(marks)).catch(() => []) : [];
+  // Officers only: built (and sent to the browser) for an officer and for no one else.
+  const officerStats = officerStatsFor(officer, () => buildOfficerStats({
+    frames: decodeRows(review.statsIn?.minutes ?? []), deathTimes: marks.deaths, deathCounts: deathCountsOf(marks), anon: review.statsIn?.anon ?? new Map(),
+  }));
+  const groups = review.groups ?? [];
   const { from: fromIso, to: toIso } = windowIso(win);
+  // The raids a "Share…" made from this view would be limited to: the narrowed set, named. The window the ids were counted
+  // in must be the share's own window, so a view that is a part of a larger one (gf/gt) offers no limited link.
+  const shareGroups = review.group && (!parent || (parent.fromMs === win.fromMs && parent.toMs === win.toMs))
+    ? { ids: groupIdsOf(review.group), labels: groupLabels(groups, groupIdsOf(review.group)) }
+    : null;
 
   return (
     <div className="mx-auto max-w-6xl py-2">
@@ -92,10 +135,63 @@ export default async function RaidSessionPage({ searchParams }: { searchParams: 
         bundle={review.bundle}
         night={review.night}
         mode={{ kind: 'member' }}
-        extras={officer ? <ShareControls fromIso={fromIso} toIso={toIso} defaultTitle={`Raid session, ${etDay.format(win.fromMs)}`} /> : undefined}
+        mine={mine}
+        extras={officer ? <ShareControls fromIso={fromIso} toIso={toIso} defaultTitle={`Raid session, ${etDay.format(win.fromMs)}`} splitAtMs={review.change?.atMs ?? null} groups={shareGroups} /> : undefined}
+        split={{ change: review.change, live: liveAvailable(win.toMs, Date.now()), canShare: officer }}
+        nightPanel={{
+          fromMs: win.fromMs, toMs: win.toMs, spans: review.night?.spans ?? [],
+          fights: marks.fights, deaths: marks.deaths, mass: marks.mass,
+          slices: slicesIn(slices, win), breaks: review.breaks ?? [], canEdit: officer,
+          groups, groupsParent: parent ?? win,
+        }}
+        groups={{ list: groups, active: review.group ?? null, parent: parent ?? win }}
+        awards={awards}
+        officerStats={officerStats}
       />
+      {(earlier || later) && (
+        <nav aria-label="Other sessions" className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3 text-sm">
+          {earlier
+            ? <Link href={earlier.href} className="inline-flex min-h-11 items-center gap-1 text-blue hover:underline" title={earlier.label}>&larr; Earlier</Link>
+            : <span />}
+          {later
+            ? <Link href={later.href} className="inline-flex min-h-11 items-center gap-1 text-blue hover:underline" title={later.label}>Later &rarr;</Link>
+            : <span />}
+        </nav>
+      )}
     </div>
   );
+}
+
+const sessionHref = (s: { from: number; to: number }) =>
+  `/raid/session?from=${encodeURIComponent(new Date(s.from).toISOString())}&to=${encodeURIComponent(new Date(s.to).toISOString())}`;
+
+/**
+ * The recorded session just before (`prev`) or just after (`next`) this window, as a review link, or null (the guild lead,
+ * 2026-12-01: "an '<-- Earlier' [at] the bottom, and Later --> to the right when we're not at current"). Two small reads:
+ * the nearest recorded minute outside the window, then that minute's night, split into sessions as the picker splits them
+ * (summarizeNights with the raid cuts). The session holding that minute is the neighbour.
+ */
+async function neighbourSession(win: { fromMs: number; toMs: number }, dir: 'prev' | 'next') {
+  const admin = supabaseAdmin();
+  const { data } = dir === 'prev'
+    ? await admin.from('raid_track_minutes').select('night_key, minute_at').eq('guild_id', GUILD_TAG)
+      .lt('minute_at', new Date(win.fromMs).toISOString()).order('minute_at', { ascending: false }).limit(1)
+    : await admin.from('raid_track_minutes').select('night_key, minute_at').eq('guild_id', GUILD_TAG)
+      .gt('minute_at', new Date(win.toMs).toISOString()).order('minute_at', { ascending: true }).limit(1);
+  const hit = data?.[0] as { night_key: string | null; minute_at: string } | undefined;
+  if (!hit?.night_key) return null;
+  const rows = await selectAll<NightMinute>((from, to) => admin.from('raid_track_minutes')
+    .select('night_key, minute_at, zones, raiders')
+    .eq('guild_id', GUILD_TAG)
+    .eq('night_key', hit.night_key)
+    .order('minute_at')
+    .range(from, to));
+  const cuts = await loadRaidCuts(admin, rows).catch(() => []);
+  const at = Date.parse(hit.minute_at);
+  const sessions = summarizeNights(rows, cuts).flatMap(n => n.sessions);
+  const s = sessions.find(x => x.from <= at && at <= x.to)
+    ?? sessions.slice().sort((a, b) => Math.abs(a.from - at) - Math.abs(b.from - at))[0];
+  return s ? { href: sessionHref(s), label: `${etDay.format(s.from)} · ${sessionLabel(s)}` } : null;
 }
 
 /** The last two weeks of recorded sessions, newest first, each a link that opens its review. */
@@ -107,13 +203,14 @@ async function recentSessions() {
     .gte('minute_at', since)
     .order('minute_at')
     .range(from, to));
-  return summarizeNights(rows)
+  const cuts = await loadRaidCuts(supabaseAdmin(), rows).catch(() => []);
+  return summarizeNights(rows, cuts)
     .flatMap(n => n.sessions.map(s => ({ n, s })))
     .sort((a, b) => b.s.from - a.s.from)
     .map(({ s }) => ({
       from: s.from,
       day: etDay.format(s.from),
       label: sessionLabel(s),
-      href: `/raid/session?from=${encodeURIComponent(new Date(s.from).toISOString())}&to=${encodeURIComponent(new Date(s.to).toISOString())}`,
+      href: sessionHref(s),
     }));
 }
