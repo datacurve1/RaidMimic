@@ -657,6 +657,23 @@
     if (!(n > 0 && n < 100)) return '';
     return '<span class="chip imm" title="This mob resists '+n+'% of any slow: a slow lands at only '+(100-n)+'% of its strength. The game does not tell you.">Slow \u2212'+n+'%</span>';
   }
+  // What the server's script does to this fight that no spell or ability shows (agent: mobInfo.script_mechanics, from
+  // the quest-scripted dataset). The guild lead, raid night 2026-12-02: "Warlord Gintolaken doesn't show that he has a
+  // memory blur, but he did it multiple times." One warning chip each; the tooltip names the script line it was read from.
+  function scriptChips(list){
+    if (!Array.isArray(list)) return '';
+    var out = '';
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i], txt = '';
+      if (!m) continue;
+      if (m.type === 'hate_drop' && m.pct > 0 && m.every_s > 0) txt = "Drops target's hate to " + m.pct + '% · ~' + m.every_s + ' s, random';
+      else if (m.type === 'hate_wipe' && m.axis && (m.op === '<' || m.op === '>' || m.op === '<=' || m.op === '>=') && isFinite(m.value))
+        txt = 'Wipes hate if pulled ' + (m.op.charAt(0) === '<' ? 'below ' : 'above ') + m.axis + ' ' + String(m.value).replace('-', '−');
+      else if (m.type === 'reset_heal' && m.pct > 0) txt = 'Warps home, heals ' + m.pct + '% if it loses you' + (m.below_hp_pct ? ' · always under ' + m.below_hp_pct + '% HP' : '');
+      if (txt) out += '<span class="chip warn" title="'+esc("From the server's script" + (m.script ? ' (' + m.script + ')' : '') + '. It leaves no log line.')+'">'+esc(txt)+'</span>';
+    }
+    return out;
+  }
   // FB-118 (a raider, 2026-11-04: "Social aggro will call another mob ... Quazlith came from flame mephit"): the
   // kinds in this zone that come to this mob's aid, on the Stats tab beside the other pre-pull chips. The bot's
   // faction_assisted_by (capped at 12, + faction_assisted_by_more) is the same list the F/Q/V Faction tab shows.
@@ -1957,6 +1974,7 @@
       }
       chips += slowMitChip(mob);
       chips += socialChip(mob);
+      chips += scriptChips(mi.script_mechanics);
       chips += hitsChip(mi.target_hits);   // after the specials: seen in the fight, not catalogued
       if (chips) spec = '<div class="spec">'+chips+'</div>';
       // FB-95: "no catalog stats" used to stand for six different situations. The agent now says which
