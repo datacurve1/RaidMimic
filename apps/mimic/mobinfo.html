@@ -262,6 +262,8 @@
   .spec .chip.sight.cancelled{opacity:.55;border-style:dashed}
   /* hit types — observed in the fight, not catalogued: slate, apart from the purple catalogue chips */
   .spec .chip.hits{background:#1f2733;color:var(--wp-text);border-color:var(--wp-border)}
+  /* the Suggested line: plain, so the red warn chips stay the only alarm; "Defensive at pull" adds .warn */
+  .spec .chip.sug:not(.warn){background:transparent;color:var(--wp-text);border-color:var(--wp-border)}
   #empty{color:rgba(255,255,255,0.5);font-size:12px;text-shadow:0 1px 2px #000;padding:4px 0}
   /* drag/lock/setup chrome — same pattern as the other overlays. */
   #drag-controls{display:none;position:fixed;top:4px;left:4px;gap:4px;z-index:60}
@@ -673,6 +675,92 @@
       if (txt) out += '<span class="chip warn" title="'+esc("From the server's script" + (m.script ? ' (' + m.script + ')' : '') + '. It leaves no log line.')+'">'+esc(txt)+'</span>';
     }
     return out;
+  }
+  // ── Attack speed + the Suggested line (the guild lead, 2026-12-02: "mob attack speed into the target info ... suggest
+  // Warrior or knight tank, CH or fast heals ... use our past kills and who tanked"). Every number is the bot's ESTIMATE
+  // from the catalog (utils/mobCombat.js: attack_delay in tenths of a second, max_dps_est = max hit x swings a round / delay).
+  // ALL THE THRESHOLDS ARE HERE, one place to tune. Measured on the mirror 2026-12-03:
+  //   fastS        1.3 s: a quarter of the catalogued raid targets swing this fast or faster (median 1.8 s, 10% at 1.0 s).
+  //   heavyDps     1200/s: the top ~15% of raid targets by max_dps_est (p75 800, p90 1385); "hits hard" -> Warrior, CH chain.
+  //   defensiveDps 2000/s: above the p90, where one stretch of bad luck is a dead tank; "Defensive at pull".
+  //   histMin      3 kills: below it the past-kills line is shown but marked a small sample and never leads.
+  var ATTACK_TUNE = { fastS: 1.3, heavyDps: 1200, defensiveDps: 2000, histMin: 3 };
+  var CLASS_WORD = { WAR:'Warrior', SHD:'Shadow Knight', PAL:'Paladin', MNK:'Monk', RNG:'Ranger', ROG:'Rogue', BRD:'Bard', BST:'Beastlord',
+    CLR:'Cleric', DRU:'Druid', SHM:'Shaman', ENC:'Enchanter', MAG:'Magician', NEC:'Necromancer', WIZ:'Wizard' };
+  function fmtNum(n){ return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function attackChip(mob){
+    var s = mob ? Number(mob.hits_every_s) : NaN;
+    if (!(s > 0)) return '';
+    var dps = Number(mob.max_dps_est);
+    var txt = 'Hits every ' + (Math.round(s * 10) / 10) + ' s' + (dps > 0 ? ' · up to ' + fmtNum(dps) + '/s' : '');
+    var tip = 'Swings once every ' + (Math.round(s * 100) / 100) + ' s (catalog attack delay).' + (dps > 0 ? ' The /s figure is an estimate of its best melee per second on the tank: top hit x swings a round (dual wield, triple, flurry) / delay. It ignores your avoidance, mitigation and slows.' : '');
+    return '<span class="chip' + (s <= ATTACK_TUNE.fastS ? ' warn' : '') + '" title="' + esc(tip) + '">' + esc(txt) + '</span>';
+  }
+  // Tank history as { n, text }: classes by kills, most first (at most three), n = fights a tank could be read from.
+  function tankHist(h){
+    var bc = h && h.by_class, list = [], n = 0;
+    if (!bc) return null;
+    Object.keys(bc).forEach(function(k){
+      var c = bc[k] || {}, kills = Number(c.kills) || 0, wipes = Number(c.wipes) || 0;
+      if (kills + wipes <= 0) return;
+      n += kills + wipes;
+      list.push({ w: CLASS_WORD[k] || k, kills: kills, wipes: wipes });
+    });
+    if (!n) return null;
+    list.sort(function(a, b){ return (b.kills + b.wipes) - (a.kills + a.wipes) || b.kills - a.kills; });
+    return { n: n, text: list.slice(0, 3).map(function(x){ return x.w + ' ' + x.kills + (x.wipes ? ' (' + x.wipes + ' wipe' + (x.wipes > 1 ? 's' : '') + ')' : ''); }).join(', ') };
+  }
+  // [{ t, why, warn }] in the order shown. Nothing when there is no basis.
+  function suggestions(mob, scripts){
+    if (!mob) return [];
+    var T = ATTACK_TUNE, out = [];
+    var sp = Array.isArray(mob.specials) ? mob.specials : [];
+    var scr = Array.isArray(scripts) ? scripts : [];
+    var dps = Number(mob.max_dps_est) || 0;
+    var hateLoss = !!mob.mem_blur || scr.some(function(m){ return m && (m.type === 'hate_drop' || m.type === 'hate_wipe'); });
+    var slows = !!mob.slows, drain = !!mob.drains_mana;
+    var heavy = dps >= T.heavyDps;
+    var knight = [], warrior = [];
+    if (hateLoss) knight.push('hate drops');
+    if (slows) knight.push('slows the tank');
+    if (heavy) warrior.push('hits hard');
+    if (sp.indexOf('Rampage') >= 0 || sp.indexOf('Area Rampage') >= 0) warrior.push('rampage');
+    if (sp.indexOf('Flurry') >= 0) warrior.push('flurry');
+    var rules = [];
+    if (knight.length) rules.push('Knight (' + knight.join(', ') + ')');
+    if (warrior.length) rules.push('Warrior (' + warrior.join(', ') + ')');
+    var hist = tankHist(mob.tank_history);
+    var big = hist && hist.n >= T.histMin;
+    var tankWhy = [];
+    if (knight.length) tankWhy.push('Knight: a spell’s aggro comes back after hate is dropped or wiped, and it does not depend on melee speed, so a slow does not cost it threat.');
+    if (warrior.length) tankWhy.push('Warrior: ' + warrior.join(', ') + ' — the best raw mitigation and avoidance for a mob that hits this hard.');
+    var tank = '';
+    if (big) tank = 'Past kills: ' + hist.text + (rules.length ? ' · ' + rules.join(' · ') : '');
+    else if (rules.length) tank = rules.join(' · ') + (hist ? ' · Past kills: ' + hist.text + ' (small sample)' : '');
+    else if (hist) tank = 'Past kills: ' + hist.text + ' (small sample)';
+    if (tank) {
+      if (hist) tankWhy.unshift('Past kills: the class that took the most damage in ' + hist.n + ' recorded fight' + (hist.n > 1 ? 's' : '') + (big ? '.' : ' — too few to tell classes apart.'));
+      out.push({ t: 'Tank: ' + tank, why: tankWhy.join(' ') });
+    }
+    var heals = [], healWhy = [];
+    if (heavy && !hateLoss) { heals.push('CH chain'); healWhy.push('CH chain: heavy steady melee, so one big heal on a rotation keeps the tank up.'); }
+    if (hateLoss || drain) {
+      heals.push('Fast heals' + (drain ? ', watch healer mana' : ''));
+      if (hateLoss) healWhy.push('Fast heals: when hate drops its hits land on whoever picks it up, so healers need quick heals for anyone.');
+      if (drain) healWhy.push('Watch healer mana: its spells drain mana.');
+    }
+    if (heavy && hateLoss) { heals.unshift('CH chain'); healWhy.unshift('CH chain: heavy melee between the hate drops.'); }
+    if (heals.length) out.push({ t: 'Heals: ' + heals.join(' · '), why: healWhy.join(' ') });
+    if (dps >= T.defensiveDps) out.push({ t: 'Defensive at pull', warn: true, why: 'Estimated best melee is ' + fmtNum(dps) + '/s on the tank (over ' + fmtNum(T.defensiveDps) + '/s). Plan a defensive disc or cooldown for the opening.' });
+    return out;
+  }
+  function suggestHtml(mob, scripts){
+    var list = suggestions(mob, scripts), out = '';
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      out += '<span class="chip sug' + (s.warn ? ' warn' : '') + '" title="' + esc(s.why) + '">' + esc(s.t) + '</span>';
+    }
+    return out ? '<div class="spec">' + out + '</div>' : '';
   }
   // FB-118 (a raider, 2026-11-04: "Social aggro will call another mob ... Quazlith came from flame mephit"): the
   // kinds in this zone that come to this mob's aid, on the Stats tab beside the other pre-pull chips. The bot's
@@ -1975,8 +2063,10 @@
       chips += slowMitChip(mob);
       chips += socialChip(mob);
       chips += scriptChips(mi.script_mechanics);
+      chips += attackChip(mob);
       chips += hitsChip(mi.target_hits);   // after the specials: seen in the fight, not catalogued
       if (chips) spec = '<div class="spec">'+chips+'</div>';
+      spec += suggestHtml(mob, mi.script_mechanics);
       // FB-95: "no catalog stats" used to stand for six different situations. The agent now says which
       // (mi.mob_miss.reason/text) and the ↻ asks the bot again; an older agent sends none and keeps the bare line.
       var loadingNote = (!mob && mi.loading) && !(mi.mob_miss && mi.mob_miss.reason !== 'looking_up') ? '<div class="sub" style="color:var(--wp-purple)">looking up stats…</div>'
