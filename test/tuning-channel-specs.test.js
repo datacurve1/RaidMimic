@@ -54,6 +54,20 @@ describe('resolving the specs', () => {
   });
 });
 
+describe('the guild tag channel name (no password)', () => {
+  // In the slice there is no `require`, so the guild-config lookup yields nothing: only the tuning value is seen.
+  it('sends a tuning-set name, and only a channel-shaped one', () => {
+    expect(load({})({ tag_channel_name: ' Defguildtag ' }).tag_channel_name).toBe('Defguildtag');
+    expect('tag_channel_name' in load({})({ tag_channel_name: 'bad name;x' })).toBe(false);
+    expect('tag_channel_name' in load({})({})).toBe(false);
+  });
+  it('falls back to the guild config getter, never a literal', () => {
+    const clean = stripJs(sliceBlock(src, 'function _guildTagChannelName() {', '\n}\n'));
+    expect(clean).toMatch(/require\('\.\/utils\/guildConfig'\)\.tagChannel\(\)/);
+    expect(clean).not.toMatch(/ztwolfpacktag/i);
+  });
+});
+
 describe('it is the single resolution point', () => {
   const clean = stripJs(src);
   it('_overlayTuningMap wraps the cache with the specs', () => {
