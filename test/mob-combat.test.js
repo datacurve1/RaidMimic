@@ -101,6 +101,10 @@ describe('tankHistory', () => {
     const h = mc.tankHistory([done(1)], [t(1, 'Aa', 400), t(1, 'Bb', 400), t(1, 'Cc', 400)], classOf);
     expect(h).toEqual({ kills: 1, wipes: 0, sample: 0, by_class: {} });
   });
+  it('only a plate tank counts: a cleric (or pet owner, rampage victim) on top reads no tank', () => {
+    const h = mc.tankHistory([done(1), done(2)], [t(1, 'Cc', 9000), t(1, 'Aa', 500), t(2, 'Bb', 9000)], classOf);
+    expect(h).toEqual({ kills: 2, wipes: 0, sample: 1, by_class: { SHD: { kills: 1, wipes: 0 } } });
+  });
   it('a fight with no damage-taken rows still counts, with no class', () => {
     expect(mc.tankHistory([done(1)], [], classOf)).toEqual({ kills: 1, wipes: 0, sample: 0, by_class: {} });
   });

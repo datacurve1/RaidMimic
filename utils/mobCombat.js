@@ -93,6 +93,7 @@ const classCode = (name) => CLASS_CODES[String(name || '').trim().toLowerCase()]
 // A fight's tank is the character who took the most damage, but only when that is clearly one body: at least
 // this share of everything the raid took. A fight with no such body reads as "no tank", not a guess.
 const TANK_SHARE_MIN = 0.5;
+const TANK_CLASSES = new Set(['WAR', 'PAL', 'SHD']);
 
 // encounters [{id, ended_at, is_wipe, classification}], taken [{encounter_id, character_name, dmg}] (one row
 // per uploader — the largest per character wins), classOf(name) → class name or null.
@@ -121,7 +122,9 @@ function tankHistory(encounters, taken, classOf) {
     for (const [n, d] of m) { total += d; if (!top || d > top[1]) top = [n, d]; }
     if (!top || top[1] / total < TANK_SHARE_MIN) continue;
     const code = classCode(classOf(top[0]));
-    if (!code) continue;
+    // Only a plate tank counts (the guild lead asked "Warrior or knight"): a fight whose top taker is a pet owner,
+    // a rampage victim or an off-tank of another class says nothing about which tank type works, so it is skipped.
+    if (!code || !TANK_CLASSES.has(code)) continue;
     read++;
     const c = byClass[code] || (byClass[code] = { kills: 0, wipes: 0 });
     if (wipe) c.wipes++; else c.kills++;
