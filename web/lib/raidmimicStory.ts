@@ -70,10 +70,11 @@ export const FEATURES: readonly Feature[] = [
     img: `${SHOTS}/replay.webp`,
     alt: 'The replay board: a raid night as a timeline of fights, with the raiders moving on the map.' },
   // The guild lead, 2026-11-01: "add this into the preso" (Mimic Settings, the Zeal and custom UI pack updater).
-  { id: 'zeal', name: 'Zeal & UI packs', line: 'Zeal and your UI pack, installed and kept current in one click.',
-  // The guild lead, 2026-12-03: the capture shows official Zeal only, with links to the projects Mimic installs from.
+  // The guild lead, 2026-12-03: show the spot to add other repos, with testing/zeal as the example, and link the projects
+  // Mimic installs from. testing/zeal is an example only (no such repo), so it is not linked.
+  { id: 'zeal', name: 'Zeal & UI packs', line: 'Zeal, your UI pack and any Zeal repo you watch, kept current.',
     img: `${SHOTS}/zeal.webp`, top: true,
-    alt: 'Mimic Settings: official Zeal with a button to check for the latest, update notices, and custom UI packs kept current.',
+    alt: 'Mimic Settings, Zeal: the latest Zeal release picked, a watch list with testing/zeal typed in to follow another Zeal build, a button to check for the latest, and update notices.',
     links: [
       { label: 'Zeal', href: 'https://github.com/CoastalRedwood/Zeal' },
       { label: 'Nillipuss UI 1080p', href: 'https://github.com/NilliP/NillipussUI_1080p' },
