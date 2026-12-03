@@ -463,7 +463,8 @@
         <div class="note" id="clearListNote">Tick a window to keep it clear; untick it to let the map draw over it. Hover a row to outline it on the map. “Size unknown” windows start unticked: the UI file does not say how big they are.</div>
         <div class="note warn" id="clearRes" hidden></div>
         <div class="note" id="clearNote">EverQuest saves its window positions when you camp or zone, so a window you moved since then needs its box adjusted here, or a camp or zone to save it.</div>
-        <div class="foot"><span>Saved on this computer.</span><button id="cfgReset" type="button">Reset to default</button></div>
+        <label class="row" title="On: this character keeps its own settings. Off: every character on your account shares them, on any computer."><input type="checkbox" id="cfgCharOnly"><span class="bl">This character only</span></label>
+        <div class="foot"><span>Saved to your account.</span><button id="cfgReset" type="button">Reset to default</button></div>
       </div>
     <div id="side">
       <div id="zone">Map <span style="color:var(--wp-dim)">[beta]</span></div>
@@ -2556,7 +2557,64 @@
     if (Object.prototype.hasOwnProperty.call(SMOOTH_MS, sm)) S.smooth = sm;
   })();
   S.cfg = (function () { try { return mergeMapCfg(JSON.parse(lsGet('wp-map-cfg') || 'null')); } catch (e) { return mapCfgDefaults(); } })();
+  // Settings follow the account (and, with "This character only", one character) through the agent -> bot. localStorage stays the
+  // instant, offline copy: S.cfg is read from it above with no wait, and the remote answer is layered on when it arrives. Any failure
+  // (older agent, older bot 404, no token) leaves the local copy alone. S.sync = { name (the character asked for), only (the toggle),
+  // applying (a remote answer is being put in: do not send it straight back) }.
+  S.sync = { name: '', only: false, applying: false };
+  function layerCfg(account, character) {   // defaults <- account <- character, each through mergeMapCfg (bad values dropped)
+    var raw = {}, k;
+    [account, character].forEach(function (src) {
+      if (!src || typeof src !== 'object') return;
+      for (k in src) raw[k] = (src[k] && typeof src[k] === 'object' && !Array.isArray(src[k]) && raw[k] && typeof raw[k] === 'object')
+        ? Object.assign({}, raw[k], src[k]) : src[k];
+    });
+    return mergeMapCfg(raw);
+  }
+  function hasKeys(o) { return !!o && typeof o === 'object' && Object.keys(o).length > 0; }
+  function syncBase() { return 'http://127.0.0.1:' + PORT; }
+  function pushCfg(data, character) {   // character '' = the account level; {} clears a character's own copy
+    if (PART_TIMERS || typeof fetch !== 'function') return;
+    var body = { kind: 'map', data: data }; if (character) body.character = character;
+    try { fetch(syncBase() + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(function () {}); } catch (e) {}
+  }
   function saveCfg() { lsSet('wp-map-cfg', JSON.stringify(S.cfg)); }
+  function syncCfg() {   // after a save: the same settings to the account (or the character), unless they just came from there
+    if (S.sync.applying || !S.sync.name) return;
+    pushCfg(S.cfg, S.sync.only ? S.sync.name : '');
+  }
+  // The "This character only" switch. On: this character gets its own copy (the current settings). Off: its copy is cleared and the
+  // current settings become the account's.
+  function setCharOnly(on) {
+    if (!S.sync.name || S.sync.only === !!on) return;
+    S.sync.only = !!on; lsSet('wp-map-cfg-only:' + S.sync.name, on ? '1' : '');
+    if (on) pushCfg(S.cfg, S.sync.name); else { pushCfg({}, S.sync.name); pushCfg(S.cfg, ''); }
+  }
+  function applyRemoteCfg(res, name) {
+    if (!res || typeof res !== 'object' || name !== S.sync.name) return;   // the character changed while it was in flight
+    var acc = hasKeys(res.account) ? res.account : null, chr = hasKeys(res.character) ? res.character : null;
+    if (res.account === null && res.character === null) return;   // nothing stored (or no answer): keep the local copy
+    S.sync.only = !!chr; lsSet('wp-map-cfg-only:' + name, chr ? '1' : '');
+    if (!acc && !chr) return;
+    var next = layerCfg(acc, chr);
+    if (JSON.stringify(next) !== JSON.stringify(S.cfg)) {
+      S.cfg = next; S.sync.applying = true;
+      try { if (cfgBuilt) buildCfg(); cfgCommit(); } finally { S.sync.applying = false; }
+      renderMap();
+    }
+    if (typeof syncCfgOnly === 'function') syncCfgOnly();
+  }
+  function fetchRemoteCfg(name) {   // called when the Map first learns which character it is showing, and when that changes
+    if (PART_TIMERS || typeof fetch !== 'function') return;
+    S.sync.name = name; S.sync.only = lsGet('wp-map-cfg-only:' + name) === '1';
+    if (typeof syncCfgOnly === 'function') syncCfgOnly();
+    try {
+      fetch(syncBase() + '/api/settings?kind=map&character=' + encodeURIComponent(name))
+        .then(function (r) { return r && r.ok ? r.json() : null; })
+        .then(function (j) { applyRemoteCfg(j, name); })
+        .catch(function () {});
+    } catch (e) {}
+  }
   // FB-129: the view settings are remembered PER CHARACTER ("wp-map-char:<name>"), and put back when that character is the one the
   // Map is showing. Zoom, the Fit mode, both height sliders, Labels and the whole ⚙ settings object (S.cfg). NOT Pan / zoom mode
   // (the guild lead, 2026-11-12, Decision Desk "map-pan-persist" A): with Pan on the whole Map catches every click, so a Pan left
@@ -2588,6 +2646,7 @@
       var sv = null; try { sv = JSON.parse(lsGet(key) || 'null'); } catch (e) {}
       if (sv && typeof sv === 'object') applyCharPrefs(sv);
       S.prefsSnap = charPrefsSnap();
+      fetchRemoteCfg(String(S.p.self.name));   // then the account's / character's synced settings, if the bot has any
       return;
     }
     var snap = charPrefsSnap();
@@ -5772,7 +5831,7 @@
   } catch (e) {}
   // ⚙ Map settings: built from CFG_SHOW / CFG_GLYPHS / CFG_COLS on first open, saved on every change.
   var cfgEl = document.getElementById('cfg'), cfgBtn = document.getElementById('cfgBtn');
-  function cfgCommit() { saveCfg(); applyCfgCss(); syncAggroBtn(); syncDotsBtn(); syncNamesBtn(); syncKiteBtns(); syncOrientBtn(); syncRouteNote(); syncClearCtl(); syncMiniDots(); rebuildClear(); }
+  function cfgCommit() { saveCfg(); syncCfg(); applyCfgCss(); syncAggroBtn(); syncDotsBtn(); syncNamesBtn(); syncKiteBtns(); syncOrientBtn(); syncRouteNote(); syncClearCtl(); syncMiniDots(); rebuildClear(); }
   // ◯ on the toolbar (the guild lead, 2026-10-13: "add aggro rings onto the map, make a circle icon on the main
   // screen"): the same switch as ⚙ → Show → Aggro rings.
   var aggroBtn = document.getElementById('aggroBtn');
@@ -5934,7 +5993,7 @@
   // The fixed controls are wired once; buildCfg only refreshes their values.
   document.getElementById('cfgScheme').addEventListener('change', function (e) {
     if (MAP_SCHEMES[e.target.value]) { applyScheme(S.cfg, e.target.value); buildCfg(); cfgCommit(); }
-    else { S.cfg.scheme = 'custom'; saveCfg(); }
+    else { S.cfg.scheme = 'custom'; saveCfg(); syncCfg(); }
   });
   document.getElementById('cfgFacing').addEventListener('change', function (e) {
     S.cfg.facing = FACING_MODES.indexOf(e.target.value) >= 0 ? e.target.value : FACING_DEFAULT; cfgCommit();
@@ -5986,6 +6045,9 @@
     syncRingA();
     cfgCommit();
   });
+  var cfgCharOnly = document.getElementById('cfgCharOnly');
+  function syncCfgOnly() { cfgCharOnly.checked = !!S.sync.only; cfgCharOnly.disabled = !S.sync.name; }
+  cfgCharOnly.addEventListener('change', function () { setCharOnly(!!cfgCharOnly.checked); });
   document.getElementById('cfgReset').addEventListener('click', function () { S.cfg = mapCfgDefaults(); buildCfg(); cfgCommit(); });
   // ⚙ opens the settings in the side slot, where the Timers list sits (the list steps aside while they are open), so the
   // map stays fully in view while it changes. If the list was slid in, the slot opens the same way the Timers button
