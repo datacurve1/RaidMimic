@@ -544,11 +544,15 @@ describe('identity and permissions', () => {
     expect(r.perms).toEqual([{ key: 'TIMER_CHANNEL_ID', id: hub.id, missing: ['Create Public Threads', 'Manage Threads'] }]);
   });
 
-  it('builds the invite permission integer from bits: the README value, plus Manage Channels on request', () => {
-    expect(prov.invitePermissions().permissions).toBe('2252135193504768');
-    expect(prov.invitePermissions({ channels: true }).permissions).toBe('2252135193504784');
+  it('builds the invite permission integer from bits: the setup page value, plus Manage Channels or voice on request', () => {
+    expect(prov.invitePermissions().permissions).toBe('2252135089695744');
+    expect(prov.invitePermissions({ channels: true }).permissions).toBe('2252135089695760');
+    // Voice is opt-in (Connect, Speak, Use Voice Activity); Change Nickname is gone (the guild lead, 2026-12-03).
+    expect(prov.invitePermissions({ voice: true }).permissions).toBe('2252135126395904');
+    const base = BigInt(prov.invitePermissions().permissions);
+    for (const bit of [20n, 21n, 25n, 26n]) expect(base & (1n << bit)).toBe(0n);   // Connect, Speak, VAD, Change Nickname
     const u = prov.invitePermissions({ clientId: '42' });
-    expect(u.url).toBe('https://discord.com/oauth2/authorize?client_id=42&scope=bot+applications.commands&permissions=2252135193504768');
+    expect(u.url).toBe('https://discord.com/oauth2/authorize?client_id=42&scope=bot+applications.commands&permissions=2252135089695744');
     expect(prov.invitePermissions().url).toBe(null);
   });
 });

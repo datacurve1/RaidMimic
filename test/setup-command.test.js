@@ -294,8 +294,9 @@ describe('status', () => {
     expect(t).toMatch(/By hand: FORUM_CHANNEL_ID/);
     expect(t).toMatch(/Roles that open the commands: Pack Member/);
     expect(t).toMatch(/Officer roles: Officer \(MISSING\)/);       // the role does not exist on this server
-    expect(t).toMatch(/permissions 2252135193504768/);
-    expect(t).toContain('https://discord.com/oauth2/authorize?client_id=4242&scope=bot+applications.commands&permissions=2252135193504768');
+    expect(t).toMatch(/permissions 2252135089695744/);
+    expect(t).toContain('https://discord.com/oauth2/authorize?client_id=4242&scope=bot+applications.commands&permissions=2252135089695744');
+    expect(t).toMatch(/With voice \(2252135126395904\)/);
   });
 
   it('lists the provenance of every anchor, one line each, ids and all', async () => {
