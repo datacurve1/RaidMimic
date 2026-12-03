@@ -14920,6 +14920,10 @@ function _extHeadingPoint(m, reach, scale) {
 // usable coordinates cannot separate anything: they fold into the FIRST
 // cluster their tank name already appears in, else into the largest cluster
 // (merge-when-unsure). Sorted input ⇒ stable output.
+// Names of the tanks a mob's melee was seen connecting on, most reports first, at most 3 (the row's hit_tanks).
+function _extHitTanks(engaged) {
+  return (engaged || []).slice().sort((a, b) => (b.n || 1) - (a.n || 1)).slice(0, 3).map(m => m.tank);
+}
 function _extPosCluster(engaged, units, hOpts) {
   const withLoc = engaged.filter(m => Number.isFinite(m.x) && Number.isFinite(m.y) && Number.isFinite(m.z))
     .sort((a, b) => a.raider.localeCompare(b.raider));
@@ -16017,9 +16021,9 @@ async function _handleAgentExtendedTarget(req, res) {
       if (!arr) { arr = []; engagedByMob.set(mobKey, arr); }
       const tl = String(tankName).toLowerCase();
       const prev = arr.find(m => m.raider.toLowerCase() === tl);
-      if (prev) { if (tagHp != null && prev.hp == null) prev.hp = tagHp; return; }
+      if (prev) { prev.n = (prev.n || 1) + 1; if (tagHp != null && prev.hp == null) prev.hp = tagHp; return; }
       const loc = locByName.get(tl) || {};
-      arr.push({ raider: String(tankName), tank: String(tankName), mobDisplay,
+      arr.push({ raider: String(tankName), tank: String(tankName), mobDisplay, n: 1,
                  x: loc.x, y: loc.y, z: loc.z, h: loc.h != null ? loc.h : null,
                  hp: tagHp != null ? tagHp : null });
     };
@@ -16254,6 +16258,10 @@ async function _handleAgentExtendedTarget(req, res) {
           // Tank labels only at K≥2 — the K=1 payload stays byte-identical
           // (the non-negotiable guarantee; fixture-enforced).
           ...(multi && c.tanks && c.tanks.length ? { tanks: c.tanks.slice(0, 4) } : {}),
+          // Whoever the raiders' logs saw this one mob hit, most-reported first (2026-12-03: the Command Center's engaged
+          // boss names its tank for a raider out of range). Additive, and absent when nobody is engaged, so a quiet K=1
+          // row is still byte-identical.
+          ...(!multi && engaged.length ? { hit_tanks: _extHitTanks(engaged) } : {}),
           // A tag wins over the pipe id for display because it also carries the
           // operator's text and shape — they are the SAME field upstream
           // (Entity::SpawnId), so they should agree, and a disagreement means
