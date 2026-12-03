@@ -92,7 +92,7 @@ describe('Map settings sync: the "This character only" toggle routes saves', () 
     const m = await boot({}, reply({ account: { text: 1.2 }, character: null, updated_at: 1 }));
     await m.who('Aldenmar');
     m.all.cfgAvoid.checked = true; m.fire('cfgAvoid', 'change');
-    expect(m.puts().pop()).toMatchObject({ method: 'PUT', body: { kind: 'map', data: { avoidEq: true } } });
+    expect(m.puts().pop()).toMatchObject({ method: 'POST', body: { kind: 'map', data: { avoidEq: true } } });
     expect(m.puts().pop().body).not.toHaveProperty('character');
 
     m.all.cfgCharOnly.checked = true; m.fire('cfgCharOnly', 'change');
