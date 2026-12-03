@@ -11504,7 +11504,7 @@ function buildTrayMenu() {
         if (mi.checked && !whoWindow) createWhoOverlay(); else applyWhoVisibility(); _reapDisabledOverlays();
         pushStatus();
       } },
-    { label: 'Chat (guild, raid, say; tells and more are opt-in) [beta]', type: 'checkbox', checked: !!s.showChat, enabled: !s.hideOverlays, click: (mi) => {
+    { label: 'Chat (guild, raid, say; tells and more are opt-in)', type: 'checkbox', checked: !!s.showChat, enabled: !s.hideOverlays, click: (mi) => {
         const cfg = loadConfig(); cfg.showChat = mi.checked; saveConfig(cfg);
         if (mi.checked && !chatWindow) createChatOverlay(); else applyChatVisibility(); _reapDisabledOverlays();
         pushStatus();
@@ -11562,16 +11562,16 @@ function buildTrayMenu() {
         if (mi.checked && !meWindow) createMeOverlay(); else applyMeVisibility(); _reapDisabledOverlays();
         pushStatus();
       } },
-    { label: 'Map (zone map, spawn timers) [beta]', type: 'checkbox', checked: !!s.showMap, enabled: !s.hideOverlays, click: (mi) => {
+    { label: 'Map (zone map, spawn timers)', type: 'checkbox', checked: !!s.showMap, enabled: !s.hideOverlays, click: (mi) => {
         const cfg = loadConfig(); cfg.showMap = mi.checked; saveConfig(cfg);
         if (mi.checked && !mapWindow) createMapOverlay(); else applyMapVisibility(); _reapDisabledOverlays();
         pushStatus();
       } },
-    { label: '  ↳ Map timers list as its own window [beta]', type: 'checkbox', checked: !!s.showMapTimers, enabled: !s.hideOverlays, click: (mi) => {
+    { label: '  ↳ Map timers list as its own window', type: 'checkbox', checked: !!s.showMapTimers, enabled: !s.hideOverlays, click: (mi) => {
         _setMapTimersPopped(mi.checked);
       } },
     // Same setter as the Map's own Full / Window button and the dashboard's (tray ↔ dashboard parity).
-    { label: '  ↳ Map: full screen over EverQuest [beta]', type: 'checkbox', checked: s.mapMode === 'full', enabled: !s.hideOverlays, click: (mi) => {
+    { label: '  ↳ Map: full screen over EverQuest', type: 'checkbox', checked: s.mapMode === 'full', enabled: !s.hideOverlays, click: (mi) => {
         _setMapMode(mi.checked ? 'full' : 'window');
       } },
     // Timers canvas — same internals as the dashboard row (_toggleOverlay /
