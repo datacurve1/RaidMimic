@@ -131,9 +131,10 @@ describe('the route', () => {
 
     it('takes the person from the session, never the body', async () => {
       const res = fakeRes();
-      await h._handleAgentOwnTimersSet(postReq(goodBody({ discord_id: '999' })), res);
+      // A sentinel no timestamp can contain: the old '999' failed whenever saved_at landed on .999 ms (CI run 47135635239).
+      await h._handleAgentOwnTimersSet(postReq(goodBody({ discord_id: 'not-the-caller' })), res);
       expect(res.code).toBe(200);
-      expect(JSON.stringify(S.db.calls)).not.toContain('999');
+      expect(JSON.stringify(S.db.calls)).not.toContain('not-the-caller');
       expect(S.db.calls.find(c => c.m === 'rpc').params).toEqual({ p_discord_id: '111' });
     });
 

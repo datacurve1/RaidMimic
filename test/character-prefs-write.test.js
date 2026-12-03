@@ -268,10 +268,11 @@ describe('setPrefs', () => {
   });
 
   it('the person is the argument, never anything in the body', async () => {
-    const out = await set({ character: 'Aldenmar', mode: 'hidden', discord_id: '999', user_id: 'u9', p_discord_id: '999', owner: '999' }, '111');
+    // Sentinels no timestamp can contain (a '999' matched any write stamped at .999 ms; CI run 47135635239).
+    const out = await set({ character: 'Aldenmar', mode: 'hidden', discord_id: 'not-the-caller', user_id: 'u9', p_discord_id: 'not-the-caller', owner: 'not-the-caller' }, '111');
     expect(out.status).toBe(200);
     expect(db.calls.filter(c => c.m === 'rpc').map(c => c.params.p_discord_id)).toEqual(['111']);
-    expect(JSON.stringify(db.calls)).not.toContain('999');
+    expect(JSON.stringify(db.calls)).not.toContain('not-the-caller');
   });
 
   it('a session with no Discord id is a 403 and the database is not asked anything', async () => {
@@ -473,9 +474,9 @@ describe('the route', () => {
 
     it('mine=1 asks about the session\'s person and nobody a query string names', async () => {
       const res = fakeRes();
-      await h._handleAgentCharacterPrefs(getReq('/api/agent/character-prefs?mine=1&discord_id=999&user=999'), res);
+      await h._handleAgentCharacterPrefs(getReq('/api/agent/character-prefs?mine=1&discord_id=not-the-caller&user=not-the-caller'), res);
       expect(res.code).toBe(200);
-      expect(JSON.stringify(S.db.calls)).not.toContain('999');
+      expect(JSON.stringify(S.db.calls)).not.toContain('not-the-caller');
     });
 
     it('a request without a good session is turned away and asks the database nothing', async () => {
@@ -511,9 +512,9 @@ describe('the route', () => {
 
     it('takes the person from the session, never the body', async () => {
       const res = fakeRes();
-      await h._handleAgentCharacterPrefsSet(postReq({ character: 'Aldenmar', mode: 'show', discord_id: '999' }), res);
+      await h._handleAgentCharacterPrefsSet(postReq({ character: 'Aldenmar', mode: 'show', discord_id: 'not-the-caller' }), res);
       expect(res.code).toBe(200);
-      expect(JSON.stringify(S.db.calls)).not.toContain('999');
+      expect(JSON.stringify(S.db.calls)).not.toContain('not-the-caller');
       expect(S.db.calls.find(c => c.m === 'rpc').params.p_discord_id).toBe('111');
     });
 
