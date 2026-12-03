@@ -21347,6 +21347,63 @@ button.wp-key:hover { border-color:var(--blue); }
 .wp-btn.pri { background:var(--wp-accent); border-color:var(--wp-accent); color:#fff; }
 .wp-btn.pri.on { background:#196c2e; border-color:#2ea043; }
 .wp-btn.ghost { background:transparent; }
+/* First page: recap card, raid-night timeline, one-time month reveal (the guild lead, 2026-12-03: "A B and C should all be in"). */
+.wp-fp { border-color:var(--wp-accent); }
+.wp-fp-hd { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; border-bottom:1px solid var(--border); padding-bottom:6px; margin:0 0 12px; }
+.wp-fp-hd h2 { border:0; padding:0; margin:0; }
+.wp-fp-hd .wp-fp-sub { color:var(--dim); font-size:12px; }
+.wp-fp-hd .wp-fp-act { margin-left:auto; display:flex; gap:12px; font-size:12px; }
+.wp-fp-link { color:var(--blue); background:none; border:0; padding:0; font:inherit; cursor:pointer; text-decoration:none; }
+.wp-fp-link:hover, .wp-fp-link:focus-visible { text-decoration:underline; }
+.wp-fp-title { color:var(--text); font-size:22px; font-weight:bold; margin:0 0 4px; }
+.wp-fp-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:0 0 14px; }
+.wp-fp-tile { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; min-width:0; }
+.wp-fp-tile.dash { border-style:dashed; }
+.wp-fp-n { font-size:34px; line-height:1.1; font-weight:bold; font-variant-numeric:tabular-nums; }
+.wp-fp-l { font-size:13px; color:var(--text); }
+.wp-fp-s { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wp-fp-h3 { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 4px; }
+.wp-fp-hl { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; border-top:1px solid var(--border); padding:6px 0; font-size:13px; }
+.wp-fp-hl .wp-fp-what { flex:1 1 220px; min-width:0; }
+.wp-fp-tag { display:inline-block; font-size:11px; font-weight:bold; letter-spacing:.04em; padding:1px 6px; border-radius:3px; border:1px solid var(--gold); color:var(--gold); background:color-mix(in srgb, var(--gold) 12%, transparent); white-space:nowrap; }
+.wp-fp-tag.g { border-color:var(--green); color:var(--green); background:color-mix(in srgb, var(--green) 12%, transparent); }
+.wp-fp-bar { height:8px; background:var(--bg); border:1px solid var(--border); border-radius:4px; overflow:hidden; margin:8px 0 12px; }
+.wp-fp-bar > div { height:100%; background:var(--wp-accent); }
+.wp-fp-opts { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
+.wp-fp-opt { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:grid; gap:8px; align-content:start; }
+.wp-fp-opt.rec { border-color:var(--wp-accent); border-width:2px; }
+.wp-fp-opt b { font-size:14px; }
+.wp-fp-night { display:grid; grid-template-columns:150px minmax(0,1fr) 64px minmax(0,170px) 56px; gap:4px 12px; align-items:start; padding:8px 0; border-top:1px solid var(--border); font-size:13px; }
+.wp-fp-night.head { color:var(--dim); font-size:11px; text-transform:uppercase; border-top:0; padding:2px 0; }
+.wp-fp-night .wp-fp-d { font-weight:bold; font-variant-numeric:tabular-nums; }
+.wp-fp-night .wp-fp-t { color:var(--dim); font-size:11px; font-weight:normal; font-variant-numeric:tabular-nums; }
+.wp-fp-night .wp-fp-z { color:var(--dim); font-size:11px; }
+.wp-fp-night .wp-fp-b { margin:0 0 4px; }
+.wp-fp-night .wp-fp-num { font-variant-numeric:tabular-nums; }
+.wp-fp-ok { color:var(--green); }
+.wp-fp-bad { color:var(--red); }
+.wp-fp-sk { opacity:.45; }
+.wp-fp-sk i { display:block; height:10px; border-radius:3px; background:var(--border); margin:4px 0; }
+@media (max-width:760px) { .wp-fp-night { grid-template-columns:100px minmax(0,1fr) 48px; } .wp-fp-night > .wp-fp-lootc, .wp-fp-night > .wp-fp-deathc { display:none; } }
+.wp-fp-rv { position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:56px 16px 120px; overflow:auto;
+            background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--wp-accent) 28%, var(--bg)), var(--bg) 70%); }
+.wp-fp-rv .wp-fp-top { position:absolute; top:14px; left:16px; right:16px; display:flex; align-items:center; gap:10px; color:var(--blue); font-weight:bold; }
+.wp-fp-rv .wp-fp-top .wp-fp-link { margin-left:auto; color:var(--text); font-size:13px; }
+.wp-fp-rv .wp-fp-eye { color:var(--blue); letter-spacing:.2em; font-size:13px; text-transform:uppercase; margin-bottom:12px; }
+.wp-fp-rv .wp-fp-big { font-size:clamp(30px,8vw,76px); font-weight:bold; line-height:1.1; color:var(--text); font-variant-numeric:tabular-nums; }
+.wp-fp-rv .wp-fp-mid { font-size:clamp(16px,3vw,24px); color:var(--text); margin:12px 0 6px; }
+.wp-fp-rv .wp-fp-sm { color:var(--dim); font-size:14px; }
+.wp-fp-rv .wp-fp-tiles { width:min(900px,100%); }
+.wp-fp-rv .wp-fp-tile { text-align:center; background:color-mix(in srgb, var(--panel) 80%, transparent); }
+.wp-fp-bars { display:flex; align-items:flex-end; gap:8px; height:120px; margin:22px auto 6px; }
+.wp-fp-bars i { display:block; width:34px; background:color-mix(in srgb, var(--wp-accent) 45%, var(--bg)); border-radius:3px 3px 0 0; }
+.wp-fp-bars i.best { background:var(--gold); }
+.wp-fp-dots { position:absolute; bottom:78px; left:0; right:0; display:flex; justify-content:center; gap:8px; }
+.wp-fp-dots i { width:9px; height:9px; border-radius:5px; background:var(--border); }
+.wp-fp-dots i.on { width:26px; background:var(--blue); }
+.wp-fp-go { position:absolute; bottom:22px; left:0; right:0; display:flex; justify-content:center; }
+.wp-fp-go .wp-btn { font-size:14px; padding:10px 28px; }
+.wp-fp-rv .wp-fp-lines { display:grid; gap:6px; font-size:16px; }
 .wp-ovbanner { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; justify-content:space-between; border:1px solid var(--gold); color:var(--gold); background:#2a2210; border-radius:5px; padding:4px 10px; font-size:11px; margin:0 0 10px; }
 .wp-lays { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; margin:0 0 10px; }
 .wp-lay { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:8px; display:grid; gap:4px; align-content:start; font-size:11px; min-width:0; }
@@ -23190,6 +23247,10 @@ function renderHeader(s) {
 function renderDash(s) {
   let h = '';
 
+  // First page (recap, raid nights; the month reveal is its own overlay): its own #wpFirstPage placeholder,
+  // filled by renderFirstPage from the two local routes, so polling it never repaints #dash.
+  h += '<div id="wpFirstPage"></div>';
+
   // 🐺 Me — the member's own snapshot, front and center (this REPLACES the old
   // prominent logsync/status region). Own #wpMeCard placeholder filled by
   // renderMeCard via morphInto so the card is byte-stable between polls and
@@ -24255,7 +24316,7 @@ function renderRecentParsesCard(s) {
   if (!el) return;
   const _validParses = (s.recentParses || []).filter(p => p && (p.eventCount > 0 || p.totalDamage > 0) && p.bossName && p.bossName !== '?');
   let h = '<h2>Recent Parses</h2>';
-  if (_validParses.length === 0) h += '<div class="dim">(no uploads yet)</div>';
+  if (_validParses.length === 0) h += '<div class="dim">' + (_wpFp.recap && _wpFp.recap.hasHistory ? 'Fights from your logs are above' : '(no uploads yet)') + '</div>';
   else {
     h += '<table>';
     for (const p of _validParses.slice(0, 5)) {
@@ -26150,6 +26211,310 @@ function wpRebuildOpen() {
   };
   go(0);
 }
+
+// ── 🐺 First page: "Your last 30 days" recap, raid-night timeline, one-time month reveal ────────────────────
+// The guild lead, 2026-12-03 ("A B and C should all be in"). Two local routes feed it (GET /api/local/recap and
+// /api/local/nights, both read only the local stores the Rebuild writes; nothing here uploads). An older agent
+// answers 404: _wpFp.state goes to 'none' and the page shows nothing new. The "Build my history" buttons start the
+// EXISTING rebuild (POST /api/local/backfill/start, From date for 30 days, none for everything).
+// Rendering rule: the recap and the timeline each paint into their own placeholder under #wpFirstPage, and every
+// string below is byte-stable for the same data (no "ago" clocks), so a poll that changes nothing rewrites nothing.
+var _wpFp = { recap: null, nights: null, state: 'unknown', busy: false, at: 0, showAll: false, starting: false, startedAt: 0,
+              wasRunning: false, revealOpen: false, revealStep: 0, seenMem: false, skipMem: false };
+var WP_FP_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var WP_FP_SEEN = 'wp:fpRevealSeen', WP_FP_SKIP = 'wp:fpSkip';
+function wpFpFlag(key, mem) { try { if (localStorage.getItem(key) === '1') return true; } catch (e) { void e; } return !!mem; }
+function wpFpSeen() { return wpFpFlag(WP_FP_SEEN, _wpFp.seenMem); }
+function wpFpSkipped() { return wpFpFlag(WP_FP_SKIP, _wpFp.skipMem); }
+function wpFpSetFlag(key) { try { localStorage.setItem(key, '1'); } catch (e) { void e; } }
+function wpFpNum(n) { return Number(n || 0).toLocaleString(); }
+function wpFpPlural(n, one, many) { return wpFpNum(n) + ' ' + (Number(n) === 1 ? one : many); }
+// Local date of a ms epoch, "Nov 15"; of a "YYYY-MM-DD" string without going through a time zone.
+function wpFpDay(v) {
+  if (v == null || v === '') return '';
+  if (typeof v === 'string' && /^\\d{4}-\\d{2}-\\d{2}/.test(v)) return WP_FP_MON[Number(v.slice(5, 7)) - 1] + ' ' + Number(v.slice(8, 10));
+  var d = new Date(Number(v));
+  return isNaN(d.getTime()) ? '' : WP_FP_MON[d.getMonth()] + ' ' + d.getDate();
+}
+function wpFpClock(ms) { var d = new Date(ms); var h = d.getHours(), m = d.getMinutes(); return { t: (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m, ap: h < 12 ? 'AM' : 'PM' }; }
+function wpFpRange(a, b) {
+  if (!a || !b) return '';
+  var x = wpFpClock(a), y = wpFpClock(b);
+  return x.t + (x.ap === y.ap ? '' : ' ' + x.ap) + '–' + y.t + ' ' + y.ap;
+}
+function wpFpShort(boss) { return String(boss || '').split(' the ')[0]; }
+function wpFpTag(text, cls) { return '<span class="wp-fp-tag' + (cls ? ' ' + cls : '') + '">' + esc(text) + '</span>'; }
+function wpFpTile(n, label, sub, color, dashed) {
+  return '<div class="wp-fp-tile' + (dashed ? ' dash' : '') + '"><div class="wp-fp-n"' + (color ? ' style="color:var(--' + color + ')"' : '') + '>' + esc(n) + '</div>'
+    + '<div class="wp-fp-l">' + esc(label) + '</div>' + (sub ? '<div class="wp-fp-s">' + esc(sub) + '</div>' : '') + '</div>';
+}
+// The five numbers. \`live\` = the reading state: counters come from rebuild.found instead of the finished totals.
+function wpFpTiles(r, live) {
+  var f = (r.rebuild && r.rebuild.found) || {};
+  var best = r.best || null;
+  var kills = live ? f.kills : r.kills, nights = live ? f.nights : r.nights;
+  var loot = live ? f.loot : (r.loot && r.loot.count), deaths = live ? f.deaths : (r.deaths && r.deaths.count);
+  var dash = function (v) { return v == null ? '—' : String(v); };
+  var most = r.deaths && r.deaths.most;
+  return '<div class="wp-fp-tiles">'
+    + wpFpTile(dash(kills), live ? 'Fights' : 'Boss kills', live ? '' : (r.bosses != null ? wpFpPlural(r.bosses, 'boss', 'bosses') : '') + (r.zones != null ? ' · ' + wpFpPlural(r.zones, 'zone', 'zones') : ''), 'green')
+    + wpFpTile(dash(nights), 'Raid nights', live || r.nightsWithKill == null ? '' : r.nightsWithKill + ' with a kill', '')
+    + wpFpTile(best && best.dps != null ? wpFpNum(best.dps) : '—', 'Best DPS', best ? wpFpShort(best.boss) + (best.at ? ', ' + wpFpDay(best.at) : '') : '', 'gold')
+    + wpFpTile(dash(loot), 'Loot', live || !r.loot || r.loot.fromBosses == null ? '' : 'from ' + wpFpPlural(r.loot.fromBosses, 'boss', 'bosses'), 'orange')
+    + wpFpTile(dash(deaths), 'Deaths', live || !most ? '' : most.count + ' on ' + most.boss, 'red')
+    + '</div>';
+}
+// A flag arrives as the raw step key ("bastion_of_thunder"); the dashboard has no label map, so title-case it.
+function wpFpFlagName(k) {
+  return String(k || '').replace(/_/g, ' ').trim().replace(/\\b[a-z]/g, function (c) { return c.toUpperCase(); }).replace(/ (Of|The|A)\\b/g, function (w) { return w.toLowerCase(); });
+}
+function wpFpHlRow(h) {
+  var kind = h && h.kind, tag = '', what = '', link = '';
+  if (kind === 'best') {
+    tag = wpFpTag(h.record === true ? 'NEW BEST' : 'BEST THIS MONTH', 'g');   // NEW only when it beat every earlier fight
+    what = wpFpNum(h.dps) + ' DPS on ' + (h.boss || '') + (h.at ? ' · ' + wpFpDay(h.at) : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\\'myparses\\')">My parses →</button>';
+  } else if (kind === 'first_kill') {
+    tag = wpFpTag('FIRST KILL');
+    what = (h.boss || '') + (h.zone ? ' · ' + h.zone : '') + (h.at ? ' · ' + wpFpDay(h.at) : '') + (h.wipesBefore > 0 ? ', after ' + wpFpPlural(h.wipesBefore, 'wipe', 'wipes') : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\\'parses\\')">My fights →</button>';
+  } else if (kind === 'flag') {
+    tag = wpFpTag('NEW FLAG');
+    what = wpFpFlagName(h.flag) + (h.at ? ', ' + wpFpDay(h.at) : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\\'flags\\')">Flags →</button>';
+  } else return '';
+  return '<div class="wp-fp-hl">' + tag + '<span class="wp-fp-what">' + esc(what) + '</span>' + link + '</div>';
+}
+// Local page / tab hops reuse the existing navigation: the My parses tab, and the on-this-PC pages in the middle pane.
+function wpFpGo(where) {
+  if (where === 'myparses') { var b = document.querySelector('.nav button[data-tab="myparses"]'); if (b) b.click(); return; }
+  wpOpenLocalSite(where);
+}
+function wpFpStartCard() {
+  return '<h2 style="border:0;padding:0;margin:0 0 4px">Build my history from my logs</h2>'
+    + '<div class="dim" style="font-size:13px">Boss kills, raid nights, loot, deaths. Read on this PC. Nothing uploads.</div>'
+    + '<div class="wp-fp-opts">'
+    + '<div class="wp-fp-opt rec"><b>Last 30 days</b><div><button type="button" class="wp-btn pri" onclick="wpFpStart(30)">Build it</button> ' + wpFpTag('RECOMMENDED', 'g') + '</div></div>'
+    + '<div class="wp-fp-opt"><b>Everything</b><div><button type="button" class="wp-btn" onclick="wpFpStart(0)">Build it</button></div></div>'
+    + '<div class="wp-fp-opt"><b>Not now</b><div><button type="button" class="wp-btn" onclick="wpFpNotNow()">Skip</button></div></div>'
+    + '</div>'
+    + '<div class="wp-fp-tiles">' + wpFpTile('—', 'Boss kills', '', '', true) + wpFpTile('—', 'Raid nights', '', '', true) + wpFpTile('—', 'Best DPS', '', '', true)
+    + wpFpTile('—', 'Loot', '', '', true) + wpFpTile('—', 'Deaths', '', '', true) + '</div>';
+}
+// The recap card. r = /api/local/recap, st = { skip, starting }. '' = show nothing.
+function wpFpRecapHtml(r, st) {
+  if (!r || typeof r !== 'object') return '';
+  st = st || {};
+  var rb = r.rebuild || {};
+  var running = !!rb.running || (!!st.starting && !r.hasHistory);
+  if (running) {
+    var pct = Math.max(0, Math.min(100, Math.round(Number(rb.pct) || 0)));
+    var when = wpFpDay(rb.readingDate);
+    return '<div class="card wide wp-fp">'
+      + '<div class="wp-fp-hd"><div class="wp-fp-title">' + (when ? 'Reading ' + esc(when) + '…' : 'Reading your logs…') + '</div>'
+      + '<span class="wp-fp-sub">' + (r.days ? 'Last ' + r.days + ' days · ' : '') + pct + '%</span>'
+      + '<span class="wp-fp-act"><button type="button" class="wp-btn" onclick="wpFpStop()">Stop</button></span></div>'
+      + '<div class="wp-fp-bar"><div style="width:' + pct + '%"></div></div>'
+      + wpFpTiles(r, true) + '</div>';
+  }
+  if (!r.hasHistory) {
+    if (st.skip) return '<div class="card wide"><span class="dim">No history from your logs yet.</span> <button type="button" class="wp-fp-link" onclick="wpFpUnskip()">Build my history</button></div>';
+    return '<div class="card wide wp-fp">' + wpFpStartCard() + '</div>';
+  }
+  var days = r.days || 30;
+  var hl = (Array.isArray(r.highlights) ? r.highlights : []).map(wpFpHlRow).join('');
+  return '<div class="card wide wp-fp">'
+    + '<div class="wp-fp-hd"><h2>Your last ' + esc(days) + ' days</h2>'
+    + '<span class="wp-fp-sub">' + esc(wpFpDay(r.from)) + ' — ' + esc(wpFpDay(r.to)) + ' · built from your logs</span>'
+    + '<span class="wp-fp-act">' + (r.kills >= 1 ? '<button type="button" class="wp-fp-link" onclick="wpFpReplay()">Replay my month</button>' : '')
+    + '<button type="button" class="wp-fp-link" onclick="wpRebuildOpen()">Rebuild ↻</button></span></div>'
+    + wpFpTiles(r, false)
+    + (hl ? '<div class="wp-fp-h3">Highlights</div>' + hl : '')
+    + '</div>';
+}
+function wpFpSkeleton(date, dow) {
+  return '<div class="wp-fp-night wp-fp-sk"><div class="wp-fp-d">' + esc(dow + ' ' + wpFpDay(date)) + '</div><div><i style="width:60%"></i><i style="width:40%"></i></div>'
+    + '<div><i></i></div><div class="wp-fp-lootc"><i></i></div><div class="wp-fp-deathc"><i></i></div></div>';
+}
+// Sun/Wed/Thu dates in the window that the stores have not given a night yet and that are older than the date being read.
+function wpFpPending(nights, reading, days) {
+  var have = {}, out = [];
+  for (var i = 0; i < nights.length; i++) have[nights[i].date] = 1;
+  var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(reading && reading.date || ''));
+  if (!m) return out;
+  var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  for (var k = 0; k < Math.min(days || 30, 40) && out.length < 3; k++) {
+    var dow = d.getDay();
+    var iso = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+    if ((dow === 0 || dow === 3 || dow === 4) && !have[iso]) out.push({ date: iso, dow: names[dow] });
+    d.setDate(d.getDate() - 1);
+  }
+  return out;
+}
+function wpFpNightRow(n) {
+  var bosses = (Array.isArray(n.bosses) ? n.bosses : []).map(function (b) {
+    var tags = (b.firstKill ? ' ' + wpFpTag('FIRST KILL') : '') + (b.best ? ' ' + wpFpTag('BEST', 'g') : '');
+    var meta = [b.zone || '', b.wipes > 0 ? 'wipe ' + b.wipes + '×' : ''].filter(Boolean).join(' · ');
+    return '<div class="wp-fp-b"><span class="' + (b.killed ? 'wp-fp-ok' : 'wp-fp-bad') + '">' + (b.killed ? '✓' : '✗') + '</span> ' + esc(b.name || '') + tags
+      + (meta ? '<div class="wp-fp-z">' + esc(meta) + '</div>' : '') + '</div>';
+  }).join('') || '<span class="dim">no boss fights</span>';
+  var loot = Array.isArray(n.loot) ? n.loot : [];
+  var lootTxt = loot.length ? esc(loot.slice(0, 2).join(', ')) + (loot.length > 2 ? ' <span class="dim">+' + (loot.length - 2) + '</span>' : '') : '<span class="dim">—</span>';
+  var dth = Number(n.deaths) || 0;
+  return '<div class="wp-fp-night"><div class="wp-fp-d">' + esc((n.dow || '') + ' ' + wpFpDay(n.date)) + '<div class="wp-fp-t">' + esc(wpFpRange(n.start, n.end)) + '</div></div>'
+    + '<div>' + bosses + '</div>'
+    + '<div class="wp-fp-num">' + (n.topDps > 0 ? esc(wpFpNum(n.topDps)) : '<span class="dim">—</span>') + '</div>'
+    + '<div class="wp-fp-lootc">' + lootTxt + '</div>'
+    + '<div class="wp-fp-deathc wp-fp-num ' + (dth > 0 ? 'wp-fp-bad' : 'dim') + '">' + dth + '</div></div>';
+}
+// The raid-night timeline. d = /api/local/nights, st = { showAll, days }. '' = show nothing.
+function wpFpNightsHtml(d, st) {
+  if (!d || !Array.isArray(d.nights)) return '';
+  st = st || {};
+  var reading = d.reading && d.reading.running ? d.reading : null;
+  var nights = d.nights;
+  if (!nights.length && !reading) return '';
+  var cap = 12;
+  var shown = st.showAll ? nights : nights.slice(0, cap);
+  var h = '<div class="card wide"><div class="wp-fp-hd"><h2>Raid nights</h2><span class="wp-fp-sub">newest first' + (st.days ? ' · last ' + esc(st.days) + ' days' : '') + '</span></div>'
+    + '<div class="wp-fp-night head"><div>Night</div><div>Bosses</div><div>Top DPS</div><div class="wp-fp-lootc">Loot</div><div class="wp-fp-deathc">Deaths</div></div>';
+  for (var i = 0; i < shown.length; i++) h += wpFpNightRow(shown[i]);
+  if (reading && (st.showAll || nights.length <= cap)) {
+    var pend = wpFpPending(nights, reading, st.days);
+    for (var j = 0; j < pend.length; j++) h += wpFpSkeleton(pend[j].date, pend[j].dow);
+  }
+  if (nights.length > cap) h += '<div style="padding-top:8px"><button type="button" class="wp-fp-link" onclick="wpFpToggleAll()">'
+    + (st.showAll ? 'Show fewer' : 'Show all ' + nights.length + ' nights') + '</button></div>';
+  return h + '</div>';
+}
+// ── The month reveal (B) ──
+function wpFpRevealDue(r, seen) { return !!(r && r.hasHistory && r.kills >= 1 && !seen); }
+function wpFpSteps(r) {
+  var steps = ['head'];
+  if (r.best && r.best.dps != null) steps.push('best');
+  if ((r.highlights || []).some(function (h) { return h && h.kind === 'first_kill'; })) steps.push('first');
+  steps.push('sum');
+  return steps;
+}
+function wpFpBars(r, d) {
+  var fights = [];
+  var ns = d && Array.isArray(d.nights) ? d.nights.slice().reverse() : [];
+  for (var i = 0; i < ns.length; i++) for (var j = 0; j < (ns[i].bosses || []).length; j++) { var b = ns[i].bosses[j]; if (b && b.dps > 0) fights.push(b.dps); }
+  fights = fights.slice(-12);
+  if (fights.length < 2) return '';
+  var max = Math.max.apply(null, fights), top = r.best && r.best.dps != null ? r.best.dps : max;
+  if (top > max) max = top;
+  var bars = fights.map(function (v) { return '<i' + (v === top ? ' class="best"' : '') + ' style="height:' + Math.max(6, Math.round(v / max * 100)) + '%"></i>'; }).join('');
+  return '<div class="wp-fp-bars">' + bars + '</div><div class="wp-fp-sm">Your DPS, ' + fights.length + ' boss fights</div>';
+}
+function wpFpRevealHtml(r, d, step) {
+  var steps = wpFpSteps(r);
+  var i = Math.max(0, Math.min(step | 0, steps.length - 1));
+  var kind = steps[i], last = i === steps.length - 1;
+  var who = r.character ? esc(r.character) + ', you' : 'You';
+  var fks = (r.highlights || []).filter(function (h) { return h && h.kind === 'first_kill'; });
+  var body = '';
+  if (kind === 'head') {
+    body = '<div class="wp-fp-eye">Your last ' + esc(r.days || 30) + ' days</div><div class="wp-fp-big">' + who + ' had a month.</div>'
+      + '<div class="wp-fp-mid">' + esc(wpFpPlural(r.kills, 'boss kill', 'boss kills')) + ' over ' + esc(wpFpPlural(r.nights, 'raid night', 'raid nights')) + '</div>';
+  } else if (kind === 'best') {
+    var first = fks.some(function (h) { return h.boss === r.best.boss; });
+    body = '<div class="wp-fp-eye">Your best fight' + (r.best.at ? ' · ' + esc(wpFpDay(r.best.at)) : '') + '</div>'
+      + '<div class="wp-fp-big"><span style="color:var(--gold)">' + esc(wpFpNum(r.best.dps)) + '</span> DPS</div>'
+      + '<div class="wp-fp-mid">on ' + esc(r.best.boss || '') + '</div>'
+      + (first ? '<div class="wp-fp-sm">first kill</div>' : '') + wpFpBars(r, d);
+  } else if (kind === 'first') {
+    body = '<div class="wp-fp-eye">First kills</div><div class="wp-fp-lines">' + fks.map(function (h) {
+      return '<div>' + esc(h.boss || '') + '<div class="wp-fp-sm">' + esc([h.zone || '', wpFpDay(h.at), h.wipesBefore > 0 ? 'after ' + wpFpPlural(h.wipesBefore, 'wipe', 'wipes') : ''].filter(Boolean).join(' · ')) + '</div></div>';
+    }).join('') + '</div>';
+  } else {
+    var items = (r.loot && r.loot.items) || [];
+    body = '<div class="wp-fp-eye">Your last ' + esc(r.days || 30) + ' days</div><div class="wp-fp-big" style="font-size:clamp(26px,5vw,44px)">' + who + ' had a month.</div>'
+      + '<div style="height:16px"></div>' + wpFpTiles(r, false)
+      + (fks.length ? '<div>' + fks.map(function (h) { return wpFpTag('FIRST KILL ' + wpFpShort(h.boss)); }).join(' ') + '</div>' : '')
+      + (items.length ? '<div class="wp-fp-sm" style="margin-top:12px">' + esc(items.slice(0, 3).join(' · ')) + (items.length > 3 ? ' · +' + (items.length - 3) : '') + '</div>' : '');
+  }
+  var dots = steps.map(function (s, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('');
+  var img = '';
+  try { var src = document.querySelector('#wpTopBar h1 img'); if (src && src.getAttribute('src')) img = '<img src="' + esc(src.getAttribute('src')) + '" alt="" style="height:36px;width:36px">'; } catch (e) { void e; }
+  return '<div class="wp-fp-top">' + img + '<span>Raid Mimic</span><button type="button" class="wp-fp-link" onclick="wpFpRevealClose(false)">Skip</button></div>'
+    + body + '<div class="wp-fp-dots">' + dots + '</div>'
+    + '<div class="wp-fp-go"><button type="button" class="wp-btn pri" onclick="wpFpRevealNext()">' + (last ? 'Go to my dashboard' : 'Next') + '</button></div>';
+}
+function wpFpRevealPaint() {
+  var el = document.getElementById('wpFpReveal');
+  if (!_wpFp.revealOpen || !_wpFp.recap) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'wpFpReveal'; el.className = 'wp-fp-rv'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Your month'); document.body.appendChild(el); }
+  morphInto(el, wpFpRevealHtml(_wpFp.recap, _wpFp.nights, _wpFp.revealStep));
+}
+function wpFpRevealOpen() { _wpFp.revealOpen = true; _wpFp.revealStep = 0; wpFpRevealPaint(); }
+function wpFpReplay() { wpFpRevealOpen(); }
+function wpFpRevealNext() {
+  var n = wpFpSteps(_wpFp.recap || {}).length;
+  if (_wpFp.revealStep >= n - 1) { wpFpRevealClose(true); return; }
+  _wpFp.revealStep++; wpFpRevealPaint();
+}
+function wpFpRevealClose(toDash) {
+  _wpFp.revealOpen = false; _wpFp.seenMem = true; wpFpSetFlag(WP_FP_SEEN);
+  wpFpRevealPaint();
+  if (toDash) { var b = document.querySelector('.nav button[data-tab="dash"]'); if (b && !b.classList.contains('active')) b.click(); }
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && _wpFp.revealOpen) wpFpRevealClose(false); });
+// ── data + wiring ──
+function wpFpRepaint() {
+  var el = document.getElementById('wpFirstPage');
+  if (!el) return;
+  if (_wpFp.state !== 'ok' || !_wpFp.recap) { morphInto(el, ''); return; }
+  if (!document.getElementById('wpFpRecap')) { el.innerHTML = '<div id="wpFpRecap"></div><div id="wpFpNights"></div>'; el._wpLastHtml = null; }
+  var st = { skip: wpFpSkipped(), starting: _wpFp.starting, showAll: _wpFp.showAll, days: _wpFp.recap.days };
+  morphInto(document.getElementById('wpFpRecap'), wpFpRecapHtml(_wpFp.recap, st));
+  morphInto(document.getElementById('wpFpNights'), wpFpNightsHtml(_wpFp.nights, st));
+}
+// A finished read (running, then not) that found a kill opens the reveal once. A start that no poll has seen yet
+// stays "starting" for up to 20 s so a quick read is not mistaken for one that never began.
+function wpFpApply(r, nights) {
+  _wpFp.recap = r; _wpFp.nights = nights; _wpFp.state = 'ok';
+  var running = !!(r.rebuild && r.rebuild.running);
+  if (_wpFp.starting && !running && Date.now() - _wpFp.startedAt > 20000) _wpFp.starting = false;
+  if (running) { _wpFp.starting = false; _wpFp.wasRunning = true; return; }
+  if (_wpFp.starting) return;
+  var was = _wpFp.wasRunning;
+  _wpFp.wasRunning = false;
+  if (was && wpFpRevealDue(r, wpFpSeen())) wpFpRevealOpen();
+}
+function wpFpPoll(force) {
+  if (_wpFp.busy) return;
+  var sec = document.getElementById('dash');
+  if (!force && !(sec && sec.classList.contains('active'))) return;
+  var running = !!(_wpFp.recap && _wpFp.recap.rebuild && _wpFp.recap.rebuild.running) || _wpFp.starting;
+  if (!force && Date.now() - _wpFp.at < (running ? 3000 : 30000)) return;
+  _wpFp.busy = true; _wpFp.at = Date.now();
+  var json = function (r) { if (r.status === 404) return null; if (!r.ok) throw new Error('http ' + r.status); return r.json(); };
+  return fetch('/api/local/recap?days=30', { cache: 'no-store' }).then(json).then(function (r) {
+    if (!r) { _wpFp.state = 'none'; return; }
+    return fetch('/api/local/nights?days=30', { cache: 'no-store' }).then(json).catch(function () { return null; }).then(function (n) { wpFpApply(r, n); });
+  }).catch(function () { void 0; }).then(function () { _wpFp.busy = false; wpFpRepaint(); });
+}
+function renderFirstPage(s) { void s; wpFpPoll(false); wpFpRepaint(); }
+function wpFpStart(days) {
+  var body = { fresh: false };
+  if (days) {
+    var d = new Date(); d.setDate(d.getDate() - days);
+    body.since = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+  }
+  _wpFp.starting = true; _wpFp.startedAt = Date.now(); _wpFp.wasRunning = true; wpFpRepaint();
+  return fetch('/api/local/backfill/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function () { return wpFpPoll(true); }, function () { _wpFp.starting = false; _wpFp.wasRunning = false; wpFpRepaint(); });
+}
+function wpFpStop() {
+  return fetch('/api/local/backfill/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(function () { return wpFpPoll(true); }, function () { return wpFpPoll(true); });
+}
+function wpFpNotNow() { _wpFp.skipMem = true; wpFpSetFlag(WP_FP_SKIP); wpFpRepaint(); }
+function wpFpUnskip() { _wpFp.skipMem = false; try { localStorage.removeItem(WP_FP_SKIP); } catch (e) { void e; } wpFpRepaint(); }
+function wpFpToggleAll() { _wpFp.showAll = !_wpFp.showAll; wpFpRepaint(); }
+// ── /First page ──
 
 // ── 📥 Capture latest PoP flags, Seer and Maelin messages (Logsync tab, under Rebuild) ─────────────────────
 // The guild lead, 2026-10-26: "add a button into the logsync for 'capture latest popflags, seer, and maelin
@@ -31250,7 +31615,7 @@ async function refresh() {
     // catch below — leaving the body blank with no error anywhere. Now a
     // failing section shows its own error card (visible on-screen, not just the
     // log) and the other sections still render.
-    var _sections = [['header', renderHeader], ['dash', renderDash],
+    var _sections = [['header', renderHeader], ['dash', renderDash], ['firstpage', renderFirstPage],
                      // 🐺 Me card + ⚙ Engine (must run right after renderDash so the
                      // #wpMeCard / #wpEngine placeholders exist; renderEngine builds the
                      // nested #wpSetupChecks/#wpEngineStats/#wpWatchedLogs children BEFORE
@@ -38581,6 +38946,8 @@ function startWebDashboard(port) {
       if (_localDeathsRoute(req, res)) return;   // How I died: this PC's death stories, from disk
       // Rebuild from my logs (the block above module.exports): start / stop / status, and the raids it found. Local only.
       if (await _localBackfillRoute(req, res)) return;
+      // The dashboard's first page: GET /api/local/recap and /api/local/nights, summaries of those same local stores.
+      if (_localRecapRoute(req, res)) return;
       // Capture latest PoP flags, Seer and Maelin messages (dashboard button): the website's "Sync from my logs" reader, started here.
       if (await _localPopRescanRoute(req, res)) return;
       if (_localParsesRoute(req, res)) return;
@@ -71543,6 +71910,306 @@ async function _localBackfillRoute(req, res) {
 }
 function _rebuildSetCandidatesForTest(fn) { _rb.candidates = fn; }
 function _rebuildResetForTest() { Object.assign(_rb, { state: 'idle', running: false, stop: false, startedAt: 0, finishedAt: 0, sinceMs: 0, files: [], error: null, waiting: null, waitedMs: 0, dkp: null, promise: null, candidates: null }); }
+
+// ── Recap: the dashboard's first page (2026-12-03) ──
+// GET /api/local/recap?days=30 and GET /api/local/nights?days=30, answered from the local stores the Rebuild writes
+// (fight, raid_session, death, loot, zone_visit, pop_flags) and from logsync.myfights.json. Local only: no network,
+// no upload queue. The pure helpers take plain record arrays so a test can run them without files; the route reads
+// the stores ONCE per store generation (the cursors move whenever a rebuild writes) and keeps the answer.
+// Rules the numbers follow (docs/STATUS.md): a "first kill" or a record DPS is claimed only when the stores reach at
+// least 60 days before it, because with less history we cannot know it was the first.
+const RECAP_COVERAGE_MS = 60 * 86400_000;
+const RECAP_NIGHT_GAP_MS = 30 * 60_000;
+const RECAP_DEDUPE_MS = 90_000;
+const RECAP_NIGHTS_MAX = 40;
+const RECAP_HIGHLIGHTS_MAX = 4;
+const RECAP_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const RECAP_KINDS = ['fight', 'raid_session', 'death', 'loot', 'zone_visit', 'pop_flags'];
+function _recapDays(v) {
+  const n = Math.trunc(Number(v));
+  return Number.isFinite(n) && n >= 1 ? Math.min(400, n) : 30;
+}
+const _recapP2 = (n) => String(n).padStart(2, '0');
+function _recapDate(d) { return d.getFullYear() + '-' + _recapP2(d.getMonth() + 1) + '-' + _recapP2(d.getDate()); }
+// The raid night a moment belongs to: the player's local date, with the small hours counted to the evening before.
+function _recapNightDate(ms) {
+  const d = new Date(ms);
+  return d.getHours() < 5 ? _recapDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)) : _recapDate(d);
+}
+function _recapDow(dateStr) {
+  const p = String(dateStr).split('-').map(Number);
+  return RECAP_DOW[new Date(p[0], p[1] - 1, p[2]).getDay()];
+}
+// Sun / Wed / Thu, 19:30 to 00:30 local: the guild's raid evening.
+function _recapRaidEvening(ms) {
+  const d = new Date(ms);
+  const mins = d.getHours() * 60 + d.getMinutes();
+  if (!(mins >= 19 * 60 + 30 || mins <= 30)) return null;
+  const date = _recapNightDate(ms);
+  const dow = _recapDow(date);
+  return dow === 'Sun' || dow === 'Wed' || dow === 'Thu' ? date : null;
+}
+const _recapOwnDps = (rec) => {
+  const me = String(rec.character || '').toLowerCase();
+  const p = (Array.isArray(rec.players) ? rec.players : []).find(x => x && String(x.name || '').toLowerCase() === me);
+  return p && Number(p.dps) > 0 ? Math.round(Number(p.dps)) : null;
+};
+// data: { fights, sessions, deaths, loot, visits, flags, myFights } (plain records); opts: { now, days, excluded(character) }.
+// Returns everything both routes need, computed once.
+function _recapModel(data, o = {}) {
+  const d = data || {};
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  const days = _recapDays(o.days);
+  const from = now - days * 86400_000;
+  const excl = typeof o.excluded === 'function' ? o.excluded : () => false;
+  const mine = (c) => c == null || c === '' || !excl(c);       // a record with no character (imported loot) is not excluded
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  let coverageFrom = null;
+  const seen = (ms) => { if (Number.isFinite(ms) && ms > 0 && (coverageFrom == null || ms < coverageFrom)) coverageFrom = ms; };
+
+  // Fights: this PC's records, the own character's DPS read out of each; the 365-day own-fights file adds DPS history
+  // (it has no kill flag, so it feeds the records and the coverage, never the kill or night counts).
+  const raw = [];
+  for (const r of arr(d.fights)) {
+    if (!r || !r.boss || !Number.isFinite(r.start) || !r.character || excl(r.character)) continue;
+    seen(r.start);
+    raw.push({ boss: String(r.boss), zone: r.zone || null, start: r.start, end: Number.isFinite(r.end) ? r.end : r.start, killed: r.killed === true, known: true, dps: _recapOwnDps(r), character: String(r.character) });
+  }
+  const storeKeys = new Set(raw.map(f => f.character.toLowerCase() + '|' + f.boss.toLowerCase()));
+  for (const r of arr(d.myFights)) {
+    if (!r || r.boss !== true || !r.char || !r.mob || excl(r.char)) continue;
+    const start = Date.parse(r.t), end = Date.parse(r.end);
+    if (!(start > 0)) continue;
+    seen(start);
+    const k = String(r.char).toLowerCase() + '|' + String(r.mob).toLowerCase();
+    if (storeKeys.has(k) && raw.some(f => f.known && f.character.toLowerCase() + '|' + f.boss.toLowerCase() === k && Math.abs(f.start - start) < RECAP_DEDUPE_MS)) continue;
+    raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: false, known: false, dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
+  }
+  // One fight per boss and moment, however many of this account's characters recorded it.
+  raw.sort((a, b) => a.start - b.start);
+  const fights = [];
+  const lastBy = new Map();
+  for (const f of raw) {
+    const k = f.boss.toLowerCase();
+    const prev = lastBy.get(k);
+    if (prev && Math.abs(f.start - prev.start) < RECAP_DEDUPE_MS) {
+      prev.killed = prev.killed || f.killed;
+      prev.known = prev.known || f.known;
+      if (f.dps != null && (prev.dps == null || f.dps > prev.dps)) prev.dps = f.dps;
+      if (f.end > prev.end) prev.end = f.end;
+      if (!prev.zone && f.zone) prev.zone = f.zone;
+      continue;
+    }
+    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, dps: f.dps };
+    fights.push(m); lastBy.set(k, m);
+  }
+
+  const sessions = arr(d.sessions).filter(r => r && Number.isFinite(r.start) && Number.isFinite(r.end) && mine(r.character));
+  for (const s of sessions) seen(s.start);
+  const deaths = arr(d.deaths).filter(r => r && r.own === true && Number.isFinite(r.at) && mine(r.character));
+  for (const x of arr(d.deaths)) if (x && Number.isFinite(x.at) && mine(x.character)) seen(x.at);
+  const loot = arr(d.loot).filter(r => r && r.self === true && !r.imported && r.item && Number.isFinite(r.at) && mine(r.character));
+  for (const x of arr(d.loot)) if (x && Number.isFinite(x.at) && mine(x.character)) seen(x.at);
+  const visits = arr(d.visits).filter(r => r && r.zone && Number.isFinite(r.from) && mine(r.character));
+  for (const v of visits) seen(v.from);
+
+  // History per boss, for "first" and "record": only fights the player is known to have been in.
+  const covers = (at) => coverageFrom != null && coverageFrom <= at - RECAP_COVERAGE_MS;
+  const firstKillAt = new Map();                  // boss -> the earliest known kill
+  for (const f of fights) if (f.known && f.killed && !firstKillAt.has(f.boss.toLowerCase())) firstKillAt.set(f.boss.toLowerCase(), f);
+  const isFirstKill = (f) => f.known && f.killed && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f;
+  const wipesBefore = (f) => fights.filter(x => x.known && !x.killed && x.start < f.start && x.boss.toLowerCase() === f.boss.toLowerCase()).length;
+  // A record: beats every earlier own fight on that boss, and the player had killed it before (a first kill is not a record).
+  const isRecord = (boss, dps, at) => {
+    if (!(dps > 0) || !covers(at)) return false;
+    const bl = boss.toLowerCase();
+    let earlierKills = 0;
+    for (const x of fights) {
+      if (x.boss.toLowerCase() !== bl || !(x.start < at)) continue;
+      if (x.killed || !x.known) earlierKills++;     // an own-fights row has no kill flag: it counts as an earlier go
+      if (x.dps != null && x.dps >= dps) return false;
+    }
+    return earlierKills > 0;
+  };
+
+  // Nights: raid sessions of this PC's characters that overlap (or sit within the gap) are one night; a raid evening
+  // with a boss fight and no session is a night too.
+  const groups = [];
+  for (const s of sessions.slice().sort((a, b) => a.start - b.start)) {
+    const g = groups[groups.length - 1];
+    if (g && s.start <= g.end + RECAP_NIGHT_GAP_MS) {
+      if (s.end > g.end) g.end = s.end;
+      for (const z of arr(s.zones)) if (z && z.zone && g.zones.indexOf(z.zone) < 0) g.zones.push(z.zone);
+    } else {
+      groups.push({ start: s.start, end: s.end, zones: arr(s.zones).filter(z => z && z.zone).map(z => z.zone).filter((z, i, a) => a.indexOf(z) === i), fights: [] });
+    }
+  }
+  const knownFights = fights.filter(f => f.known);
+  const strays = new Map();
+  for (const f of knownFights) {
+    const g = groups.find(x => f.start >= x.start - RECAP_NIGHT_GAP_MS && f.start <= x.end + RECAP_NIGHT_GAP_MS);
+    if (g) { g.fights.push(f); continue; }
+    const ev = _recapRaidEvening(f.start);
+    if (!ev) continue;
+    const t = strays.get(ev) || { start: f.start, end: f.end, zones: [], fights: [] };
+    if (f.start < t.start) t.start = f.start;
+    if (f.end > t.end) t.end = f.end;
+    t.fights.push(f);
+    strays.set(ev, t);
+  }
+  const all = groups.concat([...strays.values()]).filter(g => g.start >= from && g.start <= now);
+  all.sort((a, b) => b.start - a.start);
+  const nights = all.map(g => {
+    const byBoss = new Map();
+    for (const f of g.fights) {
+      const k = f.boss.toLowerCase();
+      const b = byBoss.get(k) || { name: f.boss, zone: f.zone, killed: false, wipes: 0, dps: null, firstKill: false, best: false, _at: f.start };
+      if (f.killed) { b.killed = true; if (isFirstKill(f)) b.firstKill = true; } else b.wipes++;
+      if (!b.zone && f.zone) b.zone = f.zone;
+      if (f.dps != null && (b.dps == null || f.dps > b.dps)) { b.dps = f.dps; b._at = f.start; }
+      byBoss.set(k, b);
+      if (f.zone && g.zones.indexOf(f.zone) < 0) g.zones.push(f.zone);
+    }
+    const bosses = [...byBoss.values()].map(b => {
+      b.best = b.dps != null && isRecord(b.name, b.dps, b._at);
+      delete b._at;
+      return b;
+    });
+    const lo = g.start - RECAP_NIGHT_GAP_MS, hi = g.end + RECAP_NIGHT_GAP_MS;
+    const items = loot.filter(x => x.at >= lo && x.at <= hi).sort((a, b) => a.at - b.at).map(x => x.item);
+    const date = _recapNightDate(g.start);
+    return {
+      date, dow: _recapDow(date), start: g.start, end: g.end, zones: g.zones, bosses,
+      topDps: bosses.reduce((m, b) => Math.max(m, b.dps || 0), 0), loot: items.slice(0, 12),
+      deaths: deaths.filter(x => x.at >= lo && x.at <= hi).length,
+    };
+  });
+  return { now, days, from, coverageFrom, fights, knownFights, sessions, deaths, loot, visits, nights, flags: arr(d.flags).filter(r => r && r.flag_key && mine(r.character)), isFirstKill, isRecord, wipesBefore, covers };
+}
+function _recapFrom(data, o = {}) {
+  const m = _recapModel(data, o);
+  const inWin = (ms) => ms >= m.from && ms <= m.now;
+  const win = m.fights.filter(f => inWin(f.start));
+  const kills = m.knownFights.filter(f => f.killed && inWin(f.start));
+  const zones = new Set();
+  for (const f of win) if (f.zone) zones.add(f.zone.toLowerCase());
+  for (const v of m.visits) if (inWin(v.from)) zones.add(String(v.zone).toLowerCase());
+  let best = null;
+  for (const f of win) if (f.dps != null && (!best || f.dps > best.dps)) best = { dps: f.dps, boss: f.boss, at: f.start };
+  const lootWin = m.loot.filter(x => inWin(x.at));
+  const fromBosses = lootWin.filter(x => kills.some(k => x.at >= k.start && x.at <= k.end + 20 * 60_000)).length;
+  const items = [];
+  for (const x of lootWin.slice().sort((a, b) => b.at - a.at)) if (items.indexOf(x.item) < 0 && items.length < 8) items.push(x.item);
+  const deathWin = m.deaths.filter(x => inWin(x.at));
+  const byBoss = new Map();
+  for (const x of deathWin) {
+    const f = m.fights.find(y => x.at >= y.start - 3000 && x.at <= y.end + 3000);
+    if (f) byBoss.set(f.boss, (byBoss.get(f.boss) || 0) + 1);
+  }
+  let most = null;
+  for (const [boss, count] of byBoss) if (count >= 2 && (!most || count > most.count)) most = { boss, count };
+  const chars = new Set();
+  for (const f of (Array.isArray(data && data.fights) ? data.fights : [])) if (f && f.character && inWin(f.start) && !(o.excluded && o.excluded(f.character))) chars.add(String(f.character));
+  for (const s of m.sessions) if (s.character && inWin(s.start)) chars.add(String(s.character));
+  const hl = [];
+  if (best) hl.push({ kind: 'best', boss: best.boss, dps: best.dps, at: best.at, record: m.isRecord(best.boss, best.dps, best.at) });
+  for (const f of kills) if (m.isFirstKill(f)) hl.push({ kind: 'first_kill', boss: f.boss, zone: f.zone, at: f.start, wipesBefore: m.wipesBefore(f) });
+  const flagSeen = new Set();
+  for (const r of m.flags.slice().sort((a, b) => Date.parse(a.earned_at) - Date.parse(b.earned_at))) {
+    const at = Date.parse(r.earned_at);
+    if (!inWin(at) || flagSeen.has(r.flag_key)) continue;
+    flagSeen.add(r.flag_key);
+    hl.push({ kind: 'flag', flag: String(r.flag_key), at });
+  }
+  hl.sort((a, b) => b.at - a.at);
+  return {
+    from: m.from, to: m.now, days: m.days, character: chars.size === 1 ? [...chars][0] : null,
+    hasHistory: win.length > 0 || m.nights.length > 0 || lootWin.length > 0 || deathWin.length > 0,
+    coverageFrom: m.coverageFrom,
+    kills: kills.length, bosses: new Set(kills.map(f => f.boss.toLowerCase())).size, zones: zones.size,
+    nights: m.nights.length, nightsWithKill: m.nights.filter(n => n.bosses.some(b => b.killed)).length,
+    best, loot: { count: lootWin.length, fromBosses, items }, deaths: { count: deathWin.length, most },
+    highlights: hl.slice(0, RECAP_HIGHLIGHTS_MAX),
+  };
+}
+function _nightsFrom(data, o = {}) {
+  return { nights: _recapModel(data, o).nights.slice(0, RECAP_NIGHTS_MAX) };
+}
+// ── end recap helpers ──
+
+// The stores, read once per generation. A rebuild's puts move the cursors, which drops the cache.
+const _recapCache = { gen: '', store: null, data: null, chars: [], out: new Map() };
+function _recapGeneration(store) {
+  const parts = RECAP_KINDS.map(k => { const c = store.cursor(k); return c.seq + '.' + c.count + '.' + c.lastTs; });
+  const my = _myFights.length ? _myFights[_myFights.length - 1].t : '';
+  return parts.join('|') + '|' + _myFights.length + '|' + my;
+}
+function _recapLoad(store) {
+  const gen = _recapGeneration(store);
+  if (_recapCache.data && _recapCache.gen === gen && _recapCache.store === store) return _recapCache;
+  const rows = (kind) => store.scan(kind).map(e => e.rec).filter(Boolean);
+  const data = { fights: rows('fight'), sessions: rows('raid_session'), deaths: rows('death'), loot: rows('loot'), visits: rows('zone_visit'), flags: rows('pop_flags'), myFights: _myFights.slice() };
+  const chars = new Set();
+  for (const k of ['fights', 'sessions', 'deaths', 'loot', 'visits']) for (const r of data[k]) if (r.character) chars.add(String(r.character));
+  for (const r of data.myFights) if (r.char) chars.add(String(r.char));
+  for (const r of data.flags) if (r.character) chars.add(String(r.character));
+  Object.assign(_recapCache, { gen, store, data, chars: [...chars].sort(), out: new Map() });
+  return _recapCache;
+}
+function _recapProgress(store) {
+  const st = _rebuildStatus();
+  const files = st.files || [];
+  const total = files.reduce((a, f) => a + (f.total || 0), 0);
+  const done = files.reduce((a, f) => a + (f.state === 'done' ? (f.total || 0) : (f.bytePos || 0)), 0);
+  let readingDate = null;
+  if (st.running) {
+    let last = 0;
+    try { for (const k of ['fight', 'raid_session', 'zone_visit']) last = Math.max(last, store.cursor(k).lastTs || 0); } catch { last = 0; }
+    if (last > 0) readingDate = _recapDate(new Date(last));
+  }
+  return {
+    running: !!st.running, pct: total > 0 ? Math.min(100, Math.floor(done / total * 100)) : (st.state === 'done' ? 100 : 0), readingDate,
+    found: { kills: st.totals.fights, nights: st.totals.sessions, loot: st.totals.loot, deaths: st.totals.deaths },
+  };
+}
+// kind: 'recap' | 'nights'. Cached per store generation, per window and per excluded set; `now` counts in whole minutes.
+function _recapAnswer(kind, days, store = _localTrackStore(), now = Date.now()) {
+  const c = _recapLoad(store);
+  const ex = c.chars.filter(n => _rebuildExcluded(n));
+  const key = kind + '|' + _recapDays(days) + '|' + Math.floor(now / 60_000) + '|' + ex.join(',');
+  let out = c.out.get(key);
+  if (!out) {
+    const o = { now, days, excluded: (n) => ex.indexOf(String(n)) >= 0 || _rebuildExcluded(n) };
+    out = kind === 'nights' ? _nightsFrom(c.data, o) : _recapFrom(c.data, o);
+    if (c.out.size > 20) c.out.clear();
+    c.out.set(key, out);
+  }
+  const prog = _recapProgress(store);
+  return kind === 'nights'
+    ? Object.assign({}, out, { reading: { running: prog.running, date: prog.readingDate } })
+    : Object.assign({}, out, { rebuild: prog });
+}
+// GET /api/local/recap[?days=] and GET /api/local/nights[?days=]. Answered from disk, never uploaded. Returns true when it answered.
+function _localRecapRoute(req, res) {
+  const url = req && req.url;
+  if (!url || (url.indexOf('/api/local/recap') !== 0 && url.indexOf('/api/local/nights') !== 0)) return false;
+  let u;
+  try { u = new URL(url, 'http://x'); } catch { return false; }
+  const kind = u.pathname === '/api/local/recap' ? 'recap' : u.pathname === '/api/local/nights' ? 'nights' : null;
+  if (!kind) return false;
+  const send = (status, body, extra) => {
+    res.writeHead(status, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, extra || {}));
+    res.end(JSON.stringify(body));
+    return true;
+  };
+  if (req.method !== 'GET') return send(405, { error: 'method not allowed' }, { Allow: 'GET' });
+  try {
+    return send(200, _recapAnswer(kind, u.searchParams.get('days')));
+  } catch (e) {
+    console.log('[api/local/' + kind + '] failed:', e && (e.message || e));
+    return send(500, { error: 'recap unavailable' });
+  }
+}
 // ── My parses on the local site, and the difference from the guild's record (local-first, 2026-10-21) ──────
 // The local site's /local/parses/ page (web/local/app/parses) reads two routes, both answered from this PC:
 //   GET /api/local/parses?since=<iso>&limit=<n>&scope=all|bosses
@@ -73251,6 +73918,7 @@ module.exports = {
   PARTY_FATAL, PARTY_BACKOFF_MS, PARTY_MAX_ROWS,
   // Rebuild from my logs (2026-10-21): see the block above module.exports.
   _rebuildStart, _rebuildStop, _rebuildStatus, _rebuildRaids, _rebuildScheduleMatch, _rebuildDkpPass, _rebuildDkpMode, _localBackfillRoute,
+  _recapFrom, _nightsFrom, _recapAnswer, _localRecapRoute,
   _rebuildStartRequest, _rebuildSetCandidatesForTest, _rebuildResetForTest, _rebuildWait: () => _rb.promise,
   _uploadQueueLenForTest: () => _uploadQueue.length,
   AGENT_VERSION,

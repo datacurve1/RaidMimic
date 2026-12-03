@@ -114,6 +114,7 @@ const PRIVATE_KEYS = new Set([
   'wp.melodyBardOnly', 'wp.melodyDmgTotals',   // mirrors of Mimic's own config, rewritten from it on every status
   'wpMeCardBounds', 'wpHudPreBuild',      // window positions
   'wp:settings:draft',                    // an unsaved Settings form
+  'wp:settings:section',                  // which Settings section was open last
   'uiInspectorWidth',                     // a dialog's width
   'wpTargetPgFilter', 'wp.damageHistView', 'wp.histSource', // which history filter / view this person last looked at
   'wp.damagePartyView',                   // whether the DPS HUD shows the party's merged rows (a party exists only for a night)

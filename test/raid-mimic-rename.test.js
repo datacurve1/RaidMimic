@@ -314,7 +314,8 @@ describe('4. the app says Raid Mimic for the product and Wolf Pack for the guild
 
   it('"Wolf Pack" is kept where it names the guild', () => {
     const settings = read('apps', 'mimic', 'settings.html');
-    expect(settings).toContain('<h2>Wolf Pack connection</h2>');
+    // The two headings went neutral (Connection / Your account, 2026-12-03); the sign-in button still names the guild.
+    expect(settings).toContain('data-nav="Connection">Connection</h2>');
     expect(settings).toContain('Sign in to Wolf Pack');
     expect(mainCode).toContain("label: 'Connect to Wolf Pack…'");
     expect(read('apps', 'mimic', 'welcome.html')).toContain("title: 'Wolf Pack account'");
