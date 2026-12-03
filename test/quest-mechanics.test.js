@@ -40,6 +40,60 @@ describe('detectMechanics on the real Gintolaken script', () => {
   });
 });
 
+// An encounter script hands one handler to a LIST of npcs (poair/encounters/Xegony.lua @ 05a3ec0e): the six waves'
+// named + unnamed types (a table loop over t[1]/t[2]), plus direct constants. Ids are exact; names come from the
+// constant's trailing comment.
+describe('detectEncounterMechanics on the real Xegony encounter script', () => {
+  const { detectEncounterMechanics } = require('../scripts/quest-mechanics');
+  const XEG = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'quest-scripts', 'poair_encounters_Xegony.lua'), 'utf8');
+  const EREL = 'poair/encounters/Xegony.lua';
+  const { rows, skipped } = detectEncounterMechanics(XEG, EREL);
+  const byId = Object.fromEntries(rows.map((r) => [r.npc_id, r]));
+  const NEAR = { npc: 'Xegony the Queen of Air', npc_id: 215056, within: 30, pct_to: 1 };
+
+  it('lists all 15 adds: six named + six unnamed wave types, Prismatic, High Councilman, Muzlakh', () => {
+    expect(rows.map((r) => r.npc_id).sort()).toEqual([
+      215004, 215005, 215047, 215048, 215049, 215050, 215051, 215052, 215053,
+      215403, 215404, 215405, 215406, 215407, 215408,
+    ]);
+    expect(rows.length).toBe(15);   // 6 named + 6 unnamed (table loop) + 3 direct constants
+    expect(skipped).toEqual([]);
+  });
+  it('names them from the constants\' comments (# and underscores stripped)', () => {
+    expect(byId[215053].npc_name).toBe('Muzlakh the Chosen');
+    expect(byId[215005].npc_name).toBe('High Councilman of the Queen');
+    expect(byId[215004].npc_name).toBe('A Prismatic Guardian of Xegony');
+    expect(byId[215404].npc_name).toBe('Nuquernal Belegrodian');   // wave named, via t[1]
+    expect(byId[215047].npc_name).toBe('A Djinni Air Defender');    // wave unnamed, via t[2]
+  });
+  it('every one: random drop every ~15 s that removes from hate, but only sets it to 1 within 30 of Xegony', () => {
+    for (const r of rows) {
+      expect(r.mechanics).toEqual([{ type: 'hate_drop', removes: true, every_s: 15, near: NEAR, script: EREL + ':167' }]);
+    }
+  });
+  it('the cited line is the RemoveFromHateList call, and Xegony herself gets nothing', () => {
+    expect(XEG.split('\n')[166]).toMatch(/RemoveFromHateList\(/);
+    expect(byId[215056]).toBeUndefined();
+  });
+  it('a comment cannot satisfy it', () => {
+    const commented = XEG.split('\n').map((l) => (/RemoveFromHateList\(/.test(l) ? '-- ' + l : l)).join('\n');
+    expect(detectEncounterMechanics(commented, EREL).rows).toEqual([]);
+  });
+  it('without the near-Xegony branch the same drop is listed with no `near`', () => {
+    const plain = XEG.split('\n').map((l) => (/CalculateDistance\(/.test(l) ? l.replace(/ and xegony:CalculateDistance.*\) < 30/, '') : l)).join('\n');
+    const r = detectEncounterMechanics(plain, EREL).rows;
+    expect(r.length).toBe(15);
+    expect(r[0].mechanics[0].near).toBeUndefined();
+  });
+  it('an id it cannot resolve is skipped and reported, not guessed', () => {
+    const lua = 'function AddTimer(e)\n\tif e.timer == "drophate" then\n\t\tif math.random() < 0.0666 then\n\t\t\te.self:RemoveFromHateList(t);\n\t\tend\n\tend\nend\n'
+      + 'eq.set_timer("drophate", 1000)\nfunction event_encounter_load(e)\n\teq.register_npc_event("X", Event.timer, SOME_FN(), AddTimer);\nend\n';
+    const out = detectEncounterMechanics(lua, 'z/encounters/x.lua');
+    expect(out.rows).toEqual([]);
+    expect(out.skipped.length).toBe(1);
+  });
+});
+
 describe('detectMechanics skips what it cannot read', () => {
   it('a wipe under two tests is not a single leash line', () => {
     const lua = 'function event_timer(e)\n\tif ( e.self:GetX() > -260 and e.self:GetZ() < 0 ) then\n\t\te.self:WipeHateList();\n\tend\nend';
@@ -62,6 +116,12 @@ describe('shipped dataset', () => {
     const g = d.mechanics.find((r) => r.zone === 'poearthb' && r.npc_name === 'Warlord Gintolaken');
     expect(g.mechanics.map((m) => m.type).sort()).toEqual(['hate_drop', 'hate_wipe', 'reset_heal']);
     for (const r of d.mechanics) for (const m of r.mechanics) expect(m.script).toMatch(/^[a-z0-9_]+\/.+\.lua:\d+$/);
+  });
+  it('carries the Xegony add list by npc id, each with a cite into the encounter script', () => {
+    const x = d.mechanics.filter((r) => r.script === 'poair/encounters/Xegony.lua');
+    expect(x.length).toBe(15);
+    expect(x.find((r) => r.npc_id === 215053).npc_name).toBe('Muzlakh the Chosen');
+    for (const r of x) expect(r.mechanics[0]).toMatchObject({ type: 'hate_drop', removes: true, every_s: 15, near: { npc_id: 215056, within: 30, pct_to: 1 }, script: 'poair/encounters/Xegony.lua:167' });
   });
   it('the public catalog route serves it', () => {
     const { load } = require('../utils/questScriptedCatalog');

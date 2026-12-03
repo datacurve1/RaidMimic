@@ -34,7 +34,7 @@ function walk(dir, acc) {
 }
 
 // Comment stripping (line numbers kept) lives with the mechanics detector, which needs the same view of a script.
-const { stripLua, detectMechanics } = require('./quest-mechanics');
+const { stripLua, detectMechanics, detectEncounterMechanics } = require('./quest-mechanics');
 
 function splitArgs(s) {
   const args = []; let depth = 0, cur = '', inS = null;
@@ -114,6 +114,8 @@ const spawns = [], loot = [], tables = [], refs = [], overrides = [];
 // and `X:SummonCursorItem(id)`. Only literal ids/amounts are kept; the rest is counted in rewardNotes.
 const rewards = [];
 const mechanics = [];   // boss tricks only the scripts carry (scripts/quest-mechanics.js), one row per NPC script
+let encounterFiles = 0;
+const encounterSkipped = [];   // register_npc_event shapes the encounter reader would not guess at
 const rewardNotes = { calls: 0, computed_item: 0, computed_coin: 0, computed_exp: 0, turnin_items_not_literal: 0, no_turnin_found: 0, not_a_per_npc_file: 0 };
 const COIN = ['copper', 'silver', 'gold', 'platinum'];
 const litNum = (t) => { t = (t || '').trim(); return NUM.test(t) ? Number(t) : null; };
@@ -183,6 +185,14 @@ for (const f of files) {
   if (perNpc) {
     const found = detectMechanics(raw, rel);
     if (found.length) mechanics.push({ zone, npc_id: fileNpc.id, npc_name: fileNpc.name, script: rel, mechanics: found });
+  }
+
+  // An encounter script registers handlers for a LIST of npcs: one row per npc id, the file as its cite.
+  if (/^[^/]+\/encounters\/[^/]+\.lua$/.test(rel)) {
+    const enc = detectEncounterMechanics(raw, rel);
+    for (const r of enc.rows) mechanics.push({ zone, npc_id: r.npc_id, npc_name: r.npc_name, script: rel, mechanics: r.mechanics });
+    if (enc.rows.length) encounterFiles++;
+    for (const sk of enc.skipped) encounterSkipped.push(sk);
   }
 
   // `check_turn_in(e.self, e.trade, {item1 = N, item2 = N})` calls, so each reward can say what hands it out
@@ -260,7 +270,8 @@ if (mergeInto) {
   d.notes = (d.notes || []).filter(n => !String(n).startsWith('mechanics:')).concat(
     'mechanics: ' + mechanics.length + ' per-NPC scripts, read at ' + (sha ? 'SecretsOTheP/quests@' + sha.slice(0, 8) : 'a local checkout')
     + ' (the other sections were read at source.sha). Only literal patterns are listed (hate_drop, hate_wipe, reset_heal; scripts/quest-mechanics.js); '
-    + 'a script that does something similar in another shape is not listed. Keyed by zone dir + npc_name (npc_id is set only for a number-named file).');
+    + 'a script that does something similar in another shape is not listed. Per-NPC scripts are keyed by zone dir + npc_name (npc_id only for a number-named file); '
+    + 'rows from <zone>/encounters/*.lua carry the exact npc_id (npc_name from the constant\'s trailing comment, null when it is not a plain name) and are matched by id.');
   if (!mechanicsOnly) d.rewards = rewards;
   const note ='rewards: literal ids and amounts only. Not literal (counted, not listed): '
     + `${rewardNotes.computed_item} item args, ${rewardNotes.computed_coin} coin args, ${rewardNotes.computed_exp} exp args. `
@@ -277,4 +288,5 @@ if (mergeInto) {
 } else {
   fs.writeFileSync(out, JSON.stringify({ files: files.length, spawns, loot, tables, refs, overrides, rewards, mechanics, rewardNotes }));
 }
+console.error('encounter files with mechanics', encounterFiles, 'npc rows', mechanics.filter(r => r.script.includes('/encounters/')).length, 'skipped', JSON.stringify(encounterSkipped));
 console.error('files', files.length, 'spawn calls', spawns.length, 'loot calls', loot.length, 'rewards', rewards.length, JSON.stringify(rewardNotes));
