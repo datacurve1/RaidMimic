@@ -190,10 +190,37 @@ document.addEventListener('mousemove', function (ev) {
 }, { capture: true, passive: true });
 
 let _wpLastAssert = 0;
+// Arm dwell (2026-11-30, the guild lead: "right click mouse movement is laggy because it's clicking through"): a page that covers
+// EverQuest (the Map while the blind radar shows) sets body[data-wp-arm-dwell="<ms>"], and then a control arms the window only
+// once the pointer has rested on controls that long. Mouse look in EverQuest sweeps the pointer across the page; arming on the
+// first touch made the window take the mouse mid-drag. A page without the attribute arms at once, as before.
+let _wpDwellTimer = null;
+function _wpDwellMs() {
+  const b = document.body, v = b && typeof b.getAttribute === 'function' ? Number(b.getAttribute('data-wp-arm-dwell')) : 0;
+  return v > 0 ? v : 0;
+}
 document.addEventListener('mousemove', function (ev) {
   if (!_wpOverlayDoc()) return;
   const want = _wpIsInteractive(ev.target);
   const now = Date.now();
+  // A held mouse button is a look / drag gesture in EverQuest (the right-click turn), never intent to click an overlay
+  // control — so a covering window must not arm while one is down, even if the sweep pauses over the toolbar (the guild
+  // lead, 2026-12-02: "tighten the arm-dwell so mouse look never sticks"). Forwarded moves carry ev.buttons; absent reads 0.
+  const dragging = (ev.buttons | 0) !== 0;
+  const dwell = want && !_wpHoverArmed && !dragging ? _wpDwellMs() : 0;
+  if (dwell) {
+    // Not armed yet: wait for the pointer to settle. Each move restarts the wait; leaving the controls cancels it.
+    if (_wpDwellTimer) clearTimeout(_wpDwellTimer);
+    _wpDwellTimer = setTimeout(function () {
+      _wpDwellTimer = null;
+      _hoverOn(); _wpLastAssert = Date.now(); _wpHoverArmed = true;
+    }, dwell);
+    return;
+  }
+  if (!want && _wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; }
+  // A covering page mid-gesture (a button is down) that has not armed yet: cancel any pending arm and do not arm now —
+  // without this the fall-through below would arm the instant the drag swept onto a control.
+  if (dragging && !_wpHoverArmed && _wpDwellMs()) { if (_wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; } return; }
   if (want) {
     // Re-assert every 150ms while over a control — a legacy per-element
     // mouseleave (button → button hop) may have disarmed behind our back,
@@ -209,6 +236,7 @@ document.addEventListener('mousemove', function (ev) {
 // make sure the click-through state is restored for the game.
 document.addEventListener('mouseout', function (ev) {
   if (!_wpOverlayDoc()) return;
+  if (!ev.relatedTarget && _wpDwellTimer) { clearTimeout(_wpDwellTimer); _wpDwellTimer = null; }
   if (!ev.relatedTarget && _wpHoverArmed) { _wpHoverArmed = false; _hoverOff(); }
   if (!ev.relatedTarget) _wpGhostHide();
 }, { capture: true, passive: true });
@@ -279,9 +307,23 @@ function _wpGhostWatch() {
     ipcRenderer.invoke('overlay-cursor-inside').then(function (inside) { if (!inside) _wpGhostHide(); }, _wpGhostHide);
   }, 250);
 }
+// At most one arrow update per screen frame (2026-11-30, the guild lead: "the full screen map lag … is substantial, and not just
+// in blind mode. The cursor chasing the real mouse cursor on the screen tells the story"). A mouse sends hundreds of moves a
+// second; drawing the arrow for each (a style walk up the tree and a repaint of a screen-sized window) queued work faster than
+// it drained, so the arrow trailed the real pointer. Only the newest move of each frame is drawn.
+let _wpGhostEv = null, _wpGhostRaf = 0;
 document.addEventListener('mousemove', function (ev) {
   if (!_wpOverlayDoc()) return;
   _wpGhostAt = Date.now();
+  _wpGhostEv = { target: ev.target, clientX: ev.clientX, clientY: ev.clientY };
+  if (_wpGhostRaf) return;
+  if (typeof requestAnimationFrame !== 'function') { _wpGhostDraw(); return; }
+  _wpGhostRaf = requestAnimationFrame(_wpGhostDraw);
+}, { capture: true, passive: true });
+function _wpGhostDraw() {
+  _wpGhostRaf = 0;
+  const ev = _wpGhostEv;
+  if (!ev) return;
   if (!_wpPointerOn || _wpPointerNever || !_wpLocked || _wpHoverArmed || !_wpOverSolid(ev.target)) { _wpGhostHide(); return; }
   if (!_wpGhost) {
     _wpGhost = document.createElement('div');
@@ -293,7 +335,7 @@ document.addEventListener('mousemove', function (ev) {
   _wpGhost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px)';
   _wpGhost.style.display = 'block';
   _wpGhostWatch();
-}, { capture: true, passive: true });
+}
 
 // ── Solid backdrop (a member, 2026-07-10) ────────────────────────────────────
 // One injected rule + a body class = every overlay gets a toggleable opaque
@@ -537,6 +579,15 @@ function _wpMakeNamePress(h) {
   };
   return api;
 }
+// Scrollbars in the theme, not Windows' grey ones (the guild lead, 2026-12-01: "These default scrollbars are ugly and don't match
+// theme"): a thin thumb in the theme's dim grey (--wp-dim, #6e7681, at an alpha) on no track, in every Mimic window. A page's own
+// rule for its scroller (#wrap::-webkit-scrollbar…) is more specific and still wins; an element that sets scrollbar-width or
+// scrollbar-color uses those instead (Chromium), so such an element names its colour itself. The agent dashboard carries the
+// same rule in dashboard.html, for when it is opened in a browser.
+const _WP_SCROLL_CSS = '::-webkit-scrollbar{width:10px;height:10px}'
+  + '::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}'
+  + '::-webkit-scrollbar-thumb{background-color:rgba(110,118,129,0.55);border:2px solid transparent;background-clip:padding-box;border-radius:6px}'
+  + '::-webkit-scrollbar-thumb:hover{background-color:rgba(110,118,129,0.85)}';
 const _WP_NAME_CSS =
   '[data-wp-name],.wp-name-chip{cursor:pointer;user-select:none;-webkit-user-select:none}' +
   '.wp-name-down{background:#d29922 !important;color:#14181d !important;box-shadow:0 0 0 2px #d29922;border-radius:3px}' +
@@ -902,6 +953,7 @@ document.addEventListener('DOMContentLoaded', function () {
       + _WP_THEME_CSS
       + _WP_MINI_CSS
       + _WP_NAME_CSS
+      + _WP_SCROLL_CSS
       + (WP_IS_DOCKED ? '' : _WP_OPACITY_CSS);
     document.head.appendChild(st);
     ipcRenderer.invoke('wp-overlay-menu-state').then(function (s) {
@@ -1559,6 +1611,7 @@ contextBridge.exposeInMainWorld('mimic', {
   clockResync:           () => ipcRenderer.invoke('clock-resync'),
   zealStatus:        ()   => ipcRenderer.invoke('zeal-status'),
   zealCheckUpdate:   ()   => ipcRenderer.invoke('zeal-check-update'),
+  zealSourcesInfo:   ()   => ipcRenderer.invoke('zeal-sources-info'),
   zealInstallUpdate: ()   => ipcRenderer.invoke('zeal-install-update'),
   zealSetSource:     (s)  => ipcRenderer.invoke('zeal-set-source', s),   // 'official' | 'test' | 'w:<watch id>'
   zealWatchSave:     (l)  => ipcRenderer.invoke('zeal-watch-save', l),   // the whole saved watch list
@@ -1628,6 +1681,11 @@ contextBridge.exposeInMainWorld('mimic', {
   onMapGeom:          (cb)         => ipcRenderer.on('map-geom', (_e, b) => cb(b)),
   // Blind radar (2026-11-26): mapBlindCover(on) grows the Map window over EverQuest's window, click-through, while the radar shows.
   mapBlindCover:      (on)         => ipcRenderer.invoke('map-blind-cover', !!on),
+  // Blind's Map size (2026-12-02): getBlindMapSize / setBlindMapSize are cfg.blindMapSize ('auto' | 'full' | 'window' | 'mini');
+  // onMapBlindMini hears main put the Map in mini mode for blind (true) and take it out after (false).
+  getBlindMapSize:    ()           => ipcRenderer.invoke('map-blind-size-get'),
+  setBlindMapSize:    (v)          => ipcRenderer.invoke('map-blind-size-set', v),
+  onMapBlindMini:     (cb)         => ipcRenderer.on('map-blind-mini', (_e, on) => cb(!!on)),
   // Mini map (2026-11-09): mapMiniSize(on) shrinks the Map window to a small square (the old size is kept) or gives the size back;
   // onMapMiniToggle hears the ✥ right-click menu's "Mini map" row.
   mapMiniSize:        (on)         => ipcRenderer.invoke('map-mini-size', !!on),

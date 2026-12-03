@@ -27,17 +27,31 @@
     display:flex;align-items:center;gap:6px;font-size:12px}
   #cfg .chead .sp{flex:1}
   #cfg .grp{margin:9px 0 3px;color:#8b949e;text-transform:uppercase;font-size:9.5px;letter-spacing:.5px}
+  /* Collapsible sections (the guild lead, 2026-12-02: "Options menu needs collapsed sections instead of a long list"): a heading toggles its group. */
+  #cfg .grp.fold{cursor:pointer;display:flex;align-items:center;gap:4px;padding:3px 0;user-select:none}
+  #cfg .grp.fold::before{content:"\25B8";display:inline-block;width:10px;transition:transform .12s}
+  #cfg .grp.fold[aria-expanded=true]::before{transform:rotate(90deg)}
+  #cfg .grp.fold:focus-visible{outline:1px solid var(--wp-blue);outline-offset:1px}
+  #cfg .gbody[hidden]{display:none}
+  #cfg details.gsub{margin:0 0 2px 10px}
+  #cfg details.gsub > summary{cursor:pointer;padding:3px 0;color:var(--wp-dim);user-select:none}
+  #cfg details.gsub > summary:focus-visible{outline:1px solid var(--wp-blue);outline-offset:1px}
   #cfg .row{display:flex;align-items:center;gap:6px;padding:1.5px 0}
-  #cfg .row .bl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #cfg .row .bl{flex:1 1 0;min-width:5.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #cfg .row select{min-width:0;max-width:58%;text-overflow:ellipsis}
+  #cfg .row.sub{padding-left:14px}
+  #cfg .row.sub .val{min-width:32px}
+  #cfg .row.sub .bl{flex:none;min-width:0;width:3.5em}
+  #cfg .row.sub input[type=range]{flex:1 1 0;width:auto;min-width:0}
   #cfg label.row{cursor:pointer}
   #cfg input[type=checkbox]{margin:0;accent-color:var(--wp-blue);cursor:pointer}
-  #cfg input[type=range]{width:86px;margin:0;accent-color:var(--wp-blue);cursor:ew-resize}
+  #cfg input[type=range]{width:64px;margin:0;accent-color:var(--wp-blue);cursor:ew-resize}
   #cfg input[type=color]{width:26px;height:16px;padding:0;border:1px solid rgba(110,118,129,0.6);border-radius:3px;background:none;cursor:pointer}
   #cfg select,#cfg button{background:rgba(var(--wp-panel-rgb),.9);color:var(--wp-text);border:1px solid rgba(110,118,129,0.5);border-radius:4px;font:inherit;font-size:10px;padding:1px 6px;cursor:pointer}
   #cfg button:hover,#cfg select:hover{border-color:var(--wp-blue);color:#fff}
   #cfg .rs{flex:none;width:20px;padding:0;line-height:15px;color:#8b949e}
   #cfg .gl{width:20px;text-align:center;flex:none}
-  #cfg .val{flex:none;min-width:58px;text-align:right;color:#8b949e}
+  #cfg .val{flex:none;min-width:38px;text-align:right;color:#8b949e}
   #cfg .foot{margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--wp-dim);font-size:9.5px}
   #stage{position:absolute;inset:0}
   #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -69,6 +83,10 @@
   .hit{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;padding:0;border:0;border-radius:50%;
     background:transparent;cursor:pointer;pointer-events:auto}
   .hit:hover,.hit:focus-visible{outline:1px solid rgba(255,255,255,0.7)}
+  /* While the radar covers EverQuest the corner map's dots never take the mouse: a right-drag (mouse look) sweeping across one
+     made the window catch the mouse and EverQuest lost the drag (the guild lead, 2026-11-30: "right click mouse movement is
+     laggy"). */
+  #mapPane.blind-split .hit,#mapPane.blind-inset .hit{pointer-events:none}
   #tools{position:absolute;top:6px;left:74px;right:96px;display:flex;gap:4px;z-index:5;flex-wrap:wrap}
   /* The buttons move (the guild lead, 2026-10-13: "The buttons for the map should be draggable separate from the whole
      window and lock onto a part of the window, also have a vertical mode"): ⠿ drags them, an edge holds them (toolDock),
@@ -334,6 +352,7 @@
         <button class="tb grip" id="toolsGrip" type="button" title="Drag the buttons anywhere on the map; let go near an edge and they lock to it (on the left or right edge they stand upright).">⠿</button>
         <button class="tb on" id="followBtn" type="button" title="Keep the map centred on you. Dragging the map turns it off.">Follow me</button>
         <button class="tb" id="fitBtn" type="button" title="Fit the view. Click to cycle: zone, group, raid.">Fit zone</button>
+        <button class="tb" id="fitTgtBtn" type="button" title="Fit target. On: the map zooms out just far enough to keep you and your target in view, then returns to your own zoom when the target clears. Off: the zoom is yours.">Fit target</button>
         <button class="tb" id="orientBtn" type="button" title="Which way is up. North up: north is at the top, as a map has always been drawn. Heading up: the map turns so the way you face is the top, with you in the middle (it turns Follow me on). The compass shows where north is in both (⚙ → Compass). The same switch as ⚙ → Map up.">North up</button>
         <button class="tb" id="panBtn" type="button" title="Over this button: the mouse wheel zooms, and dragging it pans the map, locked or not. A click switches Pan on, so the whole map drags and zooms; right-click centres on you.">✋ Pan / zoom</button>
         <button class="tb on" id="labelsBtn" type="button" title="Names on the map: boss names and room names. Switch off when it gets busy.">Labels: on</button>
@@ -347,7 +366,7 @@
         <button class="tb" id="modeBtn" type="button" title="Full screen: the Map covers EverQuest's window and you click straight through it to the game. Window: the Map is a window you place, as before. The same switch as ⚙ → Mode and the tray.">▣ Full</button>
         <button class="tb on" id="dotsBtn" type="button" title="Spawn points: show or hide the spawn dots (the same switch as ⚙ → Spawn points).">•</button>
         <button class="tb" id="aggroBtn" type="button" title="Aggro rings: how close you can get to each spawn before it aggros (its aggro radius). Red: KOS to you (from its faction, your race, class and deity, your con, or an illusion it does not see through). Yellow: not KOS to you, but KOS to some players. Green: KOS to nobody. Dashed: how far it comes to help a friend (social aggro). Your target carries its own rings. Points on a running respawn timer have no ring.">◯</button>
-        <button class="tb" id="cfgBtn" type="button" title="Map settings: what is drawn, the height ranges, the ability icons, colours and the background">⚙</button>
+        <button class="tb" id="cfgBtn" type="button" title="Map settings: what is drawn, the height ranges, the ability icons, colors and the background">⚙</button>
       </div>
       <button class="tb" id="sideBtn" type="button" title="Slide the respawn timers list in or out. Slid in, the map takes the whole width.">Timers ▸</button>
       <div id="card"></div>
@@ -378,6 +397,7 @@
         <button class="rd" id="mdPan" type="button" style="--a:242deg"><i>✋</i></button>
         <button class="rd" id="mdFollow" type="button" style="--a:252deg"><i>◎</i></button>
         <button class="rd" id="mdFit" type="button" style="--a:262deg"><i>⤢</i></button>
+        <button class="rd" id="mdFitT" type="button" style="--a:324deg"><i>⌖</i></button>
         <button class="rd" id="mdCfg" type="button" style="--a:210deg"><i>⚙</i></button>
         <button class="rd" id="mdExit" type="button" style="--a:200deg" title="Back to the full Map" aria-label="Back to the full Map"><i>▭</i></button>
         <button class="rd" id="mdNorth" type="button" style="--a:314deg"><i><svg viewBox="0 0 10 10" aria-hidden="true"><polygon points="5,0.5 7.4,5 2.6,5" fill="rgb(255,107,94)"/><polygon points="5,9.5 7.4,5 2.6,5" fill="rgb(201,209,217)"/></svg></i></button>
@@ -389,39 +409,48 @@
         <div class="chead"><b>Map settings</b><span class="sp"></span><button id="cfgClose" type="button" title="Close">✕</button></div>
         <!-- Opacity first (the guild lead, 2026-10-13: "Own strength should say opacity in the options and should be right at the top"). -->
         <label class="row" title="How see-through the map's background is. Off: it follows Mimic's own background slider (setup bar)."><input type="checkbox" id="cfgBgOwn"><span class="bl">Opacity</span><input type="range" id="cfgBgA" min="0" max="1" step="0.05"></label>
-        <label class="row" title="How bold the map's lines, rings and dots are. Normal is the thin look; Strong and Max thicken walls and routes, give them a dark edge, and make rings and dots stronger so they read over the game."><span class="bl">Line strength</span><input type="range" id="cfgInk" min="1" max="3" step="0.25"><span class="val" id="cfgInkVal"></span></label>
+        <label class="row" title="How bold the map's lines, rings and dots are. Normal is the thin look; Strong and Max thicken walls and routes, give them a dark edge, and make rings and dots stronger so they read over the game."><span class="bl">Lines</span><input type="range" id="cfgInk" min="1" max="3" step="0.25"><span class="val" id="cfgInkVal"></span></label>
         <label class="row" title="Window: the Map is a window you place, as before. Full screen: it covers EverQuest's window and you click straight through it to the game; the same switch as the toolbar's ▣ and the tray."><span class="bl">Mode</span><select id="cfgMode"><option value="window">Window</option><option value="full">Full screen</option></select></label>
         <div class="grp">Heights</div>
-        <label class="row" title="Walls this far above or below you stay bright; the rest fade. Height is in game units: you are about 6 tall, one floor is roughly 30 to 60, so ±100 is about your floor and the ones next to it."><span class="bl" id="levelsVal">Levels</span><input id="levels" type="range" min="0" max="7" step="1"></label>
-        <label class="row" title="Spawn points this far above or below you are shown; the rest are hidden. Same height units as Levels: ±25 is about your own floor, ±100 a floor or two either way."><span class="bl" id="spawnVal">Spawn height</span><input id="spawnLevels" type="range" min="0" max="7" step="1"></label>
+        <label class="row" title="Walls, spawn points and their rings this far above or below you stay bright; the rest fade or hide (see Outside the band). Height is in game units: you are about 6 tall, one floor is roughly 30 to 60, so ±100 is about your floor and the ones next to it."><span class="bl" id="levelsVal">Levels</span><input id="levels" type="range" min="0" max="7" step="1"></label>
+        <label class="row" title="Spawn points this far above or below you are not drawn at all, whatever Outside the band says (your target's own spot always shows). Same height units as Levels: ±25 is about your own floor, ±100 a floor or two either way."><span class="bl" id="spawnVal">Spawn height</span><input id="spawnLevels" type="range" min="0" max="7" step="1"></label>
+        <label class="row" title="What happens to walls, spawn points, their rings and their names outside the Levels band. Fade: drawn dim. Hide: not drawn at all. Your target's own spawn point always shows. Spawn height always hides."><span class="bl">Outside the band</span><select id="cfgHeightOutside"><option value="fade">Fade</option><option value="hide">Hide</option></select></label>
         <div class="grp">Blind</div>
-        <label class="row" title="What the Map shows while you are blind (or testing it). The radar is off until you pick it: Map only is the zoomed Map. With the radar on, the Map window grows to cover EverQuest's window while you are blind (clicks pass through to the game) and goes back after."><span class="bl">Blind view</span><select id="cfgBlindView"><option value="map">Map only (radar off)</option><option value="inset">Radar + mini map</option><option value="split">Map + radar</option><option value="radar">Radar</option></select></label>
+        <label class="row" title="What the Map shows while you are blind (or testing it). The radar is off until you pick it: Map only is the zoomed Map. With the radar on, the Map window grows to cover EverQuest's window while you are blind (clicks pass through to the game) and goes back after."><span class="bl">View</span><select id="cfgBlindView"><option value="map">Map only (radar off)</option><option value="inset">Radar + mini map</option><option value="split">Map + radar</option><option value="radar">Radar</option></select></label>
+        <label class="row" title="How big the Map is while you are blind. Auto: if you use the Map (it is switched on in your settings), it stays the size it is now (Full stays Full, Window stays its window, Mini stays mini); if blind is the only thing showing it, it covers EverQuest. Cover EverQuest: always covers the game. Window: keeps its window. Mini: becomes the mini map, and goes back after. Full mode is never changed."><span class="bl">Map size</span><select id="cfgBlindSize"><option value="auto">Auto</option><option value="full">Cover EverQuest</option><option value="window">Window</option><option value="mini">Mini map</option></select></label>
         <label class="row" title="What the radar draws as walls. Zone mesh: the server's own 3D shape of the zone (walls, floors, ceilings, stairs, furniture), downloaded once per zone. Map lines: your map's lines stood up as walls; a line the mapmaker drew for a hill or a path shows as a wall too."><span class="bl">Radar walls</span><select id="cfgRadarWalls"><option value="mesh">Zone mesh</option><option value="lines">Map lines</option></select></label>
         <label class="row" title="How the zone mesh is drawn. Lines: its edges only. Surfaces: floors and walls filled and shaded, fading into the dark with distance. Both: surfaces with the lines over them. Only applies with Radar walls set to Zone mesh."><span class="bl">Mesh look</span><select id="cfgRadarLook"><option value="lines">Lines</option><option value="surfaces">Surfaces</option><option value="both">Both</option></select></label>
         <label class="row" title="How the radar looks. Pulse: a sonar ring leaves you every two seconds and lights the walls as it reaches them. Sweep: a beam turns around you lighting what it passes. Ember: everything glows red and breathes, brighter near you. Plain: steady walls. All but Plain tint the window's edges so it is plain you are blind."><span class="bl">Radar style</span><select id="cfgRadarStyle"><option value="pulse">Pulse</option><option value="sweep">Sweep</option><option value="ember">Ember</option><option value="plain">Plain</option></select></label>
         <div class="row" title="Line the radar up with your own EverQuest camera: run Test blind without Black out, so the game shows through, and move these until the walls sit on the real ones. Mimic cannot read EverQuest's camera, so this is how it learns yours. Saved for next time."><span class="bl">Line up the radar</span><button type="button" id="radarCamReset" class="rs" title="Back to the defaults">↺</button></div>
-        <label class="row" title="How far behind you the radar's camera sits."><span class="bl">Distance</span><input id="radarCamBack" type="range" min="5" max="120" step="1"><span class="val" id="radarCamBackVal"></span></label>
-        <label class="row" title="How high above you the radar's camera sits."><span class="bl">Height</span><input id="radarCamUp" type="range" min="0" max="80" step="1"><span class="val" id="radarCamUpVal"></span></label>
+        <label class="row" title="How far behind you the radar's camera sits. This is not how far the radar draws: walls draw out to about 240 around you whatever this is set to."><span class="bl">Back</span><input id="radarCamBack" type="range" min="5" max="120" step="1"><span class="val" id="radarCamBackVal"></span></label>
+        <label class="row" title="How high above you the radar's camera sits."><span class="bl">Up</span><input id="radarCamUp" type="range" min="0" max="80" step="1"><span class="val" id="radarCamUpVal"></span></label>
         <label class="row" title="How far the radar's camera looks down."><span class="bl">Tilt</span><input id="radarCamTilt" type="range" min="0" max="45" step="1"><span class="val" id="radarCamTiltVal"></span></label>
-        <label class="row" title="How wide the radar sees, top to bottom."><span class="bl">Field of view</span><input id="radarCamFov" type="range" min="30" max="110" step="1"><span class="val" id="radarCamFovVal"></span></label>
+        <label class="row" title="How wide the radar sees, top to bottom."><span class="bl">FOV</span><input id="radarCamFov" type="range" min="30" max="110" step="1"><span class="val" id="radarCamFovVal"></span></label>
         <label class="row" title="How long Test blind lasts."><span class="bl">Test length</span><select id="cfgBlindSecs"><option value="10">10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">2 min</option></select></label>
         <label class="row" title="While a test blind runs, the Map's background goes solid black, the way a real blind blacks out the game, so you see only what Mimic shows. A real blind is not changed by this."><input type="checkbox" id="cfgBlindBlack"><span class="bl">Black out while testing</span></label>
         <div class="row"><button type="button" id="blindTestBtn" title="Blind your character without a spell, for the test length above: everything a real blind opens opens, so you can see it. Click again to end it.">Test blind (30 s)</button></div>
+        <div class="grp">Rings</div>
+        <label class="row" title="The aggro ring of a spawn that can be fought. Filled: a tinted disc with an outline. Outline: the line only, so the map shows through. Off: none. The ◯ toolbar button still switches all rings on and off."><span class="bl">Up</span><select id="cfgRingUp"><option value="fill">Filled</option><option value="outline">Outline</option><option value="off">Off</option></select></label>
+        <label class="row sub" title="How strong the tinted disc of an Up ring is, when Up is Filled."><span class="bl">Fill</span><input type="range" id="cfgRingUpA" min="0" max="100" step="5"><span class="val" id="cfgRingUpAVal"></span></label>
+        <label class="row" title="The ring of a spawn you cannot target (event helpers and scripted mobs, like the ones round the island in the Plane of Air). Filled: a tinted disc. Outline: the line at normal strength, no fill. Faint: a thin faint line, no fill. Off: none. Its color is under Colors."><span class="bl">Untargetable</span><select id="cfgRingUntarget"><option value="fill">Filled</option><option value="outline">Outline</option><option value="faint">Faint</option><option value="off">Off</option></select></label>
+        <label class="row sub" title="How strong the disc is when Filled; with Faint, how strong the thin line is."><span class="bl">Fill</span><input type="range" id="cfgRingUntargetA" min="0" max="100" step="5"><span class="val" id="cfgRingUntargetAVal"></span></label>
+        <label class="row" title="The ring of a spawn on its respawn window with nothing seen up there yet, and of a script-spawned point (event mobs) until one is seen up. Filled: a tinted disc. Outline: the line at normal strength, no fill. Faint: a thin faint line, no fill. Off: none. A spawn still on its &quot;not yet&quot; timer draws no ring at all."><span class="bl">Not up</span><select id="cfgRingNotUp"><option value="fill">Filled</option><option value="outline">Outline</option><option value="faint">Faint</option><option value="off">Off</option></select></label>
+        <label class="row sub" title="How strong the disc is when Filled; with Faint, how strong the thin line is."><span class="bl">Fill</span><input type="range" id="cfgRingNotUpA" min="0" max="100" step="5"><span class="val" id="cfgRingNotUpAVal"></span></label>
         <div class="grp">Show</div>
-        <label class="row" title="Which way each raider faces. Arrow: a small arrowhead in their class colour, the point is the way they look. Slice: a pizza slice of a circle opening the way they look. Off: plain dots. Yours is the same, a little bigger, with a white rim."><span class="bl">Facing</span><select id="cfgFacing"><option value="arrow">Arrow</option><option value="slice">Slice</option><option value="off">Off</option></select></label>
+        <label class="row" title="Which way each raider faces. Arrow: a small arrowhead in their class color, the point is the way they look. Slice: a pizza slice of a circle opening the way they look. Off: plain dots. Yours is the same, a little bigger, with a white rim."><span class="bl">Facing</span><select id="cfgFacing"><option value="arrow">Arrow</option><option value="slice">Slice</option><option value="off">Off</option></select></label>
         <label class="row" title="North: north is at the top. Your heading: the map turns so the way you face is the top, with you in the middle. Text never turns. The same switch as the toolbar's North up / Heading up."><span class="bl">Map up</span><select id="cfgOrient"><option value="north">North</option><option value="heading">Your heading</option></select></label>
         <label class="row" title="Where north is, always on the map. Rose: a small compass in a corner, its red needle points north, with N E S W round it. Edges: N E S W at the edges of the map. Both: the two."><span class="bl">Compass</span><select id="cfgCompass"><option value="rose">Rose</option><option value="edges">Edges</option><option value="both">Both</option></select></label>
         <div id="cfgShow"></div>
         <div class="grp">Ability icons on spawn points</div>
         <div id="cfgGlyphs"></div>
-        <div class="grp">Colours</div>
-        <div class="row"><span class="bl">Scheme</span><select id="cfgScheme"><option value="default">Default</option><option value="contrast">High contrast</option><option value="cb">Colour-blind safe</option><option value="custom">Custom</option></select></div>
-        <label class="row" title="Brewall layers: your floor in the wall colour, the floors above and below you in Brewall's layer colours (orange, green, cyan up; pink, purple down), as eqmaps.info's mapping standard draws them. A Brewall map file keeps its own colours. Map's own: each line keeps the colour its map file gives it. One colour: every wall line in the colour below."><span class="bl">Wall colours</span><select id="cfgWallMode"><option value="layers">Brewall layers</option><option value="map">Map's own</option><option value="one">One colour</option></select></label>
-        <label class="row" title="Which planned route the Planned route layer draws in the Planes of Power elemental planes. Full boss clear: every boss in order. Minimal path: the shortest way through."><span class="bl">Planned route path</span><select id="cfgPlanMode"><option value="full">Full boss clear</option><option value="min">Minimal path</option></select></label>
-        <label class="row" title="Highlights the named mobs you have targeted in this zone (the list is under Targeted named in the side panel). Their spawn points: a ring and the mob's name at every spot that can hold one, even with Spawn points off. The mobs: the mob itself where a position is known (your target, or one seen in the last minute), else a hollow ring at its spawn points. Every other spawn dot dims."><span class="bl">Targeted named mobs</span><select id="cfgHunt"><option value="off">Off</option><option value="spawns">Highlight their spawn points</option><option value="mobs">Highlight the mobs</option></select></label>
+        <div class="grp">Colors</div>
+        <div class="row"><span class="bl">Scheme</span><select id="cfgScheme"><option value="default">Default</option><option value="contrast">High contrast</option><option value="cb">Color-blind safe</option><option value="custom">Custom</option></select></div>
+        <label class="row" title="Brewall layers: your floor in the wall color, the floors above and below you in Brewall's layer colors (orange, green, cyan up; pink, purple down), as eqmaps.info's mapping standard draws them. A Brewall map file keeps its own colors. Map's own: each line keeps the color its map file gives it. One color: every wall line in the color below."><span class="bl">Walls</span><select id="cfgWallMode"><option value="layers">Brewall layers</option><option value="map">Map's own</option><option value="one">One color</option></select></label>
+        <label class="row" title="Which planned route the Planned route layer draws in the Planes of Power elemental planes. Off: none drawn. Full clear: every boss in order. Minimal: the shortest way through."><span class="bl">Route plan</span><select id="cfgPlanMode"><option value="off">Off</option><option value="full">Full clear</option><option value="min">Minimal</option></select></label>
+        <label class="row" title="Highlights the named mobs you have targeted in this zone (the list is under Targeted named in the side panel). Spawn points: a ring and the mob's name at every spot that can hold one, even with Spawn points off. The mobs: the mob itself where a position is known (your target, or one seen in the last minute), else a hollow ring at its spawn points. Every other spawn dot dims."><span class="bl">Named mobs</span><select id="cfgHunt"><option value="off">Off</option><option value="spawns">Spawn points</option><option value="mobs">The mobs</option></select></label>
         <div id="cfgCols"></div>
         <div class="grp">Background</div>
-        <div class="row"><span class="bl">Colour</span><input type="color" id="cfgBg"><button class="rs" type="button" id="cfgBgRs" title="Back to the scheme's colour">↺</button></div>
+        <div class="row"><span class="bl">Color</span><input type="color" id="cfgBg"><button class="rs" type="button" id="cfgBgRs" title="Back to the scheme's color">↺</button></div>
         <div class="grp">Text</div>
         <label class="row"><span class="bl">Label size</span><input type="range" id="cfgText" min="0.7" max="1.8" step="0.1"><span class="val" id="cfgTextVal"></span></label>
         <label class="row" title="How much of your target's walked path stays drawn, by time; the older part fades out. Off hides it. A kited mob's path piles up fast: shorten this. Your kite coach's ghost ring (the lap before) follows it too."><span class="bl">Tail</span><input type="range" id="cfgTail" min="0" max="7" step="1"><span class="val" id="cfgTailVal"></span></label>
@@ -1154,11 +1183,58 @@
     if (!range || z == null || selfZ == null) return true;
     return Math.abs(Number(z) - Number(selfZ)) <= range;
   }
+  // ⚙ → Heights → Outside the band (the guild lead, 2026-12-02: "the spawn height and levels are misleading, as this still shows the
+  // levels lower just faded"): what a thing outside the Levels band gets. 1 = inside; outside it is 0.4 (Fade) or 0 (Hide: not drawn).
+  function heightKeep(z, selfZ, range, mode) {
+    return inLevelRange(z, selfZ, range) ? 1 : mode === 'hide' ? 0 : 0.4;
+  }
   // Fit zone -> Fit group -> Fit raid (one button, click advances). A mode with nobody to fit falls back to the next
   // sensible one and says so. Raid is you + your group + the raid; group is you + your group.
   var FIT_MODES = ['zone', 'group', 'raid'];
   var FIT_LABEL = { zone: 'Fit zone', group: 'Fit group', raid: 'Fit raid' };
   function nextFitMode(m) { return FIT_MODES[(FIT_MODES.indexOf(m) + 1) % FIT_MODES.length]; }
+  // Fit target (the guild lead, 2026-12-02, pick A: "a toolbar toggle beside Fit group that zooms out just enough to keep you
+  // and your target in view, then goes back to your zoom when the target clears. Damped so it doesn't jitter while the mob
+  // walks"). All of this is pure: positions are canvas pixels AT THE RAIDER'S OWN ZOOM, the answer is the fraction k (1 = their
+  // zoom, never more; FT_FLOOR at the least) to scale the picture by about `pivot` (the canvas middle, or the dot Follow pins).
+  var FT_MARGIN = 48, FT_MARGIN_MINI = 24, FT_FLOOR = 1 / 40, FT_EASE = 0.2, FT_SNAP = 0.01, FT_COMFORT = 0.85;
+  // The largest k <= 1 that keeps one point inside the box (or, in mini, the circle) at `frac` of its size.
+  function fitTargetKOne(p, pv, w, h, margin, mini, frac) {
+    var dx = p[0] - pv[0], dy = p[1] - pv[1], ex = pv[0] - w / 2, ey = pv[1] - h / 2, k = 1;
+    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return 1;   // the pivot itself never moves
+    if (mini) {
+      var R = Math.max(1, (Math.min(w, h) / 2 - margin) * frac), a = dx * dx + dy * dy, b = ex * dx + ey * dy, c = ex * ex + ey * ey - R * R;
+      var disc = b * b - a * c;
+      return disc < 0 ? 0 : Math.min(1, Math.max(0, (-b + Math.sqrt(disc)) / a));
+    }
+    var bx = Math.max(1, (w / 2 - margin) * frac), by = Math.max(1, (h / 2 - margin) * frac);
+    if (dx > 1e-9) k = Math.min(k, (bx - ex) / dx); else if (dx < -1e-9) k = Math.min(k, (bx + ex) / -dx);
+    if (dy > 1e-9) k = Math.min(k, (by - ey) / dy); else if (dy < -1e-9) k = Math.min(k, (by + ey) / -dy);
+    return Math.max(0, k);
+  }
+  function fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, frac) {
+    var pv = pivot || [w / 2, h / 2], f = frac == null ? 1 : frac;
+    var k = Math.min(fitTargetKOne(selfPx, pv, w, h, margin, mini, f), fitTargetKOne(targetPx, pv, w, h, margin, mini, f));
+    return Math.max(FT_FLOOR, Math.min(1, k));
+  }
+  // The scale that holds both points inside the view with `margin` px to spare: userScale or smaller, never larger.
+  function fitTargetScale(userScale, selfPx, targetPx, w, h, margin, mini, pivot) {
+    return userScale * fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, 1);
+  }
+  // Where the zoom wants to be. Hysteresis: at the raider's own zoom it starts zooming out only when a point passes the inset
+  // edge; zoomed out, it goes back to 1 only once both would sit within 85% of the bounds at their own zoom. In between it only
+  // ever zooms FURTHER out (a mob pacing at the edge does not breathe the map; the next release is the full return to 1).
+  function fitTargetGoal(curK, selfPx, targetPx, w, h, margin, mini, pivot) {
+    var need = fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, 1);
+    if (curK >= 1) return need;
+    if (fitTargetK(selfPx, targetPx, w, h, margin, mini, pivot, FT_COMFORT) >= 1) return 1;
+    return need < curK ? need : curK;
+  }
+  // One frame of easing: a fifth of the gap, snapping when within 1%.
+  function fitTargetStep(curK, goalK) {
+    if (Math.abs(goalK - curK) <= FT_SNAP * Math.max(goalK, curK)) return goalK;
+    return curK + (goalK - curK) * FT_EASE;
+  }
   function resolveFit(mode, nGroup, nRaid) {
     if (mode === 'raid') {
       if (nRaid > 0) return { use: 'raid', note: '' };
@@ -1760,9 +1836,9 @@
     ['dots', 'Spawn points'], ['events', 'Scripted-mob spawn points (event mobs)'], ['abilities', 'Ability icons'], ['pather', 'Walker mark ↻'], ['routes', 'Walker routes'],
     ['timers', 'Respawn timer rings'], ['candidates', '"?" maybe-died rings'], ['aggro', 'Aggro rings (◯)'],
     ['aeRampage', 'AE rampage ring (target)'], ['rampage', 'Rampage ring (target)'],
-    ['you', 'You'], ['target', 'Target ring'], ['targetLine', 'Line to target'], ['distance', 'Distance to target'],
+    ['ghosts', 'Remembered mobs (last seen, estimated)'], ['you', 'You'], ['target', 'Target ring'], ['targetLine', 'Line to target'], ['distance', 'Distance to target'],
     ['targetName', 'Target name'], ['tot', 'Target\'s target (assist bar)'],
-    ['pinLine', 'Target → its spawn point'], ['trail', 'Target\'s walked path'], ['conNames', 'Mob names in con colour'], ['group', 'Group'], ['groupNames', 'Group names'], ['raid', 'Raid'], ['raidNames', 'Raid names'],
+    ['pinLine', 'Target → its spawn point'], ['trail', 'Target\'s walked path'], ['conNames', 'Mob names in con color'], ['group', 'Group'], ['groupNames', 'Group names'], ['raid', 'Raid'], ['raidNames', 'Raid names'],
     ['focus', 'Raid focus target (MA / most targeted)'], ['corpses', 'Guild corpses (☠)'], ['raidRoute', 'Saved raid route (gold line, numbered stops)'],
     ['kite', 'Kite coach (your circling: lap, drift)'], ['kiteLoops', 'Guild kite loops'],
     ['traps', 'Traps (△ spots and trap-table traps)'],
@@ -1774,30 +1850,33 @@
     ['☮', 'Cannot be lulled'], ['⚔', 'Rampage'], ['💢', 'Enrage'], ['≋', 'Flurry'], ['⇅', 'Reverse slow'],
   ];
   var CFG_COLS = [
-    ['wall', 'Walls (one colour)'], ['oursWall', 'Walls (built-in)'], ['route', 'Walker routes'], ['routeTarget', 'Targeted walker route'],
+    ['wall', 'Walls (one color)'], ['oursWall', 'Walls (built-in)'], ['route', 'Walker routes'], ['routeTarget', 'Targeted walker route'],
     ['dot', 'Spawn point'], ['named', 'Named spawn'], ['raidTarget', 'Raid target'], ['up', 'Up / seen'],
     ['ringWait', 'Timer: not yet'], ['ringWindow', 'Timer: window open'], ['ringUp', 'Timer: up'], ['candidate', '"?" ring'], ['aggro', 'Aggro: KOS to you / unknown'],
     ['aggroSafe', 'Aggro: not to you'], ['aggroNone', 'Aggro: nobody'], ['aeRamp', 'AE rampage ring'], ['ramp', 'Rampage ring'],
     ['glyph', 'Ability icons'], ['pather', 'Walker mark'], ['bossLabel', 'Boss name'], ['raidLabel', 'Raid target name'],
     ['upLabel', 'Known mob name'], ['room', 'Room names'], ['you', 'You'], ['target', 'Target'], ['tot', 'Target\'s target'], ['pinLine', 'Target → spawn line'],
-    ['group', 'Group'], ['raid', 'Raid'], ['corpse', 'Corpses'], ['raidRoute', 'Saved raid route'], ['trap', 'Traps (types without their own colour)'],
+    ['group', 'Group'], ['raid', 'Raid'], ['corpse', 'Corpses'], ['raidRoute', 'Saved raid route'], ['trap', 'Traps (types without their own color)'],
+    ['ringUntarget', 'Untargetable rings'],
   ];
   var MAP_SCHEMES = {
     default: { wall: '#c8d6ea', oursWall: '#d6e6ff', route: '#39c5cf', routeTarget: '#7ee787', dot: '#c9d1d9', named: '#f2cc60',
       raidTarget: '#ff7b72', up: '#56d364', ringWait: '#f85149', ringWindow: '#f0b429', ringUp: '#56d364', candidate: '#d2a8ff', aggro: '#e5534b', aggroSafe: '#e3b341', aggroNone: '#56d364', aeRamp: '#ff5c5c', ramp: '#ff79c6',
       glyph: '#e6edf3', pather: '#9ecbff', bossLabel: '#f2cc60', raidLabel: '#ffa198', upLabel: '#7ee787', room: '#c9d9ee',
-      you: '#58a6ff', target: '#f0883e', tot: '#f778ba', pinLine: '#7ee787', group: '#56d364', raid: '#a371f7', corpse: '#9aa4b2', raidRoute: '#e8b923', trap: '#e8a04a', bg: '#131a26' },
+      you: '#58a6ff', target: '#f0883e', tot: '#f778ba', pinLine: '#7ee787', group: '#56d364', raid: '#a371f7', corpse: '#9aa4b2', raidRoute: '#e8b923', trap: '#e8a04a', ringUntarget: '#8fa3bf', bg: '#131a26' },
     contrast: { wall: '#ffffff', oursWall: '#ffffff', route: '#00e5ff', routeTarget: '#00ff66', dot: '#ffffff', named: '#ffd700',
       raidTarget: '#ff3b30', up: '#00ff66', ringWait: '#ff3b30', ringWindow: '#ffcc00', ringUp: '#00ff66', candidate: '#e040fb', aggro: '#ff3b30', aggroSafe: '#ffcc00', aggroNone: '#00ff66', aeRamp: '#ff3b30', ramp: '#ff80ab',
       glyph: '#ffffff', pather: '#00e5ff', bossLabel: '#ffd700', raidLabel: '#ff6b6b', upLabel: '#00ff66', room: '#ffffff',
-      you: '#00b0ff', target: '#ff9100', tot: '#ff4fd8', pinLine: '#00ff66', group: '#00ff66', raid: '#e040fb', corpse: '#c9d1d9', raidRoute: '#ffd700', trap: '#ffb000', bg: '#000000' },
+      you: '#00b0ff', target: '#ff9100', tot: '#ff4fd8', pinLine: '#00ff66', group: '#00ff66', raid: '#e040fb', corpse: '#c9d1d9', raidRoute: '#ffd700', trap: '#ffb000', ringUntarget: '#9ad0ff', bg: '#000000' },
     // Okabe–Ito: no red/green pair carries a meaning (up is sky blue, "not yet" vermillion, the window yellow).
     cb: { wall: '#d9d9d9', oursWall: '#e0e0e0', route: '#56b4e9', routeTarget: '#f0e442', dot: '#d9d9d9', named: '#e69f00',
       raidTarget: '#d55e00', up: '#56b4e9', ringWait: '#d55e00', ringWindow: '#f0e442', ringUp: '#56b4e9', candidate: '#cc79a7', aggro: '#d55e00', aggroSafe: '#f0e442', aggroNone: '#56b4e9', aeRamp: '#d55e00', ramp: '#f0e442',
       glyph: '#ffffff', pather: '#56b4e9', bossLabel: '#e69f00', raidLabel: '#d55e00', upLabel: '#56b4e9', room: '#d9d9d9',
-      you: '#009e73', target: '#e69f00', tot: '#cc79a7', pinLine: '#f0e442', group: '#009e73', raid: '#cc79a7', corpse: '#999999', raidRoute: '#e69f00', trap: '#e69f00', bg: '#14171c' },
+      you: '#009e73', target: '#e69f00', tot: '#cc79a7', pinLine: '#f0e442', group: '#009e73', raid: '#cc79a7', corpse: '#999999', raidRoute: '#e69f00', trap: '#e69f00', ringUntarget: '#999999', bg: '#14171c' },
   };
   var HEX_RE = /^#[0-9a-f]{6}$/i;
+  var RING_UP_MODES = ['fill', 'outline', 'off'], RING_IDLE_MODES = ['fill', 'outline', 'faint', 'off'];
+  var RING_IDLE_ALPHA = 0.15;   // the Fill strength a quiet ring starts with; Up's (null) follows Line strength
   function mapCfgDefaults() {
     var show = {}, col = {}, k;
     for (var i = 0; i < CFG_SHOW.length; i++) show[CFG_SHOW[i][0]] = true;
@@ -1807,7 +1886,8 @@
     // wallMode 'layers' (Brewall's floor colours) is the default since 2026-10-13; wallV marks a save made after that,
     // so an older save's 'map' (never chosen, it was the old default) moves to 'layers' and a newer one is kept.
     return { show: show, facing: FACING_DEFAULT, glyphsOff: {}, col: col, scheme: 'default', wallMode: 'layers', wallV: 2, bgA: null, text: 1, ink: INK_DEFAULT, avoidEq: null, showClear: false, tail: TAIL_DEFAULT,
-      kiteOthers: 'live', kiteFilter: 'all', kiteDrift: false, planMode: null, orient: ORIENT_DEFAULT, compass: COMPASS_DEFAULT, huntMode: 'off' };
+      kiteOthers: 'live', kiteFilter: 'all', kiteDrift: false, planMode: null, orient: ORIENT_DEFAULT, compass: COMPASS_DEFAULT, huntMode: 'off',
+      ringUp: 'fill', ringUntarget: 'faint', ringNotUp: 'faint', ringUpA: null, ringUntargetA: RING_IDLE_ALPHA, ringNotUpA: RING_IDLE_ALPHA, heightOutside: 'fade' };
   }
   // ⚙ → Line strength (the guild lead, 2026-10-13, over the game with Opacity full and no background: "make the maps
   // and spawns more intense for how defined the lines and whatnot are ... its difficult to see"). One number, 1 to 3:
@@ -1844,10 +1924,17 @@
     if (TAIL_STEPS.indexOf(saved.tail) >= 0) c.tail = saved.tail;   // seconds of target trail drawn; anything off the slider's steps is ignored
     if (saved.kiteOthers === 'live' || saved.kiteOthers === 'all') c.kiteOthers = saved.kiteOthers;
     if (saved.kiteFilter === 'all' || saved.kiteFilter === 'speed' || saved.kiteFilter === 'near') c.kiteFilter = saved.kiteFilter;
-    if (saved.planMode === 'full' || saved.planMode === 'min') c.planMode = saved.planMode;   // null (unset) follows the JSON's default
+    if (saved.planMode === 'full' || saved.planMode === 'min' || saved.planMode === 'off') c.planMode = saved.planMode;   // null (unset) follows the JSON's default
     if (saved.kiteDrift === true) c.kiteDrift = true;   // false (unset) = no forecast
     c.huntMode = huntMode(saved.huntMode);   // Targeted named mobs: off | spawns | mobs (anything else is off)
     c.orient = orientFrom(saved); c.compass = compassFrom(saved);   // north up and the rose, unless a save says otherwise
+    if (RING_UP_MODES.indexOf(saved.ringUp) >= 0) c.ringUp = saved.ringUp;       // rings of spawns that are up: fill | outline | off
+    if (RING_IDLE_MODES.indexOf(saved.ringUntarget) >= 0) c.ringUntarget = saved.ringUntarget;   // untargetable: outline | faint | off
+    if (RING_IDLE_MODES.indexOf(saved.ringNotUp) >= 0) c.ringNotUp = saved.ringNotUp;            // respawn window, nothing seen up: same
+    ['ringUpA', 'ringUntargetA', 'ringNotUpA'].forEach(function (key) {   // ring Fill strength, 0-1; anything else keeps the default
+      if (typeof saved[key] === 'number' && saved[key] >= 0 && saved[key] <= 1) c[key] = Math.round(saved[key] * 100) / 100;
+    });
+    if (saved.heightOutside === 'hide') c.heightOutside = 'hide';   // outside the Levels band: fade (default) | hide
     if (saved.showClear === true) c.showClear = true;   // outlines always on; off shows them only while ⚙ is open or editing
     return c;
   }
@@ -2171,31 +2258,250 @@
     for (var i = 0; i + 2 < tris.length; i += 3) { out[i] = -tris[i]; out[i + 1] = -tris[i + 1]; out[i + 2] = tris[i + 2]; }
     return out;
   }
-  // Which triangles to draw, and in what order. tris = screen-frame triangles; c = radarCam; project(sx, sy, z) -> [px, py, depth] or
-  // null behind the near plane (radarPt in the page); o = { sx, sy (your spot), sz, range (flat), dz (height band around sz),
-  // max (most to draw), minArea (px²) }. Drops what is out of range or height, partly behind the camera, edge-on to it, or tiny on
-  // screen; keeps the nearest `max`; returns them far to near (painter's order) as { p: [x0,y0,x1,y1,x2,y2], depth, cls, shade }.
-  function surfSelect(tris, c, project, o) {
+  // One Sutherland-Hodgman pass: the part of polygon pts (arrays of numbers) where f(point) >= 0, the cut points interpolated.
+  function clipPoly(pts, f) {
     var out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[(i + 1) % pts.length], fa = f(a), fb = f(b);
+      if (fa >= 0) out.push(a);
+      if ((fa >= 0) !== (fb >= 0)) {
+        var t = fa / (fa - fb), q = [];
+        for (var k = 0; k < a.length; k++) q.push(a[k] + (b[k] - a[k]) * t);
+        out.push(q);
+      }
+    }
+    return out;
+  }
+  // The part of [x, y, z] polygon pts inside the square of half-side r around (cx, cy), or [] when none of it is.
+  function clipPolyBox(pts, cx, cy, r) {
+    pts = clipPoly(pts, function (p) { return p[0] - (cx - r); });
+    if (pts.length >= 3) pts = clipPoly(pts, function (p) { return cx + r - p[0]; });
+    if (pts.length >= 3) pts = clipPoly(pts, function (p) { return p[1] - (cy - r); });
+    if (pts.length >= 3) pts = clipPoly(pts, function (p) { return cy + r - p[1]; });
+    return pts.length >= 3 ? pts : [];
+  }
+  // The part of segment a-b ([x, y, z] each) inside that square (Liang-Barsky), or null.
+  function clipSegBox(a, b, cx, cy, r) {
+    var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1];
+    var ps = [-dx, dx, -dy, dy], qs = [a[0] - (cx - r), cx + r - a[0], a[1] - (cy - r), cy + r - a[1]];
+    for (var i = 0; i < 4; i++) {
+      if (ps[i] === 0) { if (qs[i] < 0) return null; continue; }
+      var t = qs[i] / ps[i];
+      if (ps[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+    }
+    var at = function (t) { return [a[0] + dx * t, a[1] + dy * t, a[2] + (b[2] - a[2]) * t]; };
+    return [at(t0), at(t1)];
+  }
+  // Where the target line's distance goes (the guild lead, 2026-12-02: "It should always be on the screen if the line itself
+  // is on the screen"): the middle of the part of segment a-b ([x, y] on screen) inside the w×h canvas less `pad` on every
+  // side, so a line running off screen still shows its distance. The whole line on screen = its own middle, as before.
+  // null when none of the line is on screen. Pure.
+  function onScreenMid(a, b, w, h, pad) {
+    var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1];
+    var ps = [-dx, dx, -dy, dy], qs = [a[0] - pad, w - pad - a[0], a[1] - pad, h - pad - a[1]];
+    for (var i = 0; i < 4; i++) {
+      if (ps[i] === 0) { if (qs[i] < 0) return null; continue; }
+      var t = qs[i] / ps[i];
+      if (ps[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+    }
+    var tm = (t0 + t1) / 2;
+    return [a[0] + dx * tm, a[1] + dy * tm];
+  }
+  // Which triangles to draw, and in what order. tris = screen-frame triangles; c = radarCam; view = { space(sx, sy, z) ->
+  // [right, depth, up] (camera space), proj([right, depth, up]) -> [px, py, depth], near, w, h }; o = { sx, sy (your spot), sz,
+  // range (half-side of the square drawn around you), below / above (the height band around sz), max (most to draw), minArea (px²) }.
+  // Each triangle is CUT to the square and to the near plane rather than dropped (2026-11-30, the guild lead: "capturing all sorts of
+  // stuff under the world or far away"): dropping every triangle with a corner behind the camera dropped the ground you stand on,
+  // which let what lies under it show through, and a big triangle with its middle in range ran on to the horizon. Drops what is
+  // outside the height band, edge-on to the camera, off the screen or tiny on it; keeps the nearest `max`; returns them far to near
+  // (painter's order) as { p: [x0, y0, x1, y1, ...], depth, far, cls, shade }.
+  function surfSelect(tris, c, view, o) {
+    var out = [], lo = o.sz - o.below, hi = o.sz + o.above, R = o.range;
     for (var i = 0; i + 8 < tris.length; i += 9) {
-      var mx = (tris[i] + tris[i + 3] + tris[i + 6]) / 3, my = (tris[i + 1] + tris[i + 4] + tris[i + 7]) / 3, mz = (tris[i + 2] + tris[i + 5] + tris[i + 8]) / 3;
-      if (Math.abs(mz - o.sz) > o.dz || Math.hypot(mx - o.sx, my - o.sy) > o.range) continue;
-      var a = project(tris[i], tris[i + 1], tris[i + 2]), b = a && project(tris[i + 3], tris[i + 4], tris[i + 5]), d = b && project(tris[i + 6], tris[i + 7], tris[i + 8]);
-      if (!d) continue;
-      var area = Math.abs((b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1])) / 2;
-      if (area < o.minArea) continue;
+      var x0 = Math.min(tris[i], tris[i + 3], tris[i + 6]), x1 = Math.max(tris[i], tris[i + 3], tris[i + 6]);
+      var y0 = Math.min(tris[i + 1], tris[i + 4], tris[i + 7]), y1 = Math.max(tris[i + 1], tris[i + 4], tris[i + 7]);
+      var z0 = Math.min(tris[i + 2], tris[i + 5], tris[i + 8]), z1 = Math.max(tris[i + 2], tris[i + 5], tris[i + 8]);
+      if (x1 < o.sx - R || x0 > o.sx + R || y1 < o.sy - R || y0 > o.sy + R || z1 < lo || z0 > hi) continue;
+      var w = clipPolyBox([[tris[i], tris[i + 1], tris[i + 2]], [tris[i + 3], tris[i + 4], tris[i + 5]], [tris[i + 6], tris[i + 7], tris[i + 8]]], o.sx, o.sy, R);
+      if (!w.length) continue;
+      var mx = 0, my = 0, mz = 0, wz0 = Infinity, wz1 = -Infinity;
+      for (var k = 0; k < w.length; k++) { mx += w[k][0]; my += w[k][1]; mz += w[k][2]; wz0 = Math.min(wz0, w[k][2]); wz1 = Math.max(wz1, w[k][2]); }
+      mx /= w.length; my /= w.length; mz /= w.length;
+      if (wz1 < lo || wz0 > hi) continue;
       var n = surfNormal(tris, i);
       if (!n) continue;
       var vx = c.x - mx, vy = c.y - my, vz = c.z - mz, vl = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
       if (Math.abs((n[0] * vx + n[1] * vy + n[2] * vz) / vl) < SURF_EDGE_ON) continue;   // seen edge-on: nothing to fill
-      out.push({ p: [a[0], a[1], b[0], b[1], d[0], d[1]], depth: (a[2] + b[2] + d[2]) / 3, far: Math.max(a[2], b[2], d[2]),
-        cls: surfClass(n[2], mz - c.z), shade: surfShade(n, vx, vy, vz) });
+      var cs = [];
+      for (k = 0; k < w.length; k++) cs.push(view.space(w[k][0], w[k][1], w[k][2]));
+      cs = clipPoly(cs, function (q) { return q[1] - view.near; });
+      if (cs.length < 3) continue;
+      var p = [], dsum = 0, far = 0, area = 0, offL = true, offR = true, offT = true, offB = true;
+      for (k = 0; k < cs.length; k++) {
+        var s = view.proj(cs[k]);
+        p.push(s[0], s[1]); dsum += s[2]; if (s[2] > far) far = s[2];
+        if (s[0] >= 0) offL = false; if (s[0] <= view.w) offR = false; if (s[1] >= 0) offT = false; if (s[1] <= view.h) offB = false;
+      }
+      if (offL || offR || offT || offB) continue;   // wholly off one side of the screen
+      for (k = 0; k < cs.length; k++) { var j = (k + 1) % cs.length; area += p[2 * k] * p[2 * j + 1] - p[2 * j] * p[2 * k + 1]; }
+      if (Math.abs(area) / 2 < o.minArea) continue;
+      out.push({ p: p, depth: dsum / cs.length, far: far, cls: surfClass(n[2], mz - c.z), shade: surfShade(n, vx, vy, vz) });
     }
     out.sort(function (u, v) { return u.depth - v.depth; });   // near first, to keep the nearest `max`
     if (out.length > o.max) out.length = o.max;
     // Painted by each triangle's FARTHEST corner, not its middle: a big ground triangle running out to the horizon has a near
     // middle and would otherwise be painted over the rocks standing on it (seen on Plane of Tranquility's terrain, 2026-11-28).
     return out.sort(function (u, v) { return v.far - u.far || v.depth - u.depth; });
+  }
+  // ── Remembered mobs (the guild lead, 2026-12-01: "in blind mode if you are tab targeting to get mob position we should capture
+  // and keep that on the map and if the mob was moving towards the player or not, or stationary, and continue the path towards
+  // the player's position at that time, but if the player is moving have it move towards the player at constant speed") ──
+  // Every position the Map is told about (your target, and the mobs other raiders target: P.aims) is kept per mob as a short
+  // sample history: { t, x, y, z, mx, my } where (mx, my) is where YOU stood at that moment. When nobody has had the mob in a
+  // target for RM.LOST_MS, it becomes a ghost, an ESTIMATE of where it is now, from the last few seconds of samples:
+  //   still    — measured under RM.STILL_SPEED units/s: stays where it was.
+  //   approach — its velocity points at you (cos >= RM.APPROACH_COS to the line from it to where you stood): keeps walking at the
+  //              speed measured, toward you; if you have moved since it homes on where you are now, at the same constant speed,
+  //              and stops at its melee reach (RM.MELEE when the target's own reach is unknown). Nothing here is a path-find.
+  //   away     — moving off or across: holds its last spot, with the way it was going (no invented path).
+  // A fresh sample is the real position and replaces the ghost; a death, a zone change or age (RM.EXPIRE_MS, still ones
+  // RM.STILL_EXPIRE_MS) removes it. Positions are in the server frame, like everything on this page.
+  var RM = { SAMPLES: 16, WINDOW_MS: 4000, GAP_MS: 5000, LOST_MS: 2000, STILL_SPEED: 2, APPROACH_COS: 0.25, MELEE: 15,
+    EXPIRE_MS: 60000, STILL_EXPIRE_MS: 180000, MAX: 40, STEP_MS: 250, ME_KEEP_MS: 75000, ME_MAX: 400 };
+  function rmMem() { return { mobs: {}, dead: {} }; }
+  // One mob = one key: its spawn id when the feed has it (ids are unique in a zone), else its name.
+  function rmKey(id, name) {
+    if (Number(id) > 0) return 'i:' + Number(id);
+    var n = String(name || '').trim().toLowerCase();
+    return n ? 'n:' + n : null;
+  }
+  // A name as a kill timer and a target window both spell it: no article, no # or _, one space between words.
+  function rmNorm(name) { return String(name || '').toLowerCase().replace(/[_#]/g, ' ').replace(/^(a|an|the)\s+/, '').replace(/\s+/g, ' ').trim(); }
+  // Record where a mob stood at `now`. s = { x, y, z, name, melee, mx, my }. `onlyMoved`: a row that may be stale (another raider's
+  // target, still sent for a minute after they let go) adds a sample only when its position changed, so it never looks fresh.
+  function rmNote(mem, key, s, now, onlyMoved) {
+    if (!key || !s || s.x == null || s.y == null || !isFinite(Number(s.x)) || !isFinite(Number(s.y))) return null;
+    if (mem.dead[key] != null && now - mem.dead[key] < RM.EXPIRE_MS) return null;   // killed: a stale row must not bring it back
+    var g = mem.mobs[key];
+    if (!g) {
+      var keys = Object.keys(mem.mobs);
+      if (keys.length >= RM.MAX) {   // full: drop the one seen longest ago
+        var old = keys[0];
+        keys.forEach(function (k) { if (mem.mobs[k].s[mem.mobs[k].s.length - 1].t < mem.mobs[old].s[mem.mobs[old].s.length - 1].t) old = k; });
+        delete mem.mobs[old];
+      }
+      g = mem.mobs[key] = { key: key, name: s.name || '', melee: 0, s: [] };
+    }
+    var last = g.s[g.s.length - 1];
+    if (onlyMoved && last && last.x === Number(s.x) && last.y === Number(s.y)) return g;
+    if (last && now - last.t > RM.GAP_MS) g.s = [];   // a long gap is a different stretch: speed is never read across it
+    g.s.push({ t: now, x: Number(s.x), y: Number(s.y), z: s.z == null ? null : Number(s.z), mx: s.mx == null ? null : Number(s.mx), my: s.my == null ? null : Number(s.my) });
+    while (g.s.length > RM.SAMPLES) g.s.shift();
+    if (s.name) g.name = s.name;
+    if (Number(s.melee) > 0) g.melee = Number(s.melee);
+    return g;
+  }
+  // The mob's motion from the samples within RM.WINDOW_MS of its newest: { kind: 'still' | 'approach' | 'away', speed, vx, vy }.
+  // Speed is the measured net displacement over the time between the first and last of those samples (units/s). Fewer than two
+  // samples half a second apart cannot show movement, so it reads as still.
+  function rmMotion(g) {
+    var s = g.s, n = s.length;
+    if (!n) return null;
+    var b = s[n - 1], a = b, i = n - 2;
+    while (i >= 0 && b.t - s[i].t <= RM.WINDOW_MS) a = s[i--];
+    var dt = (b.t - a.t) / 1000;
+    if (a === b || dt < 0.5) return { kind: 'still', speed: 0, vx: 0, vy: 0 };
+    var vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt, speed = Math.hypot(vx, vy);
+    if (speed < RM.STILL_SPEED) return { kind: 'still', speed: speed, vx: 0, vy: 0 };
+    var cos = -2;
+    if (b.mx != null && b.my != null) {
+      var ux = b.mx - b.x, uy = b.my - b.y, d = Math.hypot(ux, uy);
+      if (d > 1) cos = (vx * ux + vy * uy) / (speed * d);
+    }
+    return { kind: cos >= RM.APPROACH_COS ? 'approach' : 'away', speed: speed, vx: vx, vy: vy };
+  }
+  // Where YOU stood at `t`, from the track [{ t, x, y }] (oldest first): between two samples it is a straight blend; before the
+  // first or after the last it is that sample. null for no track.
+  function rmPlayerAt(track, t) {
+    var n = track ? track.length : 0;
+    if (!n) return null;
+    if (t <= track[0].t) return track[0];
+    if (t >= track[n - 1].t) return track[n - 1];
+    for (var i = 1; i < n; i++) {
+      if (track[i].t >= t) {
+        var p = track[i - 1], q = track[i], f = q.t > p.t ? (t - p.t) / (q.t - p.t) : 1;
+        return { t: t, x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f };
+      }
+    }
+    return track[n - 1];
+  }
+  // Keep your own track: a sample when you moved a unit or a second passed, none older than RM.ME_KEEP_MS (a ghost lives 60 s).
+  function rmMeNote(track, now, me) {
+    if (!me || me.x == null || me.y == null) return track;
+    var last = track[track.length - 1];
+    if (last && now - last.t < 1000 && Math.hypot(me.x - last.x, me.y - last.y) < 1) return track;
+    track.push({ t: now, x: Number(me.x), y: Number(me.y) });
+    while (track.length > RM.ME_MAX || (track.length > 1 && now - track[0].t > RM.ME_KEEP_MS)) track.shift();
+    return track;
+  }
+  // What a remembered mob is doing at `now`, or null while it is still fresh (someone has it targeted). { gone: true } when it
+  // has aged out. Otherwise { key, name, kind, speed, x, y, z, from: {x, y}, moved, arrived, dx, dy, ageMs }:
+  // (x, y) the estimate, `from` its last real spot (the dashed line runs from there when `moved`), (dx, dy) the unit way an
+  // away mob was going, `arrived` an approacher standing at melee reach of you.
+  function rmAt(g, now, track) {
+    var b = g && g.s[g.s.length - 1];
+    if (!b) return { gone: true };
+    var age = now - b.t;
+    if (age < RM.LOST_MS) return null;
+    var m = rmMotion(g);
+    if (age > (m.kind === 'still' ? RM.STILL_EXPIRE_MS : RM.EXPIRE_MS)) return { gone: true };
+    var out = { key: g.key, name: g.name, kind: m.kind, speed: m.speed, x: b.x, y: b.y, z: b.z, from: { x: b.x, y: b.y }, moved: false, arrived: false, ageMs: age };
+    if (m.kind === 'away') { out.dx = m.vx / m.speed; out.dy = m.vy / m.speed; }
+    if (m.kind === 'approach') {
+      var reach = g.melee > 0 ? g.melee : RM.MELEE, x = b.x, y = b.y, t = b.t, fall = b.mx != null && b.my != null ? { x: b.mx, y: b.my } : null;
+      while (t < now) {
+        var dt = Math.min(RM.STEP_MS, now - t); t += dt;
+        var p = rmPlayerAt(track, t) || fall;   // your track at that moment: toward where you were, or wherever you have gone since
+        if (!p) break;
+        var ex = p.x - x, ey = p.y - y, d = Math.hypot(ex, ey);
+        if (d <= reach) continue;   // at reach: it stands (and chases again only if you run)
+        var step = Math.min(m.speed * dt / 1000, d - reach);
+        x += ex / d * step; y += ey / d * step;
+      }
+      out.x = x; out.y = y; out.moved = Math.hypot(x - b.x, y - b.y) > 0.5;
+      var pn = rmPlayerAt(track, now) || fall;
+      out.arrived = !!pn && Math.hypot(pn.x - x, pn.y - y) <= reach + 0.5;
+    }
+    return out;
+  }
+  // Every ghost now (a list for the page to draw); the aged-out ones are dropped from the memory.
+  function rmSweep(mem, now, track) {
+    var out = [];
+    Object.keys(mem.mobs).forEach(function (k) {
+      var r = rmAt(mem.mobs[k], now, track);
+      if (r && r.gone) delete mem.mobs[k]; else if (r) out.push(r);
+    });
+    return out;
+  }
+  // It died (or a real sample replaced it elsewhere): forget it, and refuse stale rows for it until RM.EXPIRE_MS has passed.
+  function rmClear(mem, key, now) { if (!key) return; delete mem.mobs[key]; mem.dead[key] = now; }
+  // A death that names a mob but not its spawn (a kill timer): the nearest ghost of that name to the spot, if any.
+  function rmClearNear(mem, name, x, y, now) {
+    var want = rmNorm(name), best = null, bd = Infinity;
+    if (!want) return null;
+    Object.keys(mem.mobs).forEach(function (k) {
+      var g = mem.mobs[k];
+      if (rmNorm(g.name) !== want) return;
+      var b = g.s[g.s.length - 1], d = x == null || y == null ? 0 : Math.hypot(b.x - x, b.y - y);
+      if (d < bd) { bd = d; best = k; }
+    });
+    if (best) rmClear(mem, best, now);
+    return best;
+  }
+  // "12s", "1m05s": how long ago it was last seen.
+  function rmAgo(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm' + (s % 60 < 10 ? '0' : '') + (s % 60) + 's';
   }
   // ── end pure helpers ──
   // The blind cue on the page (blindCue above is the pure part). cueCol: its colour for canvas drawing, looked up at draw
@@ -2220,6 +2526,7 @@
     sideMode: 'grow',   // Timers button: 'grow' widens the window by the list (map keeps its size), 'share' shrinks the map
     timerBy: {}, candBy: {}, seenBy: {}, watchBy: {}, menuPid: null, drag: null, w: 0, h: 0, fitted: false,
     trk: {}, sideAt: 0,
+    ghosts: rmMem(), meTrack: [], ghostKills: {}, ghostPrimed: false, ghostCache: { at: 0, list: [] },   // remembered mobs (rmNote)
     plan: null,   // planFor()'s cache
     route: null, routeVer: null,   // the saved raid route (prepRoute) and the agent's version of it (route_ver)
     local: null, localVer: null, walls: 'auto', labels: 'all',   // the player's own map files (prepLocal), the version held, Walls: Auto|Ours only, Labels all|targets|off
@@ -2227,11 +2534,13 @@
     src: 'direct', smooth: 'light', direct: null, sampleAt: 0, sampleSrc: '',   // beta tuning knobs + the latest pushed positions
     pulse: null, respOpen: false,   // FB-100: the spots being pulsed ({ ids, t0 }), and Respawns listing its spots (saved: wp-map-resp-open)
     hunt: { key: '', store: {}, ids: {}, by: {}, last: '', clearAt: 0 },   // Targeted named mobs: see noteHunt
+    ft: { on: false, k: 1, base: 0, applied: null, moving: false },   // Fit target: on/off (wp-map-fit-target), the eased fraction k, the raider's own scale and the drawn one (see fitTargetApply)
   };
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
   try { var sv = parseFloat(localStorage.getItem('wp-map-scale')); if (sv > 0.02 && sv < 20) S.view.scale = sv; } catch (e) {}
   S.respOpen = lsGet('wp-map-resp-open') === '1';
+  S.ft.on = lsGet('wp-map-fit-target') === '1';
   (function () {
     var lv = parseInt(lsGet('wp-map-levels'), 10), fm = lsGet('wp-map-fit'), sr = lsGet('wp-map-src'), sm = lsGet('wp-map-smooth');
     if (lv >= 0 && lv < LEVEL_STEPS.length) S.levels = lv;
@@ -2453,13 +2762,13 @@
   // (±BLIND_LEVEL) bright and the floors within RADAR_FLOOR_Z faint, a grid at your feet, everything fading with distance.
   // People, mobs, your target with its body and melee ring, and the targeter lines are drawn over the walls: a sense, not a view.
   // Only what is within RADAR_R of you is drawn. Ceilings, stairs and ramps are not in the map lines, so they are not here.
-  var RADAR_WALL_H = 20, RADAR_R = 160, RADAR_FLOOR_Z = 60, RADAR_FONT = '600 12px system-ui, sans-serif';
+  var RADAR_WALL_H = 20, RADAR_R = 160, RADAR_DRAW_R = 240, RADAR_FLOOR_Z = 60, RADAR_FONT = '600 12px system-ui, sans-serif';
   // Radar walls B (the guild lead, 2026-11-25: "get going on the wireframe"): the server's zone mesh, as the agent's feature
   // edges around you (GET /api/map-mesh, server frame). Asked for MESH_R around you, again once you are MESH_MOVE from where it
   // was asked, or MESH_RETRY_MS after a "loading". ⚙ → Radar walls: Zone mesh (default; map lines until it arrives) or Map lines.
   // ⚙ → Mesh look: the mesh as Lines (the default), filled Surfaces, or Both. Surfaces ask the agent for the nearest triangles too
   // (tris=1, at most 6,000), and draw at most SURF_MAX of them, under the lines, on the pane's solid black.
-  var MESH_R = 300, MESH_MOVE = 120, MESH_RETRY_MS = 3000, MESH_ALPHA_STEPS = 10, SURF_MAX = 3000, SURF_MIN_AREA = 2, SURF_GAIN = 0.55;
+  var MESH_R = 400, MESH_MOVE = 120, MESH_RETRY_MS = 3000, MESH_ALPHA_STEPS = 10, SURF_MAX = 3000, SURF_MIN_AREA = 2, SURF_GAIN = 0.55;
   S.radarWalls = lsGet('wp-map-radar-walls') === 'lines' ? 'lines' : 'mesh';
   S.radarLook = (function () { var v = lsGet('wp-map-radar-look'); return v === 'surfaces' || v === 'both' ? v : 'lines'; })();
   S.mesh = null;   // { zone, x, y, status, segs (screen frame: sx, sy, z per end), tris (screen frame, 9 per triangle; Surfaces/Both only), at }
@@ -2564,30 +2873,66 @@
   }
   // The filled surfaces (see surfSelect): far to near, one flat fill each, in the style's colour (rgb = [r, g, b]). Fills are opaque
   // and fogged toward the pane's black, so no blending; a hairline of the same colour hides the seams between neighbours.
-  function drawSurfaces(g, c, tris, ms, sz, w, h, rgb) {
-    var list = surfSelect(tris, c, function (sx, sy, z) { return radarPt(c, sx, sy, z, w, h); },
-      { sx: ms.sx, sy: ms.sy, sz: sz, range: RADAR_R, dz: RADAR_FLOOR_Z * 2, max: SURF_MAX, minArea: SURF_MIN_AREA });
-    g.globalAlpha = 1; g.lineWidth = 0.6; g.lineJoin = 'round';
-    for (var i = 0; i < list.length; i++) {
-      var s = list[i], col = surfColor(rgb, s.cls, s.shade, surfFog(s.depth, RADAR_R * 1.15), SURF_GAIN), p = s.p;
-      g.fillStyle = col; g.strokeStyle = col;
-      g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[2], p[3]); g.lineTo(p[4], p[5]); g.closePath(); g.fill(); g.stroke();
+  // Surfaces do not pulse, so they are painted once into surfCache and copied each frame until the camera, the triangles, the
+  // colour or the pane's size change (2026-11-30, "super laggy": every frame re-cut and re-filled thousands of triangles).
+  var surfCache = null, surfCacheKey = '', surfCacheTris = null;
+  function drawSurfaces(g, c, tris, ms, sz, w, h, rgb, dpr) {
+    var r2 = function (v) { return Math.round(v * 4) / 4; }, r3 = function (v) { return Math.round(v * 1000) / 1000; };
+    var key = [r2(c.x), r2(c.y), r2(c.z), r3(c.fx), r3(c.fy), r3(c.cp), r2(sz), w, h, dpr, rgb.join('.'), RADAR_FOV].join(',');
+    if (!surfCache) surfCache = document.createElement('canvas');
+    if (key !== surfCacheKey || tris !== surfCacheTris) {
+      surfCacheKey = key; surfCacheTris = tris;
+      if (surfCache.width !== Math.floor(w * dpr) || surfCache.height !== Math.floor(h * dpr)) { surfCache.width = Math.floor(w * dpr); surfCache.height = Math.floor(h * dpr); }
+      var sg = surfCache.getContext('2d');
+      sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, surfCache.width, surfCache.height); sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var view = { near: RADAR_NEAR, w: w, h: h,
+        space: function (sx, sy, z) { var q = radarCamSpace(c, sx, sy, z); return [q.right, q.depth, q.up]; },
+        proj: function (q) { return radarProj({ right: q[0], depth: q[1], up: q[2] }, w, h); } };
+      var list = surfSelect(tris, c, view, { sx: ms.sx, sy: ms.sy, sz: sz, range: RADAR_R, below: RADAR_FLOOR_Z, above: RADAR_FLOOR_Z * 2,
+        max: SURF_MAX, minArea: SURF_MIN_AREA });
+      sg.globalAlpha = 1; sg.lineWidth = 0.6; sg.lineJoin = 'round';
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i], col = surfColor(rgb, s.cls, s.shade, surfFog(s.depth, RADAR_R * 1.15), SURF_GAIN), p = s.p;
+        sg.fillStyle = col; sg.strokeStyle = col;
+        sg.beginPath(); sg.moveTo(p[0], p[1]);
+        for (var k = 2; k + 1 < p.length; k += 2) sg.lineTo(p[k], p[k + 1]);
+        sg.closePath(); sg.fill(); sg.stroke();
+      }
     }
+    g.globalAlpha = 1; g.drawImage(surfCache, 0, 0, w, h);
   }
   // Draw the mesh edges, lit by radarGlow: the floor you stand on (±BLIND_LEVEL) full strength, the rest within
   // RADAR_FLOOR_Z * 2 at 40%; one stroke per brightness step, so ten thousand edges stay cheap.
+  // The projected, clipped mesh depends on the camera pose only (segDist / clipSegBox / radarSeg), so it is built once per
+  // pose and reused — the same trick surfCache uses for surfaces. Only radarGlow's alpha animates per frame, so a blind,
+  // standing player redraws ten thousand edges for a bucket + a stroke, not a reproject (the radar loop runs at FRAME_MS
+  // over a live game, and the reproject was the cost). Rebuilds when the pose or the mesh array changes; same quarter-unit /
+  // milliradian rounding as surfCacheKey, so a hand twitch does not thrash it.
+  var meshProj = null, meshProjKey = '', meshProjSegs = null;
   function drawMesh(g, c, segs, ms, sz, w, h, col, style, t, beat) {
+    var mr2 = function (v) { return Math.round(v * 4) / 4; }, mr3 = function (v) { return Math.round(v * 1000) / 1000; };
+    var key = [mr2(c.x), mr2(c.y), mr2(c.z), mr3(c.fx), mr3(c.fy), mr3(c.cp), mr2(sz), w, h, RADAR_FOV].join(',');
+    if (key !== meshProjKey || segs !== meshProjSegs) {
+      meshProjKey = key; meshProjSegs = segs;
+      var list = [];
+      for (var i = 0; i + 5 < segs.length; i += 6) {
+        var mz = (segs[i + 2] + segs[i + 5]) / 2, dz = Math.abs(mz - sz);
+        if (mz - sz > RADAR_FLOOR_Z * 2 || sz - mz > RADAR_FLOOR_Z) continue;   // well under your floor is under the world, not your room
+        var d = segDist(ms.sx, ms.sy, segs[i], segs[i + 1], segs[i + 3], segs[i + 4]);
+        if (d > RADAR_DRAW_R) continue;   // walls draw out to RADAR_DRAW_R (fog still keys off RADAR_R); MESH_R - MESH_MOVE must stay above it
+        var cut = clipSegBox([segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], ms.sx, ms.sy, RADAR_DRAW_R);
+        var pp = cut && radarSeg(c, cut[0], cut[1], w, h);
+        if (!pp) continue;
+        var pang = Math.atan2((segs[i + 1] + segs[i + 4]) / 2 - ms.sy, (segs[i] + segs[i + 3]) / 2 - ms.sx);
+        list.push({ p: pp, d: d, dz: dz, ang: pang });
+      }
+      meshProj = list;
+    }
     var paths = [];
     for (var s = 0; s < MESH_ALPHA_STEPS; s++) paths.push([]);
-    for (var i = 0; i + 5 < segs.length; i += 6) {
-      var mz = (segs[i + 2] + segs[i + 5]) / 2, dz = Math.abs(mz - sz);
-      if (dz > RADAR_FLOOR_Z * 2) continue;
-      var d = segDist(ms.sx, ms.sy, segs[i], segs[i + 1], segs[i + 3], segs[i + 4]);
-      if (d > RADAR_R) continue;
-      var p = radarSeg(c, [segs[i], segs[i + 1], segs[i + 2]], [segs[i + 3], segs[i + 4], segs[i + 5]], w, h);
-      if (!p) continue;
-      var ang = Math.atan2((segs[i + 1] + segs[i + 4]) / 2 - ms.sy, (segs[i] + segs[i + 3]) / 2 - ms.sx);
-      var a = (dz <= BLIND_LEVEL ? 0.95 : 0.4) * radarGlow(style, d, ang, t, beat);
+    for (var mi = 0; mi < meshProj.length; mi++) {
+      var e = meshProj[mi], p = e.p;
+      var a = (e.dz <= BLIND_LEVEL ? 0.95 : 0.4) * radarGlow(style, e.d, e.ang, t, beat);
       paths[Math.min(MESH_ALPHA_STEPS - 1, Math.floor(a * MESH_ALPHA_STEPS))].push(p);
     }
     var st = RADAR_STYLES[style] || RADAR_STYLES.plain;
@@ -2645,6 +2990,7 @@
   var radarEl = document.getElementById('radar'), rctx = radarEl ? radarEl.getContext('2d') : null;
   var paneEl = document.getElementById('mapPane');
   var BLIND_VIEWS = ['inset', 'split', 'radar', 'map'];
+  var ARM_DWELL_MS = 250;   // covering EverQuest, how long the pointer rests on a Map control before it takes the mouse
   // The radar is opt-in (Desk radar-sense, 2026-11-26: "Only when I switch it on"): an unset or unknown choice is Map only.
   function blindViewOf(v) { return BLIND_VIEWS.indexOf(v) >= 0 ? v : 'map'; }
   S.blindView = blindViewOf(lsGet('wp-map-blind-view'));
@@ -2658,15 +3004,22 @@
     // showed the game through it even with Black out ticked (2026-11-27 screenshots). A real blind, or a test with Black out,
     // draws the radar solid; a test without Black out keeps your opacity, which is how you line the radar up.
     document.body.classList.toggle('wp-radar-solid', !!(S.blind && v !== 'map' && (S.blindTest == null || S.blindBlack)));
-    if (S.radarView === v) return;
+    // Blind, the Map covers EverQuest's window in every Blind view, plain Map included (Desk radar-sense, 2026-11-26: "Should show
+    // full window (or at least full EQ Window position size"; the guild lead, 2026-11-30: "when blinded it should become the full
+    // screen map"): Mimic grows the Map window over EverQuest, click-through, and puts it back when blind ends. Covering, a control
+    // must be rested on before it takes the mouse (the preload's arm dwell), so mouse look passing over the buttons stays in the game.
+    var cover = !!S.blind, coverChanged = S.blindCovered !== cover, viewChanged = S.radarView !== v;
+    if (!coverChanged && !viewChanged) return;
+    if (coverChanged) {
+      S.blindCovered = cover;
+      if (cover) document.body.setAttribute('data-wp-arm-dwell', String(ARM_DWELL_MS)); else document.body.removeAttribute('data-wp-arm-dwell');
+      try { if (window.mimic && window.mimic.mapBlindCover) window.mimic.mapBlindCover(cover); } catch (e) {}
+    }
     S.radarView = v;
     paneEl.classList.toggle('blind-split', v === 'split');
     paneEl.classList.toggle('blind-radar', v === 'radar');
     paneEl.classList.toggle('blind-inset', v === 'inset');
     radarEl.hidden = v === 'map';
-    // The radar fills EverQuest's window (Desk radar-sense, 2026-11-26: "Should show full window (or at least full EQ Window
-    // position size"): Mimic grows the Map window over EverQuest, click-through, while the radar shows, and puts it back after.
-    try { if (window.mimic && window.mimic.mapBlindCover) window.mimic.mapBlindCover(v !== 'map'); } catch (e) {}
     resize();
     kickRadar();   // a radar style that moves keeps drawing on its own loop while this view shows it
   }
@@ -2695,7 +3048,7 @@
     var beat = radarBeat(P.pulse);
     if (beat.name === 'danger') rcol = 'rgb(255,110,110)';   // hurt: the walls and the rings go red with the heartbeat
     var surfs = meshSegs && S.radarLook !== 'lines' && S.mesh.tris ? S.mesh.tris : null;   // Surfaces/Both, once the agent has sent them
-    if (surfs) drawSurfaces(g, c, surfs, ms, sz, w, h, beat.name === 'danger' ? [255, 110, 110] : rst.rgb ? rst.rgb.split(',').map(Number) : hexRgb(CO.wall));
+    if (surfs) drawSurfaces(g, c, surfs, ms, sz, w, h, beat.name === 'danger' ? [255, 110, 110] : rst.rgb ? rst.rgb.split(',').map(Number) : hexRgb(CO.wall), dpr);
     if (meshSegs && !(surfs && S.radarLook === 'surfaces')) drawMesh(g, c, meshSegs, ms, sz, w, h, rcol, S.radarStyle, rt, beat);
     if (meshSegs && rst.anim) drawRadarWave(seg, ms, sz, S.radarStyle, rt, rcol, beat);
     // Pings (Desk radar-style: "Yes, mobs and raiders ping"): a small ring on the floor under someone when the pulse reaches them.
@@ -2809,6 +3162,17 @@
       }
       g.textAlign = 'left';
     }
+    // Remembered mobs (rmAt): the mobs you tabbed to and lost, as hollow dashed bodies at their estimated spot, with a dashed floor
+    // line from where each was last seen, and "name · 12s". Always an estimate, so always faded.
+    currentGhosts(rt).forEach(function (gh) {
+      var gs = toScreen(gh.x, gh.y), gz = gh.z == null || !zKnown(gh.z) ? sz : Number(gh.z), gcol = hexA(CO.target, 0.6);
+      if (gh.moved) { var fs = toScreen(gh.from.x, gh.from.y); g.setLineDash([5, 4]); seg([fs.sx, fs.sy, gz], [gs.sx, gs.sy, gz], gcol, 0.7, 1.6); }
+      g.setLineDash([3, 3]);
+      var gp = body(gs.sx, gs.sy, gz, 3, 6, gcol, null);
+      g.setLineDash([]);
+      if (gp) { g.globalAlpha = 0.7; g.font = RADAR_FONT; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.85)';
+        var gl = (gh.name || '?') + ' · ' + rmAgo(gh.ageMs); g.strokeText(gl, gp[0], gp[1] - 6); g.fillStyle = gcol; g.fillText(gl, gp[0], gp[1] - 6); g.textAlign = 'left'; g.globalAlpha = 1; }
+    });
     if (rst.anim) drawRadarVignette(g, w, h, beat.name === 'danger' ? '255,60,60' : rst.rgb);   // the blind cue; red when hurt
     // The corner: what this is, and the test blind's seconds left.
     g.globalAlpha = 0.85; g.font = RADAR_FONT; g.fillStyle = 'rgba(255,255,255,0.85)';
@@ -2828,6 +3192,15 @@
       lsSet('wp-map-blind-view', S.blindView); syncBlindView(); renderMap();
     });
   }
+  // ⚙ → Blind → Blind size: main owns it (cfg.blindMapSize); this only shows it and writes a change back.
+  var blindSizeSel = document.getElementById('cfgBlindSize');
+  if (blindSizeSel) {
+    var mm = window.mimic;
+    if (mm && mm.getBlindMapSize) Promise.resolve(mm.getBlindMapSize()).then(function (v) { if (v) blindSizeSel.value = v; }).catch(function () {});
+    blindSizeSel.addEventListener('change', function () { if (mm && mm.setBlindMapSize) Promise.resolve(mm.setBlindMapSize(blindSizeSel.value)).catch(function () {}); });
+  }
+  // Main puts the Map in mini mode for blind (Blind size: Mini) and takes it out after.
+  window.mimic && window.mimic.onMapBlindMini && window.mimic.onMapBlindMini(function (on) { setMini(on); });
   var radarWallsSel = document.getElementById('cfgRadarWalls');
   if (radarWallsSel) {
     radarWallsSel.value = S.radarWalls;
@@ -2938,6 +3311,7 @@
     }
     if (p.zone !== S.zone) {
       S.zone = p.zone; S.fitted = false; S.follow = true; S.followOff = { x: 0, y: 0 }; S.trk = {}; S.trails = {}; S.pointTrails = {}; S.kills = 0; S.killSeen = {}; S.killPrimed = false; zoned = true;
+      S.ghosts = rmMem(); S.meTrack = []; S.ghostKills = {}; S.ghostPrimed = false; S.ghostCache = { at: 0, list: [] };   // a new zone: nothing remembered
       if (S.kite) { S.kite.reset(); S.kiteView = null; S.mates = {}; }   // a new zone: the kite coach starts over (and the group's), and so do the guild's loops
       S.guild = { zone: null, loops: [], asked: 0, retried: false };
       if (!p.points) { S.points = []; S.byId = {}; S.map = null; S.prep = null; S.grids = null; S.facs = null; S.sgs = null; S.traps = null; }
@@ -2969,6 +3343,7 @@
     S.watchBy = p.watched && typeof p.watched === 'object' ? p.watched : {};   // spots marked "watch for <named>": { <point_id>: { named, by } }
     (p.timers || []).forEach(function (t) { S.timerBy[String(t.point_id)] = t; });
     noteKills(p, S.trails, S);
+    noteGhostKills(p, Date.now());
     (p.seen || []).forEach(function (s) { if (!S.timerBy[String(s.point_id)]) S.seenBy[String(s.point_id)] = s; });   // a timer on the point is newer
     (p.unassigned || []).forEach(function (u) { (u.candidates || []).forEach(function (c) { (S.candBy[String(c)] = S.candBy[String(c)] || []).push(u); }); });
     if (S.follow && (p.self || p.target)) followTo(followSubject(Date.now()));
@@ -2983,6 +3358,46 @@
     renderMap();
     kickAnim();
   }
+  // Remembered mobs (see rmNote): feed every mob position the feed carries. Your target is live (the poll, or Mimic's push `dm`);
+  // other raiders' targets (P.aims) may be a minute stale, so they only count when their position changed. A corpse, 0 health or
+  // an Engaged row at 0 clears the mob at once. Players, corpses and your own pet are never remembered.
+  var CORPSE_RE = /[`'’]s\s+corpse\d*$/i;
+  function noteGhosts(p, now, dm) {
+    var me = (dm && dm.self) || p.self, mx = me && me.x != null ? me.x : null, my = me && me.y != null ? me.y : null;
+    rmMeNote(S.meTrack, now, me);
+    var T = p.target;
+    if (T && T.x != null && T.y != null && (T.type == null || T.type === 1)) {
+      var pos = (dm && dm[targetKey(T)]) || T, tk = rmKey(T.id, T.name), isPet = !!(p.pet && p.pet.name && p.pet.name === T.name);
+      if (CORPSE_RE.test(String(T.name)) || T.hp_pct === 0) { rmClear(S.ghosts, tk, now); rmClear(S.ghosts, rmKey(null, String(T.name).replace(CORPSE_RE, '')), now); }
+      else if (!isPet) { var rc = targetReach(T); rmNote(S.ghosts, tk, { x: pos.x, y: pos.y, z: pos.z, name: T.name, melee: rc ? rc.melee : 0, mx: mx, my: my }, now, false); }
+    }
+    (p.aims || []).forEach(function (a) { if (a && a.x != null) rmNote(S.ghosts, rmKey(a.id, a.name), { x: a.x, y: a.y, z: a.z, name: a.name, mx: mx, my: my }, now, true); });
+    (p.engaged || []).forEach(function (e) { if (e && e.hp_pct === 0 && e.spawn_id != null) rmClear(S.ghosts, rmKey(e.spawn_id, null), now); });
+  }
+  // A kill timer names the mob and the spawn point, not the spawn id: the nearest remembered mob of that name to the point goes.
+  function noteGhostKills(p, now) {
+    ((p && p.timers) || []).forEach(function (t) {
+      if (t == null || t.point_id == null || !(t.died_at > 0)) return;
+      var k = t.point_id + '@' + t.died_at;
+      if (S.ghostKills[k]) return;
+      S.ghostKills[k] = 1;
+      var pt = S.byId[String(t.point_id)];
+      if (S.ghostPrimed) rmClearNear(S.ghosts, t.name, pt ? pt.x : null, pt ? pt.y : null, now);
+    });
+    S.ghostPrimed = true;
+  }
+  // The ghosts to draw at `rt`: none when ⚙ → Remembered mobs is off. Re-worked at most every 33 ms (an approacher is a small
+  // simulation). A standing one a raider's targeter line still sits on is that line's dot, not a second mark.
+  function currentGhosts(rt) {
+    if (!S.cfg || !S.cfg.show.ghosts || PART_TIMERS) return [];
+    if (rt - S.ghostCache.at < 33 && rt >= S.ghostCache.at) return S.ghostCache.list;
+    var aimAt = {};
+    ((S.p && S.p.aims) || []).forEach(function (a) { if (a && a.x != null) aimAt[rmKey(a.id, a.name)] = a; });
+    var list = rmSweep(S.ghosts, rt, S.meTrack).filter(function (g) { var a = aimAt[g.key]; return !(a && g.kind === 'still' && Math.hypot(a.x - g.x, a.y - g.y) < 1); });
+    S.ghostCache = { at: rt, list: list };
+    return list;
+  }
+  function ghostsMoving(now) { return currentGhosts(now).some(function (g) { return g.kind === 'approach' && g.moved && !g.arrived; }); }
   // Feed the positions to the tracks; a name that is no longer reported loses its dot. Who is in the group / raid and
   // what you target come from the poll; where they stand comes from the freshest push when there is one.
   function noteTracks(p, now) {
@@ -3002,6 +3417,7 @@
     if (p.target) put(targetKey(p.target), p.target);
     if (p.pet) put('pet', p.pet);
     for (var k in S.trk) if (!keep[k]) delete S.trk[k];
+    if (!PART_TIMERS) noteGhosts(p, now, dm);
     // The age readout: when the newest position sample was taken (a push carries Mimic's clock, the poll the agent's).
     if (dm) { S.sampleAt = S.direct.p.at || now; S.sampleSrc = 'direct'; }
     else { S.sampleAt = Number(p.pos_at) > 0 ? Number(p.pos_at) : now; S.sampleSrc = 'agent'; }
@@ -3018,7 +3434,7 @@
   }
   // Where to draw a reported thing right now: its glide, or the reported spot when it has no track.
   function drawn(key, m, now) { var tr = S.trk[key]; return tr ? trackAt(tr, now) : m; }
-  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none'); }   // blind: the arrows move
+  function anyMoving(now) { for (var k in S.trk) if (trackMoving(S.trk[k], now)) return true; return rotSettling(now) || !!S.ft.moving || !!pulseAt(S.pulse, now) || !!(S.blind && S.cue && S.cue.kind !== 'none') || ghostsMoving(now); }   // blind: the arrows move; a ghost walks to you
   // Animation: a frame loop that runs only while something is gliding (no idle CPU), at most ~30 frames a second.
   var raf = 0, lastFrame = 0, lastHits = 0;
   var FRAME_MS = 33, HITS_MS = 200, lastAge = 0;
@@ -3040,7 +3456,19 @@
     if (cursorLoc) locBarEl.appendChild(el('div', 'cur', '(' + locText(cursorLoc.x, cursorLoc.y) + ')'));
   }
   // Locked, the window is click-through but still hears the mouse ({forward:true}), so this works without Pan.
+  // One readout update per screen frame, from the newest move (2026-11-30: a move per mouse event repainted the whole Map window
+  // hundreds of times a second and the pointer lagged; see the preload's stand-in arrow).
+  var cursorMove = null, cursorRaf = 0;
   document.addEventListener('mousemove', function (e) {
+    cursorMove = { clientX: e.clientX, clientY: e.clientY };
+    if (cursorRaf) return;
+    if (typeof requestAnimationFrame !== 'function') { cursorFrame(); return; }
+    cursorRaf = requestAnimationFrame(cursorFrame);
+  }, { passive: true });
+  function cursorFrame() {
+    cursorRaf = 0;
+    var e = cursorMove;
+    if (!e) return;
     var r = cv.getBoundingClientRect();
     var inside = e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
     cursorLoc = inside && S.view ? screenToServer(e.clientX - r.left, e.clientY - r.top, S.view, S.w, S.h) : null;
@@ -3052,8 +3480,8 @@
       if (!tip && g && cursorLoc && S.view && Math.abs(Math.hypot(cursorLoc.x - g.x, cursorLoc.y - g.y) - g.r) <= 9 / S.view.scale) tip = g.tip;
     });
     if (cv.title !== tip) cv.title = tip;
-  }, { passive: true });
-  document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { cursorLoc = null; updateLocBar(Date.now()); if (S.hoverLoop) kiteHover(null); } });
+  }
+  document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { cursorMove = null; cursorLoc = null; updateLocBar(Date.now()); if (S.hoverLoop) kiteHover(null); } });
   function frame() {
     raf = 0;
     var now = Date.now();
@@ -3409,9 +3837,13 @@
   }
   // Heading up: the turn of the picture follows YOUR drawn heading (the glide the tracks already give it, then a short chase of
   // its own, rotStep). North up leaves it at 0 and costs nothing. No heading yet (or no you) keeps the last turn.
+  // The effective Map-up while drawing: your saved choice, except blind forces heading up (the guild lead, 2026-12-02: "when
+  // in blind mode the minimap should also go to heading versus north"). Blind is first-person navigation, so the minimap and
+  // the map inset line up with the radar; the saved orient (and the North up button it drives) comes back when blind ends.
+  function effOrient() { return S.blind ? 'heading' : S.cfg.orient; }
   function updateRot(rt) {
     var v = S.view;
-    if (S.cfg.orient !== 'heading') { v.rot = 0; S.rotHead = null; S.rotAt = 0; return; }
+    if (effOrient() !== 'heading') { v.rot = 0; S.rotHead = null; S.rotAt = 0; return; }
     var me = S.p && S.p.self ? drawn('self', S.p.self, rt) : null;
     S.rotHead = rotStep(S.rotHead == null ? null : S.rotHead, me ? me.heading : null, S.rotAt ? rt - S.rotAt : null);
     S.rotAt = rt;
@@ -3420,7 +3852,7 @@
   }
   // The picture is still turning toward your heading: the frame loop keeps painting until it arrives.
   function rotSettling(now) {
-    if (S.cfg.orient !== 'heading' || S.rotHead == null || !S.p || !S.p.self) return false;
+    if (effOrient() !== 'heading' || S.rotHead == null || !S.p || !S.p.self) return false;
     var me = drawn('self', S.p.self, now);
     return me.heading != null && Math.abs(headingGap(S.rotHead, me.heading)) >= ROT_EPS;
   }
@@ -3524,7 +3956,7 @@
   var PLAN_DATA = null;
   function planModeOf(data, cfg) {
     var m = cfg && cfg.planMode;
-    return m === 'full' || m === 'min' ? m : (data && data.default === 'min' ? 'min' : 'full');
+    return m === 'full' || m === 'min' || m === 'off' ? m : (data && data.default === 'min' ? 'min' : 'full');
   }
   function prepPlan(data, zone, mode) {
     var z = data && data.zones && zone ? data.zones[zone] : null, r = z ? z[mode] : null, i, pts = [], stops = [];
@@ -3634,6 +4066,22 @@
     try { var v = getComputedStyle(document.documentElement).getPropertyValue('--wp-purple').trim(); if (/^#[0-9a-f]{6}$/i.test(v)) return v; } catch (e) {}
     return typeof CLASS_HEX === 'object' ? CLASS_HEX.enchanter : null;
   })();
+  // ⚙ → Rings. A point's ring is QUIET when the mob up there is untargetable (bodytype 11 / 60: `untarget` on the zone-spawns
+  // row; the mob that can spawn when none is seen) or the point is in its respawn window with nothing seen up. The look gains
+  // `up` (fill | outline | off, for the normal ones) and `idle` (outline | faint | off, for the quiet ones; null = normal).
+  // A script-spawned point (`event: true`) is not up by default: with no mob seen on it, it follows Not up (the guild lead,
+  // 2026-12-02), timer or not. The look also carries which kind of quiet it is (`idleKind`), its Fill strength (`alpha`; null
+  // = the default) and, for an untargetable one, its own color (⚙ → Colors).
+  function ringQuiet(look, p, un, up, tstate) {
+    var npcs = (p && p.npcs) || [], untar = un ? !!un.untarget : npcs.length > 0, i, C = S.cfg;
+    if (!un) for (i = 0; i < npcs.length; i++) if (!(npcs[i] && npcs[i].untarget)) { untar = false; break; }
+    var notUp = !up && (tstate === 'window' || !!(p && p.event === true));
+    var kind = untar ? 'untarget' : notUp ? 'notup' : null;
+    return { target: look.target, hover: look.hover, up: C.ringUp,
+      idle: kind === 'untarget' ? C.ringUntarget : kind === 'notup' ? C.ringNotUp : null, idleKind: kind,
+      alpha: kind === 'untarget' ? C.ringUntargetA : kind === 'notup' ? C.ringNotUpA : C.ringUpA,
+      color: kind === 'untarget' && C.col ? C.col.ringUntarget : null };
+  }
   function ringLook(pid, hoverPid, tgtPid) {
     pid = pid == null ? null : String(pid);
     return { target: pid != null && pid === (tgtPid == null ? null : String(tgtPid)), hover: pid != null && pid === (hoverPid == null ? null : String(hoverPid)) };
@@ -3650,9 +4098,17 @@
   // same band; a mez adds "zzz". All three end on their own `until`, back to the normal ring (ringState).
   function aggroRing(x, y, ar, as, kind, cc, now, look) {
     var c = S.cfg.col[AGGRO_COL[kind]] || S.cfg.col.aggro, sc = S.view.scale, I = inkStyle(S.cfg.ink);
+    var idle = look && look.idle, upMode = look && look.up;
+    if (idle && look.color) c = look.color;         // an untargetable ring has its own color (⚙ → Colors), not the danger one
     if (look && look.target) c = AGGRO_TARGET_COL;   // FB-130: your target's ring stands out in purple
     var hot = !!(look && look.hover);                 // FB-130: the ring of the dot under the cursor
+    if (look && look.alpha != null) I = { ringFill: look.alpha, ringLine: I.ringLine, ringW: I.ringW };   // ⚙ → Rings → Fill: this type's own strength
     if (hot) I = { ringFill: Math.min(0.4, I.ringFill * 2), ringLine: 1, ringW: I.ringW * 2 };
+    // look.idle (ringQuiet): an untargetable or not-up spawn's ring, per ⚙ → Rings. look.up is the filled / outline / off choice for the rest.
+    if (idle === 'off' || (!idle && upMode === 'off')) return;
+    var fills = idle ? idle === 'fill' : upMode !== 'outline';
+    var fillA = fills ? I.ringFill : 0, lineA = idle === 'faint' ? Math.min(0.3, I.ringLine, look.alpha != null ? look.alpha * 2 : 1) : I.ringLine;
+    if (idle) as = 0;   // no dashed social ring on a quiet one
     var rs = ringState(cc, now), calm = rs && rs.calm, pacified = !!calm && calm.kind === 'pacify', rr = calmRadius(ar, calm);
     ctx.lineWidth = I.ringW;
     if (calm && !pacified && ar * sc >= 4) {   // harmony: where the ring was
@@ -3661,8 +4117,8 @@
     }
     if (rr * sc >= 4) {
       ctx.beginPath(); ctx.arc(x, y, rr * sc, 0, 6.2832);
-      ctx.fillStyle = hexA(pacified ? CALM_PINK : c, pacified ? Math.max(0.2, I.ringFill * 2.2) : I.ringFill); ctx.fill();
-      ctx.strokeStyle = hexA(pacified ? CALM_PINK : c, I.ringLine); ctx.stroke();
+      if (fillA > 0 || pacified) { ctx.fillStyle = hexA(pacified ? CALM_PINK : c, pacified ? Math.max(0.2, I.ringFill * 2.2) : fillA); ctx.fill(); }
+      ctx.strokeStyle = hexA(pacified ? CALM_PINK : c, lineA); ctx.stroke();
       if (calm) calmBand(x, y, rr * sc, calm.frac);
     }
     if (as > 0 && as !== ar && as * sc >= 4) {
@@ -3850,6 +4306,7 @@
     var placed = pickLabels(items);
     for (var j = 0; j < placed.length; j++) {
       var c2 = placed[j].c, near = inLevelRange(c2.z, sz, range);
+      if (!near && !c2.tgt && S.cfg.heightOutside === 'hide') continue;   // Outside the band: Hide drops a name off the band (your target's stays)
       ctx.globalAlpha = c2.tier < 2 ? (near ? 1 : 0.4) : (near ? 0.95 : 0.3);
       halo(c2.text, c2.x, c2.y, c2.font, c2.col, c2.align);
     }
@@ -3919,6 +4376,30 @@
     for (i = 0; i < list.length; i++) if (list[i].id === hot) one(list[i], true);
     ctx.restore();
   }
+  // Fit target, per frame. S.view.scale is what is drawn; S.ft.base is the raider's own zoom (what the wheel and the buttons set)
+  // while the map is zoomed out, S.ft.applied the scale this function wrote. A scale that is no longer `applied` was changed by
+  // someone else (wheel, Fit, blind), and that becomes the new base. Off, no target, no you, or blind: the base comes back at once.
+  function fitTargetApply(rt) {
+    var v = S.view, ft = S.ft, P = S.p;
+    var mine = ft.applied != null && v.scale === ft.applied;
+    var base = mine ? ft.base : v.scale;
+    var tgt = P && P.self && P.target && P.target.x != null ? P.target : null;
+    var goal = 1;
+    if (ft.on && !S.blind && tgt && S.w > 0 && S.h > 0) {
+      v.scale = base;   // measure at the raider's own zoom, with Follow's centring at that zoom
+      if (S.follow && !S.drag) followTo(followSubject(rt));
+      var me = drawn('self', P.self, rt), tg = drawn(targetKey(tgt), tgt, rt);
+      var sp = wpt(me.x, me.y), tp = wpt(tg.x, tg.y), fs = S.follow ? followSubject(rt) : null;
+      var pv = fs ? wpt(fs.x, fs.y) : null;
+      goal = fitTargetGoal(ft.k, sp, tp, S.w, S.h, S.miniOn ? FT_MARGIN_MINI : FT_MARGIN, !!S.miniOn, pv);
+      ft.k = fitTargetStep(ft.k, goal);
+    } else if (ft.on && !S.blind && ft.k < 1) {   // the target cleared: ease back to the raider's zoom
+      goal = 1; ft.k = fitTargetStep(ft.k, 1);
+    } else ft.k = 1;
+    ft.moving = ft.k !== goal;
+    if (ft.k === 1) { v.scale = base; ft.applied = null; }
+    else { v.scale = base * ft.k; ft.applied = v.scale; ft.base = base; }
+  }
   function renderMapInner(animating) {
     if (PART_TIMERS) return;   // the pop-out has no map pane to draw
     var dpr = window.devicePixelRatio || 1;
@@ -3926,6 +4407,7 @@
     ctx.clearRect(0, 0, S.w, S.h);
     var rt = Date.now();
     updateRot(rt);   // heading up: turn the picture to your heading first, so everything below projects through it
+    fitTargetApply(rt);   // Fit target: before blindZoom, which it leaves alone (blind puts the base back)
     blindZoom(rt);   // blind: keep the nearest wall in view (before Follow, which places the view at this scale)
     // Follow me: the view rides the DRAWN position of you, so the map glides with you instead of stepping per poll.
     if (S.follow && S.p && !S.drag) followTo(followSubject(rt));
@@ -3938,6 +4420,7 @@
     var C = S.cfg, SH = C.show, CO = C.col;   // ⚙ Map settings: what is drawn, and in which colours
     var I = inkStyle(C.ink);                  // ⚙ → Line strength
     var oneWall = C.wallMode === 'one';
+    var hideOut = C.heightOutside === 'hide';   // ⚙ → Outside the band: Hide drops what Fade would dim (walls, spawn dots, their rings and names)
     // A wall pass: the dark casing first (over a busy game scene the coloured line alone gets lost), then the line.
     var strokeWall = function (style, width, casing) {
       if (casing > 0) { ctx.strokeStyle = 'rgba(0,0,0,' + casing + ')'; ctx.lineWidth = width + 2; ctx.stroke(); }
@@ -3951,7 +4434,7 @@
       var lvOn = !!range && sz != null;
       for (var lg = 0; lg < S.local.groups.length; lg++) {
         var G = S.local.groups[lg];
-        for (var pass = 0; pass < (lvOn ? 2 : 1); pass++) {   // 0 = bright, 1 = faint; with no level limit everything is bright
+        for (var pass = 0; pass < (lvOn && !hideOut ? 2 : 1); pass++) {   // 0 = bright, 1 = faint (skipped when Outside the band is Hide); with no level limit everything is bright
           var wallStyle = oneWall ? hexA(CO.wall, pass === 0 ? 0.85 : I.faint) : (pass === 0 ? G.bright : G.faded);
           ctx.beginPath();
           for (var li = 0, lj = 0; li < G.xy.length; li += 4, lj++) {
@@ -3969,6 +4452,7 @@
       ctx.lineCap = 'round';
       for (var b = 0; b < S.prep.gen.length; b++) {
         var bright = S.prep.bands.length <= 1 || inLevelRange(S.prep.bands[b], sz, range);
+        if (!bright && hideOut) continue;
         var layerCol = C.wallMode === 'layers' ? brewallLayer(S.prep.bands, b, sz) : null;
         var oursStyle = hexA(layerCol || (oneWall ? CO.wall : CO.oursWall), bright ? 0.95 : Math.max(0.35, I.faint));
         var a = S.prep.gen[b];
@@ -3984,7 +4468,8 @@
     }
     // The saved raid route: above the walls, under every live marker and every spawn dot.
     if (SH.raidRoute) drawRaidRoute(I, CO);
-    if (SH.plannedRoute) drawPlannedRoute(I, CO);
+    var planOn = SH.plannedRoute && planModeOf(PLAN_DATA, C) !== 'off';   // ⚙ → Route plan: Off draws neither the line nor the stops
+    if (planOn) drawPlannedRoute(I, CO);
     // Spawn dots, and first the pather routes (under the dots; every route in range, not only visible points').
     var bossC = [], corpseVis = [];
     var vis = [], flashOn =Math.floor(now / 450) % 2 === 0, anyFlash = false, kiteDots = false, srange = spawnRange();
@@ -3999,6 +4484,7 @@
       if (String(p0.id) !== tgtPid && eventHidden(p0, SH, S.evHidden, S.p && S.p.zone)) continue;   // FB-130: a hidden script-spawned point
       if (hids && hids[String(p0.id)]) { vis.push({ p: p0, x: xy0[0], y: xy0[1] }); continue; }   // Targeted named: a hunted spot shows at any height
       if (!inLevelRange(p0.z, sz, srange) && String(p0.id) !== tgtPid && !(S.pulse && S.pulse.ids[String(p0.id)])) continue;   // outside the Spawns slider: hidden (dot, route and click target), unless it is being pulsed (FB-100)
+      if (!heightKeep(p0.z, sz, range, C.heightOutside) && String(p0.id) !== tgtPid && !(S.pulse && S.pulse.ids[String(p0.id)])) continue;   // outside the Levels band with Outside the band on Hide: the dot, its ring, name and click target go too
       vis.push({ p: p0, x: xy0[0], y: xy0[1] });
     }
     // Spawn points hidden (•) hides the route markers with them, all but your target's own route (the guild lead,
@@ -4030,15 +4516,17 @@
         if (S.seenBy[String(ap.id)] && S.seenBy[String(ap.id)].charmed_by) continue;   // charmed: no ring on its spawn point
         var aup = upOn(ap.id, S.p, S.seenBy), aun = upNpc(ap, aup);
         var acc = aup && S.p ? ccFor(S.p.cc, aup.name, aup.spawn_id, !!(S.p.target && (String(S.p.target.point_id) === String(ap.id) || (aup.spawn_id != null && aup.spawn_id === S.p.target.id)))) : null;
-        ctx.globalAlpha = inLevelRange(ap.z, sz, range) ? 1 : 0.4;
-        aggroRing(vis[ai].x, vis[ai].y, aggroRadius(ap, aun), assistRadius(ap, aun), aggroKind(ap, aun, S.p && S.p.cons, S.facs, S.p && S.p.me), acc, now, ringLook(ap.id, S.hoverPid, tgtPid));
+        ctx.globalAlpha = inLevelRange(ap.z, sz, range) ? 1 : 0.4;   // (Outside the band: Hide already left such a point out of `vis`)
+        aggroRing(vis[ai].x, vis[ai].y, aggroRadius(ap, aun), assistRadius(ap, aun), aggroKind(ap, aun, S.p && S.p.cons, S.facs, S.p && S.p.me), acc, now, ringQuiet(ringLook(ap.id, S.hoverPid, tgtPid), ap, aun, aup, at && timerState(at, now)));
       }
       for (var mk in movedBy) {
         var mb = movedBy[mk];
         if (mb.mv.target) continue;   // your target carries its own rings, at its live position (below)
         var mun = upNpc(mb.p, mb.up), mq = wpt(mb.mv.x, mb.mv.y);
         if (mq[0] < -200 || mq[0] > w + 200 || mq[1] < -200 || mq[1] > h + 200) continue;
-        ctx.globalAlpha = (inLevelRange(mb.p.z, sz, range) ? 1 : 0.4) * movedFade(mb.mv.age);
+        var mhk = heightKeep(mb.p.z, sz, range, C.heightOutside);
+        if (!mhk) continue;
+        ctx.globalAlpha = mhk * movedFade(mb.mv.age);
         aggroRing(mq[0], mq[1], aggroRadius(mb.p, mun), assistRadius(mb.p, mun), aggroKind(mb.p, mun, S.p && S.p.cons, S.facs, S.p && S.p.me), mb.up ? ccFor(S.p && S.p.cc, mb.up.name, mb.up.spawn_id, false) : null, now, ringLook(mb.p.id, S.hoverPid, null));
       }
       ctx.globalAlpha = 1;
@@ -4099,7 +4587,7 @@
       for (tj = 0; tj < ttab.length; tj++) {
         var trw = ttab[tj], tq = wpt(trw.x, trw.y);
         if (tq[0] < -30 || tq[0] > w + 30 || tq[1] < -30 || tq[1] > h + 30) continue;
-        if (!inLevelRange(trw.z, sz, srange)) continue;
+        if (!inLevelRange(trw.z, sz, srange) || !heightKeep(trw.z, sz, range, C.heightOutside)) continue;
         if (S.clearPx.length && inClearArea(tq[0], tq[1], S.clearPx)) continue;
         tmarks.push({ x: tq[0], y: tq[1], z: trw.z, r: Number(trw.r) || 0, col: CO.trap, ch: '!', hid: !!trw.hid });
         trapHits.push({ t: trw, x: tq[0], y: tq[1] });
@@ -4128,7 +4616,7 @@
     }
     drawLabels(bossC, sz, range, w, h);
     if (SH.raidRoute) drawRaidRouteStops(CO);
-    if (SH.plannedRoute) drawPlannedStops(CO);
+    if (planOn) drawPlannedStops(CO);
     // Group and raid.
     var P = S.p;
     if (P) {
@@ -4278,6 +4766,24 @@
         });
         ctx.restore();
       }
+      // Remembered mobs (rmAt): where a mob nobody has targeted for a couple of seconds probably is now. Hollow and faded, so it
+      // reads as an estimate; a dashed line from its last real spot to where it has got to; an arrow for one moving off; and
+      // how long ago it was seen. The real position replaces it the moment someone targets the mob again.
+      currentGhosts(rt).forEach(function (gh) {
+        var gq = wpt(gh.x, gh.y), fq = wpt(gh.from.x, gh.from.y), gr = 5 * I.dot;
+        ctx.save(); ctx.strokeStyle = CO.target; ctx.fillStyle = CO.target; ctx.lineWidth = 1.5;
+        if (gh.moved) { ctx.globalAlpha = 0.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(fq[0], fq[1]); ctx.lineTo(gq[0], gq[1]); ctx.stroke(); }
+        ctx.globalAlpha = 0.28; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(fq[0], fq[1], 2.5 * I.dot, 0, 6.2832); ctx.fill();   // where it was last seen
+        ctx.globalAlpha = 0.6; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(gq[0], gq[1], gr, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+        if (gh.kind === 'away') {   // which way it was going: a short arrow, never a path
+          var aq = wpt(gh.x + gh.dx, gh.y + gh.dy), ax = aq[0] - gq[0], ay = aq[1] - gq[1], al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
+          var tx = gq[0] + ax * (gr + 12), ty = gq[1] + ay * (gr + 12);
+          ctx.beginPath(); ctx.moveTo(gq[0] + ax * gr, gq[1] + ay * gr); ctx.lineTo(tx, ty);
+          ctx.moveTo(tx, ty); ctx.lineTo(tx - ax * 5 + ay * 3.5, ty - ay * 5 - ax * 3.5); ctx.moveTo(tx, ty); ctx.lineTo(tx - ax * 5 - ay * 3.5, ty - ay * 5 + ax * 3.5); ctx.stroke();
+        }
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha = 0.7; halo((gh.name || '?') + ' · ' + rmAgo(gh.ageMs), gq[0] + gr + 4, gq[1] - 2, fontSmall, CO.target); ctx.restore();
+      });
       // Target: a ring and a dotted line from you.
       S.aeRing = null; S.rampRing = null;
       if (P.target && P.target.x != null) {
@@ -4286,7 +4792,8 @@
           var sd = drawn('self', P.self, rt), sq = wpt(sd.x, sd.y);
           ctx.beginPath(); ctx.setLineDash([2, 4]); ctx.moveTo(sq[0], sq[1]); ctx.lineTo(tq[0], tq[1]);
           ctx.lineWidth = 1.5; ctx.strokeStyle = CO.target; ctx.stroke(); ctx.setLineDash([]);
-          if (P.target.dist != null && SH.distance && !S.miniOn) halo(rangeText(targetRange(sd, td)), (sq[0] + tq[0]) / 2, (sq[1] + tq[1]) / 2 - 7, labelFont('dist'), CO.target, 'center');   // from the drawn spots, so it keeps up with the dots
+          var dm = P.target.dist != null && SH.distance && !S.miniOn ? onScreenMid(sq, tq, w, h, 28) : null;
+          if (dm) halo(rangeText(targetRange(sd, td)), dm[0], dm[1] - 7, labelFont('dist'), CO.target, 'center');   // from the drawn spots, so it keeps up with the dots
         }
         // The path we have watched it walk, and where it is heading (the guild lead, 2026-10-13: "Can we show the path
         // that we observed a mob walking towards?"): its positions since you targeted it, fading with age, and an
@@ -5189,6 +5696,14 @@
     else S.follow = false;
     syncFollowBtn(); syncFitBtn(plan.note); renderMap();
   });
+  // Fit target: its own toggle beside Fit (Fit above is a one-shot fit; this one keeps you and your target in view).
+  var fitTgtBtn = document.getElementById('fitTgtBtn');
+  function syncFitTgt() { fitTgtBtn.classList.toggle('on', !!S.ft.on); if (typeof syncMiniDots === 'function') syncMiniDots(); }
+  fitTgtBtn.addEventListener('click', function () {
+    S.ft.on = !S.ft.on; lsSet('wp-map-fit-target', S.ft.on ? 1 : 0);
+    syncFitTgt(); renderMap(); kickAnim();
+  });
+  syncFitTgt();
   document.getElementById('panBtn').addEventListener('click', function () {
     if (S.panDragged) { S.panDragged = false; return; }   // that was a drag from the button, not a click
     S.panMode = !S.panMode; syncInteract();
@@ -5299,11 +5814,58 @@
     labelNodes.forEach(function (n) { lab.appendChild(n); });
     parent.appendChild(lab);
   }
+  // Collapsible sections: every `.grp` heading in the panel folds the rows after it (up to the next heading) into a .gbody.
+  // Nodes are moved, not rebuilt, so every id and listener stays; the rows above the first heading (Opacity, Line strength,
+  // Window) stay always visible. Open/closed is remembered per heading in localStorage 'wp-map-cfg-open'; first run: Rings and Show open.
+  var cfgFolds = { Rings: 1, Show: 1 };
+  try { cfgFolds = JSON.parse(lsGet('wp-map-cfg-open') || 'null') || cfgFolds; } catch (e) {}
+  // Show is long, so it folds again by kind: each sub-section is a <details>, open state in the same store as 'Show/<name>'.
+  var SHOW_SUBS = [
+    ['Map', ['walls', 'rooms', 'bosses']],
+    ['Spawns', ['upLabel', 'dots', 'events', 'abilities', 'pather', 'routes', 'conNames', 'ghosts']],
+    ['Rings', ['timers', 'candidates', 'aggro', 'aeRampage', 'rampage']],
+    ['You & target', ['you', 'target', 'targetLine', 'distance', 'targetName', 'tot', 'pinLine', 'trail']],
+    ['Group & raid', ['group', 'groupNames', 'raid', 'raidNames', 'focus', 'corpses']],
+    ['Routes & hazards', ['raidRoute', 'plannedRoute', 'kite', 'kiteLoops', 'traps', 'warders']],
+  ];
+  function cfgSub(parent, name) {
+    var d = document.createElement('details'), s = document.createElement('summary'), key = 'Show/' + name;
+    d.className = 'gsub'; s.textContent = name; d.appendChild(s); d.open = !!cfgFolds[key];
+    d.addEventListener('toggle', function () {
+      if (d.open) cfgFolds[key] = 1; else delete cfgFolds[key];
+      lsSet('wp-map-cfg-open', JSON.stringify(cfgFolds));
+    });
+    parent.appendChild(d); return d;
+  }
+  (function foldCfg() {
+    var openSet = cfgFolds;
+    if (!cfgEl || typeof cfgEl.querySelectorAll !== 'function') return;
+    var heads = [].slice.call(cfgEl.querySelectorAll(':scope > .grp'));
+    heads.forEach(function (h) {
+      var body = document.createElement('div'), n = h.nextSibling, name = h.textContent.trim();
+      body.className = 'gbody';
+      while (n && !(n.nodeType === 1 && n.classList.contains('grp'))) { var nx = n.nextSibling; body.appendChild(n); n = nx; }
+      h.parentNode.insertBefore(body, h.nextSibling);
+      var set = function (open) { h.setAttribute('aria-expanded', open ? 'true' : 'false'); body.hidden = !open; };
+      h.classList.add('fold'); h.tabIndex = 0; h.setAttribute('role', 'button');
+      set(!!openSet[name]);
+      var flip = function () {
+        var open = body.hidden; set(open);
+        if (open) openSet[name] = 1; else delete openSet[name];
+        lsSet('wp-map-cfg-open', JSON.stringify(openSet));
+      };
+      h.addEventListener('click', flip);
+      h.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    });
+  })();
   function buildCfg() {
     var C = S.cfg;
     var showEl = document.getElementById('cfgShow'); showEl.innerHTML = '';
+    var subOf = {}, subEl = {};
+    SHOW_SUBS.forEach(function (g) { subEl[g[0]] = cfgSub(showEl, g[0]); g[1].forEach(function (k) { subOf[k] = g[0]; }); });
     CFG_SHOW.forEach(function (it) {
-      cfgCheckRow(showEl, C.show[it[0]], [el('span', 'bl', it[1])], function (on) { C.show[it[0]] = on; });
+      var into = subOf[it[0]] ? subEl[subOf[it[0]]] : (subEl.Other || (subEl.Other = cfgSub(showEl, 'Other')));
+      cfgCheckRow(into, C.show[it[0]], [el('span', 'bl', it[1])], function (on) { C.show[it[0]] = on; });
     });
     var glEl = document.getElementById('cfgGlyphs'); glEl.innerHTML = '';
     CFG_GLYPHS.forEach(function (g) {
@@ -5317,7 +5879,7 @@
     var base = function () { return MAP_SCHEMES[C.scheme] || MAP_SCHEMES.default; };
     var colorRow = function (parent, key, labelText) {
       var row = el('div', 'row'), inp = document.createElement('input'), rs = el('button', 'rs', '↺');
-      inp.type = 'color'; inp.value = C.col[key]; rs.type = 'button'; rs.title = 'Back to the scheme\'s colour';
+      inp.type = 'color'; inp.value = C.col[key]; rs.type = 'button'; rs.title = 'Back to the scheme\'s color';
       inp.addEventListener('input', function () {
         C.col[key] = inp.value.toLowerCase();
         if (C.col[key] !== base()[key]) { C.scheme = 'custom'; schemeSel.value = 'custom'; }
@@ -5330,6 +5892,9 @@
     };
     CFG_COLS.forEach(function (it) { colorRow(colEl, it[0], it[1]); });
     document.getElementById('cfgFacing').value = C.facing;
+    document.getElementById('cfgRingUp').value = C.ringUp; document.getElementById('cfgRingUntarget').value = C.ringUntarget; document.getElementById('cfgRingNotUp').value = C.ringNotUp;
+    syncRingA();
+    document.getElementById('cfgHeightOutside').value = C.heightOutside === 'hide' ? 'hide' : 'fade';
     document.getElementById('cfgOrient').value = C.orient; document.getElementById('cfgCompass').value = C.compass;
     var wm = document.getElementById('cfgWallMode'); wm.value = C.wallMode;
     document.getElementById('cfgPlanMode').value = planModeOf(PLAN_DATA, C);
@@ -5344,6 +5909,27 @@
     document.getElementById('cfgTail').value = String(Math.max(0, TAIL_STEPS.indexOf(C.tail)));
     document.getElementById('cfgTailVal').textContent = tailLabel(C.tail);
   }
+  // The three ring Fill sliders (0-100 %). Up has no number of its own until moved: it shows today's strength from Line strength.
+  var RING_A_KEYS = ['Up', 'Untarget', 'NotUp'];
+  function ringAOf(k) { var v = S.cfg['ring' + k + 'A']; return v != null ? v : inkStyle(S.cfg.ink).ringFill; }
+  function syncRingA() {
+    RING_A_KEYS.forEach(function (k) {
+      var pct = Math.round(ringAOf(k) * 100);
+      document.getElementById('cfgRing' + k + 'A').value = String(pct);
+      document.getElementById('cfgRing' + k + 'AVal').textContent = pct + '%';
+    });
+  }
+  RING_A_KEYS.forEach(function (k) {
+    document.getElementById('cfgRing' + k + 'A').addEventListener('input', function (e) {
+      var pct = parseFloat(e.target.value);
+      S.cfg['ring' + k + 'A'] = Math.min(1, Math.max(0, (isFinite(pct) ? pct : 0) / 100));
+      document.getElementById('cfgRing' + k + 'AVal').textContent = Math.round(S.cfg['ring' + k + 'A'] * 100) + '%';
+      cfgCommit(); renderMap(true);
+    });
+  });
+  document.getElementById('cfgHeightOutside').addEventListener('change', function (e) {
+    S.cfg.heightOutside = e.target.value === 'hide' ? 'hide' : 'fade'; cfgCommit(); renderMap(true);
+  });
   function inkWord(k) { return k <= 1 ? 'Normal' : k >= INK_MAX ? 'Max' : k >= 1.75 ? 'Strong' : 'Medium'; }
   // The fixed controls are wired once; buildCfg only refreshes their values.
   document.getElementById('cfgScheme').addEventListener('change', function (e) {
@@ -5353,12 +5939,20 @@
   document.getElementById('cfgFacing').addEventListener('change', function (e) {
     S.cfg.facing = FACING_MODES.indexOf(e.target.value) >= 0 ? e.target.value : FACING_DEFAULT; cfgCommit();
   });
+  document.getElementById('cfgRingUp').addEventListener('change', function (e) {
+    S.cfg.ringUp = RING_UP_MODES.indexOf(e.target.value) >= 0 ? e.target.value : 'fill'; cfgCommit(); renderMap(true);
+  });
+  ['Untarget', 'NotUp'].forEach(function (k) {
+    document.getElementById('cfgRing' + k).addEventListener('change', function (e) {
+      S.cfg['ring' + k] = RING_IDLE_MODES.indexOf(e.target.value) >= 0 ? e.target.value : 'faint'; cfgCommit(); renderMap(true);   // fill | outline | faint | off
+    });
+  });
   document.getElementById('cfgOrient').addEventListener('change', function (e) { setOrient(e.target.value); });
   document.getElementById('cfgCompass').addEventListener('change', function (e) {
     S.cfg.compass = COMPASS_MODES.indexOf(e.target.value) >= 0 ? e.target.value : COMPASS_DEFAULT; cfgCommit();
   });
   document.getElementById('cfgPlanMode').addEventListener('change', function (e) {
-    S.cfg.planMode = e.target.value === 'min' ? 'min' : 'full'; cfgCommit();
+    S.cfg.planMode = e.target.value === 'min' || e.target.value === 'off' ? e.target.value : 'full'; cfgCommit();
   });
   document.getElementById('cfgHunt').addEventListener('change', function (e) {
     S.cfg.huntMode = huntMode(e.target.value); huntRecompute(); cfgCommit(); renderSide(); renderMap();
@@ -5389,6 +5983,7 @@
   document.getElementById('cfgInk').addEventListener('input', function (e) {
     S.cfg.ink = Math.round(parseFloat(e.target.value) * 4) / 4;
     document.getElementById('cfgInkVal').textContent = inkWord(S.cfg.ink);
+    syncRingA();
     cfgCommit();
   });
   document.getElementById('cfgReset').addEventListener('click', function () { S.cfg = mapCfgDefaults(); buildCfg(); cfgCommit(); });
@@ -5440,7 +6035,7 @@
   function slotChanged(before) {
     var after = slotOpen();
     var w0 = window.outerWidth || window.innerWidth || 0, h0 = window.outerHeight || window.innerHeight || 0;
-    if (before !== after && S.sideMode === 'grow' && S.mode !== 'full' && w0 && h0 && window.mimic && typeof window.mimic.overlaySetBounds === 'function') {
+    if (before !== after && S.sideMode === 'grow' && S.mode !== 'full' && !S.blindCovered && w0 && h0 && window.mimic && typeof window.mimic.overlaySetBounds === 'function') {
       window.mimic.overlaySetBounds({ width: w0 + (after ? SIDE_W : -SIDE_W), height: h0 });   // resize follows via the observer
     } else resize();
   }
@@ -5521,14 +6116,17 @@
   // Zoom by a wheel step: around (mx, my) on the canvas, or the middle when there is no point (the button).
   function zoomBy(deltaY, mx, my) {
     var v = S.view, f = Math.exp(-deltaY * 0.0015), ns = Math.max(0.02, Math.min(20, v.scale * f));
+    var ftm = S.ft.applied != null && v.scale === S.ft.applied;   // Fit target has the map zoomed out: the wheel moves the raider's own zoom, and the fit keeps its fraction of it
+    var nb = ftm ? Math.max(0.02, Math.min(20, S.ft.base * f)) : ns;
     if (!S.follow && mx != null) {   // around the cursor; while following, around you
       var zu = unturnPx(mx - S.w / 2, my - S.h / 2, v);   // (heading up: the cursor's offset on the unturned picture)
       var wx = zu.dx / v.scale + v.cx, wy = zu.dy / v.scale + v.cy;
       v.cx = wx - zu.dx / ns; v.cy = wy - zu.dy / ns;
     }
-    v.scale = ns; S.userScale = ns; S.fitted = true;
+    v.scale = ns; S.userScale = nb; S.fitted = true;
+    if (ftm) { S.ft.base = nb; S.ft.applied = ns; }
     if (S.blind) S.blind.auto = false;   // your wheel wins over the blind zoom until blind ends
-    try { localStorage.setItem('wp-map-scale', String(ns)); } catch (err) {}
+    try { localStorage.setItem('wp-map-scale', String(nb)); } catch (err) {}
     renderMap();
   }
   stage.addEventListener('wheel', function (e) {
@@ -5571,7 +6169,7 @@
     var on = function (id, v) { var e = document.getElementById(id); if (e && e.classList.contains('on') !== !!v) e.classList.toggle('on', !!v); };
     var q = function (id) { var e = document.getElementById(id); return !!(e && e.classList.contains('on')); };
     on('mdLabels', S.labels !== 'off'); on('mdRaiders', q('namesBtn')); on('mdTimers', S.cfg.show.timers !== false);
-    on('mdRing', !!S.cfg.show.aggro); on('mdFollow', !!S.follow); on('mdNorth', S.cfg.orient === 'heading');
+    on('mdRing', !!S.cfg.show.aggro); on('mdFollow', !!S.follow); on('mdFitT', !!S.ft.on); on('mdNorth', S.cfg.orient === 'heading');
     var ring = document.getElementById('mdRing');
     setTextIf(ring && ring.firstChild, S.cfg.show.aggro ? '◉' : '•');
     setTextIf(document.getElementById('mdLabels').firstChild, S.labels === 'targets' ? 'T' : 'Aa');
@@ -5583,6 +6181,7 @@
     t('mdPan', 'Pan / zoom the map (not the window move ✥): ' + (S.panMode ? 'on, drag the map to pan, wheel to zoom' : 'off, click to turn on; wheel over this dot zooms, drag from it pans'));
     t('mdFollow', document.getElementById('followBtn').textContent + ' (click to change)');
     t('mdFit', document.getElementById('fitBtn').textContent + ' (click to cycle zone, group, raid)');
+    t('mdFitT', 'Fit target: ' + (S.ft.on ? 'on, the map zooms out to keep you and your target in view (click to turn off)' : 'off (click: zoom out to keep you and your target in view)'));
     t('mdCfg', 'Map settings (leaves the mini map)');
     t('mdNorth', S.cfg.orient === 'heading' ? 'Heading up: the N on the rim is north. Click for North up' : 'North up: the N on the rim is north. Click for Heading up');
   }
@@ -5618,6 +6217,7 @@
   miniClick('mdRing', viaBtn('aggroBtn'));
   miniClick('mdFollow', viaBtn('followBtn'));
   miniClick('mdFit', viaBtn('fitBtn'));
+  miniClick('mdFitT', viaBtn('fitTgtBtn'));
   miniClick('mdNorth', viaBtn('orientBtn'));   // the same North up / Heading up switch as the toolbar and ⚙ → Map up
   miniClick('mdTimers', function () { S.cfg.show.timers = S.cfg.show.timers === false; if (cfgBuilt) buildCfg(); cfgCommit(); });
   miniClick('mdZoomIn', function () { zoomBy(-200, null, null); });

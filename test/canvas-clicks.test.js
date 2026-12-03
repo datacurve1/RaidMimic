@@ -83,9 +83,9 @@ function preloadWorld() {
   const getComputedStyle = (x) => ({ cursor: x.cursor });
   // eslint-disable-next-line no-new-func
   new Function('document', 'ipcRenderer', 'getComputedStyle', body)(document, ipcRenderer, getComputedStyle);
-  const move = (target) => (L.mousemove || []).forEach(f => f({ target }));
+  const move = (target, buttons) => (L.mousemove || []).forEach(f => f({ target, buttons: buttons || 0 }));
   const out = (relatedTarget) => (L.mouseout || []).forEach(f => f({ relatedTarget }));
-  return { calls, move, out, hover: () => calls.map(c => c[1]) };
+  return { calls, move, out, doc: document, hover: () => calls.map(c => c[1]) };
 }
 
 describe('the preload arms the window over what a page marks clickable (a hosted page runs this same preload in its frame)', () => {
@@ -113,6 +113,34 @@ describe('the preload arms the window over what a page marks clickable (a hosted
     const w = preloadWorld();
     w.move(el('span', {}, body(), 'pointer'));
     expect(w.hover()).toEqual([true]);
+  });
+  it('arm dwell (the Map over EverQuest while blind): a sweep across a control never arms; resting on one does', () => {
+    // 2026-11-30, the guild lead: "right click mouse movement is laggy because it's clicking through". Mouse look sweeps the
+    // pointer across the page; the window must not take the mouse until the pointer settles on a control for the dwell.
+    const w = preloadWorld();
+    const b = body(); b.getAttribute = (k) => (k === 'data-wp-arm-dwell' ? '250' : null);
+    w.doc.body = b;
+    const btn = el('button', {}, b), empty = el('div', {}, b);
+    w.move(btn); vi.advanceTimersByTime(100); w.move(empty); vi.advanceTimersByTime(500);
+    expect(w.calls).toEqual([]);   // passed over, never armed
+    w.move(btn); vi.advanceTimersByTime(200); w.move(btn); vi.advanceTimersByTime(200);
+    expect(w.calls).toEqual([]);   // still moving on it: the wait restarts
+    vi.advanceTimersByTime(60);
+    expect(w.hover()).toEqual([true]);   // rested 250 ms: armed
+    w.move(empty);
+    expect(w.hover()).toEqual([true, false]);
+  });
+  it('mouse look never sticks: a button held while resting on a control never arms; releasing then resting does', () => {
+    // the guild lead, 2026-12-02: "tighten the arm-dwell so mouse look never sticks". A held button is EverQuest's
+    // right-click turn sweeping across the covering window — never an intent to click an overlay control.
+    const w = preloadWorld();
+    const b = body(); b.getAttribute = (k) => (k === 'data-wp-arm-dwell' ? '250' : null);
+    w.doc.body = b;
+    const btn = el('button', {}, b);
+    w.move(btn, 2); vi.advanceTimersByTime(300); w.move(btn, 2); vi.advanceTimersByTime(300);
+    expect(w.calls).toEqual([]);   // right-button held, resting on the control well past the dwell: still never arms
+    w.move(btn, 0); vi.advanceTimersByTime(260);
+    expect(w.hover()).toEqual([true]);   // released, then rested the dwell: now it arms
   });
   it('empty area and plain text never arm: the clicks stay with EverQuest', () => {
     const w = preloadWorld();
