@@ -470,4 +470,8 @@ module.exports = {
   aeRampageInfo: (row) => require('./aeRampage').aeRampageInfo(row),
   rampageInfo: (row) => require('./aeRampage').rampageInfo(row),
   reachInfo: (row) => require('./aeRampage').reachInfo(row),
+  // Attack speed, spell effects and past tanks (utils/mobCombat.js), lazy for the same reason.
+  attackProfile: (row) => require('./mobCombat').attackProfile(row),
+  spellFlags: (rows) => require('./mobCombat').spellFlags(rows),
+  tankHistory: (encs, taken, classOf) => require('./mobCombat').tankHistory(encs, taken, classOf),
 };

@@ -1683,6 +1683,8 @@ Tests: `test/feedback-log-slice.test.js` (agent + card), `test/feedback-ingest.t
   signature as the floating Save and never holding the token; `_offerDraft` at the end of `load()`;
   a `beforeunload` bar asks before closing. `before-quit` destroys the Settings window, because in
   Electron a cancelled unload also cancels the quit.
+- **Mob Info — attack speed, spell flags, past tanks** (bot 4.1.20 `utils/mobCombat.js` → mob-info `attack_delay` /
+  `hits_every_s` / `max_dps_est` / `slows` / `drains_mana` / `mem_blur` / `tank_history`; test `test/mob-combat.test.js`).
 - **Map — rampage rings** (bot 3.1.278–279 `utils/aeRampage.js` → mob-info `ae_rampage` / `rampage`; agent 3.7.183–184
   `_mapAeRampage` → `/api/map-state` target; `apps/mimic/map.html` `aeRampageRing`/`rampageRing`; §343).
 - **Chat overlay — new-message counts, a pulse, the folded bar, every window folds** (Mimic beta, 2026-12-02): each chip counts
@@ -4751,6 +4753,22 @@ session's own Discord id (`mimicLink.requireAgentAuth`), never a body field; kin
 at 32 KB, and a character must look like an EQ name (letters, at most 15). Logic in `utils/mimicSettings.js`; test
 `test/mimic-settings.test.js`. The Map side (merge defaults ← account ← character, a "This character only" switch,
 localStorage kept as the offline cache) ships on beta.
+
+### Mob Info: attack speed, what the mob does to a raid, and tank / heal suggestions — 2026-12-03
+The guild lead: *"build in mob attack speed into the target info … Make suggestions on Warrior or knight tank, CH or fast
+heals … if we need a defensive"*, and *"use our past kills and who tanked as a basis"*. Bot 4.1.22, `utils/mobCombat.js`
+(an estimate, constants in one place): `attackProfile` — `attack_delay` is tenths of a second (`hits_every_s`), attacks per
+round from triple attack / dual wield / flurry, `max_dps_est` and `avg_dps_est` (rampage not counted: it hits others);
+`spellFlags` from the spell list + procs — `slows` / `slow_pct` (SPA 11 below 100), `drains_mana` (SPA 15 negative),
+`mem_blur` (SPA 92 negative or SPA 63 without a mez); `tankHistory` — the latest 100 of the guild's fights with this NPC,
+kill = ended and not a wipe, the tank = the top damage taker (`encounter_combat_rollup.taken`, ≥ 50% of the fight's taken)
+**counted only when a Warrior, Paladin or Shadow Knight**, returned as class counts, never names. All built inside
+`_buildMobInfo` (6 h cache, zone packs, `MOB_PACK_VERSION` / agent `MOB_PACK_SHAPE` 13). Only ~6% of encounters carry
+damage-taken data, so most mobs show a small sample or none. Mimic (agent 4.0.129, beta): `apps/mimic/mobinfo.html`
+Stats tab — "Hits every 1.1 s · up to 4,022/s" (red at 1.3 s or faster) and Suggested chips from one `suggestions()`
+function with `ATTACK_TUNE` thresholds (heavy 1,200/s → Warrior + CH chain; 2,000/s → Defensive at pull; hate drops,
+hate wipes, mem blur or slows → Knight + fast heals; mana drain → watch healer mana; past kills lead at 3 or more).
+Tests: `test/mob-combat.test.js`, `test/mobinfo-attack-suggest.test.js`. DECISIONS §672.
 
 **Tag pictures on disk (in-game folder `uifiles\zeal\tagicons\`):**
 - `tagicons\`: pictures that ship with a build (replaced on update).
