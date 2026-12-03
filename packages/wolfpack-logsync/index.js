@@ -38869,6 +38869,9 @@ function startWebDashboard(port) {
       // Kite coach (map.html): one loop summary out, the guild's loops for the zone in.
       if (req.url === '/api/kite-loop' && req.method === 'POST') return _handleKiteLoopPost(req, res);
       if (req.url && req.url.split('?')[0] === '/api/kite-loops' && req.method === 'GET') return _handleKiteLoopsGet(req, res);
+      // Map settings per account / per character (map.html): relayed to the bot, fail open.
+      if (req.url && req.url.split('?')[0] === '/api/settings' && req.method === 'GET') return _handleSettingsGet(req, res);
+      if (req.url === '/api/settings' && (req.method === 'PUT' || req.method === 'POST')) return _handleSettingsPut(req, res);
       // "What you hear" — per-person rules for every callout (the guild lead, 2026-10-12).
       if (req.url && req.url.split('?')[0] === '/api/trigger-rules' && (req.method === 'GET' || req.method === 'POST')) return _handleTriggerRules(req, res);
       // Enrage callout mutes: this mob / all, this session / this mob always (2026-10-19).
@@ -59127,6 +59130,76 @@ function _handleKiteLoopsGet(req, res) {
   send(200, { loops: _kiteLoopsFor(zone, ch, now) });
 }
 // ── end Kite loops ──
+
+// ── Settings sync (Map settings per account and per character) ──────────────────────────────────────────────────────
+// GET /api/settings?kind=map[&character=] -> { account, character, updated_at } ; PUT /api/settings { kind, character?, data }.
+// Both relay to the bot's /api/agent/settings. Fail open: no token, a paused agent, a 404 (bot not deployed yet) or any error
+// answers { account: null, character: null } / 202 and the Map keeps its localStorage copy. The last good GET is held per
+// character for _SETTINGS_TTL_MS; a PUT updates that cache at once and goes out after _SETTINGS_PUT_MS (latest write wins per
+// kind + character), so dragging a slider is one request.
+const _SETTINGS_PUT_MS = 1500, _SETTINGS_TTL_MS = 5 * 60 * 1000, _SETTINGS_RETRY_MS = 60 * 1000;
+const _settingsCache = new Map();   // 'kind|character' -> { at, val }
+const _settingsPuts = new Map();    // 'kind|character' -> { timer, body }
+let _settingsRetryAt = 0;
+const _settingsEmpty = () => ({ account: null, character: null, updated_at: null });
+const _settingsKind = (k) => (k === 'map' ? k : '');
+const _settingsChar = (c) => { const s = String(c == null ? '' : c).trim(); return /^[A-Za-z][A-Za-z' `-]{0,31}$/.test(s) ? s : ''; };
+function _settingsGet(kind, character, done) {
+  const key = kind + '|' + character.toLowerCase(), now = Date.now(), hit = _settingsCache.get(key);
+  if (hit && now - hit.at < _SETTINGS_TTL_MS) return done(hit.val);
+  if (!_mapFetchAllowed() || now < _settingsRetryAt) return done(_settingsEmpty());
+  _mapSyncRequest('GET', '?kind=' + kind + (character ? '&character=' + encodeURIComponent(character) : ''), null, (err, status, buf) => {
+    if (err || status !== 200) { _settingsRetryAt = Date.now() + _SETTINGS_RETRY_MS; return done(_settingsEmpty()); }
+    try {
+      const j = JSON.parse(buf.toString('utf8')) || {};
+      const val = { account: j.account && typeof j.account === 'object' ? j.account : null, character: j.character && typeof j.character === 'object' ? j.character : null, updated_at: j.updated_at || null };
+      _settingsCache.set(key, { at: Date.now(), val });
+      done(val);
+    } catch { done(_settingsEmpty()); }
+  }, '/settings');
+}
+function _settingsPut(kind, character, data) {
+  const key = kind + '|' + character.toLowerCase(), prev = _settingsCache.get(key);
+  const val = Object.assign(_settingsEmpty(), prev ? prev.val : {});
+  val[character ? 'character' : 'account'] = data;
+  _settingsCache.set(key, { at: Date.now(), val });
+  // The account copy is shared by every character's cache entry; drop the others so they re-read it.
+  if (!character) for (const k of [..._settingsCache.keys()]) if (k !== key && k.startsWith(kind + '|')) _settingsCache.delete(k);
+  const pkey = key + '|' + (character ? 'c' : 'a'), old = _settingsPuts.get(pkey);
+  if (old) clearTimeout(old.timer);
+  const body = { kind, data }; if (character) body.character = character;
+  const timer = setTimeout(() => {
+    _settingsPuts.delete(pkey);
+    if (!_mapFetchAllowed() || Date.now() < _settingsRetryAt) return;
+    _mapSyncRequest('PUT', '', body, (err, status) => { if (err || (status >= 400 && status !== 400)) _settingsRetryAt = Date.now() + _SETTINGS_RETRY_MS; }, '/settings');
+  }, _SETTINGS_PUT_MS);
+  if (timer.unref) timer.unref();
+  _settingsPuts.set(pkey, { timer, body });
+}
+function _handleSettingsGet(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!_localOriginOk(req)) return send(403, { error: 'forbidden origin' });
+  let q = null;
+  try { q = new URL(req.url, 'http://127.0.0.1').searchParams; } catch { return send(200, _settingsEmpty()); }
+  const kind = _settingsKind(q.get('kind'));
+  if (!kind) return send(400, { error: 'kind is required' });
+  const ch = _settingsChar(q.get('character')) || _mapActiveCharacter(Date.now()) || '';
+  try { _settingsGet(kind, ch, (v) => send(200, v)); } catch { send(200, _settingsEmpty()); }
+}
+async function _handleSettingsPut(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!_localOriginOk(req)) return send(403, { error: 'forbidden origin' });
+  let b = null;
+  try { b = JSON.parse((await _readBody(req, 64 * 1024)) || '{}'); } catch (e) { return send(/too large/.test(String(e && e.message)) ? 413 : 400, { error: 'bad body' }); }
+  const kind = _settingsKind(b && b.kind);
+  if (!kind || !b.data || typeof b.data !== 'object' || Array.isArray(b.data)) return send(400, { error: 'kind and data are required' });
+  const wantChar = b.character != null && b.character !== '';
+  const ch = wantChar ? (_settingsChar(b.character) || _mapActiveCharacter(Date.now()) || '') : '';
+  if (wantChar && !ch) return send(202, { ok: false });   // a character-level save with no character known: nothing to key it by
+  try { _settingsPut(kind, ch, b.data); } catch { void 0; }
+  send(202, { ok: true });
+}
+// ── end Settings sync ──
 
 // A timer written in the last two seconds is flushed on the way out.
 process.on('exit', () => { try { if (_mapSaveTimer) _mapSaveNow(); } catch { void 0; } try { if (_mapSync.saveTimer) _mapOutboxSaveNow(); } catch { void 0; } });
