@@ -122,6 +122,15 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Shared mob position (2026-12-03, agent 4.0.132 beta + `map.html` + `mobinfo.html`; no bot change)**: the guild lead: "when anyone in
+  the raid has the location of a mob and another person targets it, we should know the mob's location", and the same for Target Info.
+  Zeal reports a target's location only within 250 units, so a player farther away gets no distance on their own; if another player is in
+  range (the tank, for example), their reading is shared to everyone. The reading already rides each raider's live-state upload and the
+  bot's shared targets (`target_map`, `GET /api/agent/map-sync` `targets`); nothing new is uploaded. Your own reading wins; with none,
+  `_mapRaidPosFor` takes the raid's newest for that spawn id (name only when one mob of that name is reported; older than 30 s is dropped).
+  Map target: dot, line and distance as for your own, labelled "seen by raid · Ns", no trail or wander legs learned from it. Target Info:
+  `target_pos.raid`, "425 · seen by raid 6s". Tests: `test/shared-mob-pos.test.js`. Cannot show: a mob nobody in range has targeted, or
+  one whose reader retargeted more than 30 s ago. Graduates with the next Mimic stable.
 - **🧪 Map: remembered mobs (2026-12-01, Mimic beta, `apps/mimic/map.html` only; no agent, bot or migration change)**: the guild lead asked that a mob you
   tab-target while blind stays on the map after you move off it, and keeps walking toward you if it was coming. A mob nobody has targeted for
   2 s becomes a hollow, faded ghost with its age ("12s"): standing ones stay, approaching ones keep their measured speed toward where you are now

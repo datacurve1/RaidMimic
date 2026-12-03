@@ -58423,6 +58423,29 @@ function _mapPosNote(zone, id, loc, now) {
   for (const [k, v] of _mapPosMem.m) if (now - v.at > MAP_POS_KEEP_MS) _mapPosMem.m.delete(k); else break;
   while (_mapPosMem.m.size > MAP_PIN_MAX) _mapPosMem.m.delete(_mapPosMem.m.keys().next().value);
 }
+// A mob you target that your own Zeal gives no position for. If any raider reports a mob's position, everyone has it (the
+// guild lead, 2026-12-03). Your own reading of your own target always wins when you have one; this is only the fallback.
+// The reporter's position already rides the bot's shared targets (`shared` = _mapSync.targets[zone]; no new stream), keyed
+// by spawn id. There is no distance test anywhere: a missing own position is the only condition. Spawn id first. With no id of yours, by name only when exactly ONE mob of that name is reported in the zone (two
+// would be a guess). With an id of yours that no row carries, nothing: a same-name row with another id is another mob.
+// A reading older than MAP_RAID_POS_MAX_MS (bot clock + the time since the pull) is not a position: mobs walk.
+// → { x, y, z, age_ms, by: 'id' | 'name' } in the Map's server frame, or null. Pure.
+const MAP_RAID_POS_MAX_MS = 30 * 1000;
+function _mapRaidPosFor(shared, id, name, now) {
+  if (!shared || !Array.isArray(shared.rows)) return null;
+  const idn = Number(id) > 0 ? Math.trunc(Number(id)) : 0;
+  let hit = null, by = 'id';
+  if (idn) hit = shared.rows.find(t => t.id === idn) || null;
+  else {
+    const want = _mapNormName(name);
+    const same = want ? shared.rows.filter(t => _mapNormName(t.name) === want) : [];
+    if (same.length === 1) { hit = same[0]; by = 'name'; }
+  }
+  if (!hit) return null;
+  const age = Math.max(0, hit.age + (now - shared.pulledAt));
+  if (!(age <= MAP_RAID_POS_MAX_MS)) return null;
+  return { x: hit.x, y: hit.y, z: hit.z, age_ms: Math.round(age), by };
+}
 // The Map's targeter lines (the guild lead, 2026-11-25: "dashed lines from other targetters running mimic to their target.
 // faint green for friendly/NPC, red for engaged mobs, yellow for mobs not engaged/moving"). One row per (raider, mob) from
 // the bot's shared targets (`by`, bot 4.1.13+), you left out: { by, id, name, x, y, z, kind }. kind:
@@ -58460,7 +58483,7 @@ function _mapSeenPos(seen, own, shared, zone, now) {
       const at = r ? shared.pulledAt - r.age : 0;
       if (r && (!best || at > best.at)) best = { x: r.x, y: r.y, z: r.z, at };
     }
-    if (own && Number(own.id) === id && own.x != null && (own.type == null || own.type === 1)) best = { x: own.x, y: own.y, z: own.z, at: now };
+    if (own && Number(own.id) === id && own.x != null && !own.raid && (own.type == null || own.type === 1)) best = { x: own.x, y: own.y, z: own.z, at: now };
     if (best && now - best.at <= MAP_POS_KEEP_MS) s.pos = { x: best.x, y: best.y, z: best.z, at: best.at };
   }
 }
@@ -58741,6 +58764,15 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
     const ttId = tt && typeof tt === 'object' ? Math.trunc(Number(tt.id)) : 0;
     const ttName = tt && typeof tt.name === 'string' ? tt.name.trim().slice(0, 64) : '';
     if (ttId > 0 && ttName && ttId !== out.target.id) out.target.tot = { id: ttId, name: ttName };
+    // No position of your own: the raid's reading of this same mob, with its age (see
+    // _mapRaidPosFor). `raid` marks it so nothing treats it as a live read of yours. Local, nothing is uploaded.
+    if (out.target.x == null && zone && (out.target.type == null || out.target.type === 1) && !MAP_CORPSE_RE.test(String(st.target_name))) {
+      const rpos = _mapRaidPosFor(_mapSync.targets[zone], out.target.id, st.target_name, now);
+      if (rpos) {
+        Object.assign(out.target, { x: rpos.x, y: rpos.y, z: rpos.z, raid: { age_ms: rpos.age_ms, by: rpos.by } });
+        out.target.dist = self ? Math.round(_mapDist2(rpos, self)) : null;
+      }
+    }
     // Pinned (see "Pins"): the spawn point this live target is tied to, for the overlay's line and "→ pinned".
     const pin = zone ? _mapPinGet(zone, out.target.id, st.target_name) : null;
     if (pin) out.target.point_id = pin.point_id;
@@ -58755,7 +58787,7 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
   try { out.pet = _mapPetFor(character, st, zone, self, now); } catch { out.pet = null; }
   // The raid's focus mob (_mapFocusTarget), placed only where we truly know it: your own target when it is that mob.
   out.focus = _mapFocusTarget(character);
-  if (out.focus && out.target && out.target.x != null && (out.target.type == null || out.target.type === 1)
+  if (out.focus && out.target && out.target.x != null && !out.target.raid && (out.target.type == null || out.target.type === 1)
       && _mapNormName(out.target.name) === _mapNormName(out.focus.name)
       && (out.focus.id == null || out.target.id == null || out.focus.id === out.target.id)) {
     Object.assign(out.focus, { x: out.target.x, y: out.target.y, z: out.target.z, at: 'target' });
@@ -61629,7 +61661,7 @@ function buildMobInfo() {
     // Which Target Info history entry this target is, so the pager steps past it (null when none).
     target_hist_key: _tgtLiveKey(st),
     // Where you and the target stand (Zeal loc / target_loc), for Target Info's live distance. Local only.
-    target_pos: _mobInfoPos(st),
+    target_pos: _mobInfoPosOrRaid(st),
   };
 }
 // { self: {x,y,z}, target: {x,y,z} } in the server's axes, or null unless BOTH positions arrived with a real z (the
@@ -61644,6 +61676,29 @@ function _mobInfoPos(st) {
   };
   const self = pick(st.loc), target = pick(st.target_loc);
   return self && target ? { self, target } : null;
+}
+// Target Info with no reading of your own for the target: the raid's newest one for that same mob (_mapRaidPosFor: spawn
+// id first, name only when one mob of that name is reported), so the distance shows like it does for your own reading.
+// `raid` ({ age_ms, by }) tells the overlay to label it "seen by raid". Null unless your own position is real too. Pure.
+function _mobInfoRaidPos(st, shared, now) {
+  if (!st || !st.target_name || !st.loc || !Number.isFinite(Number(st.loc.z)) || st.loc.z === null) return null;
+  if (st.target_type != null && Number(st.target_type) !== 1) return null;   // players and corpses are not mobs
+  if (MAP_CORPSE_RE.test(String(st.target_name))) return null;
+  const self = _mapServerXY(st.loc);
+  if (!self || (self.x === 0 && self.y === 0 && self.z === 0)) return null;
+  const r = _mapRaidPosFor(shared, Number.isFinite(st.target_id) ? st.target_id : null, st.target_name, now);
+  return r ? { self, target: { x: r.x, y: r.y, z: r.z }, raid: { age_ms: r.age_ms, by: r.by } } : null;
+}
+// Your own reading when you have one, else the raid's. Asks the bot for the raid's targets itself (the Map's own pull,
+// shared and 10 s throttled) because Target Info may be open with the Map closed.
+function _mobInfoPosOrRaid(st) {
+  const own = _mobInfoPos(st);
+  if (own || !st || !st.target_name) return own;
+  const zone = _mapZoneShort(st.zone);
+  if (!zone) return null;
+  const now = Date.now();
+  try { _mapSyncPull(zone, now); } catch { /* a nicety */ }
+  return _mobInfoRaidPos(st, _mapSync.targets[zone], now);
 }
 
 // ── Live character state → bot → Supabase (wolfpack.quest/me) ───────────────
