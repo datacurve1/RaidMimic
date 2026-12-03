@@ -37,6 +37,31 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    key: 'mimic-3-2-1-2026-12-02',
+    title: 'Mimic 3.2.1',
+    version: 'Mimic 3.2.1 · Agent 4.0.126',
+    date: '2026-12-02',
+    headline: 'A Map you can tune: quieter rings, Fit target, folding settings, and a smoother blind radar.',
+    features: [
+      { name: 'Fit target', blurb: 'A Map button that zooms out just enough to keep you and your target on screen, then back to your own zoom when the target is gone.' },
+      { name: 'Rings you can tune', blurb: 'Mobs you can\'t target and spawns that aren\'t up yet draw a faint ring instead of a solid disc. Each kind has its own Filled / Outline / Faint / Off, a fill slider, and untargetable mobs their own color.' },
+      { name: 'Fade or hide other floors', blurb: 'Heights → Outside the band: fade the floors above and below you, or hide them.' },
+      { name: 'Settings that fold', blurb: 'Map settings sections fold up, and the long Show list is split into smaller groups. The planned route can be turned off.' },
+      { name: 'Blind', blurb: 'Pick how big the Map is while you are blind (Auto keeps your Map\'s size if you use it). The radar draws walls further out, runs lighter, and its corner map faces the way you do.' },
+      { name: 'Chat', blurb: 'Every chat window can be minimized and shows its newest line; tabs count new messages with a short pulse, and you can turn that off per window or channel.' },
+      { name: 'Zeal', blurb: 'Settings → Zeal offers Stable, a Beta only when there is a newer one, and your guild\'s own builds, which officers now set on the website.' },
+      { name: 'Plane of Time', blurb: 'Each god\'s spells show how soon they come back, from the server\'s own numbers. Rallos Zek can recast Blind Rage about 3 minutes after the last one.' },
+      { name: 'Necromancers', blurb: 'Casting Wake the Dead saves a short recording so we can measure what the raised pet does; send the file to an officer.' },
+    ],
+    fixes: [
+      'The distance to your target stays on screen when your target is far away.',
+      'Opening the Map\'s settings while blind no longer hides your HUD.',
+      'A minimized chat window no longer creeps down the screen when you hide and show your overlays.',
+      'Mouse look over the Map no longer gets caught by its buttons.',
+      'Settings labels on the Map no longer get cut off.',
+    ],
+  },
+  {
     key: 'mimic-3-2-0-2026-11-30',
     title: 'Mimic 3.2',
     version: 'Mimic 3.2.0 · Agent 4.0.119',
