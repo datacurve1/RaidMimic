@@ -2379,6 +2379,7 @@ function _zealAbsorb(obj, pid) {
       const rawDebug = [];
       const charInfo = [];   // Zeal char-info label fields (EQType ids 1-44).
       let casting = null;
+      let sawCastLabel = false;   // label 134 present (empty = nothing being cast)
       for (const it of inner) {
         if (!it || it.type == null) continue;
         const id = it.type;
@@ -2427,6 +2428,7 @@ function _zealAbsorb(obj, pid) {
             buffs.push({ name: String(name), ticks, song: isSongWin, slot: isSongWin ? (id - 134) : (id - 44) });
           }
         } else if (id === 134) {
+          sawCastLabel = true;
           if (it.value && it.value !== '') casting = String(it.value);
         }
       }
@@ -2435,6 +2437,11 @@ function _zealAbsorb(obj, pid) {
       if (buffs.length > 0 || casting !== null) {
         s.buffs = buffs;
         s.casting = casting;
+        cur.dirty = true;
+      } else if (sawCastLabel && s.casting) {
+        // A cast ended (or was interrupted/fizzled) with an empty buff window: the label going blank is the only
+        // signal, and without this the last spell name stayed "casting" for good (2026-12-03).
+        s.casting = null;
         cur.dirty = true;
       }
       // Always refresh the raw debug dump — it's the diagnostic channel and
