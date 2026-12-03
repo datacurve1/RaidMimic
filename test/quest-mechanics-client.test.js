@@ -35,10 +35,31 @@ describe('agent lookup', () => {
     expect(agent.scriptMechanicsFor('Warlord Gintolaken', 215)).toBe(null);
     expect(agent.scriptMechanicsFor('a decaying skeleton', 222)).toBe(null);
   });
+  // Encounter-script rows (poair/encounters/Xegony.lua @ 05a3ec0e): exact npc_id, name may be missing.
+  const XEG = { type: 'hate_drop', removes: true, every_s: 15, near: { npc: 'Xegony the Queen of Air', npc_id: 215056, within: 30, pct_to: 1 }, script: 'poair/encounters/Xegony.lua:167' };
+  const loadRows = (mechanics) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qm-'));
+    const f = path.join(tmp, 'q.json');
+    fs.writeFileSync(f, JSON.stringify({ entries: [], mechanics }));
+    expect(agent.loadQuestScriptedFromDisk(f)).toBe(true);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  };
+  it('an npc id match wins, even for a row with no name or another name for the same mob', () => {
+    loadRows([{ zone: 'poair', npc_id: 215049, npc_name: null, script: 'poair/encounters/Xegony.lua', mechanics: [XEG] }]);
+    expect(agent.scriptMechanicsFor('An Air Phoenix Scout', 215, 215049)).toEqual([XEG]);
+    expect(agent.scriptMechanicsFor('An Air Phoenix Scout', null, 215049)).toEqual([XEG]);
+    expect(agent.scriptMechanicsFor('An Air Phoenix Scout', 215)).toBe(null);          // no id, no name on the row
+    expect(agent.scriptMechanicsFor('An Air Phoenix Scout', 215, 215050)).toBe(null);  // another id
+  });
+  it('without an id it still falls back to name + zone', () => {
+    loadRows([{ zone: 'poair', npc_id: 215053, npc_name: 'Muzlakh the Chosen', script: 'poair/encounters/Xegony.lua', mechanics: [XEG] }]);
+    expect(agent.scriptMechanicsFor('Muzlakh the Chosen', 215)).toEqual([XEG]);
+    expect(agent.scriptMechanicsFor('Muzlakh the Chosen', 222)).toBe(null);
+  });
   it('both Mob Info builders send it', () => {
     const s = stripJs(fs.readFileSync(path.join(ROOT, 'packages', 'wolfpack-logsync', 'index.js'), 'utf8'));
-    expect(s).toMatch(/script_mechanics:\s*scriptMechanicsFor\(e\.name, zone\)/);
-    expect(s).toMatch(/script_mechanics:\s*scriptMechanicsFor\(st\.target_name, myZoneId\)/);
+    expect(s).toMatch(/script_mechanics:\s*scriptMechanicsFor\(e\.name, zone, cached && cached\.mob \? cached\.mob\.id : null\)/);
+    expect(s).toMatch(/script_mechanics:\s*scriptMechanicsFor\(st\.target_name, myZoneId, cached && cached\.mob \? cached\.mob\.id : null\)/);
   });
 });
 
@@ -55,6 +76,14 @@ describe('Mob Info chips', () => {
     expect(h).toContain('>Wipes hate if pulled below x −137<');
     expect(h).toContain('>Warps home, heals 30% if it loses you · always under 50% HP<');
     expect((h.match(/class="chip warn"/g) || []).length).toBe(3);
+  });
+  it('an encounter add: removed from hate every ~15 s, set to 1 near Xegony', () => {
+    const x = { type: 'hate_drop', removes: true, every_s: 15, near: { npc: 'Xegony the Queen of Air', npc_id: 215056, within: 30, pct_to: 1 }, script: 'poair/encounters/Xegony.lua:167' };
+    const h = scriptChips([x]);
+    expect(h).toContain(">Drops target's hate · ~15 s, random (off the list; near Xegony: to 1)<");
+    expect(h).toContain('poair/encounters/Xegony.lua:167');
+    expect(scriptChips([{ type: 'hate_drop', removes: true, every_s: 60, script: 'codecay/x.lua:28' }])).toContain(">Drops target's hate · ~60 s, random<");
+    expect(scriptChips([{ type: 'hate_drop', removes: true, script: 'x:1' }])).toBe('');
   });
   it('the tooltip cites the script line', () => {
     expect(scriptChips(g)).toContain('poearthb/#Warlord_Gintolaken.lua:41');

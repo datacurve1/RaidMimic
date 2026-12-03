@@ -669,6 +669,11 @@
       var m = list[i], txt = '';
       if (!m) continue;
       if (m.type === 'hate_drop' && m.pct > 0 && m.every_s > 0) txt = "Drops target's hate to " + m.pct + '% · ~' + m.every_s + ' s, random';
+      else if (m.type === 'hate_drop' && m.removes && m.every_s > 0) {
+        // Encounter-script shape: taken off the hate list; within `near.within` of `near.npc` hate is set to `near.pct_to` instead.
+        var nr = m.near && m.near.npc && m.near.pct_to > 0 ? ' (off the list; near ' + String(m.near.npc).split(' ')[0] + ': to ' + m.near.pct_to + ')' : '';
+        txt = "Drops target's hate · ~" + m.every_s + ' s, random' + nr;
+      }
       else if (m.type === 'hate_wipe' && m.axis && (m.op === '<' || m.op === '>' || m.op === '<=' || m.op === '>=') && isFinite(m.value))
         txt = 'Wipes hate if pulled ' + (m.op.charAt(0) === '<' ? 'below ' : 'above ') + m.axis + ' ' + String(m.value).replace('-', '−');
       else if (m.type === 'reset_heal' && m.pct > 0) txt = 'Warps home, heals ' + m.pct + '% if it loses you' + (m.below_hp_pct ? ' · always under ' + m.below_hp_pct + '% HP' : '');
