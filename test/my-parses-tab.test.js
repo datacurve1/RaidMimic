@@ -1485,9 +1485,11 @@ describe('Mimic: the tray item and showDashboardTab', () => {
     // page, with or without a # payload (test/mimic-open-external-eqmimic.test.js runs it).
     // 2026-11-10: the repo was renamed QuarmBossTracker -> raidmimic; links already in the app may use either name, and the
     // repo name now ends at a path boundary (no longer a bare prefix). Same repo, so not a widening.
-    for (const host of ['wolfpack\\.quest', 'github\\.com\\/davehess\\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)', '(www\\.)?eqprogression\\.com\\/', '(www\\.)?pqdi\\.cc\\/', '(www\\.)?youtube\\.com\\/watch', 'youtu\\.be\\/', 'eqmimic\\.quest\\/feedback(#|$)']) {
+    // 2026-12-03 (decision 677): the /who directory badge opens one player's directory page, raidmimic.com/players/<name>,
+    // exactly that shape (test/mimic-open-external-eqmimic.test.js runs it).
+    for (const host of ['wolfpack\\.quest', 'github\\.com\\/davehess\\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)', '(www\\.)?eqprogression\\.com\\/', '(www\\.)?pqdi\\.cc\\/', '(www\\.)?youtube\\.com\\/watch', 'youtu\\.be\\/', 'eqmimic\\.quest\\/feedback(#|$)', 'raidmimic\\.com\\/players\\/[A-Za-z]{3,24}$']) {
       expect(re).toContain(host);
     }
-    expect(re.match(/\|/g)).toHaveLength(9);                  // six between the seven hosts, one in (#|$), two in the repo's (raidmimic|old) + boundary — none else added
+    expect(re.match(/\|/g)).toHaveLength(10);                 // seven between the eight hosts, one in (#|$), two in the repo's (raidmimic|old) + boundary — none else added
   });
 });

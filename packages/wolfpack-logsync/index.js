@@ -10321,6 +10321,90 @@ function fetchWhoLookup(names) {
     req.end();
   } catch { for (const n of need) _whoLookupInflight.delete(n.toLowerCase()); }
 }
+// ── player directory (raidmimic.com) ──────────────────────────────────────────────────────────────────
+// The public Raid Mimic player directory: GET <base>/api/players?names=a,b,c → { players: [ { name, server, class?,
+// race?, group?: { id, main, members } } ] }. NO auth and no guild token — the request carries only character names
+// that a /who result already showed on this screen, which is public game data. Nothing else (no logs, no identity,
+// no Discord id) goes with it. Names the directory does not list are absent from the answer.
+// This is SEPARATE from _whoLookupCache above: that one is the guild's private alt knowledge (member-only), this one
+// is public. Never copy one into the other.
+// Cache: lower → { at, data|null }; misses and absences are cached too, so a /who of strangers asks once per 5 min.
+const _playerDirCache = new Map();
+const _playerDirInflight = new Set();
+const PLAYER_DIR_TTL_MS = 5 * 60 * 1000;
+const PLAYER_DIR_BATCH = 80;
+const PLAYER_DIR_TIMEOUT_MS = 8000;
+function _playerDirBase() { return String(process.env.WOLFPACK_DIRECTORY_URL || 'https://raidmimic.com').replace(/\/+$/, ''); }
+function fetchPlayerDirectory(names) {
+  if (!Array.isArray(names) || !names.length) return;
+  const now = Date.now();
+  const need = [];
+  const seen = new Set();
+  for (const n of names) {
+    const s = String(n || '').trim();
+    const k = s.toLowerCase();
+    if (!s || seen.has(k) || _playerDirInflight.has(k)) continue;
+    seen.add(k);
+    const c = _playerDirCache.get(k);
+    if (c && (now - c.at) < PLAYER_DIR_TTL_MS) continue;
+    need.push(s);
+  }
+  if (!need.length) return;
+  for (let i = 0; i < need.length; i += PLAYER_DIR_BATCH) {
+    const batch = need.slice(i, i + PLAYER_DIR_BATCH);
+    for (const n of batch) _playerDirInflight.add(n.toLowerCase());
+    let done = false, req = null;
+    // Overall cap: the socket timeout below only covers idle time, a trickling answer must not hold the names forever.
+    const hard = setTimeout(() => { try { if (req) req.destroy(); } catch { /* gone */ } settle(null); }, PLAYER_DIR_TIMEOUT_MS * 2);
+    if (hard.unref) hard.unref();
+    // Settle once: cache what came back (absent = null, so a miss is not re-asked for 5 minutes), or on any failure
+    // release the names with no cache entry so the next /who tries again.
+    const settle = (listed) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hard);
+      for (const n of batch) _playerDirInflight.delete(n.toLowerCase());
+      if (listed) {
+        const t = Date.now();
+        for (const n of batch) { const k = n.toLowerCase(); _playerDirCache.set(k, { at: t, data: listed[k] || null }); }
+      }
+    };
+    try {
+      const u = new URL(_playerDirBase() + '/api/players?names=' + encodeURIComponent(batch.join(',')));
+      const mod = u.protocol === 'https:' ? https : http;
+      req = mod.request({
+        method: 'GET', hostname: u.hostname, port: u.port, path: u.pathname + u.search,
+        headers: { 'Accept': 'application/json', 'User-Agent': `wolfpack-logsync/${AGENT_VERSION}` },
+        timeout: PLAYER_DIR_TIMEOUT_MS,
+      }, (res) => {
+        let body = '';
+        res.on('data', c => { body += c; if (body.length > 2e6) { req.destroy(); settle(null); } });
+        res.on('end', () => {
+          if (res.statusCode !== 200) return settle(null);
+          const listed = {};
+          try {
+            const j = JSON.parse(body);
+            for (const p of ((j && Array.isArray(j.players)) ? j.players : [])) {
+              if (!p || typeof p.name !== 'string') continue;
+              const g = p.group && typeof p.group === 'object' ? p.group : null;
+              listed[p.name.toLowerCase()] = {
+                name: p.name,
+                class: typeof p.class === 'string' ? p.class : null,
+                race: typeof p.race === 'string' ? p.race : null,
+                main: g && typeof g.main === 'string' ? g.main : null,
+              };
+            }
+          } catch { return settle(null); }
+          settle(listed);
+        });
+      });
+      req.on('error', () => settle(null));
+      req.on('timeout', () => { req.destroy(); settle(null); });
+      req.end();
+    } catch { settle(null); }
+  }
+}
+// ── end player directory ──
 // PVP threat-priority ordering for the /who overlay. CC/burst casters go top
 // (neutralize them first), then heal denial, then DPS, then tanks; unknown
 // classes sink to the middle so they don't crowd the actionable rows. Anonymous
@@ -10379,7 +10463,7 @@ function buildWhoSnapshot() {
   const target = _whoTargetPlayer();
   if ((!currentNames || !currentNames.size) && !target) return null;
   const RECENT_GONE_MS = 30 * 60 * 1000;
-  const current = [], gone = [], lookupNeeded = [];
+  const current = [], gone = [], lookupNeeded = [], dirNeeded = [];
   // Enrich a row from the bot's who-lookup cache. Anon rows get de-anon'd
   // (class/level/guild/Zek → entry.known); the gone list is included too, so a
   // raider who just /anon'd and walked off still shows the class we had
@@ -10412,6 +10496,12 @@ function buildWhoSnapshot() {
       if (data.is_zek) entry.zek = true;              // Zek by history (their guild, or the bot's inference)
     }
     if (!fresh) lookupNeeded.push(v.name);            // resolve enrichment for every row
+    // Public player directory (raidmimic.com), a SEPARATE field from the guild's `main` above: dir.main is the
+    // directory's own group main, never who-lookup's, and neither is copied into the other. Only listed names.
+    const dc = _playerDirCache.get(k);
+    if (dc && (now - dc.at) < PLAYER_DIR_TTL_MS) {
+      if (dc.data) entry.dir = { class: dc.data.class || null, race: dc.data.race || null, main: dc.data.main || null };
+    } else dirNeeded.push(v.name);
   };
   for (const [k, v] of whoData) {
     if (target && k === target.key) continue;   // Shown on top instead.
@@ -10432,6 +10522,7 @@ function buildWhoSnapshot() {
     }
   }
   if (lookupNeeded.length) fetchWhoLookup(lookupNeeded);
+  if (dirNeeded.length) { try { fetchPlayerDirectory(dirNeeded); } catch { /* the directory is optional */ } }
   current.sort(_threatSort);
   gone.sort((a, b) => (Date.parse(b.observedAt || 0) || 0) - (Date.parse(a.observedAt || 0) || 0));
   return {

@@ -107,7 +107,7 @@ describe('fixed height and scrolling', () => {
   // A locked overlay is click-through. In fixed mode the whole list must be interactive under the
   // pointer or the wheel cannot scroll it; in fit mode only its controls are, as before.
   it('the list takes the wheel only in fixed mode', () => {
-    expect(js).toContain("(document.body.classList.contains('fixed') ? el.closest('#body') : el.closest('.copybtn, .clspick, .gone-toggle'))");
+    expect(js).toContain("(document.body.classList.contains('fixed') ? el.closest('#body') : el.closest('.copybtn, .clspick, .gone-toggle, .dirbadge'))");
   });
   // The old per-control handlers switched interactivity off when the pointer left a button onto
   // the list, which would cut the wheel out mid-scroll. They must not come back.

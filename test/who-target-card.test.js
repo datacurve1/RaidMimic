@@ -33,6 +33,7 @@ function load({ target = null, who = [], whoRun = null, history = {}, raidClass 
     for (const v of _whoLookupCache.values()) v.at = Date.now();
     const WHO_LOOKUP_TTL_MS = 5 * 60 * 1000;
     function fetchWhoLookup() {}
+    const _playerDirCache = new Map(); const PLAYER_DIR_TTL_MS = 5 * 60 * 1000; function fetchPlayerDirectory() {}
     const _zealState = { Aldenmar: { target_name: ${JSON.stringify(target)}, zone: 81, updatedAt: Date.now() } };
     function _currentTargetState() { return _zealState.Aldenmar.target_name ? _zealState.Aldenmar : null; }
     const _mobInfoByName = new Map();

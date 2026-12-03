@@ -16005,7 +16005,8 @@ ipcMain.handle('char-profile-forget', (_e, name) => {
 ipcMain.handle('open-external', (_e, url) => {
   if (typeof url !== 'string') return false;
   // The repo was renamed QuarmBossTracker -> raidmimic (2026-11-10): links already in this app may use either name.
-  const ALLOW = /^https:\/\/(wolfpack\.quest|github\.com\/davehess\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)|(www\.)?eqprogression\.com\/|(www\.)?pqdi\.cc\/|(www\.)?youtube\.com\/watch|youtu\.be\/|eqmimic\.quest\/feedback(#|$))/i;
+  // raidmimic.com/players/<name>: the /who overlay's player-directory badge (2026-12-03), that page only.
+  const ALLOW = /^https:\/\/(wolfpack\.quest|github\.com\/davehess\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)|(www\.)?eqprogression\.com\/|(www\.)?pqdi\.cc\/|(www\.)?youtube\.com\/watch|youtu\.be\/|eqmimic\.quest\/feedback(#|$)|raidmimic\.com\/players\/[A-Za-z]{3,24}$)/i;
   // The page being linked to right now (the code-prefilled address the guild's server gave, already checked as https) and
   // the chosen guild's own site open too: a guild's website is not on the list above, and the "Open page" retry needs it.
   const linkNow = _linkInFlight && (_linkInFlight._pub.verification_url_complete || _linkInFlight._pub.verification_url);

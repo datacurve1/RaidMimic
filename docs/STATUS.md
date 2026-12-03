@@ -120,6 +120,12 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Player directory in the /who overlay (2026-12-03, agent 4.0.139 beta; web half web 2.2.53 on `main`, DECISIONS §677)**:
+  the agent looks /who names up on `https://raidmimic.com/api/players?names=` (no auth, 80 a call, 5-minute cache, base
+  `WOLFPACK_DIRECTORY_URL`) and adds `dir = {class, race, main}` to listed names only; `who.html` shows a 📇 button that
+  opens `raidmimic.com/players/<name>` (Mimic's open-external allows exactly that page shape). The class filter is now in
+  alphabetical order. `test/who-player-directory.test.js`. Next: a local /who memory for players outside the guild (offered).
+
 - **🧪 Target Info shows the spawn ID (2026-12-03, agent 4.0.138 beta)**: the guild lead: "TARGET info should have spawn ID
   on it as well." `buildMobInfo` sends `target_id` (Zeal's id for the target; null when the client sends none or 0);
   `mobinfo.html` `spawnIdHtml` prints `#<id>` beside the name, and the mini view puts it in the name's tooltip.
