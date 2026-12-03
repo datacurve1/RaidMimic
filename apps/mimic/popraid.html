@@ -323,6 +323,12 @@
   let PORT = 7779;
   window.mimic && window.mimic.onAgentPort && window.mimic.onAgentPort(p => { PORT = p; });
   window.mimic && window.mimic.getAgentPort && window.mimic.getAgentPort().then(p => { if (p) PORT = p; });
+  // The guild's website (status.guild.site), or '' when Mimic does not know one: links to it are left out, never pointed elsewhere.
+  let GUILD_SITE = '';
+  function _setGuild(s){ const u = s && s.guild && /^https?:\/\//i.test(s.guild.site || '') ? String(s.guild.site).replace(/\/+$/, '') : ''; GUILD_SITE = u; }
+  function guildSiteWord(){ return GUILD_SITE ? GUILD_SITE.replace(/^https?:\/\//i, '') : "your guild's site"; }
+  window.mimic && window.mimic.onStatus && window.mimic.onStatus(_setGuild);
+  window.mimic && window.mimic.getStatus && window.mimic.getStatus().then(_setGuild).catch(() => {});
 
   if (window.mimic && window.mimic.onOverlayLocked) {
     window.mimic.onOverlayLocked(locked => { document.body.classList.toggle('unlocked', !locked); });
@@ -1317,7 +1323,7 @@
       old_bot: 'Flags need the newer bot. The guild\'s bot has not been updated for this yet; Slides and Quests work as they always did.',
       loading: 'Reading your flags…',
       no_character: 'Log in to a character and its flags show here.',
-      unlinked: esc(name) + ' is not linked to your Discord on wolfpack.quest, so the bot will not say what it holds. Link it there, then come back.',
+      unlinked: esc(name) + ' is not linked to your Discord on ' + esc(guildSiteWord()) + ', so the bot will not say what it holds. Link it there, then come back.',
       error: 'The bot could not read the flags just now. Trying again.',
       agent: 'Mimic\'s agent is not answering. It restarts on its own; this fills in when it is back.',
     }[state] || 'No flags to show.';
@@ -1337,7 +1343,7 @@
     if (!lines.length) return '';
     return '<div class="fcapl"><div class="fcaplh"><span>' + lines.length + ' flag line' + (lines.length === 1 ? '' : 's') + ' (newest of each)</span>'
       + '<button type="button" class="fcap" id="flagsCopyLines">📋 Copy</button>'
-      + '<a href="#" class="fpaste" id="flagsPasteLink" title="Open the PoP guide to paste these in">paste them on wolfpack.quest ↗</a></div>'
+      + (GUILD_SITE ? '<a href="#" class="fpaste" id="flagsPasteLink" title="Open the PoP guide to paste these in">paste them on ' + esc(guildSiteWord()) + ' ↗</a>' : '') + '</div>'
       + '<textarea class="fcaptxt" id="flagsCapText" rows="8" readonly spellcheck="false">' + esc(lines.join('\n')) + '</textarea></div>';
   }
   // The whole mode. `B` is the agent's /api/pop-status body (or null when the agent did not answer).
@@ -1618,7 +1624,7 @@
     if (t.closest('#flagsPasteLink')) {
       e.preventDefault();
       var who = _flags && (_flags.character || _flags.active);
-      openExt('https://wolfpack.quest/pop/guide' + (who ? '?c=' + encodeURIComponent(who) : '') + '#seer-paste');
+      if (GUILD_SITE) openExt(GUILD_SITE + '/pop/guide' + (who ? '?c=' + encodeURIComponent(who) : '') + '#seer-paste');
       return;
     }
     if (t.closest('#flagsCopyLines')) {

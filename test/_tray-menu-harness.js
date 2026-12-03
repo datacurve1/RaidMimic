@@ -46,6 +46,9 @@ export function buildTemplate(src, sc) {
     _agentOnly: () => sc.agentOnly,
     _agentCall: () => Promise.resolve(null),   // the raid-code item polls the agent; no answer = no code
     loadConfig: () => sc.cfg,
+    // The guild wording (2026-12-03): a local-only PC names no guild; any other scenario is a linked Wolf Pack install.
+    _guildForUi: () => (sc.status && sc.status.localOnly ? null : { name: 'Wolf Pack', site: 'https://wolfpack.quest' }),
+    _guildSiteWord: (g) => (g && g.site ? g.site.replace(/^https?:\/\//i, '') : "your guild's site"),
     updatePending: sc.updatePending,
     autoUpdater: { quitAndInstall() {} },
     _dockedKeys: () => [],

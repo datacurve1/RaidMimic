@@ -29,6 +29,8 @@ const quarantined = ['quarantine.json', 'quarantine.beta.json'].flatMap((name) =
 
 export default defineConfig({
   test: {
+    // The dashboard's guild helpers as globals, for tests that eval one sliced dashboard function (see the file).
+    setupFiles: ['./test/_dashboard-guild-setup.js'],
     exclude: [
       '**/node_modules/**',
       '**/dist/**',

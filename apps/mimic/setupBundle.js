@@ -414,8 +414,8 @@ function botMessage(reply, what) {
   const r = reply || {};
   const b = (r.body && typeof r.body === 'object') ? r.body : {};
   const wait = r.retry > 0 ? Math.max(1, Math.ceil(r.retry / 60)) : 0;
-  if (r.signedOut) return 'Sign in to Mimic first. Share codes are for signed-in Wolf Pack members; a file works without signing in.';
-  if (r.status === 0) return 'Could not reach the Wolf Pack server. Try again in a minute.';
+  if (r.signedOut) return 'Sign in to Mimic first. Share codes are for signed-in guild members; a file works without signing in.';
+  if (r.status === 0) return 'Could not reach your guild\'s server. Try again in a minute.';
   if (r.status === 401) return 'Your Mimic sign-in has ended. Sign in again from Settings.';
   if (r.status === 404) return 'That code is not valid, or it has expired.';
   if (r.status === 400 && b.error === 'bad_code') return 'A code is six letters and numbers (no 0, O, 1, I or L).';
@@ -423,8 +423,8 @@ function botMessage(reply, what) {
   if (r.status === 413) return 'That setup is too big to share (the limit is 512 KB).';
   if (r.status === 429) return what === 'get' ? `Too many tries just now. Wait ${wait || 'a few'} minute${wait === 1 ? '' : 's'} and try again.`
     : `You have made a lot of codes this hour. Wait ${wait || 'a few'} minute${wait === 1 ? '' : 's'} and try again.`;
-  if (r.status >= 500) return 'The Wolf Pack server is busy. Try again in a minute.';
-  return 'The Wolf Pack server did not accept that.';
+  if (r.status >= 500) return 'Your guild\'s server is busy. Try again in a minute.';
+  return 'Your guild\'s server did not accept that.';
 }
 
 /** What a person typed → the code it means, or null. Mirrors the bot (utils/setupShare.js normalizeCode). */

@@ -731,7 +731,7 @@ describe('the read rests only for a fight happening now, and hands back the line
     const html = stripJs(fs.readFileSync(path.join(path.dirname(AGENT_INDEX), '..', '..', 'apps', 'mimic', 'popraid.html'), 'utf8'));
     expect(html).toMatch(/id="flagsCopyLines"/);
     expect(html).toMatch(/id="flagsCapText"[^>]*readonly/);
-    expect(html).toMatch(/'https:\/\/wolfpack\.quest\/pop\/guide' \+ \(who \? '\?c=' \+ encodeURIComponent\(who\) : ''\) \+ '#seer-paste'/);
+    expect(html).toMatch(/if \(GUILD_SITE\) openExt\(GUILD_SITE \+ '\/pop\/guide' \+ \(who \? '\?c=' \+ encodeURIComponent\(who\) : ''\) \+ '#seer-paste'/);
     expect(html).toMatch(/_cap\.lines = run\.lines/);
   });
 });

@@ -599,7 +599,7 @@ describe('the tab\'s states, captions and links', () => {
 // sends {name, class, active, hidden, fights, recent} per character; an older bot sends only the first three.
 describe('the character chips: who is shown, who is tucked away', () => {
   const pure = sliceBlock(dash, 'var WP_MP_WINDOWS =', '\nfunction wpMpRepaint').replace(/\nfunction wpMpRepaint$/, '\n');
-  const mk = () => new Function('esc', 'localStorage', pure + '\nreturn { _wpMp, wpMpSplitChars, wpMpHtml, WP_MP_HIDDEN_TIP };')(esc, undefined);
+  const mk = () => new Function('esc', 'localStorage', pure + '\nreturn { _wpMp, wpMpSplitChars, wpMpHtml, WP_MP_HIDDEN_TIP: wpMpHiddenTip() };')(esc, undefined);
   const T = mk();
   const split = (chars, sel) => { const r = T.wpMpSplitChars(chars, sel); return { shown: r.shown.map(c => c.name), folded: r.folded.map(c => c.name) }; };
   const CH = (name, over) => ({ name, class: 'Cleric', active: false, hidden: false, fights: 4, recent: 8, ...over });
@@ -1426,8 +1426,9 @@ describe('Mimic: the tray item and showDashboardTab', () => {
     expect(code).toMatch(/\{ label: '📈 My parses', click: \(\) => showDashboardTab\('myparses'\) \},/);
     const at = (s) => code.indexOf(s);
     expect(at("const openSubmenu = [")).toBeLessThan(at("label: '📈 My parses'"));
-    expect(at("label: '📈 My parses'")).toBeLessThan(at("{ label: 'Open wolfpack.quest ↗'"));
-    expect(at("{ label: 'Open wolfpack.quest ↗'")).toBeLessThan(at("const helpSubmenu = ["));
+    // The website item names the linked guild's site (the wording sweep, 2026-12-03); it is still the next one.
+    expect(at("label: '📈 My parses'")).toBeLessThan(at("label: 'Open ' + _guildSiteWord(g)"));
+    expect(at("label: 'Open ' + _guildSiteWord(g)")).toBeLessThan(at("const helpSubmenu = ["));
   });
 
   const showSrc = sliceBlock(MAIN, 'function showDashboardTab(tab) {', '\n}\n');

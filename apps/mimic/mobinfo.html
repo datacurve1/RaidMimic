@@ -367,6 +367,11 @@
   let PORT = 7779;
   window.mimic && window.mimic.onAgentPort && window.mimic.onAgentPort(p => { PORT = p; });
   window.mimic && window.mimic.getAgentPort && window.mimic.getAgentPort().then(p => { if (p) PORT = p; });
+  // The guild's website (status.guild.site), or '' when Mimic does not know one: links to it are left out, never pointed elsewhere.
+  let GUILD_SITE = '';
+  function _setGuild(s){ const u = s && s.guild && /^https?:\/\//i.test(s.guild.site || '') ? String(s.guild.site).replace(/\/+$/, '') : ''; GUILD_SITE = u; }
+  window.mimic && window.mimic.onStatus && window.mimic.onStatus(_setGuild);
+  window.mimic && window.mimic.getStatus && window.mimic.getStatus().then(_setGuild).catch(() => {});
 
   if (window.mimic && window.mimic.onOverlayLocked) {
     window.mimic.onOverlayLocked(locked => { document.body.classList.toggle('unlocked', !locked); });
@@ -1337,8 +1342,8 @@
     var head = '';
     if (prim && prim.name) {
       // The id is interpolated into a URL, so only a plain integer makes a link; else the bare name.
-      var link = /^\d+$/.test(String(prim.id))
-        ? '<a class="facl" data-facl="https://wolfpack.quest/db/faction/' + prim.id + '" title="Open this faction on wolfpack.quest (opens your browser)">' + esc(prim.name) + ' ↗</a>'
+      var link = (/^\d+$/.test(String(prim.id)) && GUILD_SITE)
+        ? '<a class="facl" data-facl="' + esc(GUILD_SITE) + '/db/faction/' + prim.id + '" title="Open this faction on ' + esc(GUILD_SITE.replace(/^https?:\/\//i, '')) + ' (opens your browser)">' + esc(prim.name) + ' ↗</a>'
         : esc(prim.name);
       head += '<div class="fmeta"><span class="fk">Faction:</span> ' + link + '</div>';
     }
@@ -1642,13 +1647,13 @@
       var seen = +it.seen || 0;
       var seenTip = unique
         ? 'OpenDKP win-count for this item — drops only from this NPC (unique)'
-        : 'Wolf Pack OpenDKP win-count across ALL ' + cands + ' mobs that drop this item';
+        : 'OpenDKP win-count across ALL ' + cands + ' mobs that drop this item';
       var seenChip = seen > 0
         ? '<span class="seen' + (unique ? ' uniq' : ' shared') + '" title="' + esc(seenTip) + '">' + seen + '× won</span>'
         : '';
       var title = it.name + (it.pct != null ? ' · ' + pctTxt + ' published drop rate' : '')
                 + (unique ? ' · unique to this mob' : (cands > 1 ? ' · also drops from ' + (cands - 1) + ' other NPC(s)' : ''))
-                + (seen > 0 ? ' · won ' + seen + '× by Wolf Pack' : '');
+                + (seen > 0 ? ' · won ' + seen + '× by the guild' : '');
       // FB-73: a row with an item id gets the copy-link name button + a PQDI link; without one it stays plain.
       var pq = itemPqdi(it.id);
       var nameCell = pq

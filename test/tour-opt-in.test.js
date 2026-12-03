@@ -250,7 +250,7 @@ describe('Take the tour again: tray and dashboard, one function', () => {
   });
   it('the page reads #tour to start on the first overlay step', async () => {
     const t = boot({ cfg: { onboarded: true }, hash: '' }); await t.flush();
-    expect(t.app()).toContain('Wolf Pack account');       // opened the usual way: not the tour
+    expect(t.app()).toContain('Guild account');       // opened the usual way: not the tour
     const u = boot({ cfg: { onboarded: true }, hash: '#tour' }); await u.flush();
     expect(u.app()).toContain('<h1>🪟 In the fight</h1>');
   });

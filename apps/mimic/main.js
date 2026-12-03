@@ -138,8 +138,6 @@ const VOICES_DIR         = () => path.join(app.getPath('userData'), 'voices');
 function _ensureSoundsDir() { try { fs.mkdirSync(SOUNDS_USER_DIR(), { recursive: true }); } catch { /* read-only profile: the library is just the shipped set */ } }
 function _openSoundsFolder() { _ensureSoundsDir(); return shell.openPath(SOUNDS_USER_DIR()); }
 
-const WOLFPACK_URL    = 'https://wolfpack.quest';
-
 // ── Overlay drawing: graphics card (default) or processor ───────────────────
 // A member's whole screen went black with Windows' "device unplugged / plugged in" sound
 // while Mimic ran: a graphics-driver reset. Every overlay is a transparent always-on-top
@@ -598,6 +596,21 @@ function resolveUploadToken(cfg) {
   if (cfg.token)  return cfg.token;
   return null;
 }
+
+// The guild Mimic's wording and links name: { name, site } (site '' when the guild has no website Mimic knows), or null
+// = say "your guild" and show no link. A guild picked in Settings counts at once; the built-in Wolf Pack default counts
+// only once a sign-in or token exists, so a local-only player never sees another guild's name or site. The no-guild
+// flag-sync link names none.
+function _guildForUi(cfg) {
+  const hub = hubs.hubOf(cfg);
+  if (hubs.isPlayerHub(hub)) return null;
+  const picked = hub.slug !== hubs.WOLFPACK_HUB.slug;
+  const linked = !!(cfg && cfg.session && !hubs.isPlayerSession(cfg.session.identity)) || !!resolveUploadToken(cfg || {});
+  if (!picked && !linked) return null;
+  return { name: hub.display_name, site: hub.site || '' };
+}
+// "ashenvow.example" when the guild's site is known, else "your guild's site" (sentences, tray labels).
+function _guildSiteWord(g) { return g && g.site ? g.site.replace(/^https?:\/\//i, '') : "your guild's site"; }
 
 // Persist a freshly-obtained upload token (from the Discord device-link OR a
 // manual /token paste) encrypted at rest, alongside the resolved identity.
@@ -4667,6 +4680,9 @@ async function launchAgent() {
     WOLFPACK_LOCAL_SECRET:  _LOCAL_SECRET,
   };
   if (primaryEqDir) env.WOLFPACK_EQ_DIR = primaryEqDir;
+  // The guild the dashboard names. The agent shows it only once a token or sign-in exists (its _guildForUi).
+  delete env.WOLFPACK_GUILD_NAME; delete env.WOLFPACK_GUILD_SITE;
+  { const hub = hubs.hubOf(cfg); if (!hubs.isPlayerHub(hub)) { env.WOLFPACK_GUILD_NAME = hub.display_name; if (hub.site) env.WOLFPACK_GUILD_SITE = hub.site; } }
   // The sound library's two folders, so the agent's dashboard lists and plays the same sounds Mimic does.
   _ensureSoundsDir();
   env.WOLFPACK_SOUNDS_DIR = SOUNDS_SHIPPED_DIR();
@@ -11162,6 +11178,8 @@ function currentStatus() {
     botUrl: cfg.botUrl,
     // The guild this install points at ({ slug, display_name, url, site }); the pages name it in the sign-in copy.
     hub: hubs.hubOf(cfg),
+    // The guild the pages' wording and links name ({ name, site }), or null for "your guild" with no link (_guildForUi).
+    guild: _guildForUi(cfg),
     // Mimic Discord login (v1). `mimicSession` is the cached identity if
     // we've completed the device-code dance; `mimicLinking` is the in-flight
     // user code so the Settings window can show it while polling.
@@ -11263,7 +11281,7 @@ async function runUninstaller() {
     cancelId: 1,
     title: 'Uninstall Raid Mimic',
     message: 'Uninstall Raid Mimic?',
-    detail: 'This closes Mimic and launches the uninstaller. Your saved Wolf Pack login, agent token, and settings on this machine will be removed.',
+    detail: 'This closes Mimic and launches the uninstaller. Your saved ' + ((_guildForUi(loadConfig()) || {}).name || 'guild') + ' login, agent token, and settings on this machine will be removed.',
   });
   if (res.response !== 0) return;
   // Quit ourselves first so the running .exe isn't locked, then launch the
@@ -11642,7 +11660,7 @@ function buildTrayMenu() {
     { label: 'Local only — show on this machine',
       type: 'radio', checked: s.tellsMode === 'local',
       click: () => { const c = loadConfig(); c.tellsMode = 'local';  saveConfig(c); pushStatus(); } },
-    { label: 'Synced (encrypted) — read on wolfpack.quest/me/tells',
+    { label: 'Synced (encrypted) — read on ' + _guildSiteWord(_guildForUi(loadConfig())) + ((_guildForUi(loadConfig()) || {}).site ? '/me/tells' : ''),
       type: 'radio', checked: s.tellsMode === 'synced',
       click: () => { const c = loadConfig(); c.tellsMode = 'synced'; saveConfig(c); pushStatus(); } },
     { type: 'separator' },
@@ -11668,7 +11686,7 @@ function buildTrayMenu() {
   ];
 
   const connectItem = s.localOnly
-    ? { label: 'Connect to Wolf Pack…', click: openSettings }
+    ? { label: 'Connect to ' + ((_guildForUi(loadConfig()) || {}).name || 'your guild') + '…', click: openSettings }
     : { label: 'Disconnect (revert to local only)', click: async () => {
         // Full sign-out: clears the encrypted session token + legacy token,
         // best-effort revokes server-side, and relaunches local-only.
@@ -11847,7 +11865,7 @@ function buildTrayMenu() {
     ..._raidCodeTrayItems(),
     // Tray ↔ dashboard parity: the Logsync tab's "Raid Mimic party" card is the other half (create / join there).
     ..._partyTrayItems(),
-    { label: 'Open wolfpack.quest ↗', click: () => shell.openExternal(WOLFPACK_URL) },
+    ...(() => { const g = _guildForUi(loadConfig()); return g && g.site ? [{ label: 'Open ' + _guildSiteWord(g) + ' ↗', click: () => shell.openExternal(g.site) }] : []; })(),
     { label: 'Open dashboard in browser', click: () => shell.openExternal(`http://127.0.0.1:${agentPort}/`) },
     // Same folder as the dashboard's Sounds card button: drop .wav / .mp3 / .ogg files here to use them in triggers.
     { label: 'Open my sounds folder (add your own trigger sounds)', click: () => { _openSoundsFolder(); } },
@@ -15657,7 +15675,7 @@ ipcMain.handle('character-mode-set', async (_e, character, mode) => {
   // The engine is not up (or did not answer): the log half of the choice still took, the website half did not.
   return {
     ok: changed, character: name, mode, synced: false, reason: 'engine', restart_needed: changed, stops_log: mode === 'hidden',
-    note: changed ? 'Saved on this PC for the log. The engine is not running, so wolfpack.quest has not heard it; pick it again once the engine is up.'
+    note: changed ? 'Saved on this PC for the log. The engine is not running, so ' + _guildSiteWord(_guildForUi(loadConfig())) + ' has not heard it; pick it again once the engine is up.'
                   : 'The engine is not running, so nothing was saved yet. Pick it again in a moment.',
   };
 });
