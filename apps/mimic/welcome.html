@@ -147,6 +147,14 @@
   // account step, and do not offer to read the main's old log again at the finish.
   var TOUR_ONLY = /#tour\b/.test(String((typeof location !== 'undefined' && location && location.hash) || ''));
 
+  // The guild the wording names, from status.guild ({ name, site }); null = "your guild" and no site, so no link.
+  function gGuild() { var g = S.status && S.status.guild; return g && typeof g === 'object' ? g : null; }
+  function gName() { var g = gGuild(); return (g && g.name) || 'your guild'; }
+  function gAccount() { var g = gGuild(); return g && g.name ? g.name + ' account' : 'guild account'; }
+  // The site's address for a path, or '' when the guild has none.
+  function gSite(path) { var g = gGuild(); return g && /^https?:\/\//i.test(g.site || '') ? String(g.site).replace(/\/+$/, '') + (path || '') : ''; }
+  // How the site reads in a sentence: its host, else "your guild's site".
+  function gSiteWord() { var u = gSite(''); return u ? u.replace(/^https?:\/\//i, '') : "your guild's site"; }
   // The dashboard gate, identical to the classic page's: connected (or local-only by choice),
   // an EQ folder, and the engine up.
   function gateOk(s) { return !!((s.signedIn || s.localOnly) && s.eqConfigured && s.agentReady); }
@@ -168,8 +176,8 @@
   // '' is optional (and gets a Skip). `bookend` = the Welcome and Ready pages, which are not counted as steps.
   var STEPS = [
     { id: 'welcome',  icon: '🐺', title: 'Welcome',              bookend: true, body: bWelcome },
-    { id: 'account',  icon: '🔑', title: 'Wolf Pack account',    kind: 'req', body: bAccount,
-      lede: 'Signing in is what puts your fights, tells and characters on wolfpack.quest. Local-only works too — nothing leaves this PC.' },
+    { id: 'account',  icon: '🔑', title: 'Guild account',        kind: 'req', body: bAccount,
+      get lede() { return 'Signing in is what puts your fights, tells and characters on ' + gSiteWord() + '. Local-only works too — nothing leaves this PC.'; } },
     // 2026-11-11 (the guild lead: "front and center"): right after sign-in, because that is when a player on a new
     // PC has backups waiting. The card is shared with Settings and UI Studio (bring-setup.js). Optional, and it
     // reads as done when the account has nothing to bring over.
@@ -207,7 +215,7 @@
     { id: 'tourcanvas', icon: '🧱', title: 'The Canvas',     tour: true, body: bTourCanvas,
       lede: 'Your callouts and timers as pieces you place anywhere. A choice, never turned on for you.' },
     { id: 'me',       icon: '🌐', title: 'Your /me page',        body: bMe,
-      lede: 'What your account adds on wolfpack.quest. Nothing to set up here — this is where to find it.' },
+      get lede() { return 'What your account adds on ' + gSiteWord() + '. Nothing to set up here — this is where to find it.'; } },
     { id: 'history',  icon: '📜', title: 'Old fights and chat',  body: bHistory,
       lede: 'Mimic only reads new lines as you play. This reads what came before, once, in the background.' },
     { id: 'done',     icon: '✓',  title: 'Ready',                bookend: true, body: bDone },
@@ -243,7 +251,7 @@
   // ── Bodies ──────────────────────────────────────────────────────────────
   function bWelcome(el) {
     el.innerHTML = '<p>Mimic reads your EverQuest log and turns it into overlays, timers and callouts while you play — '
-      + 'and, if you sign in, into your parses, tells and characters on wolfpack.quest.</p>'
+      + 'and, if you sign in, into your parses, tells and characters on ' + esc(gSiteWord()) + '.</p>'
       + '<div class="box"><h3>Three steps are needed</h3><div class="dim">Your account (or local-only), your EverQuest folder, and a look at your characters. About a minute.</div></div>'
       + '<div class="box"><h3>Everything after that is optional</h3><div class="dim">Zeal, the EverQuest fixes, overlays, your /me page and old logs. Skip any of them — the dashboard\'s Setup card has every one of them later.</div></div>';
   }
@@ -251,7 +259,7 @@
   // The Guild choice: a list from the directory (Wolf Pack first, chosen for installs that never picked), and a way to paste
   // the address of a guild that is not listed. The select and the paste box carry data-keep-typing so a background redraw
   // waits while one has the focus. Switching signs this PC out of the old guild, so a signed-in PC is asked first.
-  function hubCurrent() { return S.hub || (S.status && S.status.hub) || { slug: 'wolfpack', display_name: 'Wolf Pack', site: 'https://wolfpack.quest' }; }
+  function hubCurrent() { return S.hub || (S.status && S.status.hub) || { slug: 'wolfpack', display_name: 'your guild', site: '' }; }
   function hubChoose(choice) {
     var cur = hubCurrent();
     if (S.signedIn && !window.confirm('Switching guilds signs you out of ' + cur.display_name + ' on this PC. You will need to link again. Continue?')) { changed(); return; }
@@ -294,7 +302,7 @@
   // backed up, it says that and the step reads as done.
   var bringHost = null;   // kept between redraws, so a redraw never closes the card or loses a pick
   function bBring(el) {
-    if (!S.signedIn) { el.innerHTML = '<div class="box"><div class="dim">Sign in on the Wolf Pack account step first. Your backups are kept with your account.</div></div>'; return; }
+    if (!S.signedIn) { el.innerHTML = '<div class="box"><div class="dim">Sign in on the Guild account step first. Your backups are kept with your account.</div></div>'; return; }
     if (!bringHost) {
       bringHost = document.createElement('div');
       bringHost.innerHTML = '<div class="dim" data-bring-note>Looking for backups in your account…</div><div data-bring-card></div>';
@@ -313,7 +321,7 @@
     var h = hubPicker(linking);
     if (linking) {
       h += '<div class="box"><div class="dim" style="font-size:11px">Paste this code at <span style="color:var(--blue)">'
-        + esc(String(linking.verification_url || ((hub.site || 'https://wolfpack.quest') + '/auth/mimic-link')).replace(/^https?:\/\//, ''))
+        + esc(String(linking.verification_url || (hub.site ? hub.site + '/auth/mimic-link' : 'the sign-in page')).replace(/^https?:\/\//, ''))
         + '</span> — we opened it in your browser</div>'
         + '<div class="row" style="margin-top:6px"><span class="code" id="wCode">' + esc(linking.user_code) + '</span>'
         + '<button data-a="copy">Copy</button><button data-a="cancel">Cancel</button></div></div>';
@@ -336,7 +344,7 @@
       '<b>Overlays, your own triggers and the dashboard</b> work as they do on any install',
       'No parses, raid reviews or guild callouts — those need a guild',
     ] : [
-      '<b>Your parses</b> on wolfpack.quest, and your part in every raid review',
+      '<b>Your parses</b> on ' + gSiteWord() + ', and your part in every raid review',
       '<b>Officer raid callouts</b> arrive by themselves, within two minutes of being saved',
       '<b>Your /me page</b>: tells, buffs, inventory and UI backups from any device',
       'Local-only keeps <b>overlays, your own triggers and the dashboard</b> — just nothing online',
@@ -450,9 +458,9 @@
   function modeNote(m) {
     if (!m) return '';
     if (m.note) return m.note;
-    if (m.mode === 'hidden' && m.logRead === true) return 'Hidden on wolfpack.quest, but Mimic still reads this log. Choose it again to stop that.';
+    if (m.mode === 'hidden' && m.logRead === true) return 'Hidden on ' + gSiteWord() + ', but Mimic still reads this log. Choose it again to stop that.';
     if (m.mode !== 'hidden' && m.mode !== 'custom' && m.logRead === false) return 'Mimic is not reading this log. Choose this again to start.';
-    if (m.mode === 'custom') return 'Set up differently on wolfpack.quest. Choose one to replace it.';
+    if (m.mode === 'custom') return 'Set up differently on ' + gSiteWord() + '. Choose one to replace it.';
     return '';
   }
   function setMode(name, mode) {
@@ -510,8 +518,8 @@
     var split = splitRecentChars(S.chars, S.main), recent = split.recent, older = split.older;
     var head = '<div class="chars-wrap"><table class="chars"><thead><tr><th>★ Main</th><th>Character</th><th>Show as</th><th style="text-align:right">Log</th><th>Last played</th></tr></thead><tbody>';
     var h = '<div class="note dim" style="margin:0 0 6px"><b>Inventory only</b>: kept for your account inventory, left out of every list and chart. '
-      + '<b>Hide completely</b>: Mimic stops reading that log and the website hides it. Same switches as My Stats on wolfpack.quest.</div>'
-      + (S.modesSynced === false && !S.signedIn ? '<div class="note dim" style="margin:0 0 6px">Not connected to wolfpack.quest, so these are kept on this PC until you sign in.</div>' : '')
+      + '<b>Hide completely</b>: Mimic stops reading that log and the website hides it. Same switches as My Stats on ' + esc(gSiteWord()) + '.</div>'
+      + (S.modesSynced === false && !S.signedIn ? '<div class="note dim" style="margin:0 0 6px">Not connected to ' + esc(gSiteWord()) + ', so these are kept on this PC until you sign in.</div>' : '')
       + head;
     var row = function (c) {
       var lc = c.character.toLowerCase();
@@ -582,7 +590,7 @@
       + '<div class="note dim">Close EverQuest first — the game holds Zeal.asi open. Anything replaced is backed up next to it.</div></div>';
     h += turnsOn([
       '<b>Live HP and mana</b> for you, your target and your pet — Target Info, the HUD and Extended Target read it',
-      '<b>Your raid\'s groups and health</b>, live, on wolfpack.quest/raid',
+      '<b>Your raid\'s groups and health</b>, live, on ' + gSiteWord() + (gSite('') ? '/raid' : ''),
       '<b>Charm breaks</b> the moment they happen, not when the log gets round to it',
       '<b>Every item and spell</b> saved each time you camp, for your inventory and missing-spells pages (with the next step)',
       '<b>Mob tags</b> (<code>/tag</code>) the whole raid sees',
@@ -836,16 +844,16 @@
   function bMe(el) {
     S.visited.add('me');
     var off = !S.signedIn;
-    el.innerHTML = (off ? '<div class="box warn">These need a signed-in account — the Wolf Pack account step.</div>' : '')
+    el.innerHTML = (off ? '<div class="box warn">These need a signed-in account — the Guild account step.</div>' : '')
       + '<div class="grid2">' + ME.map(function (m) {
         return '<div class="box" style="margin:0"><h3>' + m[0] + ' ' + esc(m[1]) + '</h3><div class="dim" style="font-size:12px">' + esc(m[2]) + '</div>'
-          + (m[3] ? '<div style="margin-top:6px"><button class="link" data-url="' + m[3] + '"' + (off ? ' disabled' : '') + '>wolfpack.quest' + m[3] + ' →</button></div>' : '') + '</div>';
+          + (m[3] && gSite('') ? '<div style="margin-top:6px"><button class="link" data-url="' + m[3] + '"' + (off ? ' disabled' : '') + '>' + esc(gSiteWord()) + m[3] + ' →</button></div>' : '') + '</div>';
       }).join('') + '</div>'
       + '<div class="row" style="margin-top:10px"><button data-a="studio">Open UI Studio on this PC</button></div>'
       + '<label class="tick" style="margin-top:10px"><input type="checkbox" data-crash' + (S.cfg.crashReports === true ? ' checked' : '') + '>'
       + '<span>🧯 Send crash reports<span class="d">When EverQuest crashes, send the crash file so an officer can help. Off unless you tick it.</span></span></label>';
     el.querySelectorAll('[data-url]').forEach(function (b) {
-      b.addEventListener('click', function () { Promise.resolve(M.openExternal('https://wolfpack.quest' + b.dataset.url)).catch(function () {}); });
+      b.addEventListener('click', function () { Promise.resolve(M.openExternal(gSite(b.dataset.url))).catch(function () {}); });
     });
     wire(el, { studio: function () { Promise.resolve(M.openUiStudio()).catch(function () {}); } });
     var cr = $('[data-crash]', el);

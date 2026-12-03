@@ -120,6 +120,15 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Guild-neutral wording in Mimic and the dashboard (2026-12-03, agent 4.0.137 beta; follows DECISIONS §674)**: the guild
+  lead: "go ahead with the Wolf Pack wording sweep." Text and links name the install's own guild (`_guildForUi` in Mimic
+  `main.js` and the agent; `status.guild`, `/api/state.guild`; dashboard `wpGuild*` helpers): a guild picked in Settings at
+  once, the built-in default only after sign-in or a token, otherwise "your guild" and no link. Quick links, the W key,
+  Promote, the tray "Open <site>" and the Mob Info / PoP links follow the guild's site and hide when there is none.
+  Identifiers (`WOLFPACK_*`, `wolfpack-logsync`), the Wolf Pack Zeal build label and the raid-night schedule text are left
+  as they are. Guarded by `test/wording-guild-neutral.test.js`; `test/_dashboard-guild-setup.js` (a vitest `setupFiles`)
+  gives sliced dashboard functions the helpers. Next: the "Sun, Wed, Thu" raid-night text, and `parts.js` mock names.
+
 - **🧪 Shared mob position (2026-12-03, agent 4.0.132 beta + `map.html` + `mobinfo.html`; no bot change)**: the guild lead: "when anyone in
   the raid has the location of a mob and another person targets it, we should know the mob's location", and the same for Target Info.
   Zeal reports a target's location only within 250 units, so a player farther away gets no distance on their own; if another player is in

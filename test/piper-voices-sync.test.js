@@ -142,10 +142,10 @@ describe('entries and the file', () => {
     expect(e.card).toBe(`https://huggingface.co/rhasspy/piper-voices/blob/${REV}/x/en_US/kristin/medium/MODEL_CARD`);
   });
 
-  it('a voice with no card read is `unchecked`, with the "not checked by Wolf Pack" text', () => {
+  it('a voice with no card read is `unchecked`, with the "not checked by Raid Mimic" text', () => {
     const e = gen.buildEntry(REV, rec('de_DE-thorsten-medium', 'de_DE', 'thorsten'), { ...hashes, card: null });
     expect(e).toMatchObject({ tier: 'unchecked', languageName: 'German (Germany)', licence: gen.UNCHECKED_LICENCE });
-    expect(e.licence).toMatch(/not checked by Wolf Pack/i);
+    expect(e.licence).toMatch(/not checked by Raid Mimic/i);
     expect(e.credit).toMatch(/model card/);
   });
 

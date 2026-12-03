@@ -244,7 +244,7 @@ describe('the trail: one step at a time, Back / Skip / Next, the needed steps ho
   it('a needed step holds Next until it is done, and offers no Skip', async () => {
     const t = boot(); await t.flush();       // signed out, no folder: account is not done
     t.clicks['data-go=account'](); await t.flush();
-    expect(t.app()).toContain('Wolf Pack account');
+    expect(t.app()).toContain('Guild account');
     expect(t.nav('next')).toContain(' disabled');
     expect(t.nav('skip')).toBeNull();
     t.clicks['data-go=folder'](); await t.flush();
@@ -287,7 +287,7 @@ describe('the trail: one step at a time, Back / Skip / Next, the needed steps ho
 
   it('a person who finished before lands on the first step, not Welcome', async () => {
     const t = boot({ ...SIGNED_IN, cfg: { ...SIGNED_IN.cfg, onboarded: true } }); await t.flush();
-    expect(t.app()).toContain('<h1>🔑 Wolf Pack account</h1>');
+    expect(t.app()).toContain('<h1>🔑 Guild account</h1>');
   });
 
   it('there is only the trail: an old ?v=b link, or none, draws the same page', async () => {

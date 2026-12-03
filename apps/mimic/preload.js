@@ -2123,7 +2123,7 @@ if (location.protocol === 'http:' && !_isAgentServedOverlay) {
     ].join(';'));
     localBtn.onclick = () => { try { ipcRenderer.invoke('set-local-only', true); } catch (e) {} };
     const msg = document.createElement('span');
-    msg.innerHTML = '⚠ <b>Not connected</b> — no Wolf Pack token set, so your parses aren\'t being shared. Paste your <code>/token</code> to fix.';
+    msg.innerHTML = '⚠ <b>Not connected</b> — no guild token set, so your parses aren\'t being shared. Paste your <code>/token</code> to fix.';
     banner.appendChild(msg);
     banner.appendChild(connectBtn);
     banner.appendChild(localBtn);

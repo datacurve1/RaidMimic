@@ -366,6 +366,8 @@ function mimicHarness({ port = 7779, cfg = {}, reply } = {}) {
     ipcMain: { handle: (n, fn) => { handlers[n] = fn; } }, http: fakeHttp, agentPort: port,
     loadConfig: () => JSON.parse(JSON.stringify(state.cfg)), saveConfig: (c) => { state.cfg = c; saved.push(c); },
     appendAgentLog: (m) => logs.push(m),
+    // The wording helpers (the real ones read hubs + the saved session): stood in for a Wolf Pack install here.
+    _guildForUi: () => ({ name: 'Wolf Pack', site: 'https://wolfpack.quest' }), _guildSiteWord: () => 'wolfpack.quest',
   };
   // eslint-disable-next-line no-new-func
   const api = new Function(...Object.keys(env), mainBlock + '\nreturn { excludedAfterMode };')(...Object.values(env));
@@ -497,7 +499,8 @@ describe('the walkthrough\'s characters step', () => {
       characterModes: () => { calls.modes++; return Promise.resolve(over.answer || { ok: false }); },
       saveConfig: () => Promise.resolve(true),
     };
-    const env = { S, M, calls, changed: () => { calls.changed++; }, restartSoon: () => { calls.restart++; }, $: () => null, setTimeout: () => 1, Date, JSON };
+    const env = { S, M, calls, changed: () => { calls.changed++; }, restartSoon: () => { calls.restart++; }, $: () => null, setTimeout: () => 1, Date, JSON,
+      gSiteWord: () => 'wolfpack.quest' };   // the page's guild wording, stood in for a Wolf Pack install
     // eslint-disable-next-line no-new-func
     const api = new Function(...Object.keys(env), bits + '\n' + rows + '\nreturn { modeFor, modesFromAnswer, modeNote, setMode, loadModes, bChars, MODES };')(...Object.values(env));
     return { ...env, ...api };

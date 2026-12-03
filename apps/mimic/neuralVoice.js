@@ -96,7 +96,7 @@ const PIPER_DATA = require('./piper-voices.json');
 const PIPER_VOICES_REV = PIPER_DATA.rev;
 const CUSTOM_PREFIX = 'custom-';
 const CUSTOM_LICENCE = 'Custom voice — you are responsible for its licence';
-const UNCHECKED_LICENCE = 'Licence not checked by Wolf Pack — read the model card';
+const UNCHECKED_LICENCE = 'Licence not checked by Raid Mimic — read the model card';
 const LEGACY_TEXT = Object.freeze({
   'en_US-kristin-medium': Object.freeze({ label: 'Kristin (US English, woman)', licence: 'Public domain',
     credit: 'Voice trained by Bryce Beattie on LibriVox recordings (public domain).' }),

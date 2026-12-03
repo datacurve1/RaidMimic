@@ -30,7 +30,7 @@ const HF = 'https://huggingface.co';
 const OUT_DEFAULT = path.join(__dirname, '..', 'apps', 'mimic', 'piper-voices.json');
 // Languages whose MODEL_CARD we read and classify. The rest are offered as `unchecked` (one request per card is the cost).
 const CURATED_LANGS = ['en_US', 'en_GB'];
-const UNCHECKED_LICENCE = 'Licence not checked by Wolf Pack — read the model card';
+const UNCHECKED_LICENCE = 'Licence not checked by Raid Mimic — read the model card';
 
 // ── Pure pieces ─────────────────────────────────────────────────────────────────────────────────────
 
