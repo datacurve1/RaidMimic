@@ -1,0 +1,69 @@
+name: Publish wiki
+
+# The wiki is files: docs/wiki/*.md is copied over the GitHub wiki on every push to
+# main that touches it. Edit the pages here, never in the wiki UI (the next publish
+# replaces them, and deletes any page that is not in docs/wiki).
+#
+# One-time step: GitHub only creates the wiki repo when its first page exists.
+# Create any page once in the GitHub UI (Wiki tab -> Create the first page).
+#
+# GITHUB_TOKEN pushes to the wiki repo with contents: write.
+# Touching a file under .github/workflows/ on main also needs the sync-beta
+# hand-merge described in CLAUDE.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/wiki/**'
+  workflow_dispatch:
+
+concurrency:
+  group: publish-wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out the wiki
+        id: wiki
+        continue-on-error: true
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Explain a missing wiki
+        if: steps.wiki.outcome == 'failure'
+        run: |
+          echo "::error::The wiki does not exist yet. Create the first wiki page once in the GitHub UI (Wiki tab, Create the first page), then re-run this workflow."
+          exit 1
+
+      - name: Copy the pages over
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Drop every page, keep .git, then copy docs/wiki in: a page removed from the repo is removed from the wiki.
+          find wiki -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R docs/wiki/. wiki/
+
+      - name: Commit and push
+        shell: bash
+        working-directory: wiki
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "wiki already matches docs/wiki, nothing to publish."
+            exit 0
+          fi
+          git commit -m "wiki: publish docs/wiki from ${GITHUB_SHA::7}"
+          git push

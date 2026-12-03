@@ -18,42 +18,54 @@ export const PLAYERS = [
   'Aldenmar', 'Brackwyn', 'Corvale', 'Rethlan', 'Nyssara', 'Zarrin', 'Tavrin', 'Odelle', 'Halric', 'Fenwick',
   'Quorrin', 'Mirela', 'Joska', 'Ilvesta', 'Varn', 'Kaelith', 'Dunmar', 'Elowen', 'Garrick', 'Lorwyn', 'Osric',
   'Perrin', 'Sylvar', 'Torvald', 'Vessa', 'Seraphel', 'Bramwell', 'Cassivane', 'Ulric',
+  'Brenwyn', 'Caldris', 'Dovrik', 'Eskara', 'Gwendar', 'Hestrin', 'Iskavel', 'Jorvane', 'Maldric', 'Norwyth', 'Orvane', 'Pellath',
+  'Quenara', 'Ravelle', 'Sorwyn', 'Tamsel', 'Urelle', 'Vorthan', 'Wyndra', 'Xandril', 'Yevaine', 'Zephrin',
 ];
 // Invented pet name (a warder / a charmed beast); owners are in PLAYERS.
 export const PETS = ['Grimble', 'Snarlpaw'];
 
-const STILL = ['Aldenmar', 'Brackwyn', 'Corvale', 'Rethlan', 'Nyssara', 'Zarrin', 'Tavrin', 'Odelle', 'Halric', 'Fenwick',
-  'Quorrin', 'Mirela', 'Joska', 'Ilvesta', 'Varn', 'Kaelith'];
-const HAILED = ['Dunmar', 'Elowen', 'Garrick', 'Lorwyn', 'Osric', 'Perrin', 'Sylvar', 'Torvald', 'Vessa', 'Seraphel', 'Bramwell', 'Cassivane'];
-
 // ─── Command Center (apps/mimic/command.html, /api/command-center) ─────────────────────────────────────
+// A Plane of Air flag night: the player is the main tank, 49 of the raid's 50 have hailed the Planar Projection.
 export function commandCenter() {
   const cureRows = [
     ['Brackwyn', ['curse']], ['Aldenmar', ['curse', 'disease']], ['Joska', ['curse', 'disease']], ['Zarrin', ['curse', 'disease']],
-    ['Tavrin', ['curse', 'disease']], ['Halric', ['disease']], ['Ilvesta', ['curse', 'disease']],
+    ['Tavrin', ['curse', 'disease']], ['Halric', ['disease']], ['Ilvesta', ['curse', 'disease']], ['Fenwick', ['curse']],
+    ['Varn', ['disease']], ['Kaelith', ['curse']], ['Dunmar', ['curse', 'disease']], ['Garrick', ['disease']],
   ];
   const CURE = { curse: { cure: 'curse', counters: 9 }, disease: { cure: 'disease', counters: 36 } };
+  const hailed = PLAYERS.filter((n) => n !== 'Zarrin').slice(0, 49).map((name) => ({ name, how: 'seen' }));
+  const mana = (name, cls, pct) => ({ name, class: cls, pct });
   return {
-    character: 'Vessa',
-    target: { name: 'Thelin Poxbourne', hp_pct: 43 },
-    rampage: { target: 'Aldenmar', hp_pct: 100 },
+    character: 'Aldenmar',
+    mt: { name: 'Aldenmar', is_self: true, hp_pct: 63, hp_cur: 3274, hp_max: 5210 },
+    target: { name: 'A Planar Projection', hp_pct: 100 },
+    rampage: { target: 'Brackwyn', hp_pct: 88 },
     hail: [{
-      id: 'w1', npc_name: 'A Planar Projection', ms_left: (18 * 60 + 50) * 1000, ends_at_ms: T + (18 * 60 + 50) * 1000,
-      flag_cap: 72, flags_granted: 12, flags_left: 60, seen_by: 6,
-      still: STILL.map((name) => ({ name })),
-      hailed: HAILED.map((name) => ({ name, how: 'seen' })),
-      already_flagged: ['Ulric'],
+      id: 'w1', npc_name: 'A Planar Projection', ms_left: (17 * 60 + 32) * 1000, ends_at_ms: T + (17 * 60 + 32) * 1000,
+      flag_cap: 72, flags_granted: 49, flags_left: 23, seen_by: 36,
+      rule: { size: 50, flagged: 49, pct_flagged: 98, not_flagged: 1, pct_not: 2 },
+      still: [{ name: 'Zarrin' }],
+      hailed,
+      already_flagged: [],
     }],
-    da_broadcasts: [{ name: 'Aldenmar', kind: 'Defensive', state: 'cooldown', cooldown_secs: 7 * 60 + 15 }],
+    zone_flags: { zone: 'Plane of Air', size: 44, flagged: 43, unknown: 1, missing: [], door: { pct: 97, verdict: 'pass', need: 0 } },
+    da_broadcasts: [{ name: 'Aldenmar', kind: 'Defensive', state: 'cooldown', cooldown_secs: 4 * 60 + 23 }],
+    di: { up_count: 3, clerics: [{ name: 'Corvale', up: true }, { name: 'Mirela', up: true }, { name: 'Quorrin', up: true }] },
     healer_mana: [
-      { name: 'Corvale', class: 'Cleric', pct: 11 },
-      { name: 'Odelle', class: 'Druid', pct: 20 },
-      { name: 'Nyssara', class: 'Shaman', pct: 47 },
+      mana('Lorwyn', 'Shaman', 18), mana('Odelle', 'Druid', 27), mana('Perrin', 'Cleric', 35), mana('Nyssara', 'Shaman', 44),
+      mana('Elowen', 'Druid', 52), mana('Quorrin', 'Cleric', 61), mana('Torvald', 'Shaman', 70), mana('Mirela', 'Cleric', 78),
+      mana('Garrick', 'Shaman', 85), mana('Corvale', 'Cleric', 92),
+    ],
+    auctions: [
+      { item: 'Xephyrus, Wand of the Flowing Wind', ms_left: 51000 },
+      { item: 'Globe of Pure Air', ms_left: 51000 },
     ],
     cures: cureRows.map(([name, kinds]) => ({ id: name.toLowerCase(), name, curses: kinds.map((k) => CURE[k]) })),
+    needs_rez: [{ name: 'Joska', state: 'waiting', dead_ms: 95000 }, { name: 'Ilvesta', state: 'waiting', dead_ms: 41000 }],
     death_recaps: [
       { name: 'Joska', ts: T - 95000, lastChOffMs: 2300, dmg6: 9100 },
       { name: 'Ilvesta', ts: T - 41000, lastChOffMs: null, dmg6: 6400 },
+      { name: 'Fenwick', ts: T - 12000, lastChOffMs: null, dmg6: 5200 },
     ],
   };
 }
@@ -87,23 +99,37 @@ export function targetStats() {
   return {
     activeCharacter: 'Vessa',
     mobInfo: {
-      target_name: 'a nightstalker',
-      target_hp_pct: 10,
+      target_name: 'Blazzax the Omnifiend',
+      target_hp_pct: 49,
       mob: {
-        id: 14231, name: 'a nightstalker', class: 'Warrior', level: 60, hp: 23000, mindmg: 104, maxdmg: 471, ac: 200,
-        resists: { mr: 65, fr: 50, cr: 75, pr: 45, dr: 45 }, see_invis: true,
-        specials: ['Summon', 'Enrage', 'Does Not Equip', 'Magical', 'Immune Fleeing', 'Immune Non-Magical'],
+        id: 217003, name: 'Blazzax the Omnifiend', class: 'Warrior', level: 78, hp: 850000, mindmg: 542, maxdmg: 3540, ac: 230,
+        zone: 'Plane of Fire', runspeed: 1.25, aggroradius: 150, assistradius: 35, slow_mitigation: 90,
+        resists: { mr: 170, fr: 1000, cr: 165, pr: 90, dr: 90 }, see_invis: true,
+        specials: ['Summon', 'Enrage', 'Immune Non-Magical', 'Unmezzable', 'Uncharmable', 'Unstunnable', 'Unsnareable', 'Unfearable',
+          'Immune Fleeing', 'Magical', 'Does Not Equip'],
+        // Social ×91: twelve named kinds plus the rest (the chip counts both).
+        faction_assisted_by: ['a fire elemental', 'a flame mephit', 'a magma beast', 'an efreeti', 'a scorched guardian', 'a burning shade',
+          'a cinder wraith', 'an ember hound', 'a lava drake', 'a blazing sentinel', 'an ash revenant', 'a molten giant'].map((name) => ({ name })),
+        faction_assisted_by_more: 79,
       },
-      target_slow: { name: 'Slowed', ambiguous: true, display_name: 'SLOWED?', remaining_secs: 6 * 60 + 1, family: ['Turgur\'s Insects', 'Sha\'s Advantage'] },
-      target_buffs: [
-        buff('Funeral Pyre of Kelador', 13, 54),
-        buff('Tashan', 159, 840, { owner: 'Brackwyn' }),
-        buff('Sha\'s Advantage', 178, 210, { owner: 'Brackwyn' }),
-        buff('Turgur\'s Insects', 361, 390, { unproven: true }),
-        buff('Malo', 807, 840, { owner: 'Rethlan' }),
-        buff('Malosini', 1197, 1230, { owner: 'Brackwyn' }),
+      target_move: { label: 'moving', state: 'moving' },
+      // Your position and the mob's: 44 apart, well inside its aggro radius.
+      target_pos: { self: { x: 120, y: -310, z: 5 }, target: { x: 120, y: -266, z: 5 } },
+      target_slow: { name: 'Slowed', ambiguous: true, display_name: 'SLOWED?', remaining_secs: 5 * 60 + 1, family: ['Turgur\'s Insects', 'Sha\'s Advantage'] },
+      target_casting: [
+        { caster: 'Aldenmar', spell: 'Zevfeer\'s Bite', remaining_secs: 0, cast_secs: 3 },
+        { caster: 'Brackwyn', spell: 'Frost Spear', remaining_secs: 0.4, cast_secs: 2.5 },
       ],
-      target_hits: { seen: 179, slash: 0, pierce: 0, blunt: 179, verbs: { crush: 120, bash: 59 } },
+      target_buffs: [
+        buff('Saryn\'s Kiss', undefined, 540, { owner: 'Odelle', fell_off: true }),
+        buff('Turgur\'s Insects', 301, 390, { owner: 'Nyssara' }),
+        buff('Cripple', 376, 450, { owner: 'Tavrin' }),
+        buff('Shroud of Pain', 587, 600, { owner: 'Corvale' }),
+        buff('Tashan', 738, 840, { owner: 'Brackwyn' }),
+        buff('Malosini', 1187, 1230, { owner: 'Rethlan' }),
+        buff('Ignite Blood', 98, 126, { owner: 'Zarrin' }),
+      ],
+      target_hits: { seen: 192, slash: 0, pierce: 0, blunt: 192, verbs: { crush: 130, bash: 62 } },
     },
   };
 }
@@ -222,11 +248,18 @@ export function targetDebuffs() {
       target_hp_pct: 62,
       mob: {
         id: 223005, name: 'Bertoxxulous', class: 'Warrior', level: 75, hp: 1700000, mindmg: 935, maxdmg: 1600, ac: 200,
-        zone: 'Plane of Disease',
+        zone: 'Plane of Disease', aggroradius: 100, assistradius: 40,
         resists: { mr: 450, fr: 375, cr: 375, pr: 360, dr: 360 },
         specials: ['Summon', 'Enrage', 'Rampage', 'Unslowable', 'Unmezzable', 'Uncharmable', 'Immune Pacify'],
       },
+      target_pos: { self: { x: -40, y: 210, z: -8 }, target: { x: -40, y: 276, z: -8 } },
+      target_casting: [
+        { caster: 'Corvale', spell: 'Frost Spear', remaining_secs: 0.9, cast_secs: 2.5 },
+        { caster: 'Rethlan', spell: 'Zevfeer\'s Bite', remaining_secs: 2.2, cast_secs: 3 },
+      ],
       target_buffs: [
+        buff('Saryn\'s Kiss', undefined, 540, { owner: 'Halric', fell_off: true }),
+        buff('Shroud of Pain', 311, 600, { owner: 'Aldenmar' }),
         buff('Harmony of Sound', 6, 12, { owner: 'Nyssara' }),
         buff('Cripple', 31, 90, { owner: 'Tavrin' }),
         buff('Ignite Blood', 107, 126, { owner: 'Odelle' }),
@@ -238,33 +271,100 @@ export function targetDebuffs() {
   };
 }
 
-// ─── The HUD, Box view (apps/mimic/me.html, /api/me) ─────────────────────────────────────────────────────────────────
-// A cleric on the Bertoxxulous pull: heals that cost real mana, so "casts left" counts what the mana in hand pays for
-// (a bard's songs cost next to nothing, which made the old example meaningless). Spell costs are approximate.
+// ─── The HUD, Box view and ring (apps/mimic/me.html, /api/me) ────────────────────────────────────────────────────────
+// A monk (no mana row, endurance instead) mid-fight against Blazzax the Omnifiend: the target line and its procs/stuns/
+// damage-shield chips, the damage block and the group. The ring reads the same payload plus cooldowns, tick, swing,
+// clickies, resists and the hit feed (meRing). Group members are in PLAYERS; Blazzax, the clickies and the items are game data.
 export function me() {
   return {
-    character: 'Odelle', class: 'Cleric', level: 65,
-    hp: { cur: 8120, max: 9460 }, mana: { cur: 2840, max: 4210 }, end: { pct: 100 },
-    xp: { pct: 47.3, per_hr: 3.4 }, aa: { pct: 62.1, per_hr: 1.2, banked: 14 },
-    weight: { cur: 96, max: 140 },
-    casting: { spell: 'Complete Heal', remaining_ms: 4200, pct: 58 },
-    target: { name: 'Brackwyn', id: 1042, hp_pct: 74, my_procs: 0, my_stuns: 0 },
-    combat: { ds: { per_hit: 0, measured: false, kind: '' } },
-    dps: { fight: { dps: 38, secs: 96 }, night: { avg_dps: 41, dmg: 246000, fights: 6 } },
+    character: 'Halric', class: 'Monk', level: 65, no_mana: true,
+    hp: { cur: 7023, max: 7077 }, mana: { cur: 0, max: 0 }, end: { pct: 96 },
+    xp: { pct: 27, per_hr: 25.5 }, aa: { pct: 55, per_hr: 14.3, banked: 1 },
+    weight: { cur: 25, max: 305 },
+    target: { name: 'Blazzax the Omnifiend', id: 438, hp_pct: 57, my_procs: 8, my_stuns: 0 },
+    combat: { ds: { per_hit: 38, measured: false, kind: '' } },
+    dps: { fight: { dps: 92, secs: 147 }, night: { avg_dps: 34, dmg: 158500, fights: 29 } },
     group: [
-      { name: 'Brackwyn', hp_pct: 74 }, { name: 'Corvale', hp_pct: 100 }, { name: 'Rethlan', hp_pct: 92 },
-      { name: 'Nyssara', hp_pct: 100 }, { name: 'Zarrin', hp_pct: 31 },
-    ],
-    gems: [
-      { name: 'Complete Heal', mana: 400, casts_left: 7, recast_pct: 0 },
-      { name: 'Divine Light', mana: 450, casts_left: 6, recast_pct: 0 },
-      { name: 'Celestial Elixir', mana: 600, casts_left: 4, recast_pct: 35 },
-      { name: 'Word of Redemption', mana: 550, casts_left: 5, recast_pct: 82 },
+      { name: 'Aldenmar', hp_pct: 100 }, { name: 'Brackwyn', hp_pct: 96 }, { name: 'Corvale', hp_pct: 100 },
+      { name: 'Rethlan', hp_pct: 88 }, { name: 'Nyssara', hp_pct: 100 },
     ],
   };
 }
 
-// ─── CH Chain (apps/mimic/chchain.html, /api/state chChain): four clerics on a three-second beat ─────────────────────
+// The same monk, drawn as the HUD ring. Feed rows are hits (age_ms ago); the tally is the fight's running total.
+export function meRing() {
+  const hit = (dir, amount, age, extra) => ({ dir, kind: 'melee', amount, age_ms: age, other: 'Blazzax the Omnifiend', ...extra });
+  return {
+    ...me(),
+    hp: { cur: 7005, max: 7077 },
+    target: {
+      name: 'Blazzax the Omnifiend', id: 438, hp_pct: 59, my_procs: 8, my_stuns: 0, level: 78, class: 'Warrior',
+      resists: { mr: 170, fr: 1000, cr: 165, pr: 90, dr: 90 }, enrage: false,
+    },
+    resists: { mr: 203, fr: 432, cr: 260, pr: 218, dr: 238 },
+    tick: { ms_left: 5000 },
+    swing: { period_ms: 1600, ms_left: 800 },
+    cooldowns: [
+      { key: 'kick', label: 'Kick', ms_left: 1300, total_ms: 8000, seen: true },
+      { key: 'mend', label: 'Mend', ms_left: 0, total_ms: 360000, seen: true },
+      { key: 'fd', label: 'Feign Death', ms_left: 0, total_ms: 10000, seen: true },
+      { key: 'pure', label: 'Purify Body', ms_left: 0, total_ms: 600000, seen: true },
+      { key: 'disc', label: 'Discipline', ms_left: 0, total_ms: 900000, seen: true },
+    ],
+    clickies_all: [
+      { name: "Larrikan's Mask", left: 8 }, { name: 'Strings', left: 7 }, { name: 'Bathezid', left: 4 },
+      { name: 'Wooly Net', left: 7 }, { name: 'Totem of Rolfron Zek', left: 4 }, { name: 'Cloudy Potion', left: 1 },
+    ],
+    combat: {
+      ds: { per_hit: 38, measured: false, kind: '' },
+      out: { dps: 92 }, in: { dps: 31 },
+      feed: [
+        hit('out', 412, 5200), hit('out', 388, 5200), hit('out', 451, 3400), hit('out', 120, 3400, { proc: true }),
+        hit('out', 397, 1700), hit('out', 366, 1700), hit('out', 440, 400), hit('out', 402, 400),
+        hit('in', 620, 4100), hit('in', 548, 1200),
+      ],
+      tallies: [{ key: 'blazzax', name: 'Blazzax the Omnifiend', first: -60000, dead_at: null, out: 12940, in: 3860, ds: 0 }],
+    },
+  };
+}
+
+// The ring for a level 65 bard kiting two Halls of Honor guards (game data): the bard column (dirges / FM counts), a per-mob
+// total each and the dirge's small per-tick hits. The player's name is invented; nobody else is named.
+export function meRingBard() {
+  const m = (name) => 'a Valorian ' + name;
+  const dirge = (amount, age, mob) => ({ dir: 'out', kind: 'spell', amount, age_ms: age, other: m(mob), name: 'Dirge' });
+  return {
+    character: 'Sorwyn', class: 'Bard', level: 65,
+    hp: { cur: 5210, max: 5210 }, mana: { cur: 3400, max: 3900 }, end: { pct: 100 },
+    bard: { dirges: 3, fm: 2 },
+    target: {
+      name: 'A Valorian Guard', id: 3112, hp_pct: 100, level: 62, class: 'Warrior',
+      resists: { mr: 65, fr: 65, cr: 65, pr: 50, dr: 50 }, enrage: false,
+    },
+    resists: { mr: 123, fr: 142, cr: 133, pr: 108, dr: 108 },
+    tick: { ms_left: 3000 },
+    casting: { spell: "Selo's Accelerando", remaining_ms: 2200, pct: 40 },
+    cooldowns: [{ key: 'disc', label: 'Discipline', ms_left: null, seen: false }],
+    clickies_all: [
+      { name: 'Bladestopper', left: 9 }, { name: "Larrikan's Mask", left: 10 }, { name: 'Wooly Net', left: 7 },
+      { name: 'Golem Wand', left: 10 }, { name: 'Unlife', left: 8 },
+    ],
+    combat: {
+      ds: null, out: { dps: 50 }, in: { dps: 0 },
+      feed: [
+        dirge(44, 5400, 'Guardian'), dirge(87, 4800, 'Guard'), dirge(52, 4200, 'Guardian'), dirge(104, 3600, 'Guard'),
+        dirge(61, 3000, 'Guardian'), dirge(93, 2400, 'Guard'), dirge(58, 1800, 'Guardian'), dirge(71, 1200, 'Guard'),
+        dirge(66, 600, 'Guardian'), dirge(48, 100, 'Guard'),
+      ],
+      tallies: [
+        { key: 'guardian', name: m('Guardian'), first: -40000, dead_at: null, out: 4013, in: 0, ds: 0 },
+        { key: 'guard', name: m('Guard'), first: -40000, dead_at: null, out: 1445, in: 0, ds: 0 },
+      ],
+    },
+  };
+}
+
+// ─── CH Chain (apps/mimic/chchain.html, /api/state chChain): five clerics on a three-second beat ─────────────────────
 // Frozen at T. Slot 001 called its Complete Heal 3.4 s ago, so 002 is due (0.4 s overdue: the GAP banner) while 001, 004
 // and 003 are still casting their ten-second heals from the earlier beats.
 export function chChain() {
@@ -277,12 +377,16 @@ export function chChain() {
         2: { name: 'Odelle', mana: 64, lastAtMs: ago(12.4) },
         3: { name: 'Mirela', mana: 41, lastAtMs: ago(9.4) },
         4: { name: 'Quorrin', mana: 23, lastAtMs: ago(6.4) },
+        5: { name: 'Perrin', mana: 55, lastAtMs: ago(21) },
       },
+      last_go: { num: 2, atMs: ago(0.3) },
       last_ch: { num: 1, atMs: ago(3.4) }, next_num: 2, next_expected_at: ago(0.4),
     },
     watchedLogs: [{ lastSeen: T - 400 }],
     currentEncounterThreat: { perPlayer: { Aldenmar: { dmg: 1 } }, startedAt: new Date(T - 60000).toISOString() },
-    offHealCandidates: [], diStatus: null, diCallout: null, raidPipe: null,
+    offHealCandidates: [{ name: 'Elowen', mob: 'Servant of Air', hp_pct: 86 }],
+    diStatus: { clerics: [{ name: 'Corvale', up: true, mem: true }, { name: 'Mirela', up: true, mem: true }, { name: 'Quorrin', up: true, mem: true }] },
+    diCallout: null, raidPipe: null,
   };
 }
 
@@ -323,6 +427,92 @@ export function dpsRaid() {
       spans: {
         Aldenmar: s(63, 1), Brackwyn: s(63, 1), Corvale: s(62, 2), Zarrin: s(60, 3), Rethlan: s(61, 2), Nyssara: s(59, 3),
         Odelle: s(58, 4), Halric: s(56, 2), Tavrin: s(52, 6), Fenwick: s(63, 12),
+      },
+    },
+  };
+}
+
+// ─── Extended Target (apps/mimic/extarget.html, /api/extended-target) ───────────────────────────────────────────────────────
+// The raid on the Plane of Air bosses, a minute in: Xegony and her two Servants of Air. Mob and spell names are game data; the
+// raiders are PLAYERS. Debuff times are seconds left (the chips print "<n>s"); the slow pills come from the debuff names.
+const deb = (name, remaining_secs) => ({ name, remaining_secs });
+export function extTarget() {
+  const R = PLAYERS;
+  return {
+    scope: 'raid', online: 22, off_tank_count: 2,
+    targets: [
+      { kind: 'npc', name: 'Servant of Air', is_named: true, raider_count: 11, raiders: R.slice(0, 11), hp_pct: 71,
+        id_proven: true, spawn_id: 2391, dup_index: 1, same_name_count: 2, tag_text: 'SLOWED', tag_shape: 'R',
+        debuffs: [deb('Harmony of Sound', 11), deb('Heart Flutter', 61), deb('Tashan', 823), deb('Howl of Tashan', 823),
+          deb('Shroud of Pain', 582), deb('Bliss', 7), deb('Turgur\'s Insects', 301)] },
+      { kind: 'npc', name: 'Servant of Air', is_named: true, raider_count: 3, raiders: R.slice(11, 14), hp_pct: 100,
+        id_proven: true, spawn_id: 2388, dup_index: 2, same_name_count: 2, debuffs: [] },
+      { kind: 'npc', name: 'Xegony the Queen of Air', is_named: true, raider_count: 1, raiders: [R[2]], hp_pct: 96,
+        tag_text: 'SLOWED', mob_victim: R[1], mob_victim_source: 'zeal_assist', mob_ttl_secs: 22 * 60 + 24,
+        debuffs: [deb('Malosini', 1050), deb('Cripple', 267), deb('Turgur\'s Insects', 201), deb('Tashan', 650), deb('Shroud of Pain', 480)] },
+    ],
+  };
+}
+// The same overlay folded to its mini rows: one line per mob, the second one a same-name guess (so the footnote shows).
+export function extTargetMini() {
+  const R = PLAYERS;
+  return {
+    scope: 'raid', online: 22, off_tank_count: 0,
+    targets: [
+      { kind: 'npc', name: 'A Planar Projection', is_named: true, raider_count: 9, raiders: R.slice(0, 9), hp_pct: 100, debuffs: [] },
+      { kind: 'npc', name: 'A Gemmed Guardian', is_named: true, raider_count: 5, raiders: R.slice(9, 14), hp_pct: 100, ambiguous: true,
+        mob_victim: R[2],
+        debuffs: [deb('Turgur\'s Insects', 301), deb('Tashan', 823), deb('Malosini', 1050), deb('Shroud of Pain', 480), deb('Heart Flutter', 61),
+          deb('Howl of Tashan', 823), deb('Bliss', 7), deb('Harmony of Sound', 11)] },
+    ],
+  };
+}
+
+// ─── Alerts and timers (apps/mimic/triggers.html): three loot auctions, the Nova Inferno recast, the server tick ─────────
+// Item and mob names are game data. Auctions are kind 'loot' (amber, no ⋮); the tick is a cycling blue row.
+export function timerRows() {
+  const loot = (id, item) => ({ id: 'loot|' + id, target: null, effect: item, duration_sec: 90, remaining_ms: 25000, kind: 'loot', group: 'loot', bar_color: '#d29922' });
+  return {
+    activeTimers: [
+      { id: 'nova', target: null, effect: 'Nova Inferno recast \u2014 Blazzax the Omnifiend', duration_sec: 30, remaining_ms: 7000, group: 'trigger', rule_key: 'nova' },
+      { id: 'tick', target: null, effect: 'Server tick', duration_sec: 6, cycle_ms: 6000, remaining_ms: 4000, bar_color: '#58a6ff', group: 'tick', pinned: true, rule_key: 'tick' },
+      loot('a', 'Spectral Parchment'), loot('b', 'Glyphed Rune Word'), loot('c', 'Spiked Skull Shoulderpads'),
+    ],
+    recentTriggerFires: [], blindEvents: [], recentDeaths: [],
+  };
+}
+// The enrage callout the page flashes (handed to the page's own fire()), with its timing-vote row.
+export const ENRAGE_FIRE = { text: '\u26a0 Blazzax the Omnifiend at 13% \u2014 enrage soon', tts: 'Blazzax enrage soon', trigger: 'Enrage warning', trigger_id: 'enrage', rule_key: 'enrage', enrage_mob: 'Blazzax the Omnifiend', ts: 1 };
+
+// ─── Melody (apps/mimic/melody.html, /api/state) ─────────────────────────────────────────────────────────────
+// A bard kiting a pack: four Area-of-effect songs in the twist, a cast 0.8 s from done, and the utility buffs below.
+// Song, spell and item names are game data; the bard is invented (Sorwyn, the one bard in every
+// capture: the bard ring, this card and the kite map).
+export function melody() {
+  const aoe = (hits, ea, total) => ({ aoe_hits: hits, aoe_dmg: { n: hits, min: ea, max: ea, total: hits * ea }, aoe_kite: { total, pulses: 5, secs: 38 } });
+  return {
+    activeCharacter: 'Sorwyn',
+    castCounts: {},
+    bardMelody: {
+      sorwyn: {
+        isBard: true, kind: 'song', melodyActive: true, cycleLength: 4,
+        // 2.2 s into a 3 s cast: the bar is nearly full and the label reads "casting 0.8s".
+        castStartedAt: T - 2200, lastChangeAt: T - 2200, castInterrupted: false, currentPos: 3,
+        nowCasting: 'Disruptive Discord',
+        order: [
+          { name: 'Melody of Mischief', ...aoe(8, 104, 4160) },
+          { name: 'Bereavement', ...aoe(6, 87, 3480) },
+          { name: 'Chords of Dissonance', ...aoe(8, 52, 2080) },
+          { name: 'Disruptive Discord', ...aoe(5, 44, 1936) },
+        ],
+        bardBuffs: {
+          amplification: null,
+          resonance: { remaining_secs: 270, observed: true },
+          harmonize: null,
+          accelerating_chorus: { remaining_secs: 144, observed: true },
+          nivs: null, natures: null,
+          casting: {},
+        },
       },
     },
   };
