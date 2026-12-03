@@ -213,9 +213,9 @@ describe('mobinfo.html wiring (comments stripped)', () => {
 describe('bot hunk (cherry-pick to main)', () => {
   const bot = stripJs(fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8'));
   it('selects and sends the raw radii, and bumps the pack shape', () => {
-    expect(bot).toMatch(/gender,slow_mitigation,aggroradius,assistradius&limit=200/);
+    expect(bot).toMatch(/gender,slow_mitigation,aggroradius,assistradius,attack_delay,attack_count&limit=200/);
     expect(bot).toMatch(/aggroradius:\s+r\.aggroradius \?\? null,/);
     expect(bot).toMatch(/assistradius: r\.assistradius \?\? null,/);
-    expect(bot).toMatch(/const _MOB_PACK_VERSION = 12;/);
+    expect(bot).toMatch(/const _MOB_PACK_VERSION = 13;/);
   });
 });
