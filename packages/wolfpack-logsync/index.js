@@ -55391,7 +55391,7 @@ const MOB_PACK_REVALIDATE_MS = 24 * 60 * 60 * 1000;
 // 4.1.1). A pack saved under an older shape is checked again at once instead of waiting out the day: Target Info hid
 // the radii on a zone fetched a few hours before the bot started sending them (the guild lead, 2026-11-16, Plane of
 // Air). The check is the usual etag request, so an unchanged pack costs a 304. Bump it with the bot's version.
-const MOB_PACK_SHAPE = 12;
+const MOB_PACK_SHAPE = 13;
 const MOB_PACK_UNVISITED_MS  = 90 * 24 * 60 * 60 * 1000;
 const MOB_PACK_MAX_BYTES     = 80 * 1024 * 1024;
 let _mobPackIndex = null;               // zone id (string) → { etag, fetchedAt, visitedAt, bytes, pinned, retryAt }
