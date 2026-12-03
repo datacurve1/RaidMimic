@@ -209,7 +209,7 @@ Paste links to any combination of Active Cooldowns cards and Daily Raid Summary 
 | `ONBOARDING_THREAD_ID` | Onboarding thread ID (quick-start instructions + opt-out registry) |
 | `ALLOWED_ROLE_NAMES` | Comma-delimited role names (e.g. `Member,Officer,Guild Leader`) |
 
-The table above is the minimum for the raid-timer bot. The tables here cover the
+The table above is the minimum for the Raid Mimic bot. The tables here cover the
 common cases; **`.env.example` documents every variable** (load-shed flags,
 overlay tuning, encryption keys, timeouts). Treat it as the authoritative list.
 
@@ -292,7 +292,7 @@ Run at midnight in `DEFAULT_TIMEZONE` (default: Eastern):
 
 ## Boss Data
 
-133 bosses across Classic (15), Kunark (17), Velious (35), Luclin (46), and PoP (20, locked until 2026-10-01).
+260 bosses in `data/bosses.json`: Classic (15), Kunark (17), Velious (69), Luclin (64) and Planes of Power (95).
 
 `bosses.json` schema:
 
@@ -319,17 +319,17 @@ Boss data is hot-reloaded on every command. `/addboss` and `/removeboss` take ef
 
 ## Required Bot Permissions
 
-**One bot for everything (a new guild's setup).** The raid-timer bot and the raid-voice
-bot (Bristlebane) are ONE Discord application for a new guild; Wolf Pack, the first guild running this, uses two only because
-Bristlebane came later. Invite it with scopes `bot applications.commands` and permissions
-**`2252135193504768`**:
+**One Discord application: Raid Mimic.** Invite it with scopes `bot applications.commands` and permissions
+**`2252135089695744`**:
 
-`https://discord.com/oauth2/authorize?client_id=<your application id>&scope=bot+applications.commands&permissions=2252135193504768`
+`https://discord.com/oauth2/authorize?client_id=<your application id>&scope=bot+applications.commands&permissions=2252135089695744`
+
+`/setup discord status` prints the same link with your application id filled in.
 
 | Permission | Why |
 |------------|-----|
-| View Channels | See the channels it posts to and the raid voice channel |
-| Send Messages | Kill cards, spawn alerts, boards, PVP alerts, onboarding messages, Bristlebane's join notice |
+| View Channels | See the channels it posts to |
+| Send Messages | Kill cards, spawn alerts, boards, PVP alerts, onboarding messages |
 | Send Messages in Threads | Expansion threads, raid-night threads, the roster and parse threads |
 | Create Public Threads | Create announce and raid-night threads |
 | Manage Threads | Rename event threads, archive them at midnight, wake an archived expansion thread |
@@ -340,14 +340,13 @@ Bristlebane came later. Invite it with scopes `bot applications.commands` and pe
 | Pin Messages | Pin the parse leaderboard (Discord split this out of Manage Messages); pin the four cards when `GUILD_PROVISION_PIN=1` |
 | Manage Events | Create/delete Discord Scheduled Events for `/announce` and `/quake` |
 | Manage Roles | Add/remove @PVP role via `/pvprole` (the bot's role must sit above @PVP) |
-| Connect | Join the raid voice channel |
-| Speak | Spoken callouts and loot calls |
-| Use Voice Activity | A bot has no push-to-talk; without this it cannot be heard |
-| Change Nickname | Bristlebane's `[REC]` name while a member who opted in is in the channel |
-
 Add **Manage Channels** only if you want the bot to create channels itself (`GUILD_PROVISION_CREATE_CHANNELS`, or the
-hub channel on a brand-new server): the permission number then becomes **`2252135193504784`**. It is the one
+hub channel on a brand-new server): the permission number then becomes **`2252135089695760`**. It is the one
 permission here that is about the server rather than a channel, and the bot asks for it by name before it tries.
+
+Add **voice** (Connect, Speak, Use Voice Activity) only if guild triggers should be spoken aloud in a voice channel
+(`RAID_VOICE_CHANNEL_ID`): the number then becomes **`2252135126395904`**. Without it everything else works; triggers
+still post as text.
 
 **What the setup step checks.** Before it writes anywhere, the bot checks that it can see the channel, send
 messages and embeds, read history, send in and create threads, manage threads and manage messages there (and pin,
@@ -355,7 +354,7 @@ if you turned pinning on), and tells you by name what is missing instead of fail
 discord status` shows the same gaps at any time, with the invite link carrying the exact number. It never asks for
 Manage Roles to set a layout up; that stays only for `/pvprole`.
 
-Add **Create Invite + Use Activities** (`2252684949318657` in total) only if the raid screen is run as a
+Add **Create Invite + Use Activities** (`2252684845509633` in total) only if the raid screen is run as a
 Discord Activity. Privileged intents: **Server Members** (member sync) — on; **Message Content** — only
 for the patch-notes mirror (`MESSAGE_CONTENT_INTENT=1`); Presence — off. Mentioning @PVP needs the
 role set to "Allow anyone to @mention this role"; the bot does not get Mention Everyone.
