@@ -11,6 +11,12 @@ The HUD is your own panel: HP, mana, target, casting and cooldowns in one overla
 
 Pick the look with the buttons in the title area.
 
+![The HUD ring for a monk on Blazzax the Omnifiend: target arc, HP, damage in and out, clicky counts and cooldowns](https://raw.githubusercontent.com/davehess/RaidMimic/main/web/public/raidmimic/shots/hud-ring.webp)
+
+On a bard the right side counts Dirge and Fading Memories, totals damage per mob and lists each Dirge hit.
+
+![The HUD ring for a bard kiting Valorian guards](https://raw.githubusercontent.com/davehess/RaidMimic/main/web/public/raidmimic/shots/hud-ring-bard.webp)
+
 ## Build your own
 
 Open **⚙** to choose which parts the HUD shows. Parts are saved per character. Each part has its own text-size slider, and an All text slider changes every label at once.

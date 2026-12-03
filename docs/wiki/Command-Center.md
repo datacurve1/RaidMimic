@@ -2,7 +2,7 @@
 
 One window for the raid board, for people who want only one overlay. Turn it on: tray menu, **Overlays**, **Command Center**.
 
-![Command Center with target, rampage, hail, defensives, healer mana and cures](https://raw.githubusercontent.com/davehess/RaidMimic/main/web/public/raidmimic/shots/cc.webp)
+![Command Center with the main tank, rampage, hail board, plane flags, defensives, healer mana and auctions](https://raw.githubusercontent.com/davehess/RaidMimic/main/web/public/raidmimic/shots/cc.webp)
 
 ## What it shows
 
@@ -16,6 +16,8 @@ One window for the raid board, for people who want only one overlay. Turn it on:
 - **Rolls:** `/random` rolls, with deathroll steps.
 - **Needs rez:** who is dead and who is being rezzed.
 - **Hail board:** who in the raid still has to hail after a flag boss dies. Tap a name to mark it.
+- **Plane flags:** how many of the raid can enter the next plane, and how many have no flag record.
+- **Auctions:** items up for bid, with the time left.
 
 Sections collapse. The window is compact on purpose.
 

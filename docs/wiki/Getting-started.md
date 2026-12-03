@@ -25,6 +25,11 @@ On the welcome screen, pick **Run local-only** to start.
 | Nothing leaves your PC | Yes | No, see [Privacy](Privacy) |
 | Shared boards, merged parses, raid-wide overlays | No | Yes |
 
+Signing in goes through Discord: the guild site asks, then Discord asks you to let Raid Mimic see your account.
+
+![The sign-in page with Continue with Discord](https://raw.githubusercontent.com/davehess/RaidMimic/main/docs/wiki/images/sign-in.webp)
+![Discord asking you to authorize Raid Mimic](https://raw.githubusercontent.com/davehess/RaidMimic/main/docs/wiki/images/discord-consent.webp)
+
 You can sign in later from Settings or the tray. **Disconnect** in the tray goes back to local-only and stops every upload.
 
 ## Finding your log

@@ -23,6 +23,7 @@ The guild website, for example [wolfpack.quest](https://wolfpack.quest). Sign in
 | [Raid Boards](https://wolfpack.quest/boards) | Boss cooldowns and spawn windows |
 | [Boss Kills and Parses](https://wolfpack.quest/parses) | Kill cards with merged parses and loot |
 | [Raid night review](https://wolfpack.quest/raid/review) | The morning-after breakdown |
+| [Raid session](https://wolfpack.quest/raid/session) | The night sliced into raids, every kill and every mass death on one line |
 | [Raid History](https://wolfpack.quest/raidhistory) | Every raid night on a grid |
 | [Raid Roster](https://wolfpack.quest/roster) | Raiders by role and class |
 | [Buff Coverage](https://wolfpack.quest/buffs) | Who has what raid buffs |
@@ -30,6 +31,8 @@ The guild website, for example [wolfpack.quest](https://wolfpack.quest). Sign in
 | [Raid guide](https://wolfpack.quest/guide) | How the guild does each fight |
 | [Soft Reserve](https://wolfpack.quest/raid/sr) (beta) | Pick the drops you want first claim on |
 | [Roll Nights](https://wolfpack.quest/rolls) | Off-night loot rolls |
+
+![The raid session page: the night on one line with kills and mass deaths, then each named fight](https://raw.githubusercontent.com/davehess/RaidMimic/main/docs/wiki/images/raid-night-sliced.webp)
 
 ## Planes of Power
 

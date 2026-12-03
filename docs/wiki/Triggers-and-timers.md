@@ -11,6 +11,9 @@ A trigger watches your log (and sometimes Zeal) for a line, then flashes text, s
 - **Alerts:** a flash in the middle of the screen, spoken text, and sticky rows that stay up.
 - **Countdown timers:** bars with a time, a name and an effect, with a pulse in the last 5 seconds. The ✕ on a row clears it.
 - **Voting buttons** on some callouts: Earlier, Good, Too early. Your votes help officers tune timing. You can switch voting off.
+- **Loot auctions** count down in the same stack, in amber.
+
+![Three loot auctions, a recast and the server tick counting down, above an enrage warning with its voting buttons](https://raw.githubusercontent.com/davehess/RaidMimic/main/web/public/raidmimic/shots/timer-alert.webp)
 
 ## The Timers canvas
 

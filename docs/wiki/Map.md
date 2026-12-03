@@ -25,6 +25,12 @@ A longer walkthrough is on [wolfpack.quest/mimic/map](https://wolfpack.quest/mim
 
 When you are blinded, or testing it with **Test blind**, the Map can show a radar beside it or over it. Pulse sends a sonar ring out from you. Sweep turns a beam around you. Walls can come from the zone's 3D mesh or from map lines. Set it under ⚙, **Blind**.
 
+![Blind radar with the zone's 3D walls, a TOO FAR cue and the minimap](https://raw.githubusercontent.com/davehess/RaidMimic/main/docs/wiki/images/radar-too-far.webp)
+
+Cues at the top tell you what to do: TOO FAR, TURN LEFT or RIGHT, hitting or missing.
+
+![Blind radar in the Plane of Knowledge with a TURN LEFT cue](https://raw.githubusercontent.com/davehess/RaidMimic/main/docs/wiki/images/radar-turn.webp)
+
 ## Settings that matter (⚙)
 
 - **Labels:** all, targets or off. Off still draws the mob circles.

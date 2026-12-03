@@ -11,6 +11,7 @@
 - [Map](Map)
 - [Target Info](Target-Info)
 - [Command Center](Command-Center)
+- [Extended Target](Extended-Target)
 - [Charm and Pet trackers](Charm-and-Pet-trackers)
 - [Buff queue](Buff-queue)
 - [HUD ring](HUD-ring)
