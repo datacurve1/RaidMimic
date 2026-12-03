@@ -39,6 +39,8 @@
   .mob .move .mv.orange{color:var(--wp-orange)}
   .mob .move .mv.rooted{background:var(--wp-red);color:var(--wp-bg);border-radius:3px;padding:0 5px;font-weight:700;letter-spacing:.5px;text-shadow:none}
   .mob .cls{font-size:10px;color:#9b8bb5;margin-left:4px}
+  /* The target's spawn id from Zeal: tells two mobs of the same name apart. */
+  .mob .sid{font-size:11px;color:var(--wp-dim);margin-left:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
   /* A Shadow Knight mob's Harm Touch: green while it has it, red once used. */
   .mob .ht{font-size:10px;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
   .mob .ht.ok{color:var(--wp-green)}
@@ -1698,6 +1700,13 @@
       + (sl && sl.name ? ' (a slow landed: ' + sl.name + (sl.magnitude && !sl.ambiguous ? ', so it is hasted ~' + sl.magnitude + '%' : ', so it is hasted') + ')' : '')
       + '. Do not slow it.';
   }
+  // The target's spawn id (agent target_id, from Zeal), or nothing when the client sends none. Positive integers only:
+  // 0 means no target.
+  function spawnIdHtml(mi){
+    var id = mi && Number(mi.target_id);
+    if (!(id > 0) || Math.floor(id) !== id) return '';
+    return '<span class="sid" title="Spawn ID: tells mobs with the same name apart">#' + id + '</span>';
+  }
   function miniTargetHtml(mi, nm, htChip){
     var hp = (mi.target_hp_pct != null) ? Math.max(0, Math.min(100, Math.round(mi.target_hp_pct))) : null;
     // The 50/25 steps every mini bar shares (preload's _WP_MINI_CSS).
@@ -1705,7 +1714,7 @@
     var h = '<div class="mini-row ' + band + '">'
           +   '<span class="mini-pct wp-mini-num">' + (hp == null ? '—' : hp + '%') + '</span>'
           +   '<span class="mini-bar wp-mini-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
-          +   '<span class="mini-nm wp-mini-name">' + esc(nm) + '</span>' + (htChip || '')
+          +   '<span class="mini-nm wp-mini-name"' + (spawnIdHtml(mi) ? ' title="Spawn ID #' + Number(mi.target_id) + '"' : '') + '>' + esc(nm) + '</span>' + (htChip || '')
           + '</div>';
     var sl = mi.target_slow;
     if (isReverseSlow(mi.mob)) {
@@ -2153,7 +2162,7 @@
     // catalog mobs (mob.id present) — corpses / unknown targets get nothing.
     var pqdiChip = (mob && mob.id) ? ' <a class="pqdi" data-pqdi="https://www.pqdi.cc/npc/'+mob.id+'" title="Open this mob on PQDI.cc (opens your browser)">🔗 PQDI</a>' : '';
     var html = '<div class="mob">'
-      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+cls+pqdiChip+'</div>'
+      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+spawnIdHtml(mi)+cls+pqdiChip+'</div>'
       + pastStampHtml(mi.past, Date.now())
       + (mob && mob.zone ? '<div class="zone">@ '+esc(mob.zone)+'</div>' : '')
       + (sub.length ? '<div class="sub" data-wp-sect="stats">'+sub.join(' · ')+'</div>' : '')

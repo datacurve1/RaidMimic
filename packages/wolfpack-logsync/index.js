@@ -62058,6 +62058,9 @@ function buildMobInfo() {
   const targetMove = classifyMovement({ runspeed: mobBody ? mobBody.runspeed : null, rootActive: rootActiveOn(buffs), observed: _tgtMoveNote(st, Date.now()) });
   return {
     target_name:    st.target_name,
+    // The spawn id Zeal sends for the target (the guild lead, 2026-12-03: "TARGET info should have spawn ID on it as
+    // well"). Null on a client that sends none; 0 means no target, never spawn zero.
+    target_id:      _curIdForRelay > 0 ? _curIdForRelay : null,
     target_hp_pct:  st.target_hp_pct != null ? st.target_hp_pct : null,
     target_hp_cur:  targetVals ? targetVals.cur : null,
     target_hp_max:  targetVals ? targetVals.max : null,
