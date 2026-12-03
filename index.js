@@ -12895,6 +12895,12 @@ async function _refreshOverlayTuningCache() {
 // and they reach only bearer-authenticated agents.
 const TAG_CHANNEL_SPEC     = (process.env.TAG_CHANNEL_SPEC     || '').trim();
 const OFFICER_CHANNEL_SPEC = (process.env.OFFICER_CHANNEL_SPEC || '').trim();
+// The guild's tag channel NAME, no password (the guild lead, 2026-12-03: "should be guild-to-guild for their
+// channels"). Mimic writes it into zeal.ini's NameplateTagChannel when no spec is set; it used to hard-code ours.
+// Resolved like every guild setting (env TAG_CHANNEL_NAME -> guild/config.json channels.raidTag -> fallback).
+function _guildTagChannelName() {
+  try { return String(require('./utils/guildConfig').tagChannel() || '').trim(); } catch { return ''; }
+}
 function _withChannelSpecs(values) {
   const v = values && typeof values === 'object' ? values : {};
   const pick = (key, envVal) => {
@@ -12908,6 +12914,8 @@ function _withChannelSpecs(values) {
   const out = { ...v };
   if (tag) out.tag_channel_spec = tag; else delete out.tag_channel_spec;
   if (off) out.officer_channel_spec = off; else delete out.officer_channel_spec;
+  const tagName = pick('tag_channel_name', _guildTagChannelName());
+  if (/^[A-Za-z0-9_]{1,40}$/.test(tagName)) out.tag_channel_name = tagName; else delete out.tag_channel_name;
   return out;
 }
 // What an agent is SENT of the tuning map. The officer channel goes only to an
