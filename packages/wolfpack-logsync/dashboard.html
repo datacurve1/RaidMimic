@@ -622,6 +622,9 @@ function _isNewerVersion(a, b) {
 function fmtK(n) { n=Number(n||0); if (n<1000) return String(n); if (n<1e6) return (n/1000).toFixed(2)+'K'; return (n/1e6).toFixed(2)+'M'; }
 function fmtAgo(ms) { if(!ms) return '?'; const d=Date.now()-ms; if(d<60000)return Math.floor(d/1000)+'s ago'; if(d<3600000)return Math.floor(d/60000)+'m ago'; if(d<86400000)return Math.floor(d/3600000)+'h ago'; return Math.floor(d/86400000)+'d ago'; }
 function esc(s) { return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]); }
+// Native dialog titled "Raid Mimic" inside Mimic (window.alert() would show the
+// package name); plain alert() in a browser, for standalone parser users.
+function wpAlert(msg) { try { if (window.mimic && window.mimic.notify) { window.mimic.notify(String(msg)); return; } } catch (e) {} alert(msg); }
 // PQDI spell-link helper. The agent fetches the spell catalog from the bot
 // once at startup; it's served to the browser at /api/spells.json as a flat
 // { lowercaseName: id } map. spellLink(name) returns an <a> tag pointing at
@@ -2009,9 +2012,9 @@ function renderHeader(s) {
         (kinds ? 'Kinds: '       + kinds + '\n' : '') +
         (j.maxAttempts ? 'Max attempts on any entry so far: ' + j.maxAttempts + '\n' : '') +
         (j.lastError   ? 'Last error: ' + String(j.lastError).slice(0, 240) : 'No recent errors logged.');
-      alert(msg);
+      wpAlert(msg);
     } catch (err) {
-      alert('Drain request failed: ' + (err && err.message || err));
+      wpAlert('Drain request failed: ' + (err && err.message || err));
     } finally {
       drainLink.textContent = orig;
     }
@@ -2937,18 +2940,18 @@ function renderSetupChecks(s) {
       try {
         var resp = await fetch('/api/eq-setup', { method: 'POST' });
         var j = await resp.json();
-        if (j && j.eqRunning) { alert('⚠ ' + j.message); }
-        else if (!j || !j.ok) { alert('Could not set up: ' + ((j && j.message) || 'unknown error')); }
+        if (j && j.eqRunning) { wpAlert('⚠ ' + j.message); }
+        else if (!j || !j.ok) { wpAlert('Could not set up: ' + ((j && j.message) || 'unknown error')); }
         else {
           var lines = (j.folders || []).map(function (f) {
             var s2 = f.dir + ': ' + (f.applied || []).join(', ');
             if (f.notFound && f.notFound.length) s2 += '  (missing: ' + f.notFound.join(', ') + ')';
             return s2;
           });
-          alert('✓ Done. Wrote:\n' + lines.join('\n') +
+          wpAlert('✓ Done. Wrote:\n' + lines.join('\n') +
             '\n\nEQ was closed, so these apply next launch. Right now you can type /log on in-game to start logging this session; the Zeal export/pipe settings take effect when EQ restarts.');
         }
-      } catch (err) { alert('Setup request failed: ' + ((err && err.message) || err)); }
+      } catch (err) { wpAlert('Setup request failed: ' + ((err && err.message) || err)); }
       finally { btn.disabled = false; btn.textContent = orig; }
     });
   }
@@ -9114,10 +9117,10 @@ function renderInfo(s) {
     h += '<div style="margin:6px 0;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:11px">'
       +  '<div style="color:var(--gold);font-weight:600;margin-bottom:3px">Set up tagging</div>'
       +  '<div class="dim">1. Settings → <b>Set up EQ for me</b> writes the tag keys to zeal.ini (enable, tooltip, filter, raid bars; prettyprint + suppress OFF — both would silently kill capture). Close EQ first.</div>'
-      +  '<div class="dim">2. In game, once: <code>/tag channel ztwolfpacktag</code></div>'
+      +  '<div class="dim">2. In game, once: <code>/tag channel ' + (_zj.raidName ? esc(_zj.raidName) : '&lt;your guild\'s tag channel&gt;') + '</code></div>'
       +  (_zj.raid
            ? '<div class="dim">3. Join the channel: <code>/join ' + esc(_zj.raid) + '</code></div>'
-           : '<div class="dim">3. Join the channel: <code>/join ztwolfpacktag:&lt;password&gt;</code> — ask an officer for it (they set it on the admin page; it will show here once set).</div>')
+           : '<div class="dim">3. Join your guild\'s tag channel — ask an officer for its name and password (it will show here once your guild sets one).</div>')
       +  (_zj.officer ? '<div class="dim">Officers also: <code>/join ' + esc(_zj.officer) + '</code></div>' : '')
       +  '<div class="dim" style="margin-top:3px">⚠ Arrows not drawing? We did <b>not</b> change your nameplate keys (colors, health bars) — those are your display settings. If tags draw nothing, check nameplates are on.</div>'
       +  '</div>';
@@ -13803,7 +13806,7 @@ function wpTrigApplyForm(base, f) {
     var r = await fetch('/api/personal-triggers');
     var j = r.ok ? await r.json() : { triggers: [] };
     var row = (j.triggers || []).filter(function(x){ return x.id === id; })[0];
-    if (!row) { alert('Trigger not found.'); return; }
+    if (!row) { wpAlert('Trigger not found.'); return; }
     editing = { id: id, row: row };
     applyEditUi();
     var panel = document.getElementById('trigEditorPanel');
@@ -13830,7 +13833,7 @@ function wpTrigApplyForm(base, f) {
     const r = await fetch('/api/personal-triggers');
     const j = r.ok ? await r.json() : { triggers: [] };
     const t = (j.triggers || []).find(function(x){ return x.id === id; });
-    if (!t) { alert('Trigger not found.'); return; }
+    if (!t) { wpAlert('Trigger not found.'); return; }
     const action = (Array.isArray(t.actions) && t.actions[0]) || {};
     var params = new URLSearchParams();
     params.set('name',          t.name || '');
@@ -14207,15 +14210,15 @@ function wpTrigApplyForm(base, f) {
       body: JSON.stringify({ character: ch }),
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.ok) {
-        alert('Archived to LogArchive\\' + j.archived_name + '. In EverQuest type /log off, then /log on, so EQ starts writing the new file.');
+        wpAlert('Archived to LogArchive\\' + j.archived_name + '. In EverQuest type /log off, then /log on, so EQ starts writing the new file.');
       } else if (j && j.reason === 'in_use') {
-        alert('EverQuest still has the log open. In game type /log off, click again, then /log on.');
+        wpAlert('EverQuest still has the log open. In game type /log off, click again, then /log on.');
       } else if (j && j.reason === 'not_found') {
-        alert('That log is no longer being watched, so nothing was archived.');
+        wpAlert('That log is no longer being watched, so nothing was archived.');
       } else {
-        alert('Could not archive the log: ' + ((j && j.message) || 'unknown error'));
+        wpAlert('Could not archive the log: ' + ((j && j.message) || 'unknown error'));
       }
-    }).catch(function (err) { alert('Could not archive the log: ' + (err && err.message || err)); });
+    }).catch(function (err) { wpAlert('Could not archive the log: ' + (err && err.message || err)); });
   }
   function wpLogRotateToggle(off) {
     fetch('/api/log-rotate/toggle', {

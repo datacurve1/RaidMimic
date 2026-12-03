@@ -12,15 +12,17 @@
 // permanently and in every clone. The name lives in source, the password comes
 // from config at runtime, and these tests use an obvious placeholder.
 import { describe, it, expect } from 'vitest';
-import { readSource, sliceBlock, evalBlock, AGENT_INDEX } from './_source-slice.js';
+import { readSource, sliceBlock, evalBlock, stripJs, AGENT_INDEX } from './_source-slice.js';
 
 const block = sliceBlock(
   readSource(AGENT_INDEX),
-  'const TAG_CHANNEL_NAME',
+  'function _tagChannelName() {',
   "return { changed, value: out.join(' '), reason: found ? 'already present' : 'added' };\n}",
 );
-const { _mergeAutojoin, _parseChannelSpec, TAG_CHANNEL_NAME } =
-  evalBlock(block, ['_mergeAutojoin', '_parseChannelSpec', 'TAG_CHANNEL_NAME']);
+const { _mergeAutojoin, _parseChannelSpec } =
+  evalBlock('const _overlayTuning = {};\n' + block, ['_mergeAutojoin', '_parseChannelSpec']);
+// A fixture name: the agent itself no longer knows any guild's channel.
+const TAG_CHANNEL_NAME = 'Ztwolfpacktag';
 
 const SPEC = TAG_CHANNEL_NAME + ':pw';   // placeholder password, never the real one
 
@@ -94,11 +96,10 @@ describe('merging into an autojoin list', () => {
 });
 
 describe('the password stays out of source', () => {
-  it('source carries the channel NAME only', () => {
+  it('source carries no channel name or password literal', () => {
     const src = readSource(AGENT_INDEX);
-    expect(src).toContain("TAG_CHANNEL_NAME = 'Ztwolfpacktag'");
-    // A literal `Ztwolfpacktag:<something>` in source would be the password
-    // committed to git history forever.
-    expect(src).not.toMatch(/Ztwolfpacktag:[A-Za-z0-9]/);
+    // The channel comes from the bot at runtime; a literal `name:<something>`
+    // in source would be the password committed to git history forever.
+    expect(stripJs(src)).not.toMatch(/ztwolfpacktag/i);
   });
 });
