@@ -7,16 +7,32 @@
   body{margin:0;background:#0e1116;color:var(--wp-text);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;padding:20px 20px 76px}
   h1{color:#f6c365;font-size:16px;font-weight:normal;margin:0 0 4px}
   h2{color:var(--wp-blue);font-size:12px;font-weight:normal;text-transform:uppercase;letter-spacing:0.08em;margin:22px 0 8px;border-bottom:1px solid #2a3140;padding-bottom:4px}
-  /* Maximized, the sections flow into as many ~520px columns as fit (a member,
-     2026-09-23). The page is a flat run of <h2> + controls, so a small script at
-     the end of <body> wraps each heading and its controls in a .sec; a section
-     never splits across two columns. Below 1200px it is the one column it was. */
-  @media (min-width: 1200px){
-    #cols{columns:520px;column-gap:44px;margin-top:22px}
-    #cols > .sec{break-inside:avoid}
-    /* A heading's top margin is dropped at a column break but kept on the very
-       first one, which sat column 1 lower than 2 and 3 by exactly that much. */
-    #cols > .sec:first-child > h2{margin-top:0}
+  /* Section list on the left, ONE section on the right (the guild lead picked
+     option B, 2026-12-03). The page is a flat run of <h2> + controls, so a small
+     script at the end of <body> wraps each heading and its controls in a .sec,
+     builds the list from the headings' data-group / data-nav, and shows the one
+     selected (.on). Under 640px the list becomes a dropdown at the top. */
+  #layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 24px;margin-top:14px;align-items:start}
+  #snav{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;padding:4px 0 12px;border-right:1px solid var(--wp-border)}
+  #snav .grp{color:var(--wp-dim);font-size:10px;text-transform:uppercase;letter-spacing:.09em;margin:14px 10px 4px}
+  #snav .grp:first-child{margin-top:0}
+  #snav button.navbtn{display:block;width:100%;text-align:left;margin:1px 0;padding:6px 10px;border:0;border-radius:5px;
+    background:transparent;color:var(--wp-text);font-size:12px;cursor:pointer}
+  #snav button.navbtn:hover{background:color-mix(in srgb, var(--wp-accent) 12%, transparent)}
+  #snav button.navbtn[aria-current="true"]{background:color-mix(in srgb, var(--wp-accent) 25%, transparent);color:white;box-shadow:inset 2px 0 var(--wp-accent)}
+  #snav button.navbtn:focus-visible,#snavSel:focus-visible{outline:2px solid var(--wp-accent);outline-offset:1px}
+  #snavSel{display:none;width:100%;box-sizing:border-box;background:var(--wp-bg);color:var(--wp-text);border:1px solid var(--wp-border);
+    border-radius:5px;padding:9px;font-family:inherit;font-size:13px}
+  #cols{min-width:0}
+  #cols > .sec{display:none}
+  #cols > .sec.on{display:block}
+  #cols > .sec > h2{margin-top:0;font-size:14px;color:var(--wp-text);text-transform:none;letter-spacing:0}
+  @media (max-width: 640px){
+    #layout{display:block}
+    #snav{position:sticky;top:0;z-index:50;max-height:none;overflow:visible;border-right:0;border-bottom:1px solid var(--wp-border);
+      padding:8px 0;margin-bottom:12px;background:var(--wp-bg)}
+    #snav .grp,#snav button.navbtn{display:none}
+    #snavSel{display:block}
   }
   .sub{color:#8b949e;font-size:11px;margin-bottom:8px}
   label{display:block;color:#8b949e;font-size:11px;margin:12px 0 4px}
@@ -109,7 +125,7 @@
     <span id="resetDashMsg" style="margin-left:8px;font-size:11px;color:#8b949e"></span>
   </div>
 
-  <h2>Wolf Pack connection</h2>
+  <h2 data-group="Account" data-nav="Connection">Connection</h2>
   <div class="sub">Mimic runs <b>local-only by default</b> — dashboard and overlays work without a token. Add a token to share your parses with the guild and unlock your stats on wolfpack.quest.</div>
   <label>Agent token</label>
   <input id="token" type="text" placeholder="paste from /token in Discord, or leave blank for local-only" />
@@ -119,7 +135,7 @@
   <input id="botUrl" type="text" />
   <div class="hint">Leave the default unless an officer told you otherwise.</div>
 
-  <h2>Wolf Pack account <span style="background:#5a1d1d;color:#ff9b9b;border:1px solid #a04040;border-radius:3px;font-size:9px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:1px">REQUIRED</span></h2>
+  <h2 data-group="Account" data-nav="Your account">Your account <span style="background:#5a1d1d;color:#ff9b9b;border:1px solid #a04040;border-radius:3px;font-size:9px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:1px">REQUIRED</span></h2>
   <div class="sub">Sign in with Discord to link this Mimic install to your account. Persists across upgrades. <b>Required</b> for charm/melody/pet trackers, suggested triggers, cross-machine sync, and officer tools. <span style="color:#9aa4ad">(If you're running Mimic purely offline — no Discord, no Wolf Pack uploads — you can skip sign-in, but most overlay features will stay hidden.)</span></div>
   <div id="hubBox" style="margin-top:10px">
     <label for="hubSel" style="margin-top:0">Guild</label>
@@ -157,7 +173,7 @@
     <div class="hint" id="acctLinkedAt"></div>
   </div>
 
-  <h2>EverQuest folders</h2>
+  <h2 data-group="Game" data-nav="EverQuest folders">EverQuest folders</h2>
   <div class="sub">Mimic tails every character log in every folder listed here. Auto-detected installs appear pre-checked; tick the ones you want included.</div>
 
   <div id="eqDetected" style="margin-top:10px">
@@ -188,7 +204,7 @@
     <div class="sub" style="margin-top:8px">Writes <b>Log=TRUE</b> (<code>eqclient.ini</code>) + <b>ExportOnCamp</b> / <b>PipeDelay</b> / <b>PipeVerbose</b> (<code>zeal.ini</code>) across every folder above — the settings that make logging and raid/HP data flow. <b>Close EverQuest first</b> (it overwrites <code>eqclient.ini</code> on exit). Already in-game? Type <code>/log on</code> to start logging this session; the Zeal settings apply on next EQ launch.</div>
   </div>
 
-  <h2 id="uistudio">UI Studio</h2>
+  <h2 id="uistudio" data-group="Game" data-nav="UI Studio">UI Studio</h2>
   <div class="sub">Back up your EQ window layout, hotkeys, chat tabs, bandolier, socials, and <code>eqclient.ini</code> to wolfpack.quest. Restore on any computer so you don't have to drag every window again. Files are encrypted before they leave this machine.</div>
 
   <div id="uiBringIn"></div>
@@ -201,7 +217,7 @@
     <div id="uiStudioCharList" style="margin-top:8px"></div>
   </div>
 
-  <h2 id="zeal">Zeal</h2>
+  <h2 id="zeal" data-group="Game" data-nav="Zeal">Zeal</h2>
   <div class="sub">Keep the CoastalRedwood <b>Zeal</b> mod current without dragging files around. Mimic downloads the latest release and drops <code>Zeal.asi</code> + <code>uifiles/</code> into your EverQuest folder — backing up whatever's there first. Close EverQuest before installing (the game holds the file while it's running).</div>
 
   <!-- The guild lead, 2026-12-01: "include the latest release, if there's a later beta or alpha tagged release, then the latest
@@ -248,14 +264,14 @@
   </div>
   <div class="hint">Checks GitHub in the background every 12 hours and pops a notification — it never installs on its own. Uncheck to stop the reminders.</div>
 
-  <h2>Custom UI packs</h2>
+  <h2 data-group="Game" data-nav="Custom UI packs">Custom UI packs</h2>
   <div class="sub">One-click install and update for popular Quarm UIs. Mimic downloads the latest release and drops it into <code>uifiles/</code>, backing up what's there. After installing, tick any of the pack's <b>layout options</b>; nothing ticked is the pack as it ships. Type the <code>/load</code> command in-game to switch to the UI, then <code>/reloadskin</code> after changing a layout.</div>
   <div id="uiPacksList" style="margin-top:10px">
     <div class="hint">Loading UI packs…</div>
   </div>
   <div id="uiIconSheets" style="margin-top:10px"></div>
 
-  <h2>Overlay sets <span style="background:#2d1b4e;color:#d2a8ff;border:1px solid #6e40c9;border-radius:3px;font-size:9px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:1px">ALPHA</span></h2>
+  <h2 data-group="Overlays" data-nav="Overlay sets">Overlay sets <span style="background:#2d1b4e;color:#d2a8ff;border:1px solid #6e40c9;border-radius:3px;font-size:9px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:1px">ALPHA</span></h2>
   <div class="sub">Save how your overlays are laid out — which are on, where each one sits, how see-through, and the Canvas panels — then switch layouts in one step. Sets are kept on this computer.</div>
   <div id="overlaySetsList" style="margin-top:10px">
     <div class="hint">Loading overlay sets…</div>
@@ -290,7 +306,7 @@
   </div>
   <div class="hint">In game (needs Zeal), put these on social buttons: <code>/pipe mimic load raid</code> · <code>/pipe mimic save raid</code> (no name saves over the set you are on) · <code>/pipe mimic next</code> · <code>/pipe mimic lock</code> (locks or unlocks the overlays). The tray has the same under 🗂 Overlay sets.</div>
 
-  <h2>Local UI</h2>
+  <h2 data-group="Overlays" data-nav="Local UI">Local UI</h2>
   <div class="row">
     <input id="quietMode" type="checkbox" />
     <label for="quietMode">🔇 Mute Mimic — no voice callouts or sounds (overlays still show)</label>
@@ -371,7 +387,7 @@
   <div class="row"><input type="radio" name="runMode" value="agent" id="runMode_agent"><label for="runMode_agent">Agent only — upload my logs and keep the dashboard; no overlays</label></div>
   <div class="hint">Agent only keeps log uploads, the tray, the dashboard and spoken trigger callouts, and draws nothing over the game. Switch back any time; either way restarts Mimic.</div>
 
-  <h2>Voice and sounds</h2>
+  <h2 data-group="Overlays" data-nav="Voice and sounds">Voice and sounds</h2>
   <div class="hint" style="margin-bottom:6px">How spoken callouts sound. A change applies to the next callout; nothing here waits for Save. A trigger can also pick its own voice, and its own sound, in the dashboard's trigger editor.</div>
   <div id="voicePacks" role="radiogroup" aria-label="Voice pack" style="display:flex;flex-direction:column;gap:4px"></div>
   <div class="row" style="flex-wrap:wrap;gap:10px">
@@ -395,13 +411,13 @@
   </div>
   <div class="hint">A pack whose voices are not installed on this PC still sets the speed and pitch. Add your own trigger sounds (.wav, .mp3, .ogg) to the sounds folder; the dashboard's Voice tab lists them. How your characters' names are said is under <b>Voice &amp; names</b> there too.</div>
 
-  <h2>Private — /tells <span class="lock">🔒</span></h2>
+  <h2 data-group="Overlays" data-nav="Private — /tells">Private — /tells <span class="lock">🔒</span></h2>
   <div class="hint" style="margin-bottom:8px">EQ writes your tells to your log. Local and Synced show your tells in the Chat overlay on this PC; Off keeps them out of it. Tells are never sent anywhere unless you opt a character into the wolfpack.quest tells inbox.</div>
   <div class="row"><input type="radio" name="tells" value="off" id="tells_off"><label for="tells_off">Off — ignore tells</label></div>
   <div class="row"><input type="radio" name="tells" value="local" id="tells_local"><label for="tells_local">Local only — show on this machine</label></div>
   <div class="row"><input type="radio" name="tells" value="synced" id="tells_synced"><label for="tells_synced">Synced (encrypted) — read on wolfpack.quest, key only you hold</label></div>
 
-  <h2>Resource use</h2>
+  <h2 data-group="This PC" data-nav="Resource use">Resource use</h2>
   <div class="hint" style="margin-bottom:8px">
     Live CPU and memory for every Mimic process on this machine, measured here and
     never uploaded. It opens in its own window so you can leave it next to
@@ -412,7 +428,7 @@
     📊 Open Resource use…
   </button>
 
-  <h2>Raid Mimic party</h2>
+  <h2 data-group="This PC" data-nav="Raid Mimic party">Raid Mimic party</h2>
   <div class="hint" style="margin-bottom:8px">
     Share your numbers live with the people you play with, and the DPS HUD's <b>Party</b> switch shows everyone's numbers
     merged. Free for everyone. Turn on the box below to follow your in-game group and raid by itself, or use a party code:
@@ -450,7 +466,7 @@
     <div id="parserResult" class="hint" style="margin-top:6px"></div>
   </div>
 
-  <h2>Windows Defender</h2>
+  <h2 data-group="This PC" data-nav="Windows Defender">Windows Defender</h2>
   <div class="hint" style="margin-bottom:8px">
     Real-time scanning inspects every file open, and both halves of this are
     file-heavy: EverQuest's logs are append-only and grow into the gigabytes, and
@@ -468,7 +484,7 @@
   </button>
   <div id="defenderResult" class="hint" style="margin-top:6px"></div>
 
-  <h2 id="eqdates">EverQuest won't start unless you change your time zone?</h2>
+  <h2 id="eqdates" data-group="Game" data-nav="Time zone fix">EverQuest won't start unless you change your time zone?</h2>
   <div class="hint" style="margin-bottom:8px">
     Players on the Project Quarm Discord found that a few game files can have a broken
     creation date, and that EverQuest then only starts after the Windows time zone is changed.
@@ -484,7 +500,7 @@
   </button>
   <div id="eqdatesResult" class="hint" style="margin-top:6px"></div>
 
-  <h2>Windows clock</h2>
+  <h2 data-group="Game" data-nav="Windows clock">Windows clock</h2>
   <div class="hint" style="margin-bottom:8px">
     Every parse timestamp comes from this machine's clock, so a clock that drifts
     puts your deaths, casts and kills at times nobody else saw — and the raid's
@@ -507,7 +523,7 @@
   </div>
 
 <script>
-  // Section wrapper for the maximized column layout (CSS: #cols). Each <h2>
+  // Section wrapper for the section list + one-section layout (CSS: #cols). Each <h2>
   // and everything up to the next one moves into a <section class="sec">,
   // stopping at the Save button and the scripts. Moving a node keeps its id and
   // listeners, and nothing on this page reads its structure. Runs before the
@@ -530,6 +546,91 @@
       if (sec) sec.appendChild(n);
       n = next;
     }
+
+    // The section list. Built from each heading's data-group (Account, Game,
+    // Overlays, This PC: the player setup path's order) and data-nav (the short
+    // label). A list of buttons in a <nav>, the current one aria-current; a
+    // <select> twin shows instead under 640px. Which section was open is kept
+    // in localStorage (a convenience: every read/write is guarded).
+    const LS_KEY = 'wp:settings:section';
+    const GROUPS = ['Account', 'Game', 'Overlays', 'This PC'];
+    const secs = Array.from(cols.children);
+    const items = [];
+    GROUPS.forEach((g) => {
+      secs.forEach((s) => {
+        const h = s.querySelector('h2');
+        if (h && h.getAttribute('data-group') === g) items.push({ group: g, label: h.getAttribute('data-nav'), sec: s });
+      });
+    });
+    const layout = document.createElement('div');
+    layout.id = 'layout';
+    const nav = document.createElement('nav');
+    nav.id = 'snav';
+    nav.setAttribute('aria-label', 'Settings sections');
+    const sel = document.createElement('select');
+    sel.id = 'snavSel';
+    sel.setAttribute('aria-label', 'Settings section');
+    let lastGroup = null;
+    items.forEach((it, i) => {
+      if (it.group !== lastGroup) {
+        const gh = document.createElement('div');
+        gh.className = 'grp';
+        gh.textContent = it.group;
+        nav.appendChild(gh);
+        lastGroup = it.group;
+      }
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'navbtn';
+      b.textContent = it.label;
+      b.addEventListener('click', () => pick(i, false));
+      it.btn = b;
+      nav.appendChild(b);
+      const o = document.createElement('option');
+      o.textContent = it.label;
+      o.value = String(i);
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', () => pick(parseInt(sel.value, 10), false));
+    nav.appendChild(sel);
+    nav.addEventListener('keydown', (e) => {
+      const cur = items.findIndex((it) => it.btn === document.activeElement);
+      if (cur < 0) return;
+      const to = e.key === 'ArrowDown' ? cur + 1 : e.key === 'ArrowUp' ? cur - 1
+               : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+      if (to < 0) return;
+      e.preventDefault();
+      if (to >= 0 && to < items.length) { pick(to, false); items[to].btn.focus(); }
+    });
+    document.body.insertBefore(layout, cols);
+    layout.appendChild(nav);
+    layout.appendChild(cols);
+
+    function pick(i, quiet) {
+      if (i < 0 || i >= items.length) return false;
+      items.forEach((it, j) => {
+        it.sec.classList.toggle('on', j === i);
+        if (j === i) it.btn.setAttribute('aria-current', 'true'); else it.btn.removeAttribute('aria-current');
+      });
+      sel.value = String(i);
+      try { localStorage.setItem(LS_KEY, items[i].label); } catch (e) {}
+      if (!quiet) { const t = layout.getBoundingClientRect().top; if (t < 0) window.scrollBy(0, t); }
+      return true;
+    }
+    // Show the section that holds an element (an id such as #zeal, #uistudio,
+    // #eqdates) or a section by its list label. Deep links go through this.
+    window.settingsSelectSection = function (target) {
+      const el = typeof target === 'string' ? document.getElementById(target) : target;
+      const s = el && el.closest ? el.closest('#cols > .sec') : null;
+      let i = s ? items.findIndex((it) => it.sec === s) : -1;
+      if (i < 0 && typeof target === 'string') i = items.findIndex((it) => it.label.toLowerCase() === target.toLowerCase());
+      return pick(i, true);
+    };
+    let start = -1;
+    const hash = (location.hash || '').slice(1);
+    if (hash) { const he = document.getElementById(hash); const hs = he && he.closest('#cols > .sec'); start = items.findIndex((it) => it.sec === hs); }
+    if (start < 0) { try { const saved = localStorage.getItem(LS_KEY); start = items.findIndex((it) => it.label === saved); } catch (e) {} }
+    pick(start < 0 ? 0 : start, true);
   })();
 </script>
 
@@ -1225,6 +1326,8 @@
   function _gotoSection(id) {
     const el = id && /^[a-z]{1,20}$/.test(id) ? document.getElementById(id) : null;
     if (!el) return;
+    // One section shows at a time: select the one that holds the target first.
+    if (window.settingsSelectSection) window.settingsSelectSection(el);
     el.scrollIntoView({ block: 'start' });
     setTimeout(() => { try { el.scrollIntoView({ block: 'start' }); } catch {} }, 700);
   }

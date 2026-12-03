@@ -6794,7 +6794,9 @@ function openSettings(section) {
     return;
   }
   settingsWindow = new BrowserWindow({
-    width: 540, height: 560, title: 'Mimic Settings', backgroundColor: '#0e1116',
+    // 900 wide so the section list sits beside the section (the guild lead's pick B, 2026-12-03); under 640 it folds
+    // into a dropdown, so a narrowed window still works.
+    width: 900, height: 640, title: 'Mimic Settings', backgroundColor: '#0e1116',
     skipTaskbar: true,   // only the dashboard takes a taskbar slot (FB-61)
     webPreferences: _wpPrefs('Settings'),
   });
