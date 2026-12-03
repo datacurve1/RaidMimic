@@ -141,6 +141,8 @@ describe('_buildMobInfo carries procs', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   const sb = () => ({
+    guildId: () => 'wolfpack',
+    selectAllPaged: async () => [],
     select: async (table, q) => {
       calls.push({ table, q });
       if (table === 'eqemu_npc_types') {
