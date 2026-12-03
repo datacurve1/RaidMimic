@@ -48,7 +48,9 @@ export const sameReveal = (a: Reveal, b: Reveal) =>
 // `chip` marks a promise: anything not built yet says "coming" (CLAUDE.md, honesty rule; web/lib/raidmimicLanding.ts COMING).
 export type FeatureId = 'canvas' | 'chchain' | 'studio' | 'sync' | 'replay' | 'zeal';
 // `top`: crop a tall picture from its top edge instead of its middle (the Zeal settings capture is nearly square).
-export interface Feature { id: FeatureId; name: string; line: string; img: string; alt: string; chip?: string; top?: boolean }
+// `links`: the outside projects a block installs or builds on, credited by their own repos.
+export interface Feature { id: FeatureId; name: string; line: string; img: string; alt: string; chip?: string; top?: boolean;
+  links?: readonly { label: string; href: string }[] }
 const SHOTS = '/raidmimic/shots';
 export const FEATURES: readonly Feature[] = [
   { id: 'canvas', name: 'Canvas & builder', line: 'Standard overlays on one canvas, or build your own.',
@@ -69,8 +71,14 @@ export const FEATURES: readonly Feature[] = [
     alt: 'The replay board: a raid night as a timeline of fights, with the raiders moving on the map.' },
   // The guild lead, 2026-11-01: "add this into the preso" (Mimic Settings, the Zeal and custom UI pack updater).
   { id: 'zeal', name: 'Zeal & UI packs', line: 'Zeal and your UI pack, installed and kept current in one click.',
+  // The guild lead, 2026-12-03: the capture shows official Zeal only, with links to the projects Mimic installs from.
     img: `${SHOTS}/zeal.webp`, top: true,
-    alt: 'Mimic Settings: pick official Zeal, the guild\'s tested build or a test build, check for the latest, and keep custom UI packs current.' },
+    alt: 'Mimic Settings: official Zeal with a button to check for the latest, update notices, and custom UI packs kept current.',
+    links: [
+      { label: 'Zeal', href: 'https://github.com/CoastalRedwood/Zeal' },
+      { label: 'Nillipuss UI 1080p', href: 'https://github.com/NilliP/NillipussUI_1080p' },
+      { label: 'Nillipuss UI 1440p', href: 'https://github.com/NilliP/NillipussUI_1440p' },
+    ] },
 ];
 export const featureById = (id: FeatureId): Feature => {
   const f = FEATURES.find(x => x.id === id);
