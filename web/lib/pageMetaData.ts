@@ -13,10 +13,12 @@
 //   catalog   -> `name` of an item / spell / NPC / faction / recipe / boss. Game data, not guild data.
 //   guide     -> the boss's display name.
 //   bard set  -> the set's name, from the public JSON the page itself serves.
-// Nothing about a parse, a character or a member is read at all. Every failure falls back to the generic
+//   player    -> `name` of a LISTED directory entry (its owner opted in); an unlisted name stays the generic card.
+// Nothing about a parse, a Wolf Pack character or a member is read at all (the one exception is the player directory,
+// whose entries exist only because their owner listed them). Every failure falls back to the generic
 // card from pageMeta.ts: an unfurl is never worth an error, and this runs for logged-out crawlers.
 
-import { metaForPath, lookupFor, feedbackMeta, entityMeta, type PageMeta } from './pageMeta';
+import { metaForPath, lookupFor, feedbackMeta, entityMeta, playerMeta, type PageMeta } from './pageMeta';
 
 type Row = Record<string, unknown>;
 // The slice of the Supabase client used here, so a test can hand in a recording stub.
@@ -77,6 +79,12 @@ export async function metaForPathWithData(rawPath: string, db?: MetaDb): Promise
     if (look.kind === 'guide') {
       const { data } = await sb.from('bot_boards').select('name').eq('boss_id', look.id).maybeSingle();
       return data?.name ? entityMeta('guide', data.name) : base;
+    }
+    if (look.kind === 'player') {
+      // Only a LISTED name is ever put on a card, and only the name; the join is read just to drop a deleted account.
+      const { data } = await sb.from('player_directory').select('name, hub_players!inner(deleted_at)').eq('name_lc', look.name).maybeSingle();
+      const gone = (data?.hub_players as { deleted_at?: unknown } | null | undefined)?.deleted_at;
+      return data?.name && !gone ? playerMeta(String(data.name)) : base;
     }
     const { data } = await sb.from(CATALOG_TABLE[look.kind]).select('name').eq('id', look.id).maybeSingle();
     return data?.name ? entityMeta(look.kind, data.name) : base;

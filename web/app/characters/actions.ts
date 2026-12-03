@@ -17,6 +17,7 @@ import { profileOf } from '@/lib/hubRegistry';
 import { importAllowed } from '@/lib/hubImportLimit';
 import { importInventory, MAX_INV_FILES, MAX_INV_FILE_BYTES, type InvResult } from '@/lib/hubInventory';
 import { replaceRows } from '@/lib/hubInventoryDb';
+import { unlistCharacter } from '@/lib/playerDirectoryWrite';
 import {
   importExports, pasteToFile, NAME_RX, MAX_FILE_BYTES, MAX_FILES_PER_UPLOAD,
   type ImportDeps, type ImportResult, type UploadFile,
@@ -170,6 +171,8 @@ export async function removeCharacter(formData: FormData): Promise<{ ok: boolean
   const inv = await admin.from('hub_inventory').delete().eq('player_id', player.player_id).eq('name_lc', lc);
   const chars = await admin.from('hub_characters').delete().eq('player_id', player.player_id).eq('name_lc', lc);
   if (flags.error || inv.error || chars.error) return { ok: false, error: 'Could not remove it just now. Try again in a minute.' };
+  // A removed character leaves the public player directory with it (web/lib/playerDirectoryWrite.ts).
+  if (await unlistCharacter(admin, player.player_id as string, lc)) return { ok: false, error: 'Removed, but it is still in the player directory. Use Remove all there, or try again in a minute.' };
   revalidatePath('/characters');
   return { ok: true };
 }
