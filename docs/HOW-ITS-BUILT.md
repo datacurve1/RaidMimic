@@ -3400,6 +3400,15 @@ write-pages walk (in-place update/delete, append-in-section, `.webedit-*.bak`
 backup). Socials/HotButtons allowlist re-checked agent-side. Results POST to
 `ui-edit-result`.
 
+### Command Center: engaged boss (beta, agent 4.0.131)
+- **What:** a pinned "Engaged" card (boss, HP, Tank, Ramp, debuffs with countdowns, slow first) while a raid boss is
+  engaged, whoever you target and wherever you stand (the guild lead, 2026-12-03, after Xegony).
+- **Where:** agent `engagedPick` / `engagedUpdate` / `engagedCard` / `_engagedSnapshot` (before `_hailBoardSnapshot`) →
+  Command Center state `engaged` → `engagedHtml` in `apps/mimic/command.html`. Test `test/command-engaged-boss.test.js`.
+- **Sources (no new request):** the bot's Extended Target rows in `_extTargetCache` (boss pick, HP, debuff landings), relayed
+  "New Rampage" fires (`_engagedNoteRelayedRampage`), this machine's own log (tank, local landings). Debuff end = landing +
+  catalog length, so OFF is an estimate. Tank is "not seen" when no log or chain names one.
+
 ### DA broadcasts / healer mana / Command Center
 `trackDaBroadcastLine` (case-sensitive "DA"; trailing "N sec" always = time
 left) and `trackHealerManaLine` parse raid-chat macros into raid-wide boards.

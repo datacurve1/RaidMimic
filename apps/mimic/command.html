@@ -69,6 +69,9 @@
   .da-chip.up   {color:#1a1200;background:#f0c419}
   .da-chip.soon {color:#04270c;background:#56d364}
   .da-chip.down {color:#fff;background:#8b2222}
+  /* Engaged boss: tank / ramp line; the debuff countdowns reuse the DA chips (gold while running, red under 0:15 and once OFF). */
+  .eng-who{font-size:11px;margin:3px 0 2px}
+  .eng-who .cls{margin:0 5px 0 3px}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -731,6 +734,47 @@
     return h;
   }
 
+  // The raid's engaged boss (the guild lead, 2026-12-03): pinned for the whole fight, whoever you target. The agent
+  // sends s.engaged = { name, hp, hp_age_s, tank, ramp, debuffs, slow_seen }; every debuff carries an absolute end (ms on
+  // this machine's clock) and the clock text is written once a second by paintEngClocks, never put in the HTML.
+  // An end is the landing plus the catalog length, so OFF means that estimate ran out with no recast seen.
+  function engClockState(endMs, nowMs){
+    var left = Math.round((endMs - nowMs) / 1000);
+    if (!(left > 0)) return { text: 'OFF', off: true, crit: true };
+    return { text: Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'), off: false, crit: left <= 15 };
+  }
+  // Whole 10 s steps (a minute and up, whole minutes), so an age never makes the card's HTML differ every poll.
+  function engAgeText(s){ return s >= 60 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 10) * 10 + 's ago'; }
+  function engagedHtml(e){
+    var hp = e.hp == null ? null : Math.max(0, Math.min(100, Math.round(e.hp)));
+    var age = e.hp_age_s != null && e.hp_age_s >= 8 ? e.hp_age_s : null;
+    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>'
+          + '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
+          + '<div class="val">' + (hp == null ? '—' : hp + '%') + (age != null ? ' · last seen ' + engAgeText(age) : '') + '</div></div>';
+    var who = '';
+    who += 'Tank <b>' + (e.tank ? esc(e.tank.name) : 'not seen') + '</b>'
+         + (e.tank && e.tank.age_s >= 20 ? '<span class="cls">' + engAgeText(e.tank.age_s) + '</span>' : '');
+    if (e.ramp) who += ' · Ramp <b>' + esc(e.ramp.target) + '</b>'
+         + (e.ramp.age_s >= 60 ? '<span class="cls">' + engAgeText(e.ramp.age_s) + '</span>' : '');
+    h += '<div class="eng-who">' + who + '</div><div class="list">';
+    var ds = e.debuffs || [];
+    if (!e.slow_seen) h += '<div class="row"><span class="nm">Slow</span><span class="cls">none seen</span></div>';
+    for (var i = 0; i < ds.length; i++) {
+      var d = ds[i];
+      h += '<div class="row"><span class="nm">' + esc(d.name) + '</span>' + (d.kind ? '<span class="cls">' + esc(d.kind) + '</span>' : '')
+         + '<span class="da-chip up" data-eng-end="' + Number(d.end_ms) + '"></span></div>';
+    }
+    return h + '</div></div>';
+  }
+  function paintEngClocks(){
+    var els = contentEl.querySelectorAll('[data-eng-end]'), now = Date.now();
+    for (var i = 0; i < els.length; i++) {
+      var st = engClockState(Number(els[i].getAttribute('data-eng-end')), now);
+      var cls = 'da-chip ' + (st.crit ? 'down' : 'up');
+      if (els[i].textContent !== st.text) els[i].textContent = st.text;
+      if (els[i].className !== cls) els[i].className = cls;
+    }
+  }
   function rampHtml(r, multi){
     var rhp = r.hp_pct == null ? null : Math.max(0, Math.min(100, Math.round(r.hp_pct)));
     var rda = r.da || null;
@@ -1029,6 +1073,9 @@
 
     var html = '';
     if (s.raids && s.raids.length > 1) html += raidsNoteHtml(s.raids);
+
+    // The raid's engaged boss, above everything: your own target's card below stays as it was.
+    if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {
@@ -1402,6 +1449,7 @@
   // the text is written here, once a second, so a clock never makes the card's HTML differ.
   function paintHailClocks(){
     try { paintMgbClocks(); } catch (e) { void e; }
+    try { paintEngClocks(); } catch (e) { void e; }
     var els = contentEl.querySelectorAll('.hail-clock'), now = Date.now();
     for (var i = 0; i < els.length; i++) {
       var st = hailClockState(Number(els[i].getAttribute('data-end')), now);
