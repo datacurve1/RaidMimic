@@ -19304,6 +19304,8 @@ function _serializeCommandCenterState() {
     // Two or more raids at once (§124): which they are and which is yours. Absent with one raid.
     raids:         (bqCached && bqCached.payload && Array.isArray(bqCached.payload.raids) && bqCached.payload.raids.length > 1)
                      ? bqCached.payload.raids : undefined,
+    // The raid's engaged boss, pinned for the whole fight whoever you target (2026-12-03). null when none; a throw hides the card only.
+    engaged:       (() => { try { return _engagedSnapshot(activeChar, Date.now()); } catch { return null; } })(),
     target:        tank.target,
     mt:            tank.mt,
     rampage:       tank.rampage,
@@ -36873,6 +36875,9 @@ const COMMAND_HTML = `<!doctype html>
   .da-chip.up   {color:#1a1200;background:#f0c419}
   .da-chip.soon {color:#04270c;background:#56d364}
   .da-chip.down {color:#fff;background:#8b2222}
+  /* Engaged boss: tank / ramp line; the debuff countdowns reuse the DA chips (gold while running, red under 0:15 and once OFF). */
+  .eng-who{font-size:11px;margin:3px 0 2px}
+  .eng-who .cls{margin:0 5px 0 3px}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -37535,6 +37540,47 @@ const COMMAND_HTML = `<!doctype html>
     return h;
   }
 
+  // The raid's engaged boss (the guild lead, 2026-12-03): pinned for the whole fight, whoever you target. The agent
+  // sends s.engaged = { name, hp, hp_age_s, tank, ramp, debuffs, slow_seen }; every debuff carries an absolute end (ms on
+  // this machine's clock) and the clock text is written once a second by paintEngClocks, never put in the HTML.
+  // An end is the landing plus the catalog length, so OFF means that estimate ran out with no recast seen.
+  function engClockState(endMs, nowMs){
+    var left = Math.round((endMs - nowMs) / 1000);
+    if (!(left > 0)) return { text: 'OFF', off: true, crit: true };
+    return { text: Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'), off: false, crit: left <= 15 };
+  }
+  // Whole 10 s steps (a minute and up, whole minutes), so an age never makes the card's HTML differ every poll.
+  function engAgeText(s){ return s >= 60 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 10) * 10 + 's ago'; }
+  function engagedHtml(e){
+    var hp = e.hp == null ? null : Math.max(0, Math.min(100, Math.round(e.hp)));
+    var age = e.hp_age_s != null && e.hp_age_s >= 8 ? e.hp_age_s : null;
+    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>'
+          + '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
+          + '<div class="val">' + (hp == null ? '—' : hp + '%') + (age != null ? ' · last seen ' + engAgeText(age) : '') + '</div></div>';
+    var who = '';
+    who += 'Tank <b>' + (e.tank ? esc(e.tank.name) : 'not seen') + '</b>'
+         + (e.tank && e.tank.age_s >= 20 ? '<span class="cls">' + engAgeText(e.tank.age_s) + '</span>' : '');
+    if (e.ramp) who += ' · Ramp <b>' + esc(e.ramp.target) + '</b>'
+         + (e.ramp.age_s >= 60 ? '<span class="cls">' + engAgeText(e.ramp.age_s) + '</span>' : '');
+    h += '<div class="eng-who">' + who + '</div><div class="list">';
+    var ds = e.debuffs || [];
+    if (!e.slow_seen) h += '<div class="row"><span class="nm">Slow</span><span class="cls">none seen</span></div>';
+    for (var i = 0; i < ds.length; i++) {
+      var d = ds[i];
+      h += '<div class="row"><span class="nm">' + esc(d.name) + '</span>' + (d.kind ? '<span class="cls">' + esc(d.kind) + '</span>' : '')
+         + '<span class="da-chip up" data-eng-end="' + Number(d.end_ms) + '"></span></div>';
+    }
+    return h + '</div></div>';
+  }
+  function paintEngClocks(){
+    var els = contentEl.querySelectorAll('[data-eng-end]'), now = Date.now();
+    for (var i = 0; i < els.length; i++) {
+      var st = engClockState(Number(els[i].getAttribute('data-eng-end')), now);
+      var cls = 'da-chip ' + (st.crit ? 'down' : 'up');
+      if (els[i].textContent !== st.text) els[i].textContent = st.text;
+      if (els[i].className !== cls) els[i].className = cls;
+    }
+  }
   function rampHtml(r, multi){
     var rhp = r.hp_pct == null ? null : Math.max(0, Math.min(100, Math.round(r.hp_pct)));
     var rda = r.da || null;
@@ -37833,6 +37879,9 @@ const COMMAND_HTML = `<!doctype html>
 
     var html = '';
     if (s.raids && s.raids.length > 1) html += raidsNoteHtml(s.raids);
+
+    // The raid's engaged boss, above everything: your own target's card below stays as it was.
+    if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {
@@ -38206,6 +38255,7 @@ const COMMAND_HTML = `<!doctype html>
   // the text is written here, once a second, so a clock never makes the card's HTML differ.
   function paintHailClocks(){
     try { paintMgbClocks(); } catch (e) { void e; }
+    try { paintEngClocks(); } catch (e) { void e; }
     var els = contentEl.querySelectorAll('.hail-clock'), now = Date.now();
     for (var i = 0; i < els.length; i++) {
       var st = hailClockState(Number(els[i].getAttribute('data-end')), now);
@@ -54703,6 +54753,7 @@ function _consumeRelayFires(data) {
     const firedAtLocal = _relayFiredAtLocal(fire);
     if (_hasRecentFire(fireKey, firedAtLocal)) continue;
     _markFireSeen(fireKey, firedAtLocal);
+    try { _engagedNoteRelayedRampage(fire, firedAtLocal); } catch { /* the pin is extra: never break the relay */ }
     // Ghost-callout TTL (#76): after a queue backlog, a relayed fire can arrive
     // minutes late (posted_at is fresh, but the ORIGINAL fired_at is stale) and
     // speak as if live. Drop anything older than RELAY_STALE_MS at consumption —
@@ -64926,6 +64977,185 @@ function _councilNoteSlainLine(line, nowMs) {
   const m = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX);
   if (m && _isCouncilName(m[1])) councilSlain(_council, nowMs);
 }
+// ── Engaged boss (the guild lead, 2026-12-03) ───────────────────────────────
+// "I should have seen her on the command center the ENTIRE time, and her tank (and Ramp if applicable)... When a boss
+// is engaged its crucial we have that detail even if we're out of range. When is slow falling off? debuffs?"
+// The Command Center pins the raid's engaged boss for the whole fight, whoever you target and wherever you stand.
+// Every input is raid-wide data this agent already holds: the bot's Extended Target rows (every raider's target HP and
+// the debuff landings, in _extTargetCache: no new request), the relayed "New Rampage" fires, and the combat log of
+// whoever is near. engagedUpdate / engagedCard are pure (the callbacks in `inp` carry everything impure), so a test
+// drives them directly. A debuff end is the landing time plus the catalog duration, an estimate: "OFF" means that
+// estimate ran out with no recast seen, not that the game said so.
+const ENGAGED_LOST_S = 150;         // a pinned boss nobody has reported for this long is let go (Xegony resets at 120 s)
+const ENGAGED_DEAD_HP = 3;          // last seen at or under this % and then gone: a kill
+const ENGAGED_MIN_RAIDERS = 4;      // an unlisted named mob needs this many raiders on it to count as the raid's boss
+const ENGAGED_TANK_FRESH_S = 15;    // a melee connect this recent names the tank outright
+const ENGAGED_RAMP_SINCE_MS = 30_000;   // a rampage this long before the pin still belongs to the fight
+const ENGAGED_OFF_KEEP_MS = 60_000; // an ended non-slow debuff stays listed this long (a slow stays until the fight ends)
+const ENGAGED_DEBUFF_MAX = 8;
+function _engagedFresh() {
+  return { key: null, name: null, since: 0, seen_at: 0, hp: null, hp_at: 0, stale: false, boss: false,
+    tank: null, ramps: new Map(), debuffs: new Map() };
+}
+const _engaged = _engagedFresh();
+const _remoteRampages = new Map();   // victim (lower) → { target, boss (label lower | null), at } from relayed "New Rampage" fires
+function _engagedKey(name) { return String(name || '').toLowerCase().replace(/^#/, '').replace(/_/g, ' ').trim(); }
+// The raid's boss among the Extended Target rows: a live NPC row that the catalog calls a raid target, or a named mob
+// with raiders on it; catalog bosses first, then the most raiders, then the more hurt one.
+function engagedPick(rows, isBoss) {
+  let best = null, bestBoss = false;
+  for (const r of (rows || [])) {
+    if (!r || r.kind !== 'npc' || r.stale || !(r.raider_count >= 1)) continue;
+    const boss = !!(isBoss && isBoss(r.name));
+    if (!boss && !(r.is_named && !r.ambiguous && r.raider_count >= ENGAGED_MIN_RAIDERS)) continue;
+    const better = !best || (boss && !bestBoss)
+      || (boss === bestBoss && (r.raider_count > best.raider_count
+        || (r.raider_count === best.raider_count && (r.hp_pct == null ? 101 : r.hp_pct) < (best.hp_pct == null ? 101 : best.hp_pct))));
+    if (better) { best = r; bestBoss = boss; }
+  }
+  return best ? { row: best, boss: bestBoss } : null;
+}
+// A kill, from this machine's own log or an HP of zero: drops the pin at once.
+function engagedNoteSlain(st, name) {
+  if (st.key && _engagedKey(name) === st.key) { const f = _engagedFresh(); for (const k of Object.keys(f)) st[k] = f[k]; return true; }
+  return false;
+}
+function engagedUpdate(st, inp, nowMs) {
+  const rows = Array.isArray(inp.rows) ? inp.rows : [];
+  const reset = () => { const f = _engagedFresh(); for (const k of Object.keys(f)) st[k] = f[k]; };
+  const rowsOf = (k) => rows.filter(r => r && r.kind === 'npc' && _engagedKey(r.name) === k);
+  let fresh = st.key ? rowsOf(st.key).find(r => !r.stale) : null;
+  const pick = engagedPick(rows, inp.isBoss);
+  if (pick) {
+    const pk = _engagedKey(pick.row.name);
+    if (!st.key || (!fresh && pk !== st.key) || (fresh && pk !== st.key && pick.boss && !st.boss)) {
+      reset();
+      st.key = pk; st.name = pick.row.name; st.since = nowMs; st.boss = pick.boss;
+      fresh = pick.row;
+    }
+  }
+  if (!st.key) return null;
+  const staleRow = fresh ? null : rowsOf(st.key)[0] || null;
+  const row = fresh || staleRow;
+  if (fresh) {
+    st.seen_at = nowMs; st.stale = false;
+    if (fresh.hp_pct != null) { st.hp = fresh.hp_pct; st.hp_at = inp.at || nowMs; }
+  } else {
+    st.stale = true;
+    if (staleRow) {
+      st.seen_at = Math.max(st.seen_at, nowMs - (Number(staleRow.stale_secs) || 0) * 1000);
+      if (staleRow.hp_pct != null && st.hp == null) { st.hp = staleRow.hp_pct; st.hp_at = nowMs; }
+    }
+  }
+  if (st.hp != null && st.hp <= 0) { reset(); return null; }
+  if (!row && st.hp != null && st.hp <= ENGAGED_DEAD_HP) { reset(); return null; }   // seen nearly dead, then gone: killed
+  if (nowMs - st.seen_at > ENGAGED_LOST_S * 1000) { reset(); return null; }
+  // The tank: a fresh melee connect in a log near the boss, else the raid's observations (the bot's hit_tanks),
+  // else the heal chain's target; the last name found is kept and shown with its age.
+  const lt = inp.localTank ? inp.localTank(st.key) : null;
+  if (lt && lt.name && nowMs - lt.at <= ENGAGED_TANK_FRESH_S * 1000) st.tank = { name: lt.name, at: lt.at, source: 'log' };
+  else if (fresh && Array.isArray(fresh.hit_tanks) && fresh.hit_tanks.length) st.tank = { name: String(fresh.hit_tanks[0]), at: inp.at || nowMs, source: 'raid' };
+  else if (!st.tank || nowMs - st.tank.at > ENGAGED_TANK_FRESH_S * 1000) {
+    const ch = inp.chainTank ? inp.chainTank() : null;
+    if (ch) st.tank = { name: ch, at: nowMs, source: 'chain' };
+  }
+  // Rampage victims for this boss since the pin (a little before it, for a fight already running).
+  for (const r of (inp.rampsFor ? inp.rampsFor(st.key) : [])) {
+    if (!r || !r.target || !(r.at >= st.since - ENGAGED_RAMP_SINCE_MS)) continue;
+    const k = String(r.target).toLowerCase(), prev = st.ramps.get(k);
+    if (!prev || r.at > prev.at) st.ramps.set(k, { target: r.target, at: r.at });
+  }
+  // Debuffs: a recast moves an end later, never earlier; one past its end stays listed as OFF.
+  for (const d of (inp.debuffsFor ? inp.debuffsFor(st.name, row) : [])) {
+    if (!d || !d.name || !(d.end_ms > 0)) continue;
+    const k = String(d.name).toLowerCase(), prev = st.debuffs.get(k);
+    const end = Math.round(Math.max(d.end_ms, prev ? prev.end_ms : 0) / 1000) * 1000;
+    st.debuffs.set(k, { name: d.name, kind: d.kind || (prev && prev.kind) || null, end_ms: end });
+  }
+  return engagedCard(st, nowMs);
+}
+function engagedCard(st, nowMs) {
+  if (!st.key) return null;
+  const secs = (ms) => Math.max(0, Math.round((nowMs - ms) / 1000));
+  let ramp = null;
+  for (const r of st.ramps.values()) if (!ramp || r.at > ramp.at) ramp = r;
+  const debuffs = [];
+  let slow = false;
+  for (const d of st.debuffs.values()) {
+    const off = d.end_ms <= nowMs;
+    if (d.kind === 'slow') slow = true;
+    if (off && d.kind !== 'slow' && nowMs - d.end_ms > ENGAGED_OFF_KEEP_MS) continue;
+    debuffs.push({ name: d.name, kind: d.kind, end_ms: d.end_ms, off });
+  }
+  debuffs.sort((a, b) => (b.kind === 'slow') - (a.kind === 'slow') || a.off - b.off || a.end_ms - b.end_ms || (a.name < b.name ? -1 : 1));
+  return {
+    name: st.name, hp: st.hp == null ? null : Math.round(st.hp),
+    // Seconds since the HP was last reported by anyone: nothing while the raid is on her, a number once it is not.
+    hp_age_s: st.stale ? secs(st.seen_at) : null,
+    tank: st.tank ? { name: st.tank.name, age_s: secs(st.tank.at), source: st.tank.source } : null,
+    ramp: ramp ? { target: ramp.target, age_s: secs(ramp.at) } : null,
+    debuffs: debuffs.slice(0, ENGAGED_DEBUFF_MAX), slow_seen: slow,
+  };
+}
+// A relayed "New Rampage" fire names a victim (and the boss's first name when two or more were rampaging). Kept apart from
+// stats.currentRampage on purpose: that one drives the Tank overlay and its own freshness rules.
+function _engagedNoteRelayedRampage(fire, atMs) {
+  if (!fire || fire.name !== 'New Rampage') return;
+  const target = fire.captures && fire.captures.target;
+  if (!target) return;
+  let boss = null;
+  try { const j = JSON.parse(String(fire.key || '').slice('rampage:'.length)); if (j && j.boss) boss = String(j.boss).toLowerCase(); } catch { /* unlabelled */ }
+  _remoteRampages.set(String(target).toLowerCase(), { target: String(target), boss, at: atMs });
+  if (_remoteRampages.size > 24) _remoteRampages.delete(_remoteRampages.keys().next().value);
+}
+function _engagedSnapshot(character, nowMs) {
+  if (!character || _isGuestChar(character)) { if (_engaged.key) { const f = _engagedFresh(); for (const k of Object.keys(f)) _engaged[k] = f[k]; } return null; }
+  fetchExtendedTarget(character);
+  const cached = _extTargetCache.get(String(character).trim().toLowerCase());
+  const rows = cached && cached.payload && Array.isArray(cached.payload.targets) ? cached.payload.targets : [];
+  const zk = Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase());
+  const zoneId = zk && _zealState[zk] && Number.isFinite(Number(_zealState[zk].zone)) ? Number(_zealState[zk].zone) : null;
+  const at = cached ? cached.at : nowMs;
+  return engagedUpdate(_engaged, {
+    rows, at,
+    isBoss: (n) => { try { return _myFightIsBoss(n, zoneId) || _isEnrageBoss(n); } catch { return false; } },
+    localTank: (key) => {
+      let best = null;
+      for (const h of (stats.recentTankHits || [])) if (h && _engagedKey(h.mob) === key && (!best || h.tsMs > best.at)) best = { name: h.tank, at: h.tsMs };
+      return best;
+    },
+    chainTank: () => { const c = chChainSnapshot(); return c && c.target ? String(c.target) : null; },
+    rampsFor: (key) => {
+      const out = [];
+      const mine = [stats.currentRampage, ...Object.values(stats.currentRampages || {})];
+      for (const r of mine) if (r && r.target && r.at && (!r.attacker || _engagedKey(r.attacker) === key)) out.push({ target: r.target, at: r.at });
+      for (const r of _remoteRampages.values()) if (!r.boss || key.indexOf(r.boss) !== -1) out.push({ target: r.target, at: r.at });
+      return out;
+    },
+    debuffsFor: (name, row) => {
+      const out = [];
+      const kindOf = (n) => {
+        const e = _spellByNameLower.get(String(n || '').toLowerCase());
+        const cc = e && Array.isArray(e.cc) ? e.cc : [];
+        return cc.includes('slow') ? 'slow' : (CATALOG_CC_KINDS.find(k => cc.includes(k)) || null);
+      };
+      // The bot's landings on the row: remaining_secs was worked out when the bot answered, and a restored (stale) row
+      // answered stale_secs ago.
+      for (const d of ((row && row.debuffs) || [])) {
+        if (!d || !d.name || d.remaining_secs == null) continue;
+        const rem = Number(d.remaining_secs) - (row.stale ? (Number(row.stale_secs) || 0) : 0);
+        out.push({ name: d.name, kind: kindOf(d.name), end_ms: at + rem * 1000 });
+      }
+      // This machine's own landings (fresher than the bot's), debuffs only.
+      for (const b of targetBuffsFor(_engagedKey(name), row && row.spawn_id != null ? row.spawn_id : undefined)) {
+        if (!b || !b.name || b.good === 1) continue;
+        out.push({ name: b.name, kind: kindOf(b.name), end_ms: nowMs + (Number(b.remaining_secs) || 0) * 1000 });   // a fallen-off one reads 0 s left
+      }
+      return out;
+    },
+  }, nowMs);
+}
+// ── end engaged boss ─────────────────────────────────────────────────────────
 function _hailBoardSnapshot(nowMs, raidNames) {
   const out = [];
   for (const w of _hailBoard.windows) {
@@ -68829,6 +69059,7 @@ async function main() {
         // pet — same-named different mob).
         checkCharmPetDeath(line, b.character);
         try { _councilNoteSlainLine(line, Date.now()); } catch { void 0; }
+        try { if (_engaged.key && line.indexOf('slain') !== -1) { const sm = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX); if (sm) engagedNoteSlain(_engaged, sm[1]); } } catch { void 0; }
 
         // #142 — a boss death clears that mob's countdown timers (tank-buster,
         // deathtouch) so no phantom "next in Xs" lingers on the corpse; and a
