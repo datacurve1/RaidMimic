@@ -12,7 +12,7 @@ A trigger watches your log (and sometimes Zeal) for a line, then flashes text, s
 - **Countdown timers:** bars with a time, a name and an effect, with a pulse in the last 5 seconds. The ✕ on a row clears it.
 - **Voting buttons** on some callouts: Earlier, Good, Too early. Your votes help officers tune timing. You can switch voting off.
 
-## The Timers canvas (beta)
+## The Timers canvas
 
 The Canvas is one full-screen layer where you place timer panels and other overlays anywhere. It is always click-through, and it is **off until you turn it on**.
 

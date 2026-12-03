@@ -8,7 +8,7 @@ The casting tracker. On a bard it shows your song twist. On other classes it sho
 - A buff chip for each song that is up.
 - A strip for Amplification, Selo's and similar utility songs.
 - **AE song damage:** hits per cast, damage per hit and a kite total.
-- **Dirge board** (beta): a checklist for the Dirge nuke: pre-buffs, then one button per Dirge your mana allows. A reminder, not a gate. More at [wolfpack.quest/mimic/dirge](https://wolfpack.quest/mimic/dirge).
+- **Dirge board**: a checklist for the Dirge nuke: pre-buffs, then one button per Dirge your mana allows. A reminder, not a gate. More at [wolfpack.quest/mimic/dirge](https://wolfpack.quest/mimic/dirge).
 
 ## Settings
 

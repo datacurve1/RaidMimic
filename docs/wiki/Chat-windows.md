@@ -1,4 +1,4 @@
-# Chat windows (beta)
+# Chat windows
 
 A chat feed of your own on your own PC, outside EverQuest's screen. Turn it on: tray menu, **Overlays**, **Chat**.
 

@@ -9,7 +9,7 @@ The DPS/Tank meter ranks the raid on the current fight. It is built from the com
 - **DPS tab:** rank, name, share of damage, damage, DPS and seconds. Pets show under their owner's name.
 - **Tank tab:** damage taken, damage per second taken and each tank's biggest hit.
 - **History:** your last fights.
-- **Trend** (beta): your own DPS fight by fight, tonight or over 7 days.
+- **Trend**: your own DPS fight by fight, tonight or over 7 days.
 - Your own row stays visible below the cutoff.
 - The copy button puts a `/rs` line on your clipboard.
 

@@ -1,4 +1,4 @@
-# Map (beta)
+# Map
 
 The Map shows your zone from above, with walls, spawn points, respawn timers and where your raid stands. Turn it on from the tray: **Overlays**, **Map**.
 
