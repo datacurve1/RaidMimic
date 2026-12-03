@@ -4535,6 +4535,16 @@ keeps a build resolvable without offering it. Officers edit the list on https://
 their own extra builds in Mimic's Settings → Zeal → watch list. Tests: `test/zeal-builds-admin.test.js`,
 `test/zeal-builds-tuning.test.js`, `test/zeal-source.test.js`.
 
+### Map settings follow the account, with per-character overrides — 2026-12-03
+The guild lead: *"Map settings should sync per character and per account."* Table `mimic_settings` (migration
+`20261203120000_mimic_settings.sql`, service_role only) keyed `(guild_id, discord_id, character_name, kind)`;
+`character_name = ''` is the account level. Bot 4.1.20: `GET /api/agent/settings?kind=map&character=<name>` returns
+`{ account, character, updated_at }`, `PUT` with `{ kind, character?, data }` writes one row. The caller is the Mimic
+session's own Discord id (`mimicLink.requireAgentAuth`), never a body field; kinds are an allow-list (`map`), data is capped
+at 32 KB, and a character must look like an EQ name (letters, at most 15). Logic in `utils/mimicSettings.js`; test
+`test/mimic-settings.test.js`. The Map side (merge defaults ← account ← character, a "This character only" switch,
+localStorage kept as the offline cache) ships on beta.
+
 **Tag pictures on disk (in-game folder `uifiles\zeal\tagicons\`):**
 - `tagicons\`: pictures that ship with a build (replaced on update).
 - `tagicons\custom\`: the player's own. Nothing installs here, and a picture here

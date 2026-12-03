@@ -743,6 +743,9 @@ and the same never-refetch guarantee.
   `web/lib/guildSites.ts`): a hosted guild keeps `hub_guilds.website_url` and `redirect_members` (default on); the built-in guild's come
   from the server-only `GUILD_SITE_URL` / `GUILD_SITE_REDIRECT` (default: the production site, redirect OFF since 2026-11-09, §556; `1` turns it on). For the wizard: ask for the
   guild's site once, store it on the guild row, and never write the address into a Raid Mimic page.
+- **2026-12-03 — Mimic overlay settings live server-side per member** (the guild lead; §671): table `mimic_settings`, one small
+  JSON row per member per overlay kind plus optional per-character rows (≤ 32 KB each, names EQ-shaped). Tiny next to the
+  log-derived tables, so no retention sweep. For the wizard: create the table; nothing to seed.
 
 ## 4. Open questions for whoever builds it
 
