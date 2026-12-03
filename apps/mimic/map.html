@@ -2500,6 +2500,11 @@
     return best;
   }
   // "12s", "1m05s": how long ago it was last seen.
+  // "seen by raid · 6s": the label on a target whose position is another raider's reading (target.raid.age_ms, from the agent).
+  function raidSeen(t) {
+    var r = t && t.raid;
+    return r && r.age_ms != null && isFinite(Number(r.age_ms)) ? 'seen by raid · ' + rmAgo(Number(r.age_ms)) : '';
+  }
   function rmAgo(ms) {
     var s = Math.max(0, Math.round(ms / 1000));
     return s < 60 ? s + 's' : Math.floor(s / 60) + 'm' + (s % 60 < 10 ? '0' : '') + (s % 60) + 's';
@@ -3428,7 +3433,12 @@
     if (T && T.x != null && T.y != null && (T.type == null || T.type === 1)) {
       var pos = (dm && dm[targetKey(T)]) || T, tk = rmKey(T.id, T.name), isPet = !!(p.pet && p.pet.name && p.pet.name === T.name);
       if (CORPSE_RE.test(String(T.name)) || T.hp_pct === 0) { rmClear(S.ghosts, tk, now); rmClear(S.ghosts, rmKey(null, String(T.name).replace(CORPSE_RE, '')), now); }
-      else if (!isPet) { var rc = targetReach(T); rmNote(S.ghosts, tk, { x: pos.x, y: pos.y, z: pos.z, name: T.name, melee: rc ? rc.melee : 0, mx: mx, my: my }, now, false); }
+      else if (!isPet) {
+        var rc = targetReach(T);
+        // A borrowed reading is stamped when it was taken, and only when it moved: it never looks fresher than it is.
+        var rAge = T.raid && T.raid.age_ms != null ? Math.max(0, Number(T.raid.age_ms) || 0) : 0;
+        rmNote(S.ghosts, tk, { x: pos.x, y: pos.y, z: pos.z, name: T.name, melee: rc ? rc.melee : 0, mx: mx, my: my }, now - rAge, !!T.raid);
+      }
     }
     (p.aims || []).forEach(function (a) { if (a && a.x != null) rmNote(S.ghosts, rmKey(a.id, a.name), { x: a.x, y: a.y, z: a.z, name: a.name, mx: mx, my: my }, now, true); });
     (p.engaged || []).forEach(function (e) { if (e && e.hp_pct === 0 && e.spawn_id != null) rmClear(S.ghosts, rmKey(e.spawn_id, null), now); });
@@ -4847,6 +4857,7 @@
       S.aeRing = null; S.rampRing = null;
       if (P.target && P.target.x != null) {
         var td = drawn(targetKey(P.target), P.target, rt), tq = wpt(td.x, td.y);
+        if (P.target.raid) { ctx.save(); ctx.globalAlpha = 0.8; halo(raidSeen(P.target), tq[0] + 9, tq[1] + 15, fontSmall, CO.target); ctx.restore(); }   // a borrowed reading says so
         if (P.self && SH.targetLine) {
           var sd = drawn('self', P.self, rt), sq = wpt(sd.x, sd.y);
           ctx.beginPath(); ctx.setLineDash([2, 4]); ctx.moveTo(sq[0], sq[1]); ctx.lineTo(tq[0], tq[1]);
@@ -4858,9 +4869,12 @@
         // that we observed a mob walking towards?"): its positions since you targeted it, fading with age, and an
         // arrow down its last stretch of movement.
         var tAggro = !!P.target.tot && P.target.type !== 0;   // an NPC with a target of its own: chasing, not walking
-        var tKey = targetKey(P.target), tTrail = trailStep(S.trails[tKey], tKey, P.target.x, P.target.y, rt, tAggro);
-        if (!S.trails[tKey]) { var tKeys = Object.keys(S.trails); if (tKeys.length >= TRAILS_MAX) delete S.trails[tKeys[0]]; }
-        S.trails[tKey] = tTrail;
+        // A reading borrowed from the raid is one dot every few seconds, not a walk: it lays no crumbs and teaches no legs.
+        var tKey = targetKey(P.target), tTrail = P.target.raid ? (S.trails[tKey] || null) : trailStep(S.trails[tKey], tKey, P.target.x, P.target.y, rt, tAggro);
+        if (tTrail) {
+          if (!S.trails[tKey]) { var tKeys = Object.keys(S.trails); if (tKeys.length >= TRAILS_MAX) delete S.trails[tKeys[0]]; }
+          S.trails[tKey] = tTrail;
+        }
         var tGid = routeTarget(P.target, S.points, S.grids, S.byId), tGrid = tGid && S.grids ? S.grids[tGid] : null;
         var hGrid = tGrid, hPt = P.target.point_id != null ? S.byId[String(P.target.point_id)] : null;
         if (!(tGrid && RANDOM_WANDER[Number(tGrid.type)])) tGrid = null;
@@ -5435,7 +5449,7 @@
     var mz = document.getElementById('miniZone'), mzt = (P && (P.long_name || P.zone)) ? (P.long_name || P.zone) : 'Map';
     if (mz && mz.textContent !== mzt) mz.textContent = mzt;   // the mini map's zone name (written only when it changes)
     var tg = document.getElementById('tgt');
-    if (P && P.target) tg.textContent = '◎ ' + P.target.name + (P.target.dist != null ? ' · ' + (rangeText(targetRange(P.self, P.target)) || P.target.dist) : (P.target.x == null ? ' · no position' : '')) + (P.target.point_id != null ? ' → pinned' : '') + (P.target.tot ? ' · on ' + P.target.tot.name : '');
+    if (P && P.target) tg.textContent = '◎ ' + P.target.name + (P.target.dist != null ? ' · ' + (rangeText(targetRange(P.self, P.target)) || P.target.dist) : (P.target.x == null ? ' · no position' : '')) + (P.target.raid ? ' · ' + raidSeen(P.target) : '') + (P.target.point_id != null ? ' → pinned' : '') + (P.target.tot ? ' · on ' + P.target.tot.name : '');
     else tg.textContent = '';
     var box = document.getElementById('lists');
     box.innerHTML = '';

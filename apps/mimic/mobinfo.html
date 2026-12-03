@@ -250,6 +250,7 @@
      coloured by where you stand: green clear of the assist radius, orange inside it, red inside the aggro radius. */
   .rng{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:5px;font-size:12px;color:var(--wp-text);font-variant-numeric:tabular-nums}
   .rng b{color:var(--wp-text);font-weight:700}
+  .rng .rd-raid{color:var(--wp-dim);font-size:11px;margin-left:4px}
   .rng b.rd-clear{color:var(--wp-green)}
   .rng b.rd-assist{color:var(--wp-orange)}
   .rng b.rd-aggro{color:var(--wp-red)}
@@ -801,6 +802,12 @@
     var d = Math.sqrt(dx*dx + dy*dy + dz*dz);
     return isFinite(d) ? d : null;
   }
+  // "· seen by raid 6s" when the target's position is another raider's reading (target_pos.raid), else ''.
+  function raidText(pos){
+    var r = pos && pos.raid;
+    if (!r || r.age_ms == null || !isFinite(Number(r.age_ms))) return '';
+    return '· seen by raid ' + Math.max(0, Math.round(Number(r.age_ms) / 1000)) + 's';
+  }
   // { aggro, assist } the way the server loads the NPC, or null when the bot sent neither key (an older bot).
   function mobRadii(mob){
     if (!mob || mob.aggroradius == null) return null;
@@ -844,7 +851,7 @@
   function rangeRow(mob){
     var rad = mobRadii(mob);
     // The radii ride on the number as data-* (fixed per target, so the string stays byte-stable); paintRange reads them.
-    var parts = '<span id="wpDistWrap" hidden>Distance <b id="wpDist"'+(rad ? ' data-wp-aggro="'+rad.aggro+'"'+(rad.assist != null ? ' data-wp-assist="'+rad.assist+'"' : '') : '')+'></b></span>';
+    var parts = '<span id="wpDistWrap" hidden>Distance <b id="wpDist"'+(rad ? ' data-wp-aggro="'+rad.aggro+'"'+(rad.assist != null ? ' data-wp-assist="'+rad.assist+'"' : '') : '')+'></b><small id="wpDistRaid" class="rd-raid" hidden></small></span>';
     if (rad) {
       parts += ' <span title="How close you can stand before it aggros: the catalog radius, or 70 when the catalog has none (the server\'s own default).">Aggro <b>'+fmtR(rad.aggro)+'</b></span>';
       if (rad.assist != null) parts += ' <span title="Social radius: another mob in a fight calls this one, and it comes when it stands within this distance of the caller (the aggro radius when the catalog has none).">Assist <b>'+fmtR(rad.assist)+'</b></span>';
@@ -2178,6 +2185,12 @@
         var t = d == null ? '' : String(Math.round(d));
         if (num.textContent !== t) num.textContent = t;
         wrap.hidden = d == null;
+        var rl = document.getElementById('wpDistRaid');   // a borrowed reading says so, with its age
+        if (rl) {
+          var rt = d != null ? raidText(mi && mi.target_pos) : '';
+          if (rl.textContent !== rt) rl.textContent = rt;
+          rl.hidden = !rt;
+        }
         var ag = num.getAttribute('data-wp-aggro'), as = num.getAttribute('data-wp-assist');
         var zone = rangeZone(d, ag == null ? null : Number(ag), as == null ? null : Number(as));
         var cls = zone ? 'rd-' + zone : '';
