@@ -25,6 +25,8 @@ import { gateKeyOr } from '@/lib/popGateStatus';
 import { matrixRows, overallRows, wantsOverall } from '@/lib/hubCharactersView';
 import RemoveButton from './RemoveButton';
 import FlagsBody from './FlagsBody';
+import DirectoryBlock from './DirectoryBlock';
+import { loadDirectoryState } from '@/lib/playerDirectoryOwned';
 
 const GATE_CHOICES = GATES.map(g => ({ key: g.key, name: g.name, short: g.short }));
 const TITLE = 'My characters';
@@ -64,7 +66,7 @@ export default async function CharactersPage({ searchParams }: { searchParams?: 
     );
   }
 
-  const mine = await loadMine(discordId);
+  const [mine, directory] = await Promise.all([loadMine(discordId), loadDirectoryState(discordId)]);
   const gateKey = gateKeyOr(searchParams?.gate);
   const overall = wantsOverall(searchParams?.gate);
   // Which characters have gear uploaded (for the card's one line). Keyed on the session player; "none yet" if unreadable.
@@ -84,6 +86,16 @@ export default async function CharactersPage({ searchParams }: { searchParams?: 
         <section aria-label="Load characters" className="mt-4">
           <LoadBlock max={MAX_CHARACTERS_PER_PLAYER} held={mine.length} />
         </section>
+
+        {directory && (
+          <section aria-label="Player directory" className="mt-6">
+            <h2 className="text-lg text-text">Player directory <span className="text-xs uppercase tracking-widest text-orange">[beta]</span></h2>
+            <div className="mt-2">
+              <DirectoryBlock initial={directory.candidates} together={directory.together} main={directory.main} suggestedMain={directory.suggestedMain} />
+            </div>
+            <p className="mt-2 text-xs text-dim"><Link href="/players" className="text-blue">Look someone up</Link> or read how bots can use it.</p>
+          </section>
+        )}
 
         {mine.length > 0 && (
           <section aria-label="Flag matrix" className="mt-6">

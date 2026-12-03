@@ -4575,6 +4575,14 @@ Tests: `test/mob-combat.test.js`, `test/mobinfo-attack-suggest.test.js`. DECISIO
 
 ## Web features
 
+- **Public player directory (web 2.2.53, [beta], DECISIONS §677).** Opt-in per character on
+  https://raidmimic.com/characters (`DirectoryBlock.tsx`, `directoryActions.ts`): listed, show class, show race, list all,
+  remove all, and "show together" with a confirmed main. Tables `player_directory` + `player_directory_groups`
+  (migration `20261203200000`, service role only; a composite FK keeps a group to one player). Public pages
+  https://raidmimic.com/players and `/players/<name>` (noindex; unlisted and unknown are the same 404). Bot API:
+  `GET /api/players?names=`, `/api/players/<name>`, `/api/players/group/<id>` (CORS *, 60/min per IP, cached ~1 min).
+  One serialiser whitelists the public fields (`web/lib/playerDirectory.ts`). Mimic's /who overlay shows a 📇 badge for
+  listed names (agent, beta). Test: `test/player-directory.test.js`.
 - **The admin sidebar, `?v=b` (beta preview, 2026-10-31; DECISIONS §493 pick A, §497).** `web/app/admin/AdminShell.tsx` wraps every admin
   page when the `?v=b` cookie is set (`?v=a` clears it; the grid at `/admin` is the default). One list, `web/lib/adminNav.ts` (pure; groups
   Raid night → Between raids → Data & site, rarely-used pages sharing a line, a red Danger zone last, every link checked to resolve to a page

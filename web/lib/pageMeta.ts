@@ -91,6 +91,7 @@ const STATIC_META: Record<string, PageMeta> = {
   '/terms':        { ...LEGAL_META.terms },
   '/guilds':       { title: '[beta] Your guilds', description: 'The guilds you are in on Raid Mimic, with a way to join one by invite code, find the ones you already belong to, or start your own.' },
   '/characters':   { title: 'My characters', description: 'Load your characters on Raid Mimic from the PoPFlags file Zeal saves when you camp, and see each one’s Planes of Power flag progress and what it needs next.' },
+  '/players':      { title: '[beta] Player directory', description: 'Look up a Project Quarm character by exact name on Raid Mimic. Only characters their owner chose to list appear, with what the owner chose to show.' },
   '/raids':        { title: '[beta] My raids', description: 'Your upcoming raids on Raid Mimic: the days each of your guilds raids, the target for each night, and which of your characters is ready or still needs a flag for it.' },
   '/costs':        { title: '[beta] What Raid Mimic costs to run', description: 'What it costs to run Raid Mimic each month, what is free and why, what we will charge for (hosted replays and a Discord bot), and how to chip in on Ko-fi.' },
   '/guilds/new':   { title: '[beta] Start a guild', description: 'Start a guild on Raid Mimic: name it, pick its address and optionally link its Discord server, then invite your raiders with codes.' },
@@ -257,6 +258,14 @@ export function characterMeta(rawName: string, section?: string | null): PageMet
     : { title: `${name} · Character`, description: `${name} on WolfPack.quest: parses, loot, attendance and raid history.` };
 }
 
+/** A player directory entry. With a name (only ever one read from the directory, so a listed player's) it is "<name> · Player". */
+export function playerMeta(name?: string | null): PageMeta {
+  const clean = name && /^[A-Za-z]{3,24}$/.test(name) ? name : null;
+  return clean
+    ? { title: `[beta] ${clean} · Player`, description: `${clean} in the Raid Mimic player directory, listed by their owner, with what the owner chose to show.` }
+    : { title: '[beta] Player', description: 'A character in the Raid Mimic player directory, listed by their owner, with what the owner chose to show.' };
+}
+
 export function pvpMeta(rawName: string): PageMeta {
   const name = characterName(rawName);
   return name
@@ -283,7 +292,8 @@ export function raidReviewMeta(rawDate: string): PageMeta {
 export type Lookup =
   | { kind: 'feedback'; ref: number }
   | { kind: 'item' | 'spell' | 'npc' | 'faction' | 'recipe' | 'boss'; id: number }
-  | { kind: 'guide' | 'bardset'; id: string };
+  | { kind: 'guide' | 'bardset'; id: string }
+  | { kind: 'player'; name: string };
 const DB_ROUTES: Array<[RegExp, 'item' | 'spell' | 'npc' | 'faction' | 'recipe']> = [
   [/^\/db\/item\/(\d+)$/, 'item'],
   [/^\/db\/spell\/(\d+)$/, 'spell'],
@@ -308,6 +318,9 @@ export function lookupFor(rawPath: string): Lookup | null {
   if (m) return { kind: 'guide', id: safeDecode(m[1]).slice(0, 80) };
   m = path.match(/^\/bards\/sets\/([^/]+)$/);
   if (m) return { kind: 'bardset', id: safeDecode(m[1]).slice(0, 80) };
+  // A directory card names a player only if that name is LISTED (pageMetaData.ts reads `name` where listed).
+  m = path.match(/^\/players\/([^/]+)$/);
+  if (m && /^[A-Za-z]{3,24}$/.test(safeDecode(m[1]))) return { kind: 'player', name: safeDecode(m[1]).toLowerCase() };
   return null;
 }
 
@@ -329,6 +342,9 @@ export function metaForPath(rawPath: string): PageMeta {
   if (/^\/boss\/[^/]+$/.test(path)) return entityMeta('boss');
   if (/^\/guide\/[^/]+$/.test(path)) return entityMeta('guide');
   if (/^\/bards\/sets\/[^/]+$/.test(path)) return entityMeta('bardset');
+  // One directory entry: unlisted, unknown and malformed names all get this card, so a card cannot confirm a name exists.
+  // The name of a LISTED player is added by pageMetaData.ts (playerMeta).
+  if (/^\/players\/[^/]+$/.test(path)) return playerMeta();
   m = path.match(/^\/raid\/review\/([^/]+)$/);
   if (m) return raidReviewMeta(m[1]);
   // One of a Raid Mimic player's own characters: private to its owner, so the card says only that and never the name.
