@@ -6474,6 +6474,11 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   NPC, scoped as the count), the agent pairs them (`_mapAims` → `/api/map-state` `aims`, kind engaged / friendly / idle), and
   `map.html` draws a dashed line from each raider's drawn spot to the mob (red hurt, faint green cons better than threatening,
   yellow otherwise) with a dot at the mob, under the ⚙ target line switch. NPC targets only. Tests: `test/map-target-lines.test.js`.
+- **Shared mob position** (2026-12-03, agent 4.0.132 beta; map.html, mobinfo.html): your target with no position of your own takes the
+  raid's newest reading of the same mob from `_mapSync.targets[zone]` (the map-sync `targets`, fed by every raider's live-state
+  `target_map`): `_mapRaidPosFor` (spawn id first; name only when one such mob is reported; 30 s cap). `/api/map-state` `target`
+  gets x/y/z/dist and `raid: { age_ms, by }` ("seen by raid · Ns" on the Map); Target Info's `target_pos` gets the same with `raid`
+  (`_mobInfoPosOrRaid`, which also starts the Map's 10 s pull when the Map is closed). Tests: `test/shared-mob-pos.test.js`.
 - **Map — remembered mobs** (2026-12-01, Mimic beta, no agent change; the guild lead: "in blind mode if you are tab targeting to get mob
   position we should capture and keep that on the map…"): `map.html` pure helpers `rmNote` / `rmMotion` / `rmAt` / `rmSweep` / `rmClear` /
   `rmClearNear` / `rmPlayerAt` / `rmMeNote`. Fed from the map feed it already gets: `target` (x, y, z, id, hp_pct, `reach`) every poll and
