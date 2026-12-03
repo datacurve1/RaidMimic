@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.26': [
+    'Mimic\'s "Set up for me" now uses your own guild\'s tag channel, set in the guild\'s config, instead of a fixed one.',
+  ],
   '4.1.25': [
     'Setup: the invite link `/setup discord status` gives no longer asks for voice or nickname permissions; voice is an add-on for spoken guild triggers.',
   ],
