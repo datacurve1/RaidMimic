@@ -342,6 +342,13 @@ a phone; overlays stay monospace until one is tested in a raid). Status and next
 - Smaller standing calls from the same day: "On this PC" pages open in the same window, with ↗ for a new one; the Mimic logo
   heads Raid Mimic surfaces and the whole wolf heads wolfpack.quest (`wq-brand`); every overlay should resize its text and
   its whole window the way the Canvas does (open, Desk note on `ui-standard`).
+- **Every PR that changes something you can see carries its screenshots in the description** (the guild lead, 2026-12-03:
+  *"start including screenshots into the PRs so i can review them there as well"*; DECISIONS §673). Images go on the
+  image-only branch `claude/pr-assets` under `pr<number>/` (never merged, no code) and are embedded with
+  `<img src="https://raw.githubusercontent.com/davehess/RaidMimic/claude/pr-assets/pr<n>/<file>.png" width="…">` at the top of
+  the PR body, each with a one-line caption saying what to look at. The repo is public: screenshots use invented names or
+  public pages only, never a real raider, a private page or a member's data. A docs-only or bot-only PR with nothing to
+  see says so in one line instead.
 
 ### Working rule — every bot error line is a bug (the guild lead, 2026-10-25)
 *"let's start watching these errors and resolving them cleanly instead."* Railway shows every stderr line
