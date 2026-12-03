@@ -413,7 +413,7 @@ describe('main.js: Full mode is a screen-sized, click-through cover like the Can
     expect(js).not.toMatch(/display-added',\s+_fitMapFull/);       // no new display listener that moves windows unasked (§80)
   });
   it('the tray, the dashboard and the Map all drive one setter, and the status carries the mode', () => {
-    expect(js).toMatch(/label: ' {2}↳ Map: full screen over EverQuest \[beta\]', type: 'checkbox', checked: s\.mapMode === 'full'[\s\S]{0,120}?_setMapMode\(mi\.checked \? 'full' : 'window'\)/);
+    expect(js).toMatch(/label: ' {2}↳ Map: full screen over EverQuest', type: 'checkbox', checked: s\.mapMode === 'full'[\s\S]{0,120}?_setMapMode\(mi\.checked \? 'full' : 'window'\)/);
     expect(js).toMatch(/ipcMain\.handle\('map-mode-set', \(_e, mode\) => _setMapMode\(mode === 'full' \? 'full' : 'window'\)\)/);
     expect(js).toMatch(/mapMode: cfg\.mapMode === 'full' \? 'full' : 'window'/);
     expect(DASH).toMatch(/data-act="mapMode" id="wpOvMapModeBtn"/);

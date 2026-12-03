@@ -2638,7 +2638,7 @@ describe('the Mimic side: every item of the overlay parity checklist', () => {
   });
   it('4. dashboard row + status flag + toggle-overlay case', () => {
     const dash = readSource(path.join(ROOT, 'packages', 'wolfpack-logsync', 'dashboard.html'));
-    expect(dash).toMatch(/\['map',\s+'Map \[beta\]'/);
+    expect(dash).toMatch(/\['map',\s+'Map',/);
     expect(dash).toMatch(/map: !!st\.showMap/);
     expect(dash).toMatch(/map: 'showMap'/);
     expect(MAIN).toMatch(/case 'map':\s*cfg\.showMap = !cfg\.showMap; saveConfig\(cfg\);/);
@@ -2657,7 +2657,7 @@ describe('the Mimic side: every item of the overlay parity checklist', () => {
     expect(fnBody('_overlayEntries')).toMatch(/out\.push\(\['map', mapWindow\]\)/);
   });
   it('the tray item exists with the dashboard row (tray <-> dashboard parity), default off, and has a hotkey slot', () => {
-    expect(MAIN).toMatch(/label: 'Map \(zone map, spawn timers\) \[beta\]', type: 'checkbox', checked: !!s\.showMap/);
+    expect(MAIN).toMatch(/label: 'Map \(zone map, spawn timers\)', type: 'checkbox', checked: !!s\.showMap/);
     expect(sliceBlock(MAIN, 'const _OVERLAY_HOTKEY_KEYS = [', '];')).toMatch(/'map'/);
     expect(MAIN).not.toMatch(/showMap: true/);   // opt-in
   });

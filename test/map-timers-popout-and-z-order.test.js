@@ -200,7 +200,7 @@ describe('the pop-out as an overlay: the whole feature-parity checklist is wired
     expect(MAP_HTML).toMatch(/mouseenter', function\(\)\{ try \{ window\.mimic\.overlayHoverInteractive\(true\)/);
   });
   it('4. dashboard row + status flag + toggle-overlay IPC case + hotkey slot', () => {
-    expect(DASH).toMatch(/\['maptimers', 'Map timers \[beta\]'/);
+    expect(DASH).toMatch(/\['maptimers', 'Map timers',/);
     expect(DASH).toMatch(/maptimers: !!st\.showMapTimers/);
     expect(DASH).toMatch(/maptimers: 'showMapTimers'/);
     expect(DASH).toMatch(/maptimers: 'The Map\\'s respawn timers in a window of their own\.'/);
@@ -209,7 +209,7 @@ describe('the pop-out as an overlay: the whole feature-parity checklist is wired
     expect(sliceBlock(MAIN, 'const _OVERLAY_HOTKEY_KEYS = [', '];')).toContain("'maptimers'");
   });
   it('4b. tray parity: the same switch is in the tray, and it drives the same writer as the Map\'s right-click', () => {
-    expect(MAIN).toMatch(/Map timers list as its own window \[beta\]'[\s\S]*?_setMapTimersPopped\(mi\.checked\)/);
+    expect(MAIN).toMatch(/Map timers list as its own window'[\s\S]*?_setMapTimersPopped\(mi\.checked\)/);
     expect(MAIN).toMatch(/ipcMain\.handle\('map-timers-pop', \(_e, on\) => _setMapTimersPopped\(!!on\)\)/);
   });
   it('5. apply*Visibility: unlocked override, hide-all, the EQ gate', () => {
