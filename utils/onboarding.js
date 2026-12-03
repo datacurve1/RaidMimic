@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.20': [
+    'Internal: the bot can now store Mimic overlay settings per account and per character, ready for Mimic\'s Map to sync them.',
+  ],
   '4.1.19': [
     'Internal: the Zeal builds Mimic offers beside the official ones now come from each guild\'s own settings instead of being built into Mimic.',
   ],
