@@ -42,3 +42,27 @@ jobs:
 
       - name: Unit tests (vitest characterization suite)
         run: npm test
+
+  # The website's TypeScript, checked before a merge instead of by Vercel after one (the guild lead, 2026-12-02: "we
+  # need to diagnose this so we don't need to do this in the future"). A missing field in web/lib/roadmapData.ts passed
+  # every check here, then failed `next build`'s type check on Vercel for every production deploy from v2.2.42 to
+  # v2.2.48, and wolfpack.quest silently stayed on the last good build. Its own job, so web/node_modules never sits
+  # under the vitest run above (a few tests resolve `next` differently with it installed).
+  web-types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the website's dependencies
+        run: npm ci --prefix web
+
+      - name: Type-check the website (what `next build` checks on Vercel)
+        working-directory: web
+        run: npx tsc --noEmit -p .
