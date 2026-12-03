@@ -671,7 +671,7 @@
     { pct: 68, text: '102 / 150', color: C.dim }, { short: 'Weight' });
   P('me.cast', 'me', 'My cast bar', 'me', 'countdown',
     function (d, at) {
-      var c = d.character && d.casting; if (!c || num(c.remaining_ms) == null) return null;
+      var c = d.character && d.casting; if (!c || num(c.remaining_ms) == null || c.remaining_ms <= 0) return null;
       var done = num(c.pct) != null ? c.pct : 0, total = done < 100 ? c.remaining_ms / ((100 - done) / 100) : c.remaining_ms;
       return { endAt: at + c.remaining_ms, total: total, label: (c.est ? '~' : '') + c.spell, color: C.blue };
     },

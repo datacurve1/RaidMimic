@@ -18148,20 +18148,34 @@ function _meTargetExtras(st, active, now) {
 // ITEM's time, and haste or a focus moves it too, so the gauge's rate is the
 // truth. The first readings of a cast have no rate yet — until the gauge has
 // moved 5% over a quarter second, the catalog time stands in (est).
-const _meCastTrack = new Map();   // charLower → { spell, t0, p0, lastP }
-function _meCastRemaining(cl, st, castG, castE) {
+// The guild lead, 2026-12-03: "casting time on the hud is never correct" (the ring read "✦ CAST ~4.7"; the
+// "~" is the estimate mark and reads as a minus at ring size). Three faults, all in this function:
+//  1. The reading is as of `st.updatedAt` (when the snapshot arrived), but the page counts the answer down from
+//     when IT polled, so a snapshot a second old overstated the time left. The age is taken off here.
+//  2. A reading older than _ME_CAST_STALE_MS is not live (the gauge moves all through a cast), and a gap that
+//     long means a different cast, so the track restarts rather than timing two casts as one slow one.
+//  3. A time at or past the cast's end is "unknown", never 0 and never negative: null shows the spell's name
+//     with no number. The catalog time is still only a guess (haste, focus and clickies move it), hence est.
+const _ME_CAST_STALE_MS = 4000;
+const _meCastTrack = new Map();   // charLower → { spell, t0, p0, lastP, lastT }
+function _meCastRemaining(cl, st, castG, castE, now = Date.now()) {
   if (!st.casting || !castG || castG.pct == null) { _meCastTrack.delete(cl); return null; }
-  const t = st.updatedAt || Date.now(), p = Number(castG.pct);
+  const t = st.updatedAt || now, age = Math.max(0, now - t);
+  const p = Math.max(0, Math.min(100, Number(castG.pct)));
+  if (!Number.isFinite(p) || age > _ME_CAST_STALE_MS) { _meCastTrack.delete(cl); return null; }
   let tr = _meCastTrack.get(cl);
-  if (!tr || tr.spell !== st.casting || p < tr.lastP - 1) {   // a new cast (a repeat restarts low)
-    tr = { spell: st.casting, t0: t, p0: p, lastP: p };
+  if (!tr || tr.spell !== st.casting || p < tr.lastP - 1 || t - tr.lastT > _ME_CAST_STALE_MS) {   // a new cast (a repeat restarts low)
+    tr = { spell: st.casting, t0: t, p0: p, lastP: p, lastT: t };
     _meCastTrack.set(cl, tr);
   }
-  tr.lastP = p;
+  tr.lastP = p; tr.lastT = t;
   const dp = p - tr.p0, dt = t - tr.t0;
-  if (dp >= 5 && dt >= 250) return { ms: Math.max(0, Math.round(dt * (100 - p) / dp)), measured: true };
-  if (castE && castE.cast_ms) return { ms: Math.max(0, Math.round(castE.cast_ms * (1 - p / 100))), measured: false };
-  return null;
+  let ms = null, measured = false;
+  if (dp >= 5 && dt >= 250) { ms = dt * (100 - p) / dp; measured = true; }
+  else if (castE && castE.cast_ms) ms = castE.cast_ms * (1 - p / 100);
+  if (ms == null) return null;
+  ms = Math.round(ms - age);
+  return ms > 0 ? { ms, measured } : null;
 }
 
 // The HUD's side arcs (the guild lead, 2026-10-02): "when there's a rampage, it can be listed next to
@@ -18662,7 +18676,7 @@ function _serializeMeState() {
   const castLeft = _meCastRemaining(cl, st, castG, castE);
   const casting = st.casting ? {
     spell: st.casting,
-    pct: castG ? castG.pct : null,
+    pct: castG && (Date.now() - (st.updatedAt || Date.now())) <= _ME_CAST_STALE_MS ? castG.pct : null,   // a frozen gauge is not progress
     remaining_ms: castLeft ? castLeft.ms : null,
     est: castLeft ? !castLeft.measured : true,
   } : null;

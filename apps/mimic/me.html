@@ -522,7 +522,8 @@
   function castHtml(c){
     if (!c) return '';
     var left = c.pct != null ? 100 - c.pct : null;
-    var t = c.remaining_ms != null ? (c.remaining_ms / 1000).toFixed(1) + 's' : '';
+    // "≈" for an estimate, not "~": at ring size a tilde read as a minus sign (the guild lead, 2026-12-03: "CAST -4.7").
+    var t = c.remaining_ms != null && c.remaining_ms > 0 ? (c.est ? '≈' : '') + (c.remaining_ms / 1000).toFixed(1) + 's' : '';
     return '<div class="line"><span class="dim">✦</span><span class="grow" style="color:var(--blue)">' + esc(c.spell) + '</span><span class="num">' + t + '</span></div>'
          + (left != null ? bar(left, 'var(--blue)', '', 'thin') : '');
   }
@@ -723,7 +724,7 @@
       + T(x - 0.4 * s, y + 3.4 * s, letter, 7.5 * s, lit ? '#ffd7d4' : c, 'middle', 700);
   }
   function tfmt(ms){
-    if (ms == null) return '';
+    if (ms == null || !(ms > 0)) return '';   // a timer past its end is blank, never "-4.7"
     if (ms < 10000) return (ms / 1000).toFixed(1);
     if (ms < 60000) return Math.ceil(ms / 1000) + 's';
     return mmss(ms);
@@ -770,12 +771,16 @@
     d.right = noMana ? { pct: enP, color: 'var(--orange)', label: 'end', part: 'end' } : { pct: d.mana, color: 'var(--blue)', label: 'mana', part: 'mana' };
     d.bard = noMana ? null : bardCounts(s);   // a bard's mana slot reads these counts, the arc still fills with mana % (FB-56)
     if (s.casting) {
-      var left = s.casting.remaining_ms != null ? Math.max(0, s.casting.remaining_ms - dt) : null;
-      var f0 = s.casting.pct != null ? (100 - s.casting.pct) / 100 : null;
-      var tot = (left != null && f0 && s.casting.remaining_ms) ? s.casting.remaining_ms / f0 : null;
+      var rem0 = s.casting.remaining_ms;
+      var left = rem0 != null && rem0 > 0 ? rem0 - dt : null;
+      // Aged past its end (the next poll has not come yet): the time is unknown, not 0 and never negative — the
+      // name stays, the number goes (the guild lead, 2026-12-03: "casting time on the hud is never correct").
+      if (left != null && left <= 0) left = null;
+      var f0 = s.casting.pct != null ? Math.max(0, Math.min(1, (100 - s.casting.pct) / 100)) : null;
+      var tot = (left != null && f0 && rem0) ? rem0 / f0 : null;
       // est: the agent had no gauge rate yet and used the spell's catalog time
       // (a clicky's real time is the item's — round seven).
-      d.cast = { spell: s.casting.spell, left: left, frac: tot ? left / tot : f0, est: s.casting.est === true };
+      d.cast = { spell: s.casting.spell, left: left, frac: tot ? Math.min(1, left / tot) : (f0 != null ? f0 : 0), est: s.casting.est === true };
     }
     if (s.tick && s.tick.ms_left != null) { var tl = (((s.tick.ms_left - dt) % 6000) + 6000) % 6000; d.tick = { left: tl, frac: tl / 6000 }; }
     var sw = s.swing;
@@ -920,7 +925,7 @@
     return p.tick && d.tick ? { label: 'TICK', value: String(Math.ceil(d.tick.left / 1000)), frac: d.tick.frac, color: '#8b949e' } : null;
   }
   function swingItem(d, p){
-    if (p.cast && d.cast) return { label: '✦ CAST', value: d.cast.left != null ? (d.cast.est ? '~' : '') + tfmt(d.cast.left) : '', frac: d.cast.frac, color: 'var(--blue)' };
+    if (p.cast && d.cast) return { label: '✦ CAST', value: d.cast.left != null ? (d.cast.est ? '≈' : '') + tfmt(d.cast.left) : '', frac: d.cast.frac, color: 'var(--blue)' };
     if (p.swing && d.swing && !d.swing.idle) return { label: (d.swing.est ? '~' : '') + 'SWING', value: d.swing.left != null ? tfmt(d.swing.left) : '', frac: d.swing.frac, color: 'var(--melee)' };
     return null;
   }
