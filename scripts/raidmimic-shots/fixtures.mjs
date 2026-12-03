@@ -100,6 +100,7 @@ export function targetStats() {
     activeCharacter: 'Vessa',
     mobInfo: {
       target_name: 'Blazzax the Omnifiend',
+      target_id: 4127,
       target_hp_pct: 49,
       mob: {
         id: 217003, name: 'Blazzax the Omnifiend', class: 'Warrior', level: 78, hp: 850000, mindmg: 542, maxdmg: 3540, ac: 230,

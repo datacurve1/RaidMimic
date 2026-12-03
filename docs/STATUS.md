@@ -120,6 +120,11 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Target Info shows the spawn ID (2026-12-03, agent 4.0.138 beta)**: the guild lead: "TARGET info should have spawn ID
+  on it as well." `buildMobInfo` sends `target_id` (Zeal's id for the target; null when the client sends none or 0);
+  `mobinfo.html` `spawnIdHtml` prints `#<id>` beside the name, and the mini view puts it in the name's tooltip.
+  `test/mobinfo-spawn-id.test.js`.
+
 - **🧪 Guild-neutral wording in Mimic and the dashboard (2026-12-03, agent 4.0.137 beta; follows DECISIONS §674)**: the guild
   lead: "go ahead with the Wolf Pack wording sweep." Text and links name the install's own guild (`_guildForUi` in Mimic
   `main.js` and the agent; `status.guild`, `/api/state.guild`; dashboard `wpGuild*` helpers): a guild picked in Settings at
