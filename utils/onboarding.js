@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.21': [
+    'Mimic\'s Mob Info can now show boss tricks that come from the server\'s scripts, like Warlord Gintolaken dropping the tank\'s hate about every 45 seconds.',
+  ],
   '4.1.20': [
     'Internal: the bot can now store Mimic overlay settings per account and per character, ready for Mimic\'s Map to sync them.',
   ],
