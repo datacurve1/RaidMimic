@@ -30,6 +30,13 @@ export function FeatureBlocks() {
                 <h3 className="mt-3 text-lg text-[#f2ede1]">{f.name}</h3>
                 <p className="mb-0 mt-1 text-sm leading-6 text-text">{f.line}</p>
                 {f.chip && <p className="mb-0 mt-2"><ComingChip>{f.chip}</ComingChip></p>}
+                {f.links && (
+                  <p className="mb-0 mt-2 text-sm leading-6 text-dim">
+                    {f.links.map((l, j) => (
+                      <span key={l.href}>{j > 0 && ' · '}<a href={l.href} target="_blank" rel="noopener noreferrer" className="text-text underline underline-offset-2">{l.label} ↗</a></span>
+                    ))}
+                  </p>
+                )}
               </div>
             </li>
           );

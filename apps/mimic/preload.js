@@ -1481,6 +1481,8 @@ contextBridge.exposeInMainWorld('mimic', {
   onSettingsGoto:      (cb)       => ipcRenderer.on('settings-goto', (_e, section) => cb(section)),
   // ⏻ Quit Mimic from the dashboard — the tray's Quit ('quit-app').
   quitApp:             ()         => ipcRenderer.invoke('quit-app'),
+  // A message in a native "Raid Mimic" dialog (the dashboard's wpAlert).
+  notify:              (message)  => ipcRenderer.invoke('wp-notify', message),
   // Resource use in its own window — the dashboard's "what does Mimic cost?"
   // link calls this, same as the tray entry.
   openResources:       ()         => ipcRenderer.invoke('open-resources'),

@@ -105,16 +105,21 @@ function checkPerms(channel, me, needs) {
 
 function baseNeeds(pin) { return pin ? [...BASE_NEEDS, 'Pin Messages'] : BASE_NEEDS.slice(); }
 
-// The README's invite permissions, built from bits so the integer cannot drift
+// The setup page's invite permissions, built from bits so the integer cannot drift
 // from the list. Manage Roles stays in only because /pvprole already needs it;
-// the provisioner itself never creates a role.
+// the provisioner itself never creates a role. Voice (Connect, Speak, Use Voice
+// Activity) is opt-in, for spoken guild triggers in RAID_VOICE_CHANNEL_ID (the guild
+// lead, 2026-12-03: the raid-voice bot is not in use). Change Nickname went with it:
+// only the separate raid-voice bot ever renamed itself.
 const INVITE_BASE_NAMES = ['ViewChannel', 'SendMessages', 'ManageMessages', 'EmbedLinks', 'AttachFiles',
-  'ReadMessageHistory', 'Connect', 'Speak', 'UseVAD', 'ChangeNickname', 'ManageRoles', 'ManageEvents',
+  'ReadMessageHistory', 'ManageRoles', 'ManageEvents',
   'ManageThreads', 'CreatePublicThreads', 'SendMessagesInThreads', 'PinMessages'];
-function invitePermissions({ channels = false, clientId = null } = {}) {
+const INVITE_VOICE_NAMES = ['Connect', 'Speak', 'UseVAD'];
+function invitePermissions({ channels = false, voice = false, clientId = null } = {}) {
   let bits = 0n;
   for (const n of INVITE_BASE_NAMES) bits |= P[n];
   if (channels) bits |= P.ManageChannels;
+  if (voice) for (const n of INVITE_VOICE_NAMES) bits |= P[n];
   const permissions = bits.toString();
   const url = clientId
     ? `https://discord.com/oauth2/authorize?client_id=${clientId}&scope=bot+applications.commands&permissions=${permissions}`
@@ -1270,6 +1275,7 @@ async function inspectLayout(opts = {}) {
   out.invite = {
     standard: invitePermissions({ clientId: out.identity.clientId }),
     withChannels: invitePermissions({ channels: true, clientId: out.identity.clientId }),
+    withVoice: invitePermissions({ voice: true, clientId: out.identity.clientId }),
   };
   return out;
 }
@@ -1290,6 +1296,7 @@ function formatStatus(st) {
   if (st.invite.standard && st.invite.standard.url) {
     L.push(`Invite (permissions ${st.invite.standard.permissions}): ${st.invite.standard.url}`);
     L.push(`With Manage Channels (${st.invite.withChannels.permissions}) if the bot should create channels.`);
+    if (st.invite.withVoice) L.push(`With voice (${st.invite.withVoice.permissions}) if guild triggers should be spoken in RAID_VOICE_CHANNEL_ID.`);
   } else if (st.invite.standard) {
     L.push(`Invite permission integer: ${st.invite.standard.permissions} (${st.invite.withChannels.permissions} with Manage Channels)`);
   }

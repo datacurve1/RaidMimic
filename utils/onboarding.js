@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.25': [
+    'Setup: the invite link `/setup discord status` gives no longer asks for voice or nickname permissions; voice is an add-on for spoken guild triggers.',
+  ],
   '4.1.24': [
     'Internal: the Extended Target list now names who a boss is hitting, so Mimic\'s Command Center can show the tank to raiders out of range.',
   ],

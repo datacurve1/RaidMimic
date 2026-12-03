@@ -19703,8 +19703,14 @@ const _EQ_SETUP_KEYS = [
   ['zeal.ini',     'Zeal',     'NameplateRaidHealthBars',  'TRUE'],
   ['zeal.ini',     'Zeal',     'NameplateTagPrettyPrint',  'FALSE'],
   ['zeal.ini',     'Zeal',     'NameplateTagSuppress',     'FALSE'],
-  ['zeal.ini',     'Zeal',     'NameplateTagChannel',      'Ztwolfpacktag'],
 ];
+// NameplateTagChannel is NOT a static row: it is the guild's own tag channel,
+// known only when the bot hands this agent a `tag_channel_spec`. No spec (a
+// local-only user, a guild with no tag channel) means the key is left alone.
+function _eqSetupKeys() {
+  const name = _tagChannelName();
+  return name ? _EQ_SETUP_KEYS.concat([['zeal.ini', 'Zeal', 'NameplateTagChannel', name]]) : _EQ_SETUP_KEYS;
+}
 // ── /tag channel autojoin ───────────────────────────────────────────────────
 // The guild lead, 2026-08-26: "we need to add this channel to people's autojoins if
 // they don't have them in their ini file." The channel spec is
@@ -19730,7 +19736,17 @@ const _EQ_SETUP_KEYS = [
 //      Someone who joined with the right name and a wrong/absent password must
 //      be corrected, not skipped — and a duplicate entry with a second password
 //      is worse than either.
-const TAG_CHANNEL_NAME = 'Ztwolfpacktag';
+// The guild's tag channel NAME, from the bot-provided `tag_channel_spec`
+// (`name:password`), else the bot's `tag_channel_name` (the guild's configured
+// channel name, sent without any password) — or null when the guild has neither.
+// Name half only: the password never leaves _tagChannelSpecs().
+function _tagChannelName() {
+  const t = _overlayTuning || {};
+  const rp = _parseChannelSpec(typeof t.tag_channel_spec === 'string' ? t.tag_channel_spec : '');
+  if (rp) return rp.name;
+  const n = typeof t.tag_channel_name === 'string' ? t.tag_channel_name.trim() : '';
+  return /^[A-Za-z0-9_]{1,40}$/.test(n) ? n : null;
+}
 // The join specs a raider actually types, composed at RUNTIME from bot tuning
 // (set by an officer on /admin/overlays): `tag_channel_password` for the raid
 // channel, `tag_officer_channel` (a full "name:password" spec) for officers.
@@ -19743,11 +19759,12 @@ function _tagChannelSpecs() {
   const raid = (typeof t.tag_channel_spec     === 'string') ? t.tag_channel_spec.trim()     : '';
   const off  = (typeof t.officer_channel_spec === 'string') ? t.officer_channel_spec.trim() : '';
   const rp = _parseChannelSpec(raid);
-  // The raid spec must name OUR tag channel — a spec for some other channel is
-  // a misconfiguration, not a join we should write into every raider's ini.
-  const raidOk = rp && rp.name.toLowerCase() === TAG_CHANNEL_NAME.toLowerCase();
+  // The bot resolves the guild's own channel, so a spec that parses is the
+  // guild's channel by definition.
+  const raidOk = !!rp;
   return {
     raid:    raidOk ? raid : null,                                              // null until set
+    raidName: _tagChannelName(),                                                // NAME only — safe to render
     officer: (off && _parseChannelSpec(off) && _mimicIdentity && _mimicIdentity.is_officer) ? off : null,
   };
 }
@@ -19856,7 +19873,7 @@ function _applyEqSetup() {
   const folders = [];
   for (const dir of dirs) {
     const applied = [], notFound = [];
-    for (const [file, section, key, value] of _EQ_SETUP_KEYS) {
+    for (const [file, section, key, value] of _eqSetupKeys()) {
       const r = _iniSetKey(path.join(dir, file), section, key, value);
       if (r === null) { if (!notFound.includes(file)) notFound.push(file); continue; }
       applied.push(key + '=' + value);
@@ -21749,6 +21766,9 @@ function _isNewerVersion(a, b) {
 function fmtK(n) { n=Number(n||0); if (n<1000) return String(n); if (n<1e6) return (n/1000).toFixed(2)+'K'; return (n/1e6).toFixed(2)+'M'; }
 function fmtAgo(ms) { if(!ms) return '?'; const d=Date.now()-ms; if(d<60000)return Math.floor(d/1000)+'s ago'; if(d<3600000)return Math.floor(d/60000)+'m ago'; if(d<86400000)return Math.floor(d/3600000)+'h ago'; return Math.floor(d/86400000)+'d ago'; }
 function esc(s) { return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]); }
+// Native dialog titled "Raid Mimic" inside Mimic (window.alert() would show the
+// package name); plain alert() in a browser, for standalone parser users.
+function wpAlert(msg) { try { if (window.mimic && window.mimic.notify) { window.mimic.notify(String(msg)); return; } } catch (e) {} alert(msg); }
 // PQDI spell-link helper. The agent fetches the spell catalog from the bot
 // once at startup; it's served to the browser at /api/spells.json as a flat
 // { lowercaseName: id } map. spellLink(name) returns an <a> tag pointing at
@@ -23136,9 +23156,9 @@ function renderHeader(s) {
         (kinds ? 'Kinds: '       + kinds + '\\n' : '') +
         (j.maxAttempts ? 'Max attempts on any entry so far: ' + j.maxAttempts + '\\n' : '') +
         (j.lastError   ? 'Last error: ' + String(j.lastError).slice(0, 240) : 'No recent errors logged.');
-      alert(msg);
+      wpAlert(msg);
     } catch (err) {
-      alert('Drain request failed: ' + (err && err.message || err));
+      wpAlert('Drain request failed: ' + (err && err.message || err));
     } finally {
       drainLink.textContent = orig;
     }
@@ -24064,18 +24084,18 @@ function renderSetupChecks(s) {
       try {
         var resp = await fetch('/api/eq-setup', { method: 'POST' });
         var j = await resp.json();
-        if (j && j.eqRunning) { alert('⚠ ' + j.message); }
-        else if (!j || !j.ok) { alert('Could not set up: ' + ((j && j.message) || 'unknown error')); }
+        if (j && j.eqRunning) { wpAlert('⚠ ' + j.message); }
+        else if (!j || !j.ok) { wpAlert('Could not set up: ' + ((j && j.message) || 'unknown error')); }
         else {
           var lines = (j.folders || []).map(function (f) {
             var s2 = f.dir + ': ' + (f.applied || []).join(', ');
             if (f.notFound && f.notFound.length) s2 += '  (missing: ' + f.notFound.join(', ') + ')';
             return s2;
           });
-          alert('✓ Done. Wrote:\\n' + lines.join('\\n') +
+          wpAlert('✓ Done. Wrote:\\n' + lines.join('\\n') +
             '\\n\\nEQ was closed, so these apply next launch. Right now you can type /log on in-game to start logging this session; the Zeal export/pipe settings take effect when EQ restarts.');
         }
-      } catch (err) { alert('Setup request failed: ' + ((err && err.message) || err)); }
+      } catch (err) { wpAlert('Setup request failed: ' + ((err && err.message) || err)); }
       finally { btn.disabled = false; btn.textContent = orig; }
     });
   }
@@ -30241,10 +30261,10 @@ function renderInfo(s) {
     h += '<div style="margin:6px 0;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:11px">'
       +  '<div style="color:var(--gold);font-weight:600;margin-bottom:3px">Set up tagging</div>'
       +  '<div class="dim">1. Settings → <b>Set up EQ for me</b> writes the tag keys to zeal.ini (enable, tooltip, filter, raid bars; prettyprint + suppress OFF — both would silently kill capture). Close EQ first.</div>'
-      +  '<div class="dim">2. In game, once: <code>/tag channel ztwolfpacktag</code></div>'
+      +  '<div class="dim">2. In game, once: <code>/tag channel ' + (_zj.raidName ? esc(_zj.raidName) : '&lt;your guild\\'s tag channel&gt;') + '</code></div>'
       +  (_zj.raid
            ? '<div class="dim">3. Join the channel: <code>/join ' + esc(_zj.raid) + '</code></div>'
-           : '<div class="dim">3. Join the channel: <code>/join ztwolfpacktag:&lt;password&gt;</code> — ask an officer for it (they set it on the admin page; it will show here once set).</div>')
+           : '<div class="dim">3. Join your guild\\'s tag channel — ask an officer for its name and password (it will show here once your guild sets one).</div>')
       +  (_zj.officer ? '<div class="dim">Officers also: <code>/join ' + esc(_zj.officer) + '</code></div>' : '')
       +  '<div class="dim" style="margin-top:3px">⚠ Arrows not drawing? We did <b>not</b> change your nameplate keys (colors, health bars) — those are your display settings. If tags draw nothing, check nameplates are on.</div>'
       +  '</div>';
@@ -34930,7 +34950,7 @@ function wpTrigApplyForm(base, f) {
     var r = await fetch('/api/personal-triggers');
     var j = r.ok ? await r.json() : { triggers: [] };
     var row = (j.triggers || []).filter(function(x){ return x.id === id; })[0];
-    if (!row) { alert('Trigger not found.'); return; }
+    if (!row) { wpAlert('Trigger not found.'); return; }
     editing = { id: id, row: row };
     applyEditUi();
     var panel = document.getElementById('trigEditorPanel');
@@ -34957,7 +34977,7 @@ function wpTrigApplyForm(base, f) {
     const r = await fetch('/api/personal-triggers');
     const j = r.ok ? await r.json() : { triggers: [] };
     const t = (j.triggers || []).find(function(x){ return x.id === id; });
-    if (!t) { alert('Trigger not found.'); return; }
+    if (!t) { wpAlert('Trigger not found.'); return; }
     const action = (Array.isArray(t.actions) && t.actions[0]) || {};
     var params = new URLSearchParams();
     params.set('name',          t.name || '');
@@ -35334,15 +35354,15 @@ function wpTrigApplyForm(base, f) {
       body: JSON.stringify({ character: ch }),
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.ok) {
-        alert('Archived to LogArchive\\\\' + j.archived_name + '. In EverQuest type /log off, then /log on, so EQ starts writing the new file.');
+        wpAlert('Archived to LogArchive\\\\' + j.archived_name + '. In EverQuest type /log off, then /log on, so EQ starts writing the new file.');
       } else if (j && j.reason === 'in_use') {
-        alert('EverQuest still has the log open. In game type /log off, click again, then /log on.');
+        wpAlert('EverQuest still has the log open. In game type /log off, click again, then /log on.');
       } else if (j && j.reason === 'not_found') {
-        alert('That log is no longer being watched, so nothing was archived.');
+        wpAlert('That log is no longer being watched, so nothing was archived.');
       } else {
-        alert('Could not archive the log: ' + ((j && j.message) || 'unknown error'));
+        wpAlert('Could not archive the log: ' + ((j && j.message) || 'unknown error'));
       }
-    }).catch(function (err) { alert('Could not archive the log: ' + (err && err.message || err)); });
+    }).catch(function (err) { wpAlert('Could not archive the log: ' + (err && err.message || err)); });
   }
   function wpLogRotateToggle(off) {
     fetch('/api/log-rotate/toggle', {
@@ -50826,7 +50846,7 @@ function readZealTagConfig() {
         if (suppress) warnings.push('`/tag suppress on` — Zeal drops the tag before it is written to the log. Run `/tag suppress off`.');
         else if (filter && prettyprint) warnings.push('`/tag prettyprint on` rewrites tags to "text => mob" and strips the spawn id, so same-name mobs cannot be told apart. Run `/tag prettyprint off`.');
         if (enabled === false) warnings.push('`NameplateTagEnable=0` — incoming tags are ignored. Run `/tag on`.');
-        if (!channel) warnings.push('No tag channel set. Run `/tag channel ZTwolfpacktag` once (Zeal remembers it).');
+        if (!channel) warnings.push('No tag channel set. Run `/tag channel ' + (_tagChannelName() || '<your guild\'s tag channel>') + '` once (Zeal remembers it).');
         rows.push({ dir: path.dirname(ini), channel, enabled, suppress, prettyprint, filter, abbrev, warnings });
       } catch { /* unreadable ini — skip this dir */ }
     }
