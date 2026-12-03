@@ -9,11 +9,14 @@
 
 const KINDS = ['map'];
 const MAX_BYTES = 32 * 1024;
-const MAX_CHARACTER_LEN = 64;
+// EQ character names are letters only, at most 15 — anything else is refused, which also bounds how many
+// override rows one account can create with made-up names.
+const CHARACTER_RE = /^[A-Za-z]{1,15}$/;
 
 function _clean(character) {
   const c = String(character == null ? '' : character).trim();
-  return c.length > MAX_CHARACTER_LEN ? null : c;
+  if (!c) return '';
+  return CHARACTER_RE.test(c) ? c : null;
 }
 
 // Reads one kind for the caller: account row plus the character row when a character is named.
@@ -21,7 +24,7 @@ async function getSettings(supabase, guildId, discordId, query) {
   const kind = String(query.kind || '');
   if (!KINDS.includes(kind)) return { status: 400, body: { error: 'unknown kind' } };
   const character = _clean(query.character);
-  if (character === null) return { status: 400, body: { error: 'character too long' } };
+  if (character === null) return { status: 400, body: { error: 'invalid character name' } };
   const names = character ? ['', character] : [''];
   const inList = names.map(n => `"${n.replace(/(["\\])/g, '\\$1')}"`).join(',');
   const rows = await supabase.select('mimic_settings',
@@ -45,7 +48,7 @@ async function putSettings(supabase, guildId, discordId, payload) {
   const kind = String(payload.kind || '');
   if (!KINDS.includes(kind)) return { status: 400, body: { error: 'unknown kind' } };
   const character = _clean(payload.character);
-  if (character === null) return { status: 400, body: { error: 'character too long' } };
+  if (character === null) return { status: 400, body: { error: 'invalid character name' } };
   const data = payload.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { status: 400, body: { error: 'data must be an object' } };
   if (Buffer.byteLength(JSON.stringify(data), 'utf8') > MAX_BYTES) return { status: 413, body: { error: 'data too large' } };

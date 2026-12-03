@@ -66,6 +66,16 @@ describe('mimic settings', () => {
     expect((await ms.putSettings(sb, 'g', 'd1', { kind: 'map', data: { ok: 1 } })).status).toBe(200);
   });
 
+  it('accepts only EQ-shaped character names (letters, at most 15)', async () => {
+    const sb = fakeSb();
+    for (const bad of ['Al den', 'Al1', 'x'.repeat(16), '<script>', 'a"b']) {
+      expect((await ms.putSettings(sb, 'g', 'd1', { kind: 'map', character: bad, data: { a: 1 } })).status).toBe(400);
+      expect((await ms.getSettings(sb, 'g', 'd1', { kind: 'map', character: bad })).status).toBe(400);
+    }
+    expect(sb.rows.size).toBe(0);
+    expect((await ms.putSettings(sb, 'g', 'd1', { kind: 'map', character: 'Aldenmar', data: { a: 1 } })).status).toBe(200);
+  });
+
   it('reports 502 when the database does not answer', async () => {
     const down = { upsert: async () => null, select: async () => null };
     expect((await ms.putSettings(down, 'g', 'd1', { kind: 'map', data: {} })).status).toBe(502);
