@@ -17972,7 +17972,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
     // Vius showed as L1/16k HP "Immune Melee + Immune Magic". 200 is a hard
     // ceiling over the catalog's largest real-name cluster (34 rows; only the
     // junk "_" names go higher) so the payload stays bounded.
-    const _nameSel = `select=id,name,class,level,maxlevel,hp,mana,ac,mr,fr,cr,pr,dr,mindmg,maxdmg,runspeed,npcspecialattks,special_abilities,raid_target,bodytype,npc_spells_id,see_invis,see_invis_undead,see_hide,see_improved_hide,race,size,gender,slow_mitigation,aggroradius,assistradius&limit=200`;
+    const _nameSel = `select=id,name,class,level,maxlevel,hp,mana,ac,mr,fr,cr,pr,dr,mindmg,maxdmg,runspeed,npcspecialattks,special_abilities,raid_target,bodytype,npc_spells_id,see_invis,see_invis_undead,see_hide,see_improved_hide,race,size,gender,slow_mitigation,aggroradius,assistradius,attack_delay,attack_count&limit=200`;
     const rows = await supabase.select('eqemu_npc_types',
       `or=(name.ilike.${encPlain},name.ilike.${encHashed})&${_nameSel}`);
     // Pick-and-merge (docs/audit-mob-specials.md §"The fix"). The requester's
@@ -18149,6 +18149,8 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
       // just spells"). They sit on the same list rows the walk below reads, so the walk
       // carries their columns along; utils/npcProcs.js resolves them, nearest list first.
       let procs = [];
+      let procSpellRows = [];   // the procs' spell rows, read for slow / drain / hate effects (utils/mobCombat.js)
+      let castRows = [];        // the castable spells' catalog rows, same use
       const procChain = [];
       if (r.npc_spells_id && r.npc_spells_id > 0) {
         try {
@@ -18169,6 +18171,7 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
               const procSpells = await supabase.select('eqemu_spells',
                 `id=in.(${procSlots.map(s => s.spell_id).join(',')})&select=id,name,targettype,buffduration,raw,effect_id_1,effect_base_value_1,effect_id_2,effect_base_value_2,effect_id_3,effect_base_value_3&limit=10`);
               procs = npcProcs.buildProcs(procChain, procSpells);
+              procSpellRows = Array.isArray(procSpells) ? procSpells : [];
             } catch (err) {
               console.warn('[mob-info] proc spells fetch failed:', err?.message);
               procs = npcProcs.buildProcs(procChain, []);   // the proc still shows, by id
@@ -18203,7 +18206,8 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
           const ids = inWindow.map(e => e.spellid).filter(Boolean);
             if (ids.length > 0) {
               const catRows = await supabase.select('eqemu_spells',
-                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,recast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80`);
+                `id=in.(${ids.join(',')})&select=id,name,mana,cast_time,recast_time,resist_type,resist_diff,good_effect,cast_on_other,cast_on_you,targettype,eff:raw->eff,base:raw->base&limit=80`);
+              castRows = Array.isArray(catRows) ? catRows : [];
               const cat = new Map((Array.isArray(catRows) ? catRows : []).map(s => [s.id, s]));
               silenceChip = mobSpecials.silenceLabel(catRows);
               // npc_spells_entries.manacost = -1 means "use the spell's catalog
@@ -18294,6 +18298,43 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
         assist = ix ? factionAssist.assistFor(ix, r.id) : null;
       } catch (err) { console.warn('[mob-info] faction assist failed:', err?.message); }
 
+      // Attack speed + what its spells do to the people it hits (utils/mobCombat.js — estimates from the catalog).
+      const attack = mobSpecials.attackProfile(r);
+      const spellFx = mobSpecials.spellFlags([...castRows, ...procSpellRows]);
+
+      // Who tanked it before: the character who took most of the damage in each past fight, by CLASS only.
+      // encounter_combat_rollup.taken is per character per fight and exists for about 6% of fights (agents
+      // from the ability-detail cutover on), so `sample` says how many fights a tank could be read from.
+      // Fail-soft: a failed read costs the overlay this one key.
+      let tankHistory = null;
+      try {
+        const encs = await supabase.select('encounters',
+          `guild_id=eq.${encodeURIComponent(supabase.guildId())}&npc_id=eq.${r.id}`
+          + '&select=id,ended_at,is_wipe,classification&order=started_at.desc&limit=100');   // the 100 latest fights
+        if (Array.isArray(encs) && encs.length) {
+          const ids = encs.map(e => e.id);
+          const taken = await supabase.selectAllPaged('encounter_combat_rollup',
+            `guild_id=eq.${encodeURIComponent(supabase.guildId())}&encounter_id=in.(${ids.join(',')})`
+            + '&select=encounter_id,character_name,dmg:taken->>damageTaken', 'id');
+          // Candidate tanks only (the top taker of each fight), so the class lookup stays small.
+          const topNames = new Set();
+          const best = new Map();
+          for (const t of Array.isArray(taken) ? taken : []) {
+            const d = Number(t.dmg) || 0;
+            const b = best.get(t.encounter_id);
+            if (d > 0 && (!b || d > b.d)) best.set(t.encounter_id, { d, n: t.character_name });
+          }
+          for (const b of best.values()) topNames.add(b.n);
+          const classByName = new Map();
+          if (topNames.size) {
+            const q = [...topNames].map(n => '"' + String(n).replace(/["\\]/g, '\\$&') + '"').join(',');
+            const crows = await supabase.select('characters', `guild_id=eq.${encodeURIComponent(supabase.guildId())}&name=in.(${encodeURIComponent(q)})&select=name,class&limit=500`);
+            for (const c of Array.isArray(crows) ? crows : []) classByName.set(c.name, c.class);
+          }
+          tankHistory = mobSpecials.tankHistory(encs, taken, (n) => classByName.get(n));
+        }
+      } catch (err) { console.warn('[mob-info] tank history failed:', err?.message); }
+
       const questId = mobSpecials.questNpcId(_mobRowsForCase(rows, caseKey), reqZoneId, r.id);
       mob = {
         id:      r.id ?? null,   // #186 eqemu npc id → the overlay's PQDI link (pqdi.cc/npc/<id>)
@@ -18333,6 +18374,22 @@ async function _buildMobInfo(supabase, { name, norm, caseKey, reqZoneId, reqGend
         resists: { mr: r.mr ?? null, fr: r.fr ?? null, cr: r.cr ?? null, pr: r.pr ?? null, dr: r.dr ?? null },
         mindmg:  r.mindmg ?? null,
         maxdmg:  r.maxdmg ?? null,
+        // Attack speed, tenths of a second per round (attack_delay), and ESTIMATES derived from it: hits_every_s,
+        // attacks_per_round, max_dps_est / avg_dps_est on the target. See utils/mobCombat.js.
+        attack_delay:      attack.attack_delay,
+        attack_count:      attack.attack_count,
+        hits_every_s:      attack.hits_every_s,
+        attacks_per_round: attack.attacks_per_round,
+        max_dps_est:       attack.max_dps_est,
+        avg_dps_est:       attack.avg_dps_est,
+        // From the castable spells and procs: slows the target (slow_pct = the strongest), drains mana, cuts hate.
+        slows:       spellFx.slows,
+        slow_pct:    spellFx.slow_pct,
+        drains_mana: spellFx.drains_mana,
+        mem_blur:    spellFx.mem_blur,
+        // { kills, wipes, sample, by_class: { WAR: { kills, wipes } } } — class only, never a name. Absent when
+        // the mob has no finished fight on record.
+        ...(tankHistory ? { tank_history: tankHistory } : {}),
         // The catalog's flag is false for nearly all of PoP; the curated list fills it in (utils/namedBosses.js).
         raid_target: namedBosses.raidTarget(r),
         // Sight flags — drive Mob Info chips so the player can tell whether
@@ -18431,7 +18488,8 @@ const _MOB_PACK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 //  10 (2026-10-22): level_bodies, the level bands of a name that is two bodies in one zone (FB-80)
 //  11 (2026-11-04): slow_mitigation, percent of a slow the mob resists (partial slow, e.g. Obsidian Tree Spider Queen 80)
 //  12 (2026-11-15): aggroradius, assistradius (raw catalog values; Target Info shows the server's effective radii)
-const _MOB_PACK_VERSION = 12;
+//  13 (2026-12-03): attack_delay, hits_every_s, max_dps_est, slows, drains_mana, mem_blur, tank_history (utils/mobCombat.js)
+const _MOB_PACK_VERSION = 13;
 const _MOB_PACK_PINNED = Array.from({ length: 24 }, (_, i) => 200 + i);
 const _mobPacks = new Map();          // zoneId → { etag, builtAt, body, gz, version }
 const _mobPackQueue = [];             // zone ids waiting to build

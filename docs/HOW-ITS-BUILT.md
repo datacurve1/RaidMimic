@@ -1661,6 +1661,8 @@ Tests: `test/feedback-log-slice.test.js` (agent + card), `test/feedback-ingest.t
   signature as the floating Save and never holding the token; `_offerDraft` at the end of `load()`;
   a `beforeunload` bar asks before closing. `before-quit` destroys the Settings window, because in
   Electron a cancelled unload also cancels the quit.
+- **Mob Info — attack speed, spell flags, past tanks** (bot 4.1.20 `utils/mobCombat.js` → mob-info `attack_delay` /
+  `hits_every_s` / `max_dps_est` / `slows` / `drains_mana` / `mem_blur` / `tank_history`; test `test/mob-combat.test.js`).
 - **Map — rampage rings** (bot 3.1.278–279 `utils/aeRampage.js` → mob-info `ae_rampage` / `rampage`; agent 3.7.183–184
   `_mapAeRampage` → `/api/map-state` target; `apps/mimic/map.html` `aeRampageRing`/`rampageRing`; §343).
 - **Chat overlay — guild feed while away** (bot 3.1.277 `utils/guildChatFeed.js` + `GET /api/agent/guild-chat`; agent

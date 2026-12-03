@@ -104,6 +104,14 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-03 — Mob attack speed + tank suggestions, bot half (bot 4.1.20, `claude/mob-attack-speed-bot`).** The guild lead,
+  2026-12-02: *"mob attack speed into the target info ... suggest Warrior or knight tank, CH or fast heals ... use our past kills
+  and who tanked."* `GET /api/agent/mob-info` (and the zone pack, shape 13) now carries `attack_delay` (tenths of a second per
+  round), `hits_every_s`, `max_dps_est` / `avg_dps_est` (estimates, `utils/mobCombat.js`), `slows` / `slow_pct` /
+  `drains_mana` / `mem_blur` (from the castable spells and procs) and `tank_history { kills, wipes, sample, by_class }`
+  (class of the top damage taker in the 100 latest fights, from `encounter_combat_rollup.taken`; about 6% of fights carry it,
+  so `sample` says how many). Client half: `claude/mob-attack-speed-client` on beta (Target Info line + Suggested line).
+
 - **✅ 2026-11-30 — Mimic 3.2.0 stable (agent 4.0.119): blind mode for everyone.** File-level promotion from beta of
   `apps/mimic`, `packages/wolfpack-logsync` and their tests: blind mode (Map opens and follows, the TURN LEFT / TOO FAR / CAN'T
   SEE cue line and arrows, the optional radar with zone-mesh walls, styles, heartbeat, Mesh look surfaces, Line up the radar,

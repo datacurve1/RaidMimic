@@ -46,7 +46,7 @@ describe('silenceLabel', () => {
 describe('the mob-info endpoint wires it', () => {
   const src = stripJs(readSource(BOT_INDEX));
   it('reads the effects and target type with the spell catalog, then labels from them', () => {
-    expect(src).toContain('cast_on_other,cast_on_you,targettype,eff:raw->eff&limit=80');
+    expect(src).toContain('cast_on_other,cast_on_you,targettype,eff:raw->eff,base:raw->base&limit=80');
     expect(src).toContain('silenceChip = mobSpecials.silenceLabel(catRows);');
   });
 });
