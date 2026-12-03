@@ -174,3 +174,72 @@ export const RAID_MAP_LS = {
   'wp-map-walls': 'ours',
   'wp-map-levels': '3',
 };
+
+// ─── The kite: a bard running a circle in Halls of Honor, a train of Valorians behind (web/public/raidmimic/shots/map-kite.webp) ───
+// Halls of Honor (hohonora) has no EQEmu-generated wall file in this folder, so the capture has NO walls: the Map draws the
+// circle, the mobs and the lists on an empty field. Mob and zone names are game data; the spawn points' home spots, the
+// train and every position are invented, and the bard is invented (Aldenmar is in PLAYERS).
+//
+// How the Map is driven: the Lap line is made by kiteCoach.js from the player's OWN positions as they arrive (one per poll,
+// stamped pos_at). So `kiteMapState` is an object whose `self` and `pos_at` are getters: every time the stand-in agent
+// serialises it (each poll) the bard has moved a tenth of a second further round the circle. After about 8 s of that, the coach
+// has found the circle and counted laps. Nothing else in the payload moves.
+const KITE = { cx: -310, cy: 640, r: 24, lapS: 2.1, stepMs: 100 };
+const KITE_NAMES = ['A Valorian Guard', 'A Valorian Guardian', 'A Valorian Guard', 'A Valorian Guardian', 'A Valorian Guard',
+  'A Valorian Guard', 'A Valorian Guardian', 'A Valorian Guard', 'A Valorian Guard'];
+// [hp %, seconds since the health was read (null = read now)]
+const KITE_HP = [[93, null], [95, 6], [95, 6], [96, 7], [94, 5], [95, 6], [97, 7], [95, 6], [95, 6]];
+const kiteHome = (i) => [-900 - i * 30, 1050 + (i % 3) * 60, 4];   // the pack's home is well away from the circle
+const KITE_POINTS = KITE_NAMES.map((n, i) => {
+  const [x, y, z] = kiteHome(i);
+  return { id: 211100 + i, x, y, z, grid: null, respawn: 640, sg: null, npcs: [mob(n.replace(/ /g, '_'), 100, { level: 28, aggro: 16 })] };
+});
+
+// The trail each kind of mob has left behind it: an arc of the circle, from where it came in to where it stands now.
+function kitePaths() {
+  const arc = (a0, a1) => Array.from({ length: 10 }, (_, j) => { const a = a0 + (a1 - a0) * j / 9; return [KITE.cx + KITE.r * Math.cos(a), KITE.cy + KITE.r * Math.sin(a)]; });
+  const mk = (name, a0, a1) => ({ name, at: T, live: true, pts: arc(a0, a1).map(([x, y], i, all) => [x, y, 4, T - (all.length - i) * 300, 0]) });
+  return { 'A Valorian Guard': mk('A Valorian Guard', 0.1, 1.1), 'A Valorian Guardian': mk('A Valorian Guardian', 3.2, 4.3) };
+}
+
+export function kiteMapState() {
+  let calls = 0;
+  const ang = (k) => (2 * Math.PI * k * KITE.stepMs) / (KITE.lapS * 1000);
+  const at = (k) => {
+    // a hair of wobble and a slow drift of the centre, so the numbers read like a hand-run circle
+    const a = ang(k), r = KITE.r + 0.3 * Math.sin(k * 1.7), dx = 0.008 * k;
+    return { x: KITE.cx + dx + r * Math.cos(a), y: KITE.cy + r * Math.sin(a), a };
+  };
+  // The train: nine mobs spread round the circle behind the bard, each a little off the line.
+  const train = () => KITE_NAMES.map((n, i) => {
+    const a = (2 * Math.PI * i) / 9 + 0.4;
+    return { x: Math.round(KITE.cx + (KITE.r + ((i * 7) % 5) - 2) * Math.cos(a)), y: Math.round(KITE.cy + (KITE.r + ((i * 7) % 5) - 2) * Math.sin(a)), z: 4 };
+  });
+  const pos = train();
+  const state = {
+    zone: 'hohonora', long_name: 'Halls of Honor', zone_id: 211, version: 'hohonora@none', status: 'ok', local_only: false,
+    map: null, local_map: null, local_version: null,
+    points: KITE_POINTS, grids: null, factions: null, spawngroups: null,
+    now: T, copy: null, cons: {}, cc: [], me: { name: 'Aldenmar', level: 60, race: 1, cls: 8, deity: 201 },
+    group: [], raid: [],
+    target: { name: 'A Valorian Guard', id: 9100, hp_pct: 93, x: pos[0].x, y: pos[0].y, z: 4, dist: 28, point_id: 211100, type: 1, tot: null },
+    focus: null, corpses: [], watched: {}, legs: {}, paths: kitePaths(), timers: [],
+    seen: KITE_NAMES.map((n, i) => ({ point_id: 211100 + i, spawn_id: 9100 + i, name: n, at: T - 2000, by: 'Sorwyn', hp_pct: KITE_HP[i][0],
+      hp_live: KITE_HP[i][1] == null, ...(KITE_HP[i][1] == null ? {} : { hp_at: T - KITE_HP[i][1] * 1000 }), engaged: true, pos: { ...pos[i], at: T - 1000 } })),
+    engaged: KITE_NAMES.map((n, i) => ({ name: n, spawn_id: 9100 + i, hp_pct: KITE_HP[i][0], n: 0, point_id: 211100 + i,
+      hp_live: KITE_HP[i][1] == null, hp_at: KITE_HP[i][1] == null ? T : T - KITE_HP[i][1] * 1000 })),
+    kite: { n: 9, avg: 95, hp_left: 214000, unread: 0 },
+    unassigned: [],
+  };
+  Object.defineProperty(state, 'pos_at', { enumerable: true, get() { return T + calls * KITE.stepMs; } });
+  Object.defineProperty(state, 'self', { enumerable: true, get() { const p = at(++calls); return { name: 'Sorwyn', x: p.x, y: p.y, z: 4, heading: Math.round(((p.a + Math.PI / 2) / (2 * Math.PI) * 512 + 512) % 512) }; } });
+  return state;
+}
+
+export const KITE_MAP_LS = {
+  'wp-map-cfg': JSON.stringify({ show: { aggro: true }, wallMode: 'one' }),
+  'wp-map-labels': 'targets',
+  'wp-map-side': '1',
+  'wp-map-scale': '3',
+  'wp-map-walls': 'ours',
+};
