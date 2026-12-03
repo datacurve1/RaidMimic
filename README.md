@@ -87,6 +87,7 @@ Sign in to a guild running the bot and website and more switches on. Everyone's 
 | **Command Center** | Healer mana, who needs a cure, who still has to hail for the flag. |
 | **Raid timers and boards in Discord** | Kill cards, respawn timers and spawn alerts, edited in place. |
 | **DKP and loot** | Sealed bids from the dashboard, loot announcements, OpenDKP sync. |
+| **Settings that follow you** | Your Map settings on every PC, with a separate set per character if you want one. |
 | **Roster and attendance** | Raid ticks and who was there, from the same raid. |
 | **Your pages** | `/me` for your characters, tells, buffs and stats; character, boss and leaderboard pages. |
 
