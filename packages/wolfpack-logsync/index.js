@@ -47863,7 +47863,7 @@ function _pastMobInfo(e, now = Date.now()) {
     target_buffs: [], target_is_pc: false, target_slots: null, target_casting: [], target_slow: null,
     target_mana: null, target_lastcast: null, target_player: null, target_npc_ht: null, target_timers: null,
     target_lull: lullVerdictFor(e.name, zone),
-    script_mechanics: scriptMechanicsFor(e.name, zone),
+    script_mechanics: scriptMechanicsFor(e.name, zone, cached && cached.mob ? cached.mob.id : null),
     target_hits: mobHitTypesFor(e.name),
     target_invis: seeInvisObsFor(e.name, null),
     target_hist_key: e.key,
@@ -48887,20 +48887,32 @@ function _localQuestScriptedRoute(req, res) {
 // show that he has a memory blur, but he did it multiple times" — a script, not a spell, so no spell list shows it.
 // Rows are keyed by zone dir + the script file's name; the target matches on its normalised name in its zone (the
 // zone is skipped when unknown, and then only an unambiguous name counts). Returns [{type, ..., script}] or null.
-let _scriptMechIdx = null, _scriptMechSrc = null;
-function scriptMechanicsFor(name, zoneId) {
+// Rows read from an encounter script (<zone>/encounters/*.lua) carry the exact `npc_id` and may have no name at all;
+// when the target's catalog npc id is known (`npcId`, the mob-info row's id) that id wins over the name, since an
+// npc type id names one npc in one zone.
+let _scriptMechIdx = null, _scriptMechIdIdx = null, _scriptMechSrc = null;
+function scriptMechanicsFor(name, zoneId, npcId) {
   const rows = _questScripted && _questScripted.mechanics;
   if (!Array.isArray(rows) || !rows.length || !name) return null;
   if (_scriptMechSrc !== rows) {
     _scriptMechSrc = rows;
     _scriptMechIdx = new Map();
+    _scriptMechIdIdx = new Map();
     for (const r of rows) {
-      if (!r || !r.npc_name || !Array.isArray(r.mechanics) || !r.mechanics.length) continue;
+      if (!r || !Array.isArray(r.mechanics) || !r.mechanics.length) continue;
+      if (Number(r.npc_id) > 0) {
+        const id = Number(r.npc_id);
+        if (!_scriptMechIdIdx.has(id)) _scriptMechIdIdx.set(id, []);
+        _scriptMechIdIdx.get(id).push(...r.mechanics);
+      }
+      if (!r.npc_name) continue;
       const k = _normMobNameAgent(r.npc_name);
       if (!_scriptMechIdx.has(k)) _scriptMechIdx.set(k, []);
       _scriptMechIdx.get(k).push(r);
     }
   }
+  const byId = Number(npcId) > 0 ? _scriptMechIdIdx.get(Number(npcId)) : null;
+  if (byId) return byId;
   const cands = _scriptMechIdx.get(_normMobNameAgent(name));
   if (!cands) return null;
   const short = _mapZoneShort(zoneId);
@@ -61557,7 +61569,7 @@ function buildMobInfo() {
     target_lull:    lullVerdictFor(st.target_name, myZoneId),
     // What the server's script does to this mob's fight that no spell or ability shows (hate drops, leash wipes,
     // reset-and-heal): [{type, ..., script}] from the bundled quest-scripted dataset, or null (scriptMechanicsFor).
-    script_mechanics: scriptMechanicsFor(st.target_name, myZoneId),
+    script_mechanics: scriptMechanicsFor(st.target_name, myZoneId, cached && cached.mob ? cached.mob.id : null),
     // How this mob hits, from the melee verbs seen: { seen, slash, pierce, blunt, max, verbs } or
     // null until one was seen (noteMobMelee). Local only; the overlay draws nothing for null.
     target_hits:    mobHitTypesFor(st.target_name),
