@@ -41,6 +41,9 @@
   .mob .cls{font-size:10px;color:#9b8bb5;margin-left:4px}
   /* The target's spawn id from Zeal: tells two mobs of the same name apart. */
   .mob .sid{font-size:11px;color:var(--wp-dim);margin-left:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  /* A ring mob's clock position + mez (Rathe Council): green = mezzable, red = not, dim = position only. */
+  .ring{font-size:11px;font-weight:700;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:help;flex:0 0 auto}
+  .ring.mez{color:var(--wp-green)} .ring.nomez{color:var(--wp-red)} .ring.pos{color:var(--wp-dim);font-weight:400}
   /* A Shadow Knight mob's Harm Touch: green while it has it, red once used. */
   .mob .ht{font-size:10px;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
   .mob .ht.ok{color:var(--wp-green)}
@@ -1707,6 +1710,17 @@
     if (!(id > 0) || Math.floor(id) !== id) return '';
     return '<span class="sid" title="Spawn ID: tells mobs with the same name apart">#' + id + '</span>';
   }
+  // A ring mob (the Rathe Council): "6 o'clock · MEZ OK" green (not "MEZ": Extended Target's purple MEZ means mezzed now), "12 o'clock · NO MEZ" red, or "~3 o'clock?" dim when only its
+  // position is known (no mez claim). The agent sends target_ring { clock, mez, src, tip }; nothing for any other target.
+  function ringChipHtml(mi){
+    var r = mi && mi.target_ring;
+    var c = r && Number(r.clock);
+    if (!(c >= 1 && c <= 12) || Math.floor(c) !== c) return '';
+    if (r.mez === true || r.mez === false) {
+      return '<span class="ring ' + (r.mez ? 'mez' : 'nomez') + '" title="' + esc(r.tip || '') + '">' + c + ' o\'clock · ' + (r.mez ? 'MEZ OK' : 'NO MEZ') + '</span>';
+    }
+    return '<span class="ring pos" title="' + esc('Where it stands now. Not on its home spot yet, so mez status is unknown. ' + (r.tip || '')) + '">~' + c + ' o\'clock?</span>';
+  }
   function miniTargetHtml(mi, nm, htChip){
     var hp = (mi.target_hp_pct != null) ? Math.max(0, Math.min(100, Math.round(mi.target_hp_pct))) : null;
     // The 50/25 steps every mini bar shares (preload's _WP_MINI_CSS).
@@ -1714,7 +1728,7 @@
     var h = '<div class="mini-row ' + band + '">'
           +   '<span class="mini-pct wp-mini-num">' + (hp == null ? '—' : hp + '%') + '</span>'
           +   '<span class="mini-bar wp-mini-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
-          +   '<span class="mini-nm wp-mini-name"' + (spawnIdHtml(mi) ? ' title="Spawn ID #' + Number(mi.target_id) + '"' : '') + '>' + esc(nm) + '</span>' + (htChip || '')
+          +   '<span class="mini-nm wp-mini-name"' + (spawnIdHtml(mi) ? ' title="Spawn ID #' + Number(mi.target_id) + '"' : '') + '>' + esc(nm) + '</span>' + ringChipHtml(mi) + (htChip || '')
           + '</div>';
     var sl = mi.target_slow;
     if (isReverseSlow(mi.mob)) {
@@ -2162,7 +2176,7 @@
     // catalog mobs (mob.id present) — corpses / unknown targets get nothing.
     var pqdiChip = (mob && mob.id) ? ' <a class="pqdi" data-pqdi="https://www.pqdi.cc/npc/'+mob.id+'" title="Open this mob on PQDI.cc (opens your browser)">🔗 PQDI</a>' : '';
     var html = '<div class="mob">'
-      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+spawnIdHtml(mi)+cls+pqdiChip+'</div>'
+      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+spawnIdHtml(mi)+ringChipHtml(mi)+cls+pqdiChip+'</div>'
       + pastStampHtml(mi.past, Date.now())
       + (mob && mob.zone ? '<div class="zone">@ '+esc(mob.zone)+'</div>' : '')
       + (sub.length ? '<div class="sub" data-wp-sect="stats">'+sub.join(' · ')+'</div>' : '')

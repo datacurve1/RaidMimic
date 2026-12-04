@@ -39673,6 +39673,7 @@ function startWebDashboard(port) {
           // A targeted player's timers ride their row (the overlay asks with timers=1).
           try { if (/[?&]timers=1(?:&|$)/.test(req.url)) selfPayload = _attachExtRowTimers(selfPayload, Date.now(), fetchCharacterLiveState); }
           catch { /* the chips are extra: never break the list */ }
+          selfPayload = { ...selfPayload, targets: _attachRingToExtRows(selfPayload.targets, selfCharacter, Date.now()) };
           return res.end(JSON.stringify(selfPayload));
         }
         fetchExtendedTarget(selfCharacter);
@@ -39719,6 +39720,8 @@ function startWebDashboard(port) {
         try {
           if (Array.isArray(outPayload.targets)) outPayload = { ...outPayload, targets: _attachPipeTotToExtRows(outPayload.targets, selfSt, Date.now()) };
         } catch { /* the pipe must never break the proxy */ }
+        // Ring mobs (the Rathe Council): clock + mez on each row of that name. No-op in any other zone.
+        if (Array.isArray(outPayload.targets)) outPayload = { ...outPayload, targets: _attachRingToExtRows(outPayload.targets, selfCharacter, Date.now()) };
         // #56 — serial-track engine observes each NPC row's HP (K computation +
         // simultaneous same-name detection) and, when the display flag is on,
         // adds the local K≥2 ambiguity marker. Runs after V2 so it sees the same
@@ -58544,6 +58547,7 @@ function _mapApplyShared(zone, j, now) {
         n: Math.max(1, Math.trunc(Number(t.n)) || 1), age: Math.max(0, botNow - at), by });   // age on the bot's clock, when the pull came back
     }
     _mapSync.targets[zone] = { rows, pulledAt: now };
+    try { for (const r of rows) ringNote(zone, r.name, r.id, r); } catch { /* a nicety: never break the pull */ }   // another raider's reading of a ring mob on its home point
     // Another raider's target is a sighting here too (the guild lead, 2026-11-17: "if another raider has targetted a mob
     // and knows that mob has died" it should come off everyone's map). The FIRST place we hear of a spawn id is kept, as a
     // first tab of our own is; a later death of that id (Zeal's death message, a slain line) is then placed on its spawn
@@ -59606,6 +59610,7 @@ function _mapNoteState(character, prev, next, now) {
   } catch { /* health memory is a nicety: never break the frame */ }
   if (isNpc && tl && next.target_id > 0 && next.target_name && !MAP_CORPSE_RE.test(String(next.target_name))) {
     _mapNoteSighting(zone, next.target_id, next.target_name, tl, now);
+    try { ringNote(zone, next.target_name, next.target_id, tl); } catch { /* a nicety */ }   // a ring mob on its home point: its spawn id remembers the clock + mez
     if (Number(next.target_hp_pct) > 0) _mapPosNote(zone, next.target_id, tl, now);
     _mapNotePath(zone, next.target_name, tl, now);   // a tracked NPC (Thelin): one more point on his trail
     // A LIVE, UNPULLED mob standing at exactly one point is pinned there (and synced as "seen"); see "Pins".
@@ -62310,6 +62315,8 @@ function buildMobInfo() {
     target_hist_key: _tgtLiveKey(st),
     // Where you and the target stand (Zeal loc / target_loc), for Target Info's live distance. Local only.
     target_pos: _mobInfoPosOrRaid(st),
+    // A ring mob (the Rathe Council): { clock, mez, src, tip } or null for every other target (ringInfoFor).
+    target_ring: _ringForTarget(st),
   };
 }
 // { self: {x,y,z}, target: {x,y,z} } in the server's axes, or null unless BOTH positions arrived with a real z (the
@@ -62347,6 +62354,136 @@ function _mobInfoPosOrRaid(st) {
   const now = Date.now();
   try { _mapSyncPull(zone, now); } catch { /* a nicety */ }
   return _mobInfoRaidPos(st, _mapSync.targets[zone], now);
+}
+
+// ── Ring encounters: a clock position, and mez or no mez, for mobs that look the same ───────────────────────────────
+// The guild lead, 2026-12-04, for the Rathe Council: "we need the spawn id mixed with mob position to denote which are
+// mezzable and which are not ... which position they're in based on a 'clock' with North heading. 12 North, 1, 2, 3
+// clockwise". Twelve mobs named "A Rathe Councilman" stand on a ring; two NPC types share the name and the look, and which
+// type spawns is fixed BY SPAWN POINT (SecretsOTheP/quests poearthb/encounters/RatheCouncil.lua, POINTS: the first six are
+// the mezzable type, 222003; the rest are 222039, special ability 13, unmezzable). So a mob standing on its home point
+// tells you what it is, and its spawn id (Zeal's entity id) keeps telling you after it has been pulled and walked off.
+// Coordinates are the server frame (+Y north, +X WEST), the frame _mapServerXY and the zone-spawn table use. The clock is
+// the HOME point: where the raid assigns the mob. Standing off every point, a mob gets only "~N o'clock?", from where it is
+// now, and never a mez claim. One more ring is one more entry here.
+const RING_ENCOUNTERS = [
+  {
+    zone: 'poearthb', name: 'a rathe councilman',
+    center: { x: 2051.2, y: 407.7 }, snap: 15,
+    tip: 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and above 11% health teleports a raider on its hate list away. Mezzed 10 minutes straight, it forgets its hate list. The unmezzable ones hit softer at 75/50/25/11%. A dead one is back in 7 minutes, unless all 12 are dead.',
+    points: [
+      { clock: 12, x: 2051, y: 475, mez: false, spawn2: 369381 },
+      { clock: 1,  x: 2019, y: 464, mez: true,  spawn2: 369382 },
+      { clock: 2,  x: 1996, y: 437, mez: false, spawn2: 369383 },
+      { clock: 3,  x: 1984, y: 408, mez: true,  spawn2: 369384 },
+      { clock: 4,  x: 1996, y: 377, mez: false, spawn2: 369385 },
+      { clock: 5,  x: 2018, y: 352, mez: true,  spawn2: 369386 },
+      { clock: 6,  x: 2051, y: 340, mez: true,  spawn2: 369387 },
+      { clock: 7,  x: 2084, y: 353, mez: false, spawn2: 369376 },
+      { clock: 8,  x: 2107, y: 376, mez: true,  spawn2: 369377 },
+      { clock: 9,  x: 2119, y: 408, mez: false, spawn2: 369378 },
+      { clock: 10, x: 2106, y: 439, mez: false, spawn2: 369379 },
+      { clock: 11, x: 2083, y: 463, mez: true,  spawn2: 369380 },
+    ],
+  },
+];
+function _ringName(n) { return String(n == null ? '' : n).replace(/^#/, '').replace(/_/g, ' ').trim().toLowerCase(); }
+function ringEncounterFor(zone, name) {
+  const nm = _ringName(name);
+  return RING_ENCOUNTERS.find(e => e.zone === zone && e.name === nm) || null;
+}
+// The home point a position stands on (within enc.snap units), else null. Pure.
+function ringHomeFor(enc, pos) {
+  if (!enc || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  let best = null, bd = Infinity;
+  for (const p of enc.points) {
+    const d = Math.hypot(pos.x - p.x, pos.y - p.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best && bd <= enc.snap ? best : null;
+}
+// The clock hour (1..12) of a position around the ring's centre; north = 12, clockwise as seen on a north-up map. +X is
+// west, so east is the centre's x minus the mob's. Null at the centre, where the direction means nothing. Pure.
+function ringClockNow(enc, pos) {
+  if (!enc || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  const east = enc.center.x - pos.x, north = pos.y - enc.center.y;
+  if (Math.hypot(east, north) < 20) return null;
+  const deg = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+  const h = Math.round(deg / 30) % 12;
+  return h === 0 ? 12 : h;
+}
+// spawn id -> { clock, mez }, learned the moment a councilman with a known id is seen standing on a home point. One zone
+// at a time: a new zone drops everything (spawn ids are only good within one zone's run).
+const _ringMem = { zone: null, m: new Map() };
+const RING_MEM_MAX = 200;
+function ringZoneTick(zone) {
+  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); }
+}
+function ringNote(zone, name, id, pos) {
+  ringZoneTick(zone);
+  const enc = ringEncounterFor(zone, name);
+  id = Math.trunc(Number(id));
+  if (!enc || !(id > 0)) return;
+  const home = ringHomeFor(enc, pos);
+  if (!home) return;
+  _ringMem.m.delete(id);
+  _ringMem.m.set(id, { clock: home.clock, mez: home.mez });
+  while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
+}
+// What the overlays draw for one mob: { clock, mez, src, tip } or null (not a ring mob, or nothing known).
+//   src 'id'   — this spawn id was seen on its home point earlier;  src 'home' — it stands on its home point now
+//   src 'pos'  — on no point and never identified: only where it is now, mez null (never a guess)
+// Pure apart from learning (a mob seen at home with an id is remembered by that id).
+function ringInfoFor(zone, name, id, pos) {
+  const enc = ringEncounterFor(zone, name);
+  if (!enc) return null;
+  ringZoneTick(zone);
+  const sid = Math.trunc(Number(id));
+  const home = pos ? ringHomeFor(enc, pos) : null;
+  if (home) {
+    if (sid > 0) ringNote(zone, name, sid, pos);
+    return { clock: home.clock, mez: home.mez, src: 'home', tip: enc.tip };
+  }
+  const mem = sid > 0 ? _ringMem.m.get(sid) : null;
+  if (mem) return { clock: mem.clock, mez: mem.mez, src: 'id', tip: enc.tip };
+  const now = pos ? ringClockNow(enc, pos) : null;
+  return now ? { clock: now, mez: null, src: 'pos', tip: enc.tip } : null;
+}
+// The target's position in the server frame: Zeal's target_loc, else the raid's reading of the same spawn id.
+function _ringPosOfTarget(st, zone, now) {
+  const own = _mapServerXY(st && st.target_loc);
+  if (own && !(own.x === 0 && own.y === 0)) return own;
+  const id = st && Number.isFinite(st.target_id) && st.target_id > 0 ? st.target_id : null;
+  return id ? _mapRaidPosFor(_mapSync.targets[zone], id, st.target_name, now) : null;
+}
+function _ringForTarget(st) {
+  try {
+    if (!st || !st.target_name) return null;
+    const zone = _mapZoneShort(st.zone);
+    if (!zone || !ringEncounterFor(zone, st.target_name)) return null;
+    const now = Date.now();
+    return ringInfoFor(zone, st.target_name, st.target_id, _ringPosOfTarget(st, zone, now));
+  } catch { return null; }
+}
+// Extended Target rows carry a spawn id and no position: the id's memory, else the raid's or your own reading of that id.
+function _attachRingToExtRows(rows, character, now) {
+  try {
+    if (!Array.isArray(rows) || !rows.length) return rows;
+    const cl = String(character || '').toLowerCase();
+    let st = null;
+    for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
+    const zone = st ? _mapZoneShort(st.zone) : null;
+    if (!zone || !RING_ENCOUNTERS.some(e => e.zone === zone)) return rows;
+    return rows.map(t => {
+      if (!t || (t.kind != null && t.kind !== 'npc') || !ringEncounterFor(zone, t.name)) return t;
+      const id = Number(t.spawn_id) > 0 ? Math.trunc(Number(t.spawn_id)) : null;
+      let pos = null;
+      if (id && st && st.target_id === id) pos = _ringPosOfTarget(st, zone, now);
+      else if (id) pos = _mapRaidPosFor(_mapSync.targets[zone], id, t.name, now);
+      const ring = ringInfoFor(zone, t.name, id, pos);
+      return ring ? { ...t, ring } : t;
+    });
+  } catch { return rows; }
 }
 
 // ── Live character state → bot → Supabase (wolfpack.quest/me) ───────────────

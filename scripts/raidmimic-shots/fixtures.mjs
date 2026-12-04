@@ -518,3 +518,39 @@ export function melody() {
     },
   };
 }
+
+// ─── Rathe Council ring chips (Target Info + Extended Target) ───────────────────────────────────────────────────────────────
+// A Rathe Councilman in the three states: on a mezzable home point (MEZ), on an unmezzable one (NO MEZ), and off every point,
+// never identified (position only, no mez claim). `ring` is what the agent sends (target_ring / row.ring).
+const RATHE_TIP = 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and above 11% health teleports a raider on its hate list away.';
+export const RATHE_RINGS = {
+  mez: { clock: 6, mez: true, src: 'home', tip: RATHE_TIP },
+  nomez: { clock: 12, mez: false, src: 'home', tip: RATHE_TIP },
+  pos: { clock: 3, mez: null, src: 'pos', tip: RATHE_TIP },
+};
+export function targetRathe(kind) {
+  return {
+    activeCharacter: 'Aldenmar',
+    mobInfo: {
+      // Zeal's entity numbers are small (Gintolaken read #10 on the night); spawn-point numbers are not what it shows.
+      target_name: 'A Rathe Councilman', target_id: { mez: 41, nomez: 37, pos: 44 }[kind], target_hp_pct: { mez: 100, nomez: 64, pos: 88 }[kind],
+      target_ring: RATHE_RINGS[kind],
+      mob: { id: kind === 'nomez' ? 222039 : 222003, name: 'A Rathe Councilman', level: 68, zone: 'Plane of Earth B',
+        specials: kind === 'nomez' ? ['Unmezzable'] : [] },
+      target_move: { label: 'standing', state: 'standing' },
+    },
+  };
+}
+export function extRathe() {
+  const R = PLAYERS;
+  const row = (id, ring, n, hp, extra) => ({ kind: 'npc', name: 'A Rathe Councilman', raider_count: n, raiders: R.slice(0, n), hp_pct: hp,
+    id_proven: true, spawn_id: id, dup_index: 0, same_name_count: 0, ring, debuffs: [], ...extra });
+  return {
+    scope: 'raid', online: 22, off_tank_count: 0,
+    targets: [
+      row(37, RATHE_RINGS.nomez, 8, 64, { mob_victim: R[1], mob_victim_source: 'zeal_assist' }),
+      row(41, RATHE_RINGS.mez, 4, 100),
+      row(44, RATHE_RINGS.pos, 2, 88),
+    ],
+  };
+}

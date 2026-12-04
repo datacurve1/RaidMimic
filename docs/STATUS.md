@@ -120,6 +120,16 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Rathe Council: clock + MEZ OK / NO MEZ on each Councilman (2026-12-04, agent 4.0.143 beta; plan text web 2.2.54)**: the
+  guild lead: "we need the spawn id mixed with mob position to denote which are mezzable and which are not ... a 'clock' with
+  North heading". Mez is fixed by spawn point (two spawn groups, one NPC type each at 100%; RatheCouncil.lua types the same
+  twelve points and removes a mismatch). `RING_ENCOUNTERS` (one entry: the twelve points, clock, mez, center 2051, 408; +X is
+  west), `ringInfoFor`: on a home point → learns spawn id → clock + mez; a remembered id keeps it after the pull; position
+  only → "~N o'clock?" with no mez claim. Learned from your own target (`_mapNoteState`) and the raid's shared target
+  positions (`_mapApplyShared`); shown on Target Info (`target_ring`) and Extended Target (`row.ring`). Limit: Extended
+  Target rows carry no position, so a Councilman nobody targeted on its point shows nothing.
+  `test/rathe-council-clock.test.js`.
+
 - **🧪 Letters CH chain + "GO 4" callout (2026-12-04, agent 4.0.141 beta; gap + PIVOT alerts for letters 4.0.142)**: a second chain called with letters (`CCC -CH- <tank>`,
   read from shout, raid and /ooc) shows as a secondary "Letters" section on the CH Chain overlay; the spoken GO is "GO 4" / "GO A"
   on both chains instead of "oh oh four". Design: `docs/DESIGN-ch-chain.md` ("A second chain, called with letters").
