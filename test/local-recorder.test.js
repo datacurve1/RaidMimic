@@ -12,7 +12,7 @@
 //   • nothing in the block can reach the network or the upload queue.
 // Names are invented. Run: npx vitest run test/local-recorder.test.js
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -407,7 +407,11 @@ describe('local track routes', () => {
   });
 
   it('nights: newest first, with the presence rows summarizeNights takes', () => {
-    const out = call('/api/local/track/nights');
+    // The route's default window is 60 days back from NOW; the fixture nights are fixed October dates, so the clock is
+    // pinned a week after them (from 2026-12-04 the Oct 4 night fell outside the window and this failed by date alone).
+    vi.useFakeTimers({ toFake: ['Date'], now: NIGHT2 + 7 * 86400000 });
+    let out;
+    try { out = call('/api/local/track/nights'); } finally { vi.useRealTimers(); }
     expect(out.status).toBe(200);
     expect(out.headers['Cache-Control']).toBe('no-store');
     expect(out.json.nights.map(n => n.night_key)).toEqual(['10/07/2026', '10/04/2026']);
