@@ -120,6 +120,10 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Letters CH chain + "GO 4" callout (2026-12-04, agent 4.0.141 beta)**: a second chain called with letters (`CCC -CH- <tank>`,
+  read from shout, raid and /ooc) shows as a secondary "Letters" section on the CH Chain overlay; the spoken GO is "GO 4" / "GO A"
+  on both chains instead of "oh oh four". Design: `docs/DESIGN-ch-chain.md` ("A second chain, called with letters").
+
 - **🧪 One row for debuffs that share a landing line or cannot stack (2026-12-04, agent 4.0.140 beta)**: the guild lead, on
   Gintolaken: "malo and malosini don't stack, it's whatever the highest level one is", and "target info logic also has
   the individuals shown". The raid's rows showed every "Malosini" was a bystander (self_cast false) within a second of the

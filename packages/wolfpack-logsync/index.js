@@ -7765,7 +7765,11 @@ function _chExtraText(text, speaker, line, character) {
   if (_chSetChainLine(text, speaker, line, character)) return;
   const hit = chTranslateExtra(text);
   const ts = parseEqTimestamp(line);
-  if (!hit) { _chNoteUnread(text, ts ? ts.getTime() : Date.now()); return; }
+  if (!hit) {
+    if (_chLettersLine(text, speaker, line, character)) return;   // a second chain, called with letters
+    _chNoteUnread(text, ts ? ts.getTime() : Date.now());
+    return;
+  }
   // A go-cue steers an EXISTING chain only (as the original does), and loose shapes like "go 3" must name a slot it has.
   if (hit.kind === 'go' && !(_chChain && _chChain.slots && _chChain.slots[hit.num])) return;
   const stamp = String(line).match(/^\[[^\]]+\]/);
@@ -7773,6 +7777,70 @@ function _chExtraText(text, speaker, line, character) {
   _chExtraBusy = true;
   try { trackChChainLine(stamp[0] + ' ' + speaker + " shouts, '" + hit.text + "'", character); }
   finally { _chExtraBusy = false; }
+}
+// ── A second, LETTERS chain (the guild lead, 2026-12-04) ──────────────────────────────────────────
+// Mid-raid the raid ran two CH chains at once on two tanks: the numbers chain above ("003 - CH - <tank> - Mana: 61%")
+// and a letters chain on the same shout / OOC channels:
+//   "CCC -CH- Brackwyn - Mana 100%"            (slot letter repeated like the digit is: CCC = slot C)
+//   "DDD CH ~~~{ Brackwyn }~~~, druid mana 56%"  (decorated target, a druid gap-filling)
+//   "DDD GO GO GO!"
+// Same seam as the other guilds' shapes: a letters line is TRANSLATED (A=1 … Z=26) into the canonical numbers text and run
+// through trackChChainLine, so slots, claimants, beat and DDR grades all come from the one code path, but with the LETTERS
+// chain swapped into `_chChain` for the call (and swapped back in a finally). The numbers chain is never touched by a letters
+// line, and a letters line is only tried on a line the numbers readers did not claim. Uppercase A to Z only; like every
+// reader here a line needs CH / Complete Heal (or GO GO) AND a slot AND, for a call, a name-shaped target, so a lone
+// "C" in ordinary chat is never a call. Mana reading is shared (_chManaFromRest).
+let _chChainLetters = null;
+let _lastChGoLetterNum = null;
+const _CH_LET_SLOT = '#?([A-Z])\\1{0,5}(?![A-Za-z])';
+const _CH_LET_SEP = '[\\s:\\-—–>→|<\\[\\](){}=,.~*_#]*';
+const _CH_LET_CALL = new RegExp('^' + _CH_LET_SLOT + _CH_LET_SEP + '(?:[Dd][Rr][Uu][Ii][Dd]\\s+)?' + _CHW + _CH_LET_SEP + _CH_TGT);
+const _CH_LET_GO = new RegExp('^' + _CH_LET_SLOT + '[\\s\\-—–:.>]*[Gg][Oo](?![A-Za-z])(?:[\\s!.,\\-]*(?:[Gg][Oo]|[Nn][Oo][Ww]|[Nn][Ee][Xx][Tt]))+[\\s!.]*$');
+const _chLetterNum = (ch) => ch.charCodeAt(0) - 64;
+const chLetterLabel = (n) => String.fromCharCode(64 + n);
+// Pure: text in, canonical call/go for the LETTERS chain (or null) out.
+function chParseLetters(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 200) return null;
+  let m = t.match(_CH_LET_CALL);
+  if (m && _chLooksLikeName(m[2])) return _chCanon('call', _chLetterNum(m[1]), m[2], _chManaFromRest(m[3]));
+  m = t.match(_CH_LET_GO);
+  return m ? _chCanon('go', _chLetterNum(m[1])) : null;
+}
+function _chRunAsLetters(fn) {
+  const sChain = _chChain, sGo = _lastChGoNum;
+  _chChain = _chChainLetters; _lastChGoNum = _lastChGoLetterNum;
+  try { return fn(); }
+  finally {
+    _chChainLetters = _chChain; _lastChGoLetterNum = _lastChGoNum;
+    _chChain = sChain; _lastChGoNum = sGo;
+  }
+}
+function _chLettersLine(text, speaker, line, character) {
+  const hit = chParseLetters(text);
+  if (!hit) return false;
+  // A go-cue steers an EXISTING letters chain only, and the slot must be one it has.
+  if (hit.kind === 'go' && !(_chChainLetters && _chChainLetters.slots && _chChainLetters.slots[hit.num])) return true;
+  const stamp = String(line).match(/^\[[^\]]+\]/);
+  if (!stamp) return true;
+  _chExtraBusy = true;
+  try {
+    _chRunAsLetters(() => {
+      trackChChainLine(stamp[0] + ' ' + speaker + " shouts, '" + hit.text + "'", character);
+      if (_chChain) _chChain.letters = true;   // speech and labels say the letter, not the number
+    });
+  } finally { _chExtraBusy = false; }
+  return true;
+}
+// The overlay's second block: the same snapshot the numbers chain gets, each slot carrying its letter `label`.
+// null with no letters chain (or one idle past CH_CHAIN_IDLE_RESET_MS).
+function chChainLettersSnapshot() {
+  if (!_chChainLetters) return null;
+  const snap = _chRunAsLetters(() => chChainSnapshot());
+  if (!snap) return null;
+  const slots = {};
+  for (const k of Object.keys(snap.slots)) slots[k] = Object.assign({}, snap.slots[k], { label: chLetterLabel(Number(k)) });
+  return Object.assign({}, snap, { slots, letters: true });
 }
 // ── CH cast interrupted → freeze that slot's bar and put a ✕ on it ───────────
 // Bystander-visible interrupt lines, grounded in the server source Quarm runs
@@ -7789,6 +7857,10 @@ function _chExtraText(text, speaker, line, character) {
 const _CH_INTERRUPT_OTHER_RX = /\]\s+([A-Za-z][A-Za-z'`]*)'s (?:casting|spell) is interrupted[.!]\s*$/i;
 const _CH_INTERRUPT_SELF_RX  = /\]\s+Your spell is interrupted[.!]\s*$/i;
 function trackChChainInterrupt(line, character) {
+  _trackChChainInterruptOne(line, character);
+  if (_chChainLetters) _chRunAsLetters(() => _trackChChainInterruptOne(line, character));   // the letters chain's own ✕
+}
+function _trackChChainInterruptOne(line, character) {
   if (!line || !_chChain) return;                      // never conjures a chain
   if (line.indexOf('interrupted') === -1) return;      // cheap gate (tail hot path)
   let who = null;
@@ -8165,13 +8237,18 @@ function _maybeAnnounceChGo(c, atMs) {
   if (!_chGoTtsEnabled) return;
   const slot = c.slots && c.slots[num];
   if (!slot || !_isOwnCharacterName(slot.name)) return;
-  const label = String(num).padStart(3, '0') + ' GO';
+  // The guild lead asked for this on 2026-12-04: "Instead of 'OH OH FOUR' as the callout it should say GO FOUR ... if someone is
+  // AAA or BBB or 555 it should just say one of them." Was String(num).padStart(3, '0') + ' GO' ("004 GO", which TTS read as "oh oh
+  // four"). Now "GO 4" (one plain number) on the numbers chain and "GO A" (one letter) on the letters chain.
+  const label = 'GO ' + (c.letters ? chLetterLabel(num) : String(num));
+  // Spoken: a lone "A" or "I" reads as a word ("uh", "I"), so those two letters are spelled the way they sound.
+  const said = c.letters ? 'GO ' + ({ A: 'ay', I: 'eye' }[chLetterLabel(num)] || chLetterLabel(num)) : label;
   // A text_overlay-shaped fire on the trigger overlay's ring buffer: the
   // trigger overlay window flashes `text` and speaks `tts` (gated on
   // enableTriggerTts). No new SpeechSynthesis path — this IS the trigger TTS.
   _pushOverlay({
     text:        label,
-    tts:         label,
+    tts:         said,
     color:       'green',
     duration_ms: 4000,
     shownAt:     atMs || Date.now(),
@@ -20274,6 +20351,9 @@ function _serializeForDashboard() {
     // CH chain rotation snapshot (cleric Complete Heal callouts) — null when
     // no chain has called in the last 5 minutes. Drives chchain.html.
     chChain: chChainSnapshot(),
+    // The second, LETTERS chain ("CCC -CH- <tank>"), same shape plus a `label` per slot; null when none is running.
+    // Its own field so the numbers snapshot (and the tank / DI readers of it) stay exactly as they were.
+    chChainLetters: chChainLettersSnapshot(),
     // What each watched client actually has LOADED, from `/zeal version`.
     // Empty until someone runs it — we never inject commands into the game.
     clientVersions: clientVersionsSnapshot(),
@@ -74170,7 +74250,7 @@ module.exports = {
   _durationWithExtensions, _reinforcementPct, _setDurationFociCatalog, _castingKit, _ownDurTicks, _statsForTest: () => stats,
   SOURCELESS_SPELLS, BARD_SONGS,
   EncounterBuilder, characterFromFilename, isBackupLogFile, _splitBackupSuffix,
-  trackChChainLine, chChainSnapshot, removeChChainSlot,
+  trackChChainLine, chChainSnapshot, removeChChainSlot, chChainLettersSnapshot, chParseLetters,
   _parseSntpReply,
   // Roll-call item labels — pure parser, tested against real captured chat.
   parseRollItemLine, _cleanRollItemCandidate, ROLL_ITEM_LINK_MS,
@@ -74215,7 +74295,7 @@ module.exports = {
   CH_DDR_PERFECT_MS, CH_DDR_GREAT_MS, CH_DDR_GOOD_MS,
   CH_DDR_MARVELOUS_STREAK, CH_DDR_MIN_BEATS, CH_DDR_DISPLAY_MS,
   _setChDdrEnabledForTest: (v) => { _chDdrEnabled = !!v; },
-  _resetChChainForTest: () => { _chChain = null; _lastChGoNum = null; _chUnread.length = 0; },
+  _resetChChainForTest: () => { _chChain = null; _lastChGoNum = null; _chChainLetters = null; _lastChGoLetterNum = null; _chUnread.length = 0; },
   _setWatchedLogsForTest: (logs) => { stats.watchedLogs = logs || []; },
   // CH chain: other guilds' call shapes + learned templates (2026-10-23).
   chParseBuiltinExtra, chParseSetChain, chTranslateExtra, chGuessRoles, chLearnPreview, chLearnSave, chLearnRemove, chLearnState, chTemplates,

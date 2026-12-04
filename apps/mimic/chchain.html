@@ -495,6 +495,21 @@
   @media (prefers-reduced-motion: reduce){
     .chmini .blk,.chmini .mt-bar i{transition:none}
   }
+  /* ── The LETTERS chain (the guild lead, 2026-12-04: "add letters chain support to the CH chain overlay") ──
+     A second compact block, only present while a letters chain ("CCC -CH- <tank>") is running; with none, #letters is
+     empty and hidden and the overlay is exactly the numbers chain. Same rows as the numbers block (.row / .num / .nm /
+     .mana / .stat / .bar), the slot cell reading the LETTER. The chain this machine's own cleric is in gets .own. */
+  #letters{display:none;margin:0 0 5px}
+  #letters.on{display:block}
+  #letters .lhd{display:flex;align-items:baseline;gap:8px;font-size:12px;margin-bottom:3px;padding:0 2px;
+    text-shadow:0 1px 2px rgb(0 0 0)}
+  #letters .ltag{color:var(--wp-blue);font-weight:700;letter-spacing:0.06em;text-transform:uppercase;flex-shrink:0}
+  #letters .ltgt{color:var(--wp-orange);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  #letters .lbeat{color:var(--wp-text);font-size:11px;font-variant-numeric:tabular-nums;flex-shrink:0}
+  #letters .rows{border:1px solid transparent}
+  #letters.own .rows{border-color:var(--wp-blue)}
+  #letters .rows.stale{opacity:0.5}
+  body.wp-mini #letters{display:none !important}
   /* On the Timers canvas (the guild lead, 2026-10-03: "the margins around the actual data is too large"): the
      panel owns ✥ and ✕ — the preload hides this page's — so the window's padding and the title's left gutter
      (kept clear of ✥) go. The right one stays: the 🎯 📣 ⚙ 🔊 buttons still sit over it, as in the window. */
@@ -622,6 +637,7 @@
       <div class="cd-bar"><div class="fill" id="cdfill"></div></div>
       <span class="cd" id="cd"></span>
     </div>
+    <div id="letters" class="letters"></div>
     <div id="empty">waiting for CH calls…</div>
     <!-- Off-heal candidates (a member, 2026-07-04: "who's taking repeated
          single target damage outside of the current main tank and rampage
@@ -1127,6 +1143,7 @@
   //                              (the chain is broken; nothing more to alert)
 
   var _last = null;             // last fetched chChain snapshot
+  var _lastLetters = null;      // last fetched chChainLetters snapshot (the second, letters chain)
   var _lastOffHeal = [];        // last fetched offHealCandidates list
   // ── Chain-integrity heartbeat state (fail loud, not silent) ─────────────
   // The worst chain failure isn't a late cleric — it's this overlay going
@@ -1657,6 +1674,77 @@
   // Spot-heal announcement state (only speak once per event — keyed on its
   // atMs, which changes on every new personal-macro heal the agent reports).
   var _lastSpotHealKey = null;
+  // ── The LETTERS chain block ──
+  // lettersBlockHtml is pure (snapshot + clock in, html out) so it can be run on its own. Each slot's `label` is its
+  // letter. Interrupt / casting / GO / NEXT-with-countdown / "ago" are the numbers block's states, in one compact row.
+  var _lettersShown = false;     // a letters block is on screen (the numbers block's "waiting" line steps aside)
+  function lettersOwn(L){ return !!(L && L.you_nums && L.you_nums.length); }
+  function lettersBlockHtml(L, now){
+    if (!L || !L.slots) return '';
+    var nums = Object.keys(L.slots).map(Number).sort(function(a, b){ return a - b; });
+    if (!nums.length) return '';
+    var castSecs = (L.ch_cast_ms > 0 ? L.ch_cast_ms / 1000 : CH_CAST_SECS);
+    var lingerMs = (L.ch_interrupt_linger_ms > 0 ? L.ch_interrupt_linger_ms : CH_INTERRUPT_LINGER_MS);
+    var beatSecs = L.beat_ms ? (L.beat_ms / 1000) : null;
+    var stale = (now - (L.updated_at || 0)) > STALE_MS;
+    var nextRemSec = null;
+    if (L.next_num != null && L.last_ch && beatSecs) {
+      nextRemSec = (((L.next_expected_at > 0) ? L.next_expected_at : (L.last_ch.atMs + L.beat_ms)) - now) / 1000;
+    }
+    var rows = '';
+    for (var i = 0; i < nums.length; i++) {
+      var n = nums[i], s = L.slots[n];
+      var elapsedMs = s.lastAtMs ? (now - s.lastAtMs) : Number.POSITIVE_INFINITY;
+      var intAt = (s.interruptedAt && s.lastAtMs && s.interruptedAt >= s.lastAtMs) ? s.interruptedAt : 0;
+      var isInt = !!intAt && (now - intAt) < lingerMs;
+      var isCasting = !isInt && elapsedMs < castSecs * 1000;
+      var goActive = !isCasting && !isInt && L.last_go && L.last_go.num === n;
+      var isNext = !isCasting && !isInt && !goActive && L.next_num === n;
+      var stat, bar = '';
+      if (isInt) {
+        stat = '<span class="xbadge">&#10006;</span>';
+        bar = '<div class="bar"><div class="fill" style="width:' + Math.max(0, Math.min(100, ((intAt - s.lastAtMs) / (castSecs * 1000)) * 100)).toFixed(1) + '%"></div></div>';
+      } else if (isCasting) {
+        stat = Math.max(0, castSecs - elapsedMs / 1000).toFixed(1) + 's';
+        bar = '<div class="bar"><div class="fill" style="width:' + Math.min(100, (elapsedMs / 1000 / castSecs) * 100).toFixed(1) + '%"></div></div>';
+      } else if (goActive) {
+        stat = '<span class="gobadge">GO!</span>';
+      } else if (isNext) {
+        if (nextRemSec != null) {
+          var od = nextRemSec <= 0;
+          stat = od ? 'DUE' : nextRemSec.toFixed(1) + 's';
+          bar = '<div class="bar' + (od ? ' due' : '') + '"><div class="fill" style="width:'
+            + (od ? 100 : Math.max(0, Math.min(100, (1 - nextRemSec / beatSecs) * 100))).toFixed(1) + '%"></div><span class="go-mark">GO</span></div>';
+        } else { stat = 'NEXT'; }
+      } else {
+        stat = s.lastAtMs ? fmtAgo(elapsedMs / 1000) : '—';
+      }
+      rows += '<div class="row' + (isCasting ? ' casting' : '') + (isInt ? ' interrupted' : '') + (goActive ? ' go' : '') + (isNext ? ' next' : '') + '">'
+        + '<span class="num">' + esc(s.label || pad3(n)) + '</span>'
+        + '<span class="nm">' + esc(s.name || '?') + '</span>'
+        + '<span class="mana ' + manaCls(s.mana) + '">' + (s.mana != null ? s.mana + '%' : '·') + '</span>'
+        + '<span class="stat">' + stat + '</span>' + bar + '</div>';
+    }
+    return '<div class="lhd"><span class="ltag">Letters' + (lettersOwn(L) ? ' · you' : '') + '</span>'
+      + '<span class="ltgt">' + (L.target ? 'CH → ' + esc(L.target) : 'CH chain') + '</span>'
+      + '<span class="lbeat">' + (beatSecs ? 'beat ' + beatSecs.toFixed(1) + 's' : '') + '</span></div>'
+      + '<div class="rows' + (stale ? ' stale' : '') + '">' + rows + '</div>';
+  }
+  // Paint it: always UNDER the numbers block, a secondary section (the guild lead, 2026-12-04: "make a second chain show up
+  // on the ch chain overlay as a secondary section"); your own letters chain is marked by its border and "· you", not
+  // moved. With no letters chain the element is emptied and hidden, so the overlay is what it was.
+  function renderLetters(){
+    var el = document.getElementById('letters');
+    if (!el) return;
+    var html = lettersBlockHtml(_lastLetters, Date.now());
+    _lettersShown = !!html;
+    el.classList.toggle('on', _lettersShown);
+    el.classList.toggle('own', _lettersShown && lettersOwn(_lastLetters));
+    if (el.__wpHtml !== html) { el.innerHTML = html; el.__wpHtml = html; }
+    if (!_lettersShown) return;
+    var anchor = document.getElementById('empty');
+    if (anchor && el.nextSibling !== anchor) anchor.parentNode.insertBefore(el, anchor);
+  }
   function render(){
     metroUpdate(_last, Date.now());   // ♩ the metronome runs on the render clock (150 ms) so its clicks land on the second
     renderOffHeal();
@@ -1667,6 +1755,7 @@
     // null (a dead log stops feeding the agent, whose 5-min idle reset then
     // clears the chain — exactly the moment clerics most need the banner).
     renderIntegrity();
+    renderLetters();
     var rowsEl  = document.getElementById('rows');
     var emptyEl = document.getElementById('empty');
     var nextEl  = document.getElementById('nextrow');
@@ -1732,7 +1821,7 @@
       gapEl.classList.remove('show', 'late');
       tgtEl.textContent = 'CH chain';
       beatEl.textContent = '';
-      emptyEl.style.display = 'block';
+      emptyEl.style.display = _lettersShown ? 'none' : 'block';
       _gapKey = null; _spokeSoon = false; _spokeLate = false;
       renderMini(null, 0, false);
       try { window.mimic && window.mimic.autoFitOverlay && window.mimic.autoFitOverlay(document.getElementById('wrap')); } catch (e) {}
@@ -1969,6 +2058,7 @@
       document.getElementById('conn').className = 'conn ok';
       document.getElementById('conn').textContent = '●';
       _last = s && s.chChain;
+      _lastLetters = (s && s.chChainLetters) || null;
       // Self-heal the GO-TTS toggle: if the agent's echoed state drifts from
       // our persisted choice (e.g. the agent restarted to its ON default),
       // push our choice back so the button stays authoritative.
@@ -1990,7 +2080,7 @@
       }
       var et = s && s.currentEncounterThreat;
       _fightLive = !!(et && et.perPlayer && !et.flushedAt);
-      if (_last) _chainSeenAt = Date.now();
+      if (_last || _lastLetters) _chainSeenAt = Date.now();
     } catch (e) {
       var c = document.getElementById('conn'); c.className = 'conn bad'; c.textContent = '○';
     }
