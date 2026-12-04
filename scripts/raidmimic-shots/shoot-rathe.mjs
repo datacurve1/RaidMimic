@@ -19,6 +19,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MIMIC = path.resolve(HERE, '../../apps/mimic');
 const OUT = process.argv[2] || path.join(HERE, 'out');
 fs.mkdirSync(OUT, { recursive: true });
+// `node shoot-rathe.mjs <out-dir> mez10` renders the ten-minute mez countdown captures (mez10-*.png) instead of the clock ones.
+const MEZ10 = process.argv[3] === 'mez10';
+const PFX = MEZ10 ? 'mez10' : 'rathe';
 
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -26,9 +29,9 @@ const srv = http.createServer((req, res) => {
   if (u.pathname === '/api/state' || u.pathname === '/api/timers') {
     // Each Target Info frame names its state in its own query (?r=mez|nomez|pos); the Referer carries it back here.
     const m = /[?&]r=(mez|nomez|pos)/.exec(String(req.headers.referer || ''));
-    return json(F.targetRathe(m ? m[1] : 'mez'));
+    return json(MEZ10 ? F.targetRatheMez() : F.targetRathe(m ? m[1] : 'mez'));
   }
-  if (u.pathname === '/api/extended-target') return json(F.extRathe());
+  if (u.pathname === '/api/extended-target') return json(MEZ10 ? F.extRatheMez() : F.extRathe());
   if (u.pathname === '/api/target-history') return json({ targets: [], rev: 'x' });
   if (u.pathname === '/api/npc-interact') return json({ loading: true });
   if (u.pathname === '/__compose') {
@@ -71,11 +74,11 @@ async function open(file, { w, h = 900 }) {
 
 // Target Info: three frames, one per state, stacked on one backdrop.
 {
-  const frames = ['mez', 'nomez', 'pos'].map((r) => ['/mobinfo.html?r=' + r, 520, 118]);
-  const p = await open('__compose?f=' + encodeURIComponent(JSON.stringify(frames)), { w: 570, h: 3 * 128 + 50 });
-  await p.screenshot({ path: path.join(OUT, 'rathe-targetinfo.png') });
+  const frames = (MEZ10 ? ['mez'] : ['mez', 'nomez', 'pos']).map((r) => ['/mobinfo.html?r=' + r, 520, 118]);
+  const p = await open('__compose?f=' + encodeURIComponent(JSON.stringify(frames)), { w: 570, h: frames.length * 128 + 50 });
+  await p.screenshot({ path: path.join(OUT, PFX + '-targetinfo.png') });
   await p.close();
-  console.log('rathe-targetinfo ok');
+  console.log(PFX + '-targetinfo ok');
 }
 
 // Extended Target: the three rows together.
@@ -83,9 +86,9 @@ async function open(file, { w, h = 900 }) {
   const p = await open('extarget.html', { w: 580 });
   await p.waitForTimeout(2200);
   const box = await p.evaluate(() => { const r = document.getElementById('wrap').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
-  await p.screenshot({ path: path.join(OUT, 'rathe-exttarget.png'), clip: { x: 0, y: 0, width: Math.ceil(box.x + box.w + 22), height: Math.ceil(box.y + box.h + 22) } });
+  await p.screenshot({ path: path.join(OUT, PFX + '-exttarget.png'), clip: { x: 0, y: 0, width: Math.ceil(box.x + box.w + 22), height: Math.ceil(box.y + box.h + 22) } });
   await p.close();
-  console.log('rathe-exttarget ok');
+  console.log(PFX + '-exttarget ok');
 }
 await browser.close();
 srv.close();

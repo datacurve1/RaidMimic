@@ -80,6 +80,8 @@
   /* A ring mob's clock position + mez (Rathe Council): green = mezzable, red = not, dim = position only. */
   .ring{font-size:11px;font-weight:700;margin-left:4px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:help;flex:0 0 auto;text-shadow:none}
   .ring.mez{color:var(--wp-green)} .ring.nomez{color:var(--wp-red)} .ring.pos{color:var(--wp-dim);font-weight:400}
+  /* The ten-minute hate-wipe countdown: purple (the mezzed colour), amber at 2:00, red at 1:00, "WIPED?" at 0. */
+  .ring.mezt{color:var(--wp-purple)} .ring.mezt.amber{color:var(--wp-orange)} .ring.mezt.red,.ring.mezt.wiped{color:var(--wp-red)}
   .row .dup{color:#9aa4ad;font-size:9px;margin-left:3px;font-variant-numeric:tabular-nums}
   /* #194 — which tank this same-name instance is melee'ing. The label that
      finally tells two "Thall Va Xakra" apart on screen. */
@@ -537,6 +539,29 @@
     }
     return '<span class="ring pos" title="' + esc('Where it stands now. Not on its home spot yet, so mez status is unknown. ' + (r.tip || '')) + '">~' + c + ' o\'clock?</span>';
   }
+  // The ten-minute hate wipe (Rathe Council): "MEZ 7:42", the time left before a continuously mezzed councilman forgets its hate list.
+  // The agent sends row.ring.mez_run { since (ms), wipe_s, left_s, by }. The chip is emitted byte-stable (since + wipe only) and
+  // paintMez() fills in the time, every second, from the page's own clock: purple, amber at 2:00 or less, red at 1:00 or less, "WIPED?" at 0.
+  function mezFmt(s){ s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function mezChip(run, now){
+    var wipe = Number(run.wipe_s), el = Math.max(0, (now - Number(run.since)) / 1000), left = Math.max(0, Math.round(wipe - el));
+    return { text: left <= 0 ? 'WIPED?' : 'MEZ ' + mezFmt(left), cls: left <= 0 ? 'wiped' : left <= 60 ? 'red' : left <= 120 ? 'amber' : '',
+      tip: 'Mezzed for ' + mezFmt(el) + '. At ' + mezFmt(wipe) + ' it wipes its hate list. Refreshing does not reset this; break it (a bit of damage) and re-mez.' };
+  }
+  function ringMezHtml(r){
+    var m = r && r.mez_run;
+    if (!m || !(Number(m.since) > 0) || !(Number(m.wipe_s) > 0)) return '';
+    return '<span class="ring mezt" data-since="' + Number(m.since) + '" data-wipe="' + Number(m.wipe_s) + '">MEZ</span>';
+  }
+  function paintMez(root, now){
+    if (!root || !root.querySelectorAll) return;
+    var els = root.querySelectorAll('.mezt');
+    for (var i = 0; i < els.length; i++) {
+      var s = mezChip({ since: els[i].getAttribute('data-since'), wipe_s: els[i].getAttribute('data-wipe') }, now);
+      els[i].textContent = s.text; els[i].className = 'ring mezt ' + s.cls; els[i].title = s.tip;
+    }
+  }
+  setInterval(function(){ paintMez(document, Date.now()); }, 1000);
   function rowHtml(t, suppressDeb){
     var kind = t.kind || 'npc';
     var tier = hpTier(t.hp_pct);
@@ -635,7 +660,7 @@
     var key = rowKey(t);
     return '<div class="' + rowCls + '" data-k="' + esc(key) + '" title="' + ctTitle + '">'
       +    '<span class="' + ctCls + '">' + ctHtml + '</span>'
-      +    '<span class="nm-wrap"><span class="nm">' + nm + '</span>' + ringChipHtml(t.ring)
+      +    '<span class="nm-wrap"><span class="nm">' + nm + '</span>' + ringChipHtml(t.ring) + ringMezHtml(t.ring)
       +      '<span class="rowhide" data-wp-interact data-hk="' + esc(key) + '" title="Hide this entry (restore from the footer)">✕</span></span>'
       +    '<span class="hp ' + tier + '">' + hpTxt + hpAbs + '</span>'
       +    '<div class="bar"><div class="fill ' + tier + '" style="width:' + bw + '%"></div></div>'
@@ -668,7 +693,7 @@
     var tier = miniTier(t.hp_pct);
     var rowCls = 'row mrow ' + kind + ((kind === 'npc' && t.is_named) ? ' named' : '') + (t.hurt ? ' hurt' : '')
       + (t.off_tank ? ' offtank' : '') + (t.stale ? ' stale' : '');
-    var tail = '<span class="nm wp-mini-name">' + esc(t.name) + '</span>' + ringChipHtml(t.ring);
+    var tail = '<span class="nm wp-mini-name">' + esc(t.name) + '</span>' + ringChipHtml(t.ring) + ringMezHtml(t.ring);
     if (!t.id_proven && t.ambiguous) {
       tail += '<span class="amb" title="Non-unique name — another mob with this name may be alive too, so the debuffs counted here could belong to either.">*</span>';
     }
@@ -952,6 +977,7 @@
       }
       rowsEl.innerHTML = html;
       rowsEl.__wpHtml = html;
+      paintMez(rowsEl, Date.now());
       var moved = [];
       for (var nc = 0; nc < rowsEl.children.length; nc++) {
         var nch = rowsEl.children[nc], nk = nch.getAttribute('data-k');

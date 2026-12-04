@@ -44,6 +44,8 @@
   /* A ring mob's clock position + mez (Rathe Council): green = mezzable, red = not, dim = position only. */
   .ring{font-size:11px;font-weight:700;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:help;flex:0 0 auto}
   .ring.mez{color:var(--wp-green)} .ring.nomez{color:var(--wp-red)} .ring.pos{color:var(--wp-dim);font-weight:400}
+  /* The ten-minute hate-wipe countdown: purple (the mezzed colour), amber at 2:00, red at 1:00, "WIPED?" at 0. */
+  .ring.mezt{color:var(--wp-purple)} .ring.mezt.amber{color:var(--wp-orange)} .ring.mezt.red,.ring.mezt.wiped{color:var(--wp-red)}
   /* A Shadow Knight mob's Harm Touch: green while it has it, red once used. */
   .mob .ht{font-size:10px;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
   .mob .ht.ok{color:var(--wp-green)}
@@ -1721,6 +1723,29 @@
     }
     return '<span class="ring pos" title="' + esc('Where it stands now. Not on its home spot yet, so mez status is unknown. ' + (r.tip || '')) + '">~' + c + ' o\'clock?</span>';
   }
+  // The ten-minute hate wipe (Rathe Council): "MEZ 7:42", the time left before a continuously mezzed councilman forgets its hate list.
+  // The agent sends target_ring.mez_run { since (ms), wipe_s, left_s, by }. The chip is emitted byte-stable (since + wipe only) and
+  // paintMez() fills in the time, every second, from the page's own clock: purple, amber at 2:00 or less, red at 1:00 or less, "WIPED?" at 0.
+  function mezFmt(s){ s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function mezChip(run, now){
+    var wipe = Number(run.wipe_s), el = Math.max(0, (now - Number(run.since)) / 1000), left = Math.max(0, Math.round(wipe - el));
+    return { text: left <= 0 ? 'WIPED?' : 'MEZ ' + mezFmt(left), cls: left <= 0 ? 'wiped' : left <= 60 ? 'red' : left <= 120 ? 'amber' : '',
+      tip: 'Mezzed for ' + mezFmt(el) + '. At ' + mezFmt(wipe) + ' it wipes its hate list. Refreshing does not reset this; break it (a bit of damage) and re-mez.' };
+  }
+  function ringMezHtml(r){
+    var m = r && r.mez_run;
+    if (!m || !(Number(m.since) > 0) || !(Number(m.wipe_s) > 0)) return '';
+    return '<span class="ring mezt" data-since="' + Number(m.since) + '" data-wipe="' + Number(m.wipe_s) + '">MEZ</span>';
+  }
+  function paintMez(root, now){
+    if (!root || !root.querySelectorAll) return;
+    var els = root.querySelectorAll('.mezt');
+    for (var i = 0; i < els.length; i++) {
+      var s = mezChip({ since: els[i].getAttribute('data-since'), wipe_s: els[i].getAttribute('data-wipe') }, now);
+      els[i].textContent = s.text; els[i].className = 'ring mezt ' + s.cls; els[i].title = s.tip;
+    }
+  }
+  setInterval(function(){ paintMez(document, Date.now()); }, 1000);
   function miniTargetHtml(mi, nm, htChip){
     var hp = (mi.target_hp_pct != null) ? Math.max(0, Math.min(100, Math.round(mi.target_hp_pct))) : null;
     // The 50/25 steps every mini bar shares (preload's _WP_MINI_CSS).
@@ -1728,7 +1753,7 @@
     var h = '<div class="mini-row ' + band + '">'
           +   '<span class="mini-pct wp-mini-num">' + (hp == null ? '—' : hp + '%') + '</span>'
           +   '<span class="mini-bar wp-mini-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
-          +   '<span class="mini-nm wp-mini-name"' + (spawnIdHtml(mi) ? ' title="Spawn ID #' + Number(mi.target_id) + '"' : '') + '>' + esc(nm) + '</span>' + ringChipHtml(mi) + (htChip || '')
+          +   '<span class="mini-nm wp-mini-name"' + (spawnIdHtml(mi) ? ' title="Spawn ID #' + Number(mi.target_id) + '"' : '') + '>' + esc(nm) + '</span>' + ringChipHtml(mi) + ringMezHtml(mi.target_ring) + (htChip || '')
           + '</div>';
     var sl = mi.target_slow;
     if (isReverseSlow(mi.mob)) {
@@ -1896,6 +1921,7 @@
     // and the buff/cast lists are the full overlay's; the title bar hides by CSS.
     if (document.body.classList.contains('wp-mini')) {
       bodyEl.innerHTML = miniTargetHtml(mi, nm, htChip);
+      paintMez(bodyEl, Date.now());
       bodyEl.__wpHtml = null;
       _fitHeight();
       return;
@@ -2176,7 +2202,7 @@
     // catalog mobs (mob.id present) — corpses / unknown targets get nothing.
     var pqdiChip = (mob && mob.id) ? ' <a class="pqdi" data-pqdi="https://www.pqdi.cc/npc/'+mob.id+'" title="Open this mob on PQDI.cc (opens your browser)">🔗 PQDI</a>' : '';
     var html = '<div class="mob">'
-      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+spawnIdHtml(mi)+ringChipHtml(mi)+cls+pqdiChip+'</div>'
+      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+spawnIdHtml(mi)+ringChipHtml(mi)+ringMezHtml(mi.target_ring)+cls+pqdiChip+'</div>'
       + pastStampHtml(mi.past, Date.now())
       + (mob && mob.zone ? '<div class="zone">@ '+esc(mob.zone)+'</div>' : '')
       + (sub.length ? '<div class="sub" data-wp-sect="stats">'+sub.join(' · ')+'</div>' : '')
@@ -2200,6 +2226,7 @@
     bodyEl.innerHTML = html;
     bodyEl.__wpHtml = html;
     paintRange(mi);
+    paintMez(bodyEl, Date.now());
     _fitHeight();
   }
   // The live half of the range block: the distance number and the Area Rampage chip's red. Both are filled

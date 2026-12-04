@@ -554,3 +554,24 @@ export function extRathe() {
     ],
   };
 }
+// The ten-minute mez clock (ring.mez_run): `left` seconds before the hate wipe, as the agent sends it. `since` is when the mez started,
+// on the page's clock (the capture freezes Date.now at T).
+const mezRun = (left) => ({ since: T - (600 - left) * 1000, wipe_s: 600, left_s: left, by: 'Corvale' });
+export function extRatheMez() {
+  const R = PLAYERS;
+  const row = (id, ring, n, hp) => ({ kind: 'npc', name: 'A Rathe Councilman', raider_count: n, raiders: R.slice(0, n), hp_pct: hp,
+    id_proven: true, spawn_id: id, dup_index: 0, same_name_count: 0, ring, debuffs: [] });
+  return {
+    scope: 'raid', online: 22, off_tank_count: 0,
+    targets: [
+      row(41, { ...RATHE_RINGS.mez, mez_run: mezRun(462) }, 4, 100),            // MEZ OK, fresh: MEZ 7:42
+      row(44, { clock: 1, mez: true, src: 'home', tip: RATHE_TIP, mez_run: mezRun(72) }, 3, 100),   // MEZ OK, amber: MEZ 1:12
+      row(37, RATHE_RINGS.nomez, 8, 64),                                        // NO MEZ: no countdown
+    ],
+  };
+}
+export function targetRatheMez() {
+  const s = targetRathe('mez');
+  s.mobInfo.target_ring = { ...RATHE_RINGS.mez, mez_run: mezRun(48) };   // red: MEZ 0:48
+  return s;
+}

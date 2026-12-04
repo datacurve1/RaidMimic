@@ -205,7 +205,7 @@ describe('where the agent learns', () => {
 
   it('Target Info and both Extended Target paths carry the ring', () => {
     const mi = stripJs(sliceBlock(agent, 'function buildMobInfo() {', '\n}\n'));
-    expect(mi).toMatch(/target_ring:\s*_ringForTarget\(st\)/);
+    expect(mi).toMatch(/target_ring:\s*_ringForTarget\(st, selfChar\)/);
     const code = stripJs(agent);
     expect(code.match(/_attachRingToExtRows\(/g).length).toBeGreaterThanOrEqual(3);   // definition + bot path + self path
   });
@@ -242,8 +242,8 @@ describe('overlay chips', () => {
 
   it('both overlays place the chip next to the name, and nothing is under 11px', () => {
     const mi = stripJs(mobinfo), ex = stripJs(extarget);
-    expect(mi).toMatch(/spawnIdHtml\(mi\)\+ringChipHtml\(mi\)\+cls/);
-    expect(ex).toMatch(/<span class="nm">' \+ nm \+ '<\/span>' \+ ringChipHtml\(t\.ring\)/);
+    expect(mi).toMatch(/spawnIdHtml\(mi\)\+ringChipHtml\(mi\)\+ringMezHtml\(mi\.target_ring\)\+cls/);
+    expect(ex).toMatch(/<span class="nm">' \+ nm \+ '<\/span>' \+ ringChipHtml\(t\.ring\) \+ ringMezHtml\(t\.ring\)/);
     for (const css of [mobinfo, extarget]) {
       const rule = /^\s*\.ring\{font-size:(\d+)px/m.exec(css);
       expect(rule && Number(rule[1])).toBeGreaterThanOrEqual(11);

@@ -120,6 +120,16 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Rathe Council: 10-minute mez countdown (2026-12-04, agent 4.0.144 beta; bot 4.1.27 `per_spawn`, PR #99)**: the guild
+  lead: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then remez."
+  A_Rathe_Councilman.lua 136-165: ten minutes of CONTINUOUS mez wipes its hate list; a refresh does not reset it, a break does
+  (checked every second). `_ringMezRuns` per spawn id from mez landings (own, and the raid's via target-buffs `per_spawn=1`);
+  ended by "Your <spell> spell has worn off.", expiry, or the server's break line "<mob> is no longer mezzed. (<attacker> -
+  <spell|melee>)" (EQMacEmu zone/attack.cpp), attributed by the attacker's target id, else the only active run, else nothing.
+  Chip "MEZ 7:42" (purple, orange at 2:00, red at 1:00, "WIPED?"), page-side 1 s tick; "Break and re-mez <N> o'clock" spoken
+  at 1:00 on the caster's machine only. `test/rathe-mez-timer.test.js`. Without bot 4.1.27 the raid read collapses to one
+  row per spell name (the caster's own countdown is still right).
+
 - **🧪 Rathe Council: clock + MEZ OK / NO MEZ on each Councilman (2026-12-04, agent 4.0.143 beta; plan text web 2.2.54)**: the
   guild lead: "we need the spawn id mixed with mob position to denote which are mezzable and which are not ... a 'clock' with
   North heading". Mez is fixed by spawn point (two spawn groups, one NPC type each at 100%; RatheCouncil.lua types the same

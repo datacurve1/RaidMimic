@@ -4712,6 +4712,8 @@ function recordTargetBuffLanding(bcEvt) {
   // (typeof-guarded: the source-slice tests lift this function out without its neighbours.)
   if (typeof _applyStackToMap === 'function' && !_applyStackToMap(mp, newKey, entry)) { if (mp.size === 0) _buffLandingsByTarget.delete(k); return; }
   mp.set(newKey, entry);
+  // A mez on a ring mob (the Rathe Council) opens or refreshes its ten-minute run (ringMezLand).
+  try { if (entry.target_id > 0 && _isMezSpell(entry.name)) ringMezLand(entry.target_name, entry.target_id, entry.cast_by, entry.landed_at, entry.landed_at + (Number(entry.dur_ticks) || 0) * 6000); } catch { /* a nicety */ }
   // Bound memory: keep the 400 most-recently-touched targets.
   if (_buffLandingsByTarget.size > 400) {
     const oldest = _buffLandingsByTarget.keys().next().value;
@@ -55506,6 +55508,9 @@ setInterval(_pollRelayFires, 1500).unref();
 // harnesses can exit cleanly (same rationale as the relay poll above).
 setInterval(_tickSlowCallouts, 1000).unref();
 
+// The Rathe Council's ten-minute mez clock: one spoken warning per run at 1:00 left, on the caster's own Mimic (ringMezSpeak).
+setInterval(() => { try { ringMezSpeak(Date.now()); } catch { void 0; } }, 1000).unref();
+
 // ── Multiplexed poll (#106) ─────────────────────────────────────────────────
 // One loop that replaces the six per-client GET loops (recent-fires 1.5s,
 // overlay-tuning 90s, guild-triggers 2min, backfill 5min, ui-edits 5min,
@@ -58927,8 +58932,10 @@ function _mapConsFor(character, now) {
 // tick when that is known, exactly as the timer bars are.
 // radiusFactor is null: the catalog ships no SPA 30 base value, so the overlay uses its own stand-in (a guess).
 // byBard: the caster's class when we know who cast it (your own casts), else the two bard lull songs by name.
-// ⚠ Nothing says when damage breaks a mez or when a pacify fails against a too-high-level mob, so a row can outlive
-// the real effect until its own `until`.
+// ⚠ A damage break IS announced: "<mob> is no longer mezzed. (<attacker> - <melee or spell>)" (EQMacEmu zone/attack.cpp,
+// MessageClose, SpellWornOff; no spawn id). Only the Rathe Council's ten-minute run reads it so far (ringMezBreakLine);
+// these rows do not, so one can still outlive a damage break until its own `until`. Nothing says when a pacify fails
+// against a too-high-level mob either.
 const MAP_BARD_LULLS = new Set(["kelin's lugubrious lament", 'silent song of quellious']);
 const MAP_CC_MAX = 60;
 function _mapCcStates(now) {
@@ -60239,7 +60246,10 @@ function fetchTargetBuffs(name, selfChar, targetId) {
   if (selfChar && !_isGuestChar(selfChar)) url += '&character=' + encodeURIComponent(selfChar);   // #141 zone scope
   // Lets the bot drop rows proven to belong to a different same-name spawn.
   // Omitted when unknown → the bot serves unfiltered, exactly as before.
-  if (targetId != null) url += '&target_id=' + encodeURIComponent(targetId);
+  // 'per_spawn' (the Rathe mez countdown): every spawn's newest landing of each spell, not one row per spell name, so six
+  // Mesmerizes on six Councilmen are six rows (bot 4.1.27+; an older bot ignores it and dedups by name as before).
+  if (targetId === 'per_spawn') url += '&per_spawn=1';
+  else if (targetId != null) url += '&target_id=' + encodeURIComponent(targetId);
   try {
     const u = new URL(url);
     const mod = u.protocol === 'https:' ? https : http;
@@ -62316,7 +62326,7 @@ function buildMobInfo() {
     // Where you and the target stand (Zeal loc / target_loc), for Target Info's live distance. Local only.
     target_pos: _mobInfoPosOrRaid(st),
     // A ring mob (the Rathe Council): { clock, mez, src, tip } or null for every other target (ringInfoFor).
-    target_ring: _ringForTarget(st),
+    target_ring: _ringForTarget(st, selfChar),
   };
 }
 // { self: {x,y,z}, target: {x,y,z} } in the server's axes, or null unless BOTH positions arrived with a real z (the
@@ -62370,6 +62380,13 @@ const RING_ENCOUNTERS = [
   {
     zone: 'poearthb', name: 'a rathe councilman',
     center: { x: 2051.2, y: 407.7 }, snap: 15,
+    // The ten-minute mez clock: poearthb/A_Rathe_Councilman.lua (SecretsOTheP/quests 572bc06, lines 136-165). When a mezzable
+    // councilman becomes mezzed a "ten_min" timer starts (600 s, from the FIRST moment of the continuous mez: rathe_mez_since).
+    // A check runs every 1 s; the moment it is NOT mezzed the timer is stopped and the clock resets. Still mezzed when the 10
+    // minutes run out, it wipes its hate list. So refreshing a mez before it breaks does NOT reset the clock: the mez has to
+    // actually end (expire, or be broken by damage) for at least a moment, and a re-mez then starts a fresh 10 minutes.
+    // An entry without mezWipeSec has no countdown.
+    mezWipeSec: 600,
     tip: 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and above 11% health teleports a raider on its hate list away. Mezzed 10 minutes straight, it forgets its hate list. The unmezzable ones hit softer at 75/50/25/11%. A dead one is back in 7 minutes, unless all 12 are dead.',
     points: [
       { clock: 12, x: 2051, y: 475, mez: false, spawn2: 369381 },
@@ -62415,9 +62432,10 @@ function ringClockNow(enc, pos) {
 // spawn id -> { clock, mez }, learned the moment a councilman with a known id is seen standing on a home point. One zone
 // at a time: a new zone drops everything (spawn ids are only good within one zone's run).
 const _ringMem = { zone: null, m: new Map() };
+const _ringMezRuns = new Map();   // spawn id -> { since, lastLandAt, until, by, wipe, endedAt, warned } (see "Mez runs" below)
 const RING_MEM_MAX = 200;
 function ringZoneTick(zone) {
-  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); }
+  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); }
 }
 function ringNote(zone, name, id, pos) {
   ringZoneTick(zone);
@@ -62434,20 +62452,148 @@ function ringNote(zone, name, id, pos) {
 //   src 'id'   — this spawn id was seen on its home point earlier;  src 'home' — it stands on its home point now
 //   src 'pos'  — on no point and never identified: only where it is now, mez null (never a guess)
 // Pure apart from learning (a mob seen at home with an id is remembered by that id).
-function ringInfoFor(zone, name, id, pos) {
+// `mez_run` rides the same object when this spawn id is mezzed and the encounter has a mezWipeSec: { since, wipe_s, left_s, by }.
+function ringInfoFor(zone, name, id, pos, atMs) {
   const enc = ringEncounterFor(zone, name);
   if (!enc) return null;
   ringZoneTick(zone);
   const sid = Math.trunc(Number(id));
+  const run = sid > 0 ? ringMezRunFor(enc, sid, atMs == null ? Date.now() : atMs) : null;
+  const withRun = (o) => (run ? { ...o, mez_run: run } : o);
   const home = pos ? ringHomeFor(enc, pos) : null;
   if (home) {
     if (sid > 0) ringNote(zone, name, sid, pos);
-    return { clock: home.clock, mez: home.mez, src: 'home', tip: enc.tip };
+    return withRun({ clock: home.clock, mez: home.mez, src: 'home', tip: enc.tip });
   }
   const mem = sid > 0 ? _ringMem.m.get(sid) : null;
-  if (mem) return { clock: mem.clock, mez: mem.mez, src: 'id', tip: enc.tip };
+  if (mem) return withRun({ clock: mem.clock, mez: mem.mez, src: 'id', tip: enc.tip });
   const now = pos ? ringClockNow(enc, pos) : null;
-  return now ? { clock: now, mez: null, src: 'pos', tip: enc.tip } : null;
+  if (now) return withRun({ clock: now, mez: null, src: 'pos', tip: enc.tip });
+  return run ? { clock: null, mez: null, src: 'run', tip: enc.tip, mez_run: run } : null;
+}
+// ── Mez runs: the ten-minute hate wipe (RING_ENCOUNTERS[].mezWipeSec) ────────────────────────────────────────────────
+// The guild lead, 2026-12-04: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then
+// remez." One run per spawn id: { since, lastLandAt, until, by, wipe, endedAt, warned }. How an event reaches it:
+//   a mez landing on the id (your own landing, or a raider's relayed buff_casts row): starts a run if none is on, or if the last
+//     one ended; a landing while the mez is still on is a REFRESH and keeps `since` (the server's clock does not reset either).
+//     A landing older than the run's end (a relayed row that outlived a break) is stale and ignored.
+//   the caster's "Your <spell> spell has worn off." (noteMyMezWornOff): ends it. Expiry with no refresh (until passed): ends it.
+//   a break line, "A Rathe Councilman is no longer mezzed. (<attacker> - melee)" (EQMacEmu zone/attack.cpp, MessageClose,
+//     SpellWornOff, "%s is no longer mezzed. (%s - %s)", no spawn id, the attacker named): ends the run of the id the attacker
+//     is on (own Zeal target, or the raid's shared targets per raider); with no such id, the ONE active run if exactly one is
+//     on; otherwise nothing changes and the break is unattributed. Never a guess between two.
+function ringMezActive(run, atMs) { return !!run && !run.endedAt && run.until > atMs; }
+function ringMezLand(name, id, by, landedAt, untilAt) {
+  const enc = RING_ENCOUNTERS.find(e => e.mezWipeSec && e.name === _ringName(name));
+  id = Math.trunc(Number(id));
+  if (!enc || !(id > 0) || !Number.isFinite(landedAt) || !Number.isFinite(untilAt) || !(untilAt > landedAt)) return null;
+  const run = _ringMezRuns.get(id);
+  if (run && run.endedAt && landedAt <= run.endedAt) return null;
+  if (ringMezActive(run, landedAt)) {
+    run.lastLandAt = Math.max(run.lastLandAt, landedAt);
+    run.until = Math.max(run.until, untilAt);
+    if (by) run.by = String(by);
+    return run;
+  }
+  const fresh = { since: landedAt, lastLandAt: landedAt, until: untilAt, by: by ? String(by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false };
+  _ringMezRuns.delete(id);
+  _ringMezRuns.set(id, fresh);
+  while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
+  return fresh;
+}
+// The caster's "Your <spell> spell has worn off." for a landing of theirs: the run ends, unless a newer landing (another caster's
+// mez over yours) is what keeps the mob mezzed.
+function ringMezWornOff(landing, atMs) {
+  const id = Math.trunc(Number(landing && landing.target_id));
+  const run = id > 0 ? _ringMezRuns.get(id) : null;
+  if (ringMezActive(run, atMs) && run.lastLandAt <= Number(landing.landed_at)) ringMezEnd(id, atMs);
+}
+function ringMezEnd(id, atMs) {
+  const run = _ringMezRuns.get(Math.trunc(Number(id)));
+  if (run && !run.endedAt) { run.endedAt = atMs; return true; }
+  return false;
+}
+// → { since, wipe_s, left_s, by } while the id is mezzed, else null. left_s counts down from wipe_s and stops at 0 (still mezzed
+// at 0 = the wipe is due: the overlays say "WIPED?").
+function ringMezRunFor(enc, id, atMs) {
+  if (!enc || !enc.mezWipeSec) return null;
+  const run = _ringMezRuns.get(id);
+  if (!ringMezActive(run, atMs)) return null;
+  return { since: run.since, wipe_s: enc.mezWipeSec, left_s: Math.max(0, Math.round(enc.mezWipeSec - (atMs - run.since) / 1000)), by: run.by };
+}
+// The spawn id a raider is on: your own character's Zeal target (when it is a ring mob), else the raid's shared targets that name
+// them (`by`, lowercase). Null unless exactly one id comes out.
+function _ringAttackerTargetId(enc, attacker, zone) {
+  const lc = String(attacker || '').toLowerCase();
+  if (!lc) return null;
+  for (const ch of Object.keys(_zealState || {})) {
+    if (String(ch).toLowerCase() !== lc) continue;
+    const st = _zealState[ch];
+    return st && st.target_id > 0 && ringEncounterFor(zone, st.target_name) === enc ? st.target_id : null;
+  }
+  const sh = _mapSync.targets[zone];
+  const ids = new Set();
+  for (const r of (sh && Array.isArray(sh.rows) ? sh.rows : [])) {
+    if (Array.isArray(r.by) && r.by.includes(lc) && ringEncounterFor(zone, r.name) === enc) ids.add(r.id);
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}
+// The break line for a ring mob → { id, attributed } (attributed false: nothing was changed), or null for any other line.
+function ringMezBreakLine(line, character, atMs) {
+  if (!line || line.indexOf('is no longer mezzed') === -1) return null;
+  const m = /\]\s+(.+?) is no longer mezzed\.\s+\((.+?) - .*\)\s*$/i.exec(line);
+  if (!m) return null;
+  const cl = String(character || '').toLowerCase();
+  let st = null;
+  for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
+  const zone = st ? _mapZoneShort(st.zone) : null;
+  const enc = zone ? ringEncounterFor(zone, m[1]) : null;
+  if (!enc || !enc.mezWipeSec) return null;
+  ringZoneTick(zone);
+  const tid = _ringAttackerTargetId(enc, m[2], zone);
+  if (tid) return { id: tid, attributed: true, ended: ringMezEnd(tid, atMs) };   // a known target that holds no run: nothing to end, and no fallback
+  const on = [..._ringMezRuns].filter(([, r]) => ringMezActive(r, atMs));
+  if (on.length === 1) return { id: on[0][0], attributed: true, ended: ringMezEnd(on[0][0], atMs) };
+  return { id: null, attributed: false, ended: false };
+}
+// A relayed buff_casts row (the bot's target-buffs answer: name, owner, target_id, observed_at_ms, total_secs) that is a mez on a ring mob.
+function ringMezIngestRows(rows, atMs) {
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    const id = Math.trunc(Number(r && r.target_id)), at = Number(r && r.observed_at_ms), tot = Number(r && r.total_secs);
+    if (!(id > 0) || !(at > 0) || !(tot > 0) || !_isMezSpell(r.name) || !(at + tot * 1000 > atMs)) continue;
+    ringMezLand(r.target_name || 'a rathe councilman', id, r.owner || r.caster, at, at + tot * 1000);
+  }
+}
+// The one warning per run, at 1:00 left, on the machine whose character cast the mez that is on it: [{ id, clock, text }].
+function ringMezWarnings(atMs, isOwn) {
+  const out = [];
+  for (const [id, run] of _ringMezRuns) {
+    if (run.warned || !ringMezActive(run, atMs) || !run.by || !isOwn(run.by)) continue;
+    const left = run.wipe - (atMs - run.since) / 1000;
+    if (left > 60 || left <= 0) continue;
+    run.warned = true;
+    const mem = _ringMem.m.get(id);
+    out.push({ id, clock: mem ? mem.clock : null, text: 'Break and re-mez' + (mem ? ' ' + mem.clock + ' o\'clock' : '') });
+  }
+  return out;
+}
+// Speaks them through the trigger overlay's ring buffer, the path the CH GO cue uses (no new speech path).
+function ringMezSpeak(atMs) {
+  for (const w of ringMezWarnings(atMs, _isOwnCharacterName)) {
+    _pushOverlay({ text: w.text, tts: w.text, color: 'amber', duration_ms: 6000, shownAt: atMs, firedAt: atMs,
+      trigger: 'Rathe mez', scope: 'guild', rule_key: 'builtin:rathe_mez', test: false });
+  }
+}
+// Your own pull of the raid's mez landings on this encounter's mobs (unfiltered by spawn id, so every councilman's), read each call.
+function _ringMezPullRemote(enc, character, atMs) {
+  if (!enc.mezWipeSec || !character) return;
+  try {
+    // per_spawn: one row per spell PER SPAWN (an unfiltered read keeps one row per spell name, so five of six mezzes
+    // would be hidden and a refresh could look like a fresh 10:00). Its own cache key, apart from Target Info's read.
+    fetchTargetBuffs(enc.name, character, 'per_spawn');
+    const c = _targetBuffsByName.get(_relayCacheKey(enc.name, character, 'per_spawn'));
+    if (c && Array.isArray(c.buffs)) ringMezIngestRows(_sanitizeRemoteBuffs(c.buffs, atMs, 0), atMs);
+  } catch { /* the relay's rows are just not there yet; a nicety */ }
 }
 // The target's position in the server frame: Zeal's target_loc, else the raid's reading of the same spawn id.
 function _ringPosOfTarget(st, zone, now) {
@@ -62456,13 +62602,15 @@ function _ringPosOfTarget(st, zone, now) {
   const id = st && Number.isFinite(st.target_id) && st.target_id > 0 ? st.target_id : null;
   return id ? _mapRaidPosFor(_mapSync.targets[zone], id, st.target_name, now) : null;
 }
-function _ringForTarget(st) {
+function _ringForTarget(st, character) {
   try {
     if (!st || !st.target_name) return null;
     const zone = _mapZoneShort(st.zone);
-    if (!zone || !ringEncounterFor(zone, st.target_name)) return null;
+    const enc = zone ? ringEncounterFor(zone, st.target_name) : null;
+    if (!enc) return null;
     const now = Date.now();
-    return ringInfoFor(zone, st.target_name, st.target_id, _ringPosOfTarget(st, zone, now));
+    _ringMezPullRemote(enc, character, now);
+    return ringInfoFor(zone, st.target_name, st.target_id, _ringPosOfTarget(st, zone, now), now);
   } catch { return null; }
 }
 // Extended Target rows carry a spawn id and no position: the id's memory, else the raid's or your own reading of that id.
@@ -62474,13 +62622,14 @@ function _attachRingToExtRows(rows, character, now) {
     for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
     const zone = st ? _mapZoneShort(st.zone) : null;
     if (!zone || !RING_ENCOUNTERS.some(e => e.zone === zone)) return rows;
+    for (const e of RING_ENCOUNTERS) if (e.zone === zone) _ringMezPullRemote(e, character, now);
     return rows.map(t => {
       if (!t || (t.kind != null && t.kind !== 'npc') || !ringEncounterFor(zone, t.name)) return t;
       const id = Number(t.spawn_id) > 0 ? Math.trunc(Number(t.spawn_id)) : null;
       let pos = null;
       if (id && st && st.target_id === id) pos = _ringPosOfTarget(st, zone, now);
       else if (id) pos = _mapRaidPosFor(_mapSync.targets[zone], id, t.name, now);
-      const ring = ringInfoFor(zone, t.name, id, pos);
+      const ring = ringInfoFor(zone, t.name, id, pos, now);
       return ring ? { ...t, ring } : t;
     });
   } catch { return rows; }
@@ -64887,7 +65036,10 @@ function noteMyMezWornOff(line, character) {
       if (!best || (Number(b.landed_at) || 0) > (Number(best.landed_at) || 0)) best = b;
     }
   }
-  if (best) best.worn_off_at = Date.now();
+  if (best) {
+    best.worn_off_at = Date.now();
+    try { ringMezWornOff(best, best.worn_off_at); } catch { /* a nicety */ }   // a ring mob's ten-minute run ends with its mez
+  }
 }
 
 // ── Dispel watch (agent 4.0.11) ─────────────────────────────────────────────────────────────────────
@@ -69771,6 +69923,8 @@ async function main() {
         // is not behind the upload opt-out.
         try { noteDispelLine(line, b.character); } catch (e) { void e; }
         if (!_sourceExcluded) { try { noteMyMezWornOff(line, b.character); } catch (e) { void e; } }
+        // "A Rathe Councilman is no longer mezzed. (<attacker> - melee)": damage broke a ring mob's mez; ends its ten-minute run.
+        if (!_sourceExcluded) { try { ringMezBreakLine(line, b.character, Date.now()); } catch (e) { void e; } }
         // Prefer the cast-correlated resolution (our own cast); fall back to the
         // tracked-buff index match for buffs we only witnessed as a bystander.
         const bcEvt = (!_sourceExcluded ? resolveSelfCastLanding(line, b.character) : null)

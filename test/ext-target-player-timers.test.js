@@ -187,7 +187,7 @@ const TL = evalBlock(
     + sliceBlock(html, 'function hpTier(h){', '\n') + '\n'
     + sliceBlock(html, 'var EXT_CD_SHOW = 3;', "\n    return '<div class=\"cds\" data-wp-sect=\"timers\">' + h + '</div>';\n  }") + '\n'
     + `function rowKey(t){ return 'row:' + t.name; }
-       function ccBadges(){ return ''; } function ztagHtml(){ return ''; } function debuffBlock(){ return ''; } function ringChipHtml(){ return ''; }
+       function ccBadges(){ return ''; } function ztagHtml(){ return ''; } function debuffBlock(){ return ''; } function ringChipHtml(){ return ''; } function ringMezHtml(){ return ''; }
        function mobxLine(){ return ''; } function _unused(){}\n`
     + sliceBlock(html, 'function rowHtml(t, suppressDeb){', "      +    deb\n      +  '</div>';\n  }"),
   ['timersLine', 'rowHtml', 'fmtCd'],
