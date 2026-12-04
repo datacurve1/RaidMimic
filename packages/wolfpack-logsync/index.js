@@ -48437,6 +48437,22 @@ function _tgtMarkKilled(e, now, how) {
   e.killedHow = how;
   return true;
 }
+// The ring info (clock, mez, src) for an entry that is a ring-encounter mob, at the moment it was last seen. A better
+// reading (on its home point, or identified by spawn id) replaces a position-only guess; a guess never replaces one.
+// → true when the entry changed. Never the live mez countdown: a past card is history.
+function _tgtNoteRing(e, st, zone, now) {
+  try {
+    const short = _mapZoneShort(zone);
+    if (!short || !ringEncounterFor(short, e.name)) return false;
+    const r = ringInfoFor(short, e.name, e.id || 0, _ringPosOfTarget(st, short, now), now);
+    if (!r || !(Number(r.clock) >= 1)) return false;
+    if (e.ring && r.src === 'pos' && e.ring.src !== 'pos') return false;
+    const next = { clock: r.clock, mez: r.mez, src: r.src, tip: r.tip };
+    if (e.ring && e.ring.clock === next.clock && e.ring.mez === next.mez && e.ring.src === next.src) return false;
+    e.ring = next;
+    return true;
+  } catch { return false; }
+}
 // Every Zeal frame for a character (prev = the one before it). Cheap: one list walk of at most 50.
 function _tgtHistNoteFromState(character, prev, next, now = Date.now()) {
   if (!character) return;
@@ -48466,6 +48482,11 @@ function _tgtHistNoteFromState(character, prev, next, now = Date.now()) {
         e.hp = hp;
         if (e.minHp == null || hp < e.minHp) { e.minHp = hp; changed = true; }
       }
+      // A ring mob (the Rathe Council) keeps where it stood on its ring, so paging back and the list can say "6 o'clock · MEZ OK".
+      if (_tgtNoteRing(e, next, zone, now)) changed = true;
+      // Its level, when Zeal sends one (1.4.8+), for the list view.
+      const lv = Math.trunc(Number(next.target_level));
+      if (lv > 0 && e.lvl !== lv) { e.lvl = lv; changed = true; }
       // Its bar went from above zero to 0 under the same name (and id, when both frames carry one): it died in the target window.
       if (hp === 0 && !e.killedMs && prev && typeof prev.target_hp_pct === 'number' && prev.target_hp_pct > 0
           && String(prev.target_name || '').replace(/^#/, '').trim().toLowerCase() === raw.toLowerCase()
@@ -48551,6 +48572,8 @@ function _pastMobInfo(e, now = Date.now()) {
     target_hits: mobHitTypesFor(e.name),
     target_invis: seeInvisObsFor(e.name, null),
     target_hist_key: e.key,
+    target_id: e.id > 0 ? e.id : null,       // the same field names as a live card, so the overlay's #id and clock chips draw
+    target_ring: e.ring || null,
     past: { key: e.key, firstMs: e.firstMs, lastMs: e.lastMs, minHp: e.minHp, killedMs: e.killedMs || null, killedHow: e.killedHow || null, restored: !!e.restored },
   };
 }
@@ -48560,7 +48583,7 @@ function _targetHistoryPayload(haveRev, key, now = Date.now()) {
   const rev = _tgtRevision();
   const out = { rev, max: TGT_HIST_MAX };
   if (haveRev && haveRev === rev) out.unchanged = true;
-  else out.targets = _tgtHist.map(e => { const { ch, ...rest } = e; void ch; return rest; });
+  else out.targets = _tgtHist.map(e => { const { ch, ...rest } = e; void ch; return { ...rest, target_id: e.id > 0 ? e.id : null, ring: e.ring || null }; });
   if (key) out.mi = _pastMobInfo(_tgtHist.find(x => x.key === key), now);
   return out;
 }

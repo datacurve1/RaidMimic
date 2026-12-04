@@ -120,6 +120,15 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Target Info history: spawn id, clock tag, and a list view (2026-12-04, agent 4.0.146 beta)**: the guild lead: "target
+  info review (previous targets) doesn't have the spawn id, or tags or the rathe council clock location when perusing. We
+  should probably have a list view for targets as well". The history ring stores `target_id`, `lvl` (Zeal 1.4.8+) and, for
+  a ring mob, `ring {clock, mez, src, tip}` from `ringInfoFor` (`_tgtNoteRing`; a position guess never overwrites a home or
+  id reading; no `mez_run` is ever stored, so a past card shows no countdown). Target Info: a past card shows the "#id" and
+  clock chips; "☰ List" in the pager lists the ring newest first (name, #id, clock chip, level, alive/killed and when, lowest
+  HP), a row opens its card; the choice persists (`wpTargetPgView`); never in mini mode or Canvas pieces.
+  `test/target-history-list.test.js`.
+
 - **🧪 Quieter EverQuest search, a never-search list, timestamped agent.log, Open Raid Mimic folder (2026-12-04, agent 4.0.145
   beta)**: the guild lead's agent.log showed "[eq-scan] skipped 2 speculative path(s) on non-local drives: B:\Quarm, B:\EQ"
   every few seconds (B: is a NAS backup). Cause: `saveConfig` cleared the 30 s scan cache on every save (overlay bounds

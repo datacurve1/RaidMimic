@@ -242,7 +242,7 @@ describe('overlay chips', () => {
 
   it('both overlays place the chip next to the name, and nothing is under 11px', () => {
     const mi = stripJs(mobinfo), ex = stripJs(extarget);
-    expect(mi).toMatch(/spawnIdHtml\(mi\)\+ringChipHtml\(mi\)\+ringMezHtml\(mi\.target_ring\)\+cls/);
+    expect(mi).toMatch(/spawnIdHtml\(mi\)\+ringChipHtml\(mi\)\+\(mi\.past \? '' : ringMezHtml\(mi\.target_ring\)\)\+cls/);
     expect(ex).toMatch(/<span class="nm">' \+ nm \+ '<\/span>' \+ ringChipHtml\(t\.ring\) \+ ringMezHtml\(t\.ring\)/);
     for (const css of [mobinfo, extarget]) {
       const rule = /^\s*\.ring\{font-size:(\d+)px/m.exec(css);

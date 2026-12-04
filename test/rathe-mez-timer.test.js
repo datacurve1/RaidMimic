@@ -276,7 +276,7 @@ describe('overlay chips (both pages)', () => {
 
   it('both pages place it next to the clock chip, tick once a second from their own clock, and keep it 11px or more', () => {
     const mi = stripJs(mobinfo), ex = stripJs(extarget);
-    expect(mi).toMatch(/ringChipHtml\(mi\)\+ringMezHtml\(mi\.target_ring\)/);
+    expect(mi).toMatch(/ringChipHtml\(mi\)\+\(mi\.past \? '' : ringMezHtml\(mi\.target_ring\)\)/);   // a past card is history: no countdown
     expect(mi).toMatch(/ringChipHtml\(mi\) \+ ringMezHtml\(mi\.target_ring\)/);
     expect(ex).toMatch(/ringChipHtml\(t\.ring\) \+ ringMezHtml\(t\.ring\)/g);
     for (const code of [mi, ex]) {

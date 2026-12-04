@@ -267,7 +267,7 @@ describe('wiring', () => {
     expect(js).toContain("q.push('rev=' + encodeURIComponent(_pg.rev))");
   });
   it('the arrows, the chip, Live and the ⟲ tab are armed on a locked overlay', () => {
-    expect(js).toMatch(/\[pgPrevBtn, pgNextBtn, pgFilterBtn, pgLiveBtn, tabRecentBtn\]\.forEach/);
+    expect(js).toMatch(/\[pgPrevBtn, pgNextBtn, pgFilterBtn, pgViewBtn, pgLiveBtn, tabRecentBtn\]\.forEach/);
     expect(js).toMatch(/btn\.addEventListener\('mouseenter'[^\n]*overlayHoverInteractive\(true\)/);
     expect(js).toMatch(/btn\.addEventListener\('mouseleave'[^\n]*overlayHoverInteractive\(false\)/);
   });

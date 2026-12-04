@@ -575,3 +575,33 @@ export function targetRatheMez() {
   s.mobInfo.target_ring = { ...RATHE_RINGS.mez, mez_run: mezRun(48) };   // red: MEZ 0:48
   return s;
 }
+
+// ─── Target history: the ring the agent serves on /api/target-history, newest first ─────────────────────────────────────────
+// Zeal's small entity numbers; councilmen carry the ring spot they were last seen on. Real Plane of Earth B ids and clocks.
+const MIN = 60000;
+const th = (key, name, id, lvl, ago, over = {}) => ({ key, zone: 222, zoneName: 'Plane of Earth B', id, target_id: id, name, firstMs: T - ago - 5 * MIN, lastMs: T - ago,
+  minHp: 100, hp: 100, killedMs: null, killedHow: null, lvl, ring: null, ...over });
+export const TARGET_HISTORY = [
+  th('g', 'A Rathe Guardian', 52, 66, 0),
+  th('c6', 'A Rathe Councilman', 41, 68, 8 * MIN, { ring: RATHE_RINGS.mez }),
+  th('c12', 'A Rathe Councilman', 37, 68, 9 * MIN, { minHp: 64, ring: RATHE_RINGS.nomez }),
+  th('c3', 'A Rathe Councilman', 44, 68, 11 * MIN, { minHp: 0, hp: 0, killedMs: T - 11 * MIN, killedHow: 'corpse-id', ring: { clock: 3, mez: true, src: 'id', tip: RATHE_TIP } }),
+  th('w1', 'a sandstone wurm', 58, 64, 19 * MIN, { minHp: 0, hp: 0, killedMs: T - 19 * MIN, killedHow: 'hp0' }),
+  th('c9', 'A Rathe Councilman', 46, 68, 22 * MIN, { minHp: 82, ring: { clock: 9, mez: false, src: 'home', tip: RATHE_TIP } }),
+  th('e1', 'an earth elemental sentinel of the deep stone halls', 61, 65, 31 * MIN, { minHp: 47 }),
+  th('c11', 'A Rathe Councilman', 49, 68, 40 * MIN, { minHp: 0, hp: 0, killedMs: T - 38 * MIN, killedHow: 'zeal-death', ring: { clock: 11, mez: true, src: 'home', tip: RATHE_TIP } }),
+];
+// The past card the route sends for ?key=<key>: the live card's field names, plus `past`.
+export function targetPast(key) {
+  const e = TARGET_HISTORY.find((x) => x.key === key);
+  return {
+    target_name: e.name, target_hp_pct: e.killedMs ? 0 : e.minHp, target_id: e.target_id, target_ring: e.ring, target_hist_key: e.key,
+    mob: { id: 222003, name: e.name, level: e.lvl, zone: e.zoneName, specials: [] }, target_buffs: [], target_casting: [],
+    past: { key: e.key, firstMs: e.firstMs, lastMs: e.lastMs, minHp: e.minHp, killedMs: e.killedMs, killedHow: e.killedHow, restored: false },
+  };
+}
+// The live card: a guardian the character is on now (it is the ring's newest entry).
+export function targetGuardian() {
+  return { activeCharacter: 'Aldenmar', mobInfo: { target_name: 'A Rathe Guardian', target_id: 52, target_hp_pct: 100, target_hist_key: 'g',
+    mob: { id: 222010, name: 'A Rathe Guardian', level: 66, zone: 'Plane of Earth B', specials: [] }, target_move: { label: 'standing', state: 'standing' } } };
+}
