@@ -120,6 +120,16 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Quieter EverQuest search, a never-search list, timestamped agent.log, Open Raid Mimic folder (2026-12-04, agent 4.0.145
+  beta)**: the guild lead's agent.log showed "[eq-scan] skipped 2 speculative path(s) on non-local drives: B:\Quarm, B:\EQ"
+  every few seconds (B: is a NAS backup). Cause: `saveConfig` cleared the 30 s scan cache on every save (overlay bounds
+  saves are constant), and the Map's keep-clear lookup (`_newestUiIniFile`) ran discovery even with a working configured
+  folder. Now the cache clears only when a folder setting changes (`_eqCfgSig`), the Map lookup skips discovery when a
+  configured folder works, the skip line is logged once per set, and Settings → EverQuest folders has "Never search here"
+  (`cfg.eqScanIgnore`; guesses only). Every agent.log line starts with the local time (`_stampAgentLog`). Tray → Open →
+  "Open Raid Mimic folder" (the exe's folder) under "Show agent log…", with both in Settings → This PC → Files.
+  `test/eq-scan-quiet.test.js`.
+
 - **🧪 Rathe Council: 10-minute mez countdown (2026-12-04, agent 4.0.144 beta; bot 4.1.27 `per_spawn`, PR #99)**: the guild
   lead: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then remez."
   A_Rathe_Councilman.lua 136-165: ten minutes of CONTINUOUS mez wipes its hate list; a refresh does not reset it, a break does

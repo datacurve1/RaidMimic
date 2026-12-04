@@ -36,7 +36,9 @@ const NEW_ITEMS = [/^ {2}↳ Span all screens/, /^✨ Setup walkthrough$/, /^�
   // ... and its checkbox, "Share with my in-game group and raid" (party auto mode, 2026-11-15; default off).
   /^🐺 Share with my in-game group and raid$/,
   // ... and the Models window beside Resource use (old and new race models, built from the player's EQ folder).
-  /^🧍 Models — every race, old and new looks$/];
+  /^🧍 Models — every race, old and new looks$/,
+  // ... and the install folder, right under "Show agent log…" (the guild lead, 2026-12-04).
+  /^Open Raid Mimic folder$/];
 // Items still in the menu, same label, whose handler or state was changed on purpose after the snapshot was taken (the
 // snapshot is left as it was). They are compared by label only, so each must still exist; every other item is compared whole.
 //   Arrange the canvas: enabled follows hideOverlays, and it asks first when the Canvas is off;
@@ -216,6 +218,7 @@ describe('the groups behind the submenus', () => {
       'Open dashboard in browser',
       'Open my sounds folder (add your own trigger sounds)',
       'Show agent log…',
+      'Open Raid Mimic folder',
       'UI Studio — rescale EQ UI for a new resolution',
       'Resource use — what Mimic costs this machine',
       '🧍 Models — every race, old and new looks',

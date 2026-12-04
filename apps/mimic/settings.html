@@ -187,6 +187,12 @@
     <button id="eqAddFolder" type="button" style="margin-top:6px;background:#21262d;border:1px solid #2a3140">📁 Browse for an EverQuest folder…</button>
   </div>
 
+  <div style="margin-top:14px">
+    <label for="eqScanIgnore" class="hint" style="display:block">Never search here — one folder or drive per line (e.g. <code>B:</code> for a backup drive)</label>
+    <textarea id="eqScanIgnore" rows="2" spellcheck="false" style="width:100%;box-sizing:border-box;margin-top:4px;background:#0d1117;color:var(--wp-text);border:1px solid var(--wp-border);border-radius:6px;padding:6px 8px;font-family:ui-monospace,Consolas,monospace;font-size:12px"></textarea>
+    <div class="hint">Only Mimic's guesses skip these. A folder you add above is always read.</div>
+  </div>
+
   <details id="eqScannedDisclosure" style="margin-top:10px;font-size:11px;color:#6b7280">
     <summary style="cursor:pointer">Where did we look?</summary>
     <div id="eqScannedList" style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:10px;line-height:1.6"></div>
@@ -427,6 +433,13 @@
     style="margin-top:4px;background:#21262d;color:var(--wp-text);border:1px solid var(--wp-border);border-radius:6px;padding:6px 13px;cursor:pointer;font-family:inherit;font-size:12px">
     📊 Open Resource use…
   </button>
+
+  <h2 data-group="This PC" data-nav="Files">Files</h2>
+  <div class="row" style="gap:8px">
+    <button id="openAgentLogBtn" type="button" style="background:#21262d;color:var(--wp-text);border:1px solid var(--wp-border);border-radius:6px;padding:6px 13px;cursor:pointer;font-family:inherit;font-size:12px">Show agent log</button>
+    <button id="openInstallFolderBtn" type="button" style="background:#21262d;color:var(--wp-text);border:1px solid var(--wp-border);border-radius:6px;padding:6px 13px;cursor:pointer;font-family:inherit;font-size:12px">Open Raid Mimic folder</button>
+  </div>
+  <div class="hint">The same two items as the tray's Open menu. The folder is where Raid Mimic is installed on this PC.</div>
 
   <h2 data-group="This PC" data-nav="Raid Mimic party">Raid Mimic party</h2>
   <div class="hint" style="margin-bottom:8px">
@@ -730,7 +743,13 @@
     try { _refreshDirty(); } catch (e) {}
   }
 
+  // The never-search list (cfg.eqScanIgnore): one path per line in the box, an array in the config.
+  function _eqScanIgnoreFromBox(){
+    const el = document.getElementById('eqScanIgnore');
+    return el ? el.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
+  }
   async function _loadEqFolders(c) {
+    try { document.getElementById('eqScanIgnore').value = (Array.isArray(c.eqScanIgnore) ? c.eqScanIgnore : []).join('\n'); } catch (e) {}
     // Read existing config + run discovery in parallel.
     const [discovery] = await Promise.all([ window.mimic.findEqInstalls() ]);
     _foundCandidates = (discovery && discovery.found) || [];
@@ -1257,6 +1276,9 @@
       document.getElementById('voiceHear').addEventListener('click', () => window.WPVoice.sample('Enrage soon. Heal up.', _voicePacks, _voice));
       document.getElementById('voiceReset').addEventListener('click', () => { _voice.voiceName = ''; _voice.rate = null; _voice.pitch = null; _saveVoice(); _renderVoiceNames(); _renderVoiceNumbers(); });
       document.getElementById('soundsFolder').addEventListener('click', () => { try { window.mimic.openSoundsFolder(); } catch {} });
+      // Tray ↔ Settings parity for the tray's Open → "Show agent log…" and "Open Raid Mimic folder".
+      document.getElementById('openAgentLogBtn').addEventListener('click', () => { try { window.mimic.openAgentLog(); } catch {} });
+      document.getElementById('openInstallFolderBtn').addEventListener('click', () => { try { window.mimic.openInstallFolder(); } catch {} });
     }
   }
   async function load(){
@@ -1394,6 +1416,7 @@
       return JSON.stringify({
         eqPaths: _collectEqPaths().slice().sort(),
         eqPathsExcluded: [..._excludedFound].sort(),
+        eqScanIgnore: _eqScanIgnoreFromBox(),
         botUrl: document.getElementById('botUrl').value.trim(),
         // Write-only field: compare WHETHER one was typed, never the value, so
         // the signature can never hold a credential.
@@ -1459,6 +1482,7 @@
       _manualFolders = f.eqPaths.filter(p => !_foundCandidates.some(c => _norm(c.path) === _norm(p)));
     }
     if (Array.isArray(f.eqPathsExcluded)) _excludedFound = new Set(f.eqPathsExcluded);
+    if (Array.isArray(f.eqScanIgnore)) { try { document.getElementById('eqScanIgnore').value = f.eqScanIgnore.join('\n'); } catch (e) {} }
     try { _renderFolderPicker(); } catch (e) {}
     if (typeof f.botUrl === 'string') document.getElementById('botUrl').value = f.botUrl;
     const radio = document.querySelector('input[name=tells][value="' + String(f.tellsMode || 'off').replace(/"/g, '') + '"]');
@@ -1548,6 +1572,7 @@
       const tellsMode = (document.querySelector('input[name=tells]:checked') || {}).value || 'off';
       const payload = {
         eqPaths, eqPathsExcluded,
+        eqScanIgnore: _eqScanIgnoreFromBox(),
         eqPath: null,    // clear the legacy single-folder field
         botUrl, tellsMode,
         quietMode:        document.getElementById('quietMode').checked,

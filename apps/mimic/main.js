@@ -137,6 +137,8 @@ const LOCAL_SITE_DIR = () => (app.isPackaged ? path.join(process.resourcesPath, 
 const VOICES_DIR         = () => path.join(app.getPath('userData'), 'voices');
 function _ensureSoundsDir() { try { fs.mkdirSync(SOUNDS_USER_DIR(), { recursive: true }); } catch { /* read-only profile: the library is just the shipped set */ } }
 function _openSoundsFolder() { _ensureSoundsDir(); return shell.openPath(SOUNDS_USER_DIR()); }
+// Where Raid Mimic is installed: the folder holding its exe (…\Programs\Wolf Pack Mimic\Raid Mimic on a normal install).
+function _installFolder() { return path.dirname(app.getPath('exe')); }
 
 // ── Overlay drawing: graphics card (default) or processor ───────────────────
 // A member's whole screen went black with Windows' "device unplugged / plugged in" sound
@@ -281,6 +283,7 @@ function defaultConfig() {
     eqPath: null,           // legacy single-folder (kept for back-compat read)
     eqPaths: [],             // multi-folder picker — every EQ install to tail
     eqPathsExcluded: [],     // auto-detected paths the user explicitly unchecked
+    eqScanIgnore: [],        // folders or drives ("B:") the EverQuest search never looks in (Settings → EverQuest folders)
     // Onboarding "old log backups anywhere else?" picks (the guild lead, 2026-09-13).
     // Handed to the agent ONCE at spawn (WOLFPACK_IMPORTED_LOGS); the agent's
     // own persisted imported-logs list is the source of truth after that, and
@@ -478,6 +481,7 @@ function loadConfig() {
     if (!Array.isArray(raw.eqPathsExcluded)) {
       raw.eqPathsExcluded = [];
     }
+    if (!Array.isArray(raw.eqScanIgnore)) raw.eqScanIgnore = [];
     // The HUD ring left the dock (the guild lead, 2026-09-24: "HUD doesn't make
     // sense to dock"). Docking had switched its own window off, so a HUD
     // that was docked gets its window back, as undocking it would have.
@@ -519,6 +523,12 @@ function loadConfig() {
     return Object.assign(defaultConfig(), raw);
   } catch { return defaultConfig(); }
 }
+// The config fields that change where EverQuest is searched for; a save that leaves them alone keeps the scan cache.
+function _eqCfgSig(cfg) {
+  const c = cfg || {};
+  return JSON.stringify([c.eqPath || null, c.eqPaths || [], c.eqPathsExcluded || [], c.eqScanIgnore || []]);
+}
+let _lastEqCfgSig = null;
 function saveConfig(cfg) {
   const file = CONFIG_FILE();
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -547,7 +557,13 @@ function saveConfig(cfg) {
   // just picked their folder. try/catch because saveConfig is defined well
   // above the caches and may run during module init, before their `const`
   // declarations have executed.
-  try { _invalidateEqScan(); } catch { /* not initialised yet — nothing cached */ }
+  // ...but only when the folder settings actually moved (the guild lead, 2026-12-04, an agent.log of "[eq-scan] skipped 2
+  // speculative path(s)" every few seconds). Config saves are NOT rare: every overlay that sizes itself persists its bounds,
+  // so clearing on every save made the 30 s cache worthless and re-ran the whole install search constantly.
+  try {
+    const sig = _eqCfgSig(cfg);
+    if (sig !== _lastEqCfgSig) { _lastEqCfgSig = sig; _invalidateEqScan(); }
+  } catch { /* not initialised yet — nothing cached */ }
   // An explicitly configured folder must never stay on the learned skip list —
   // the user pointing at it outranks anything we inferred from a slow probe.
   try {
@@ -773,7 +789,21 @@ const logTail = [];
 // .1 sibling (older history discarded — the in-memory tail + the .1 file
 // cover every real support case we've had).
 let _agentLogAppends = 0;
+// Every line of agent.log starts with the local time (the guild lead, 2026-12-04: "also the agent log has no timestamps").
+// Chunks from the agent process can hold several lines or end mid-line, so the stamp goes at each LINE start, tracked
+// across calls.
+let _agentLogAtLineStart = true;
+function _stampAgentLog(text, now = new Date()) {
+  const s = String(text == null ? '' : text);
+  if (!s) return s;
+  const p = (n) => String(n).padStart(2, '0');
+  const ts = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())} `;
+  const out = (_agentLogAtLineStart ? ts : '') + s.replace(/\n(?=[^\n])/g, '\n' + ts);
+  _agentLogAtLineStart = s.endsWith('\n');
+  return out;
+}
 function appendAgentLog(line) {
+  line = _stampAgentLog(line);
   logTail.push(line);
   if (logTail.length > LOG_TAIL_MAX) logTail.shift();
   try {
@@ -1313,6 +1343,18 @@ function _takpRoots(localDrives) {
   return out;
 }
 
+// The raider's never-search list (cfg.eqScanIgnore): folders, or bare drives ("B:", "B:\"), each covering everything under it.
+let _eqScanSkipLogged = '';   // the last "skipped … non-local drives" set written to agent.log
+function _eqScanIgnoreList() {
+  try {
+    const list = loadConfig().eqScanIgnore;
+    return (Array.isArray(list) ? list : []).map(p => String(p || '').trim().replace(/[\\/]+$/, '').toLowerCase()).filter(Boolean);
+  } catch { return []; }
+}
+function _eqScanIgnored(dir, list) {
+  const d = String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+  return (list || []).some(p => d === p || d.startsWith(p + '\\') || d.startsWith(p + '/'));
+}
 function _findEqInstallsUncached(hint) {
   const scanned = [];
   const found   = [];
@@ -1401,7 +1443,11 @@ function _findEqInstallsUncached(hint) {
   //        folder the user actually configured is always probed, so EQ on a NAS
   //        or a USB disk still works when you point us at it.
   const local = _fixedDriveSet();
+  // The raider's own never-look list (Settings → EverQuest folders; the guild lead, 2026-12-04: "we need to be able to set
+  // ignores on eq-scan"). Guesses only: a folder they configured is a hint and is always probed.
+  const ignore = _eqScanIgnoreList();
   for (const dir of EQ_DEFAULT_DIRS) {
+    if (_eqScanIgnored(dir, ignore)) continue;
     if (local && /^[A-Za-z]:/.test(dir) && !local.has(dir.slice(0, 2).toUpperCase())) {
       skipped.push(dir);
       continue;
@@ -1413,9 +1459,13 @@ function _findEqInstallsUncached(hint) {
   // string goes stale. One readdir per LOCAL drive root finds any of them.
   // Cheap: drive roots hold a handful of entries, and this whole scan is
   // memoized for _EQ_SCAN_TTL_MS.
-  for (const root of _takpRoots(local)) probe(root, 'common');
-  if (skipped.length) {
-    appendAgentLog(`[eq-scan] skipped ${skipped.length} speculative path(s) on non-local drives: ${skipped.join(', ')}\n`);
+  for (const root of _takpRoots(local)) if (!_eqScanIgnored(root, ignore)) probe(root, 'common');
+  // Once per process per set: the same two NAS paths used to be logged on every scan, every few seconds.
+  const skipKey = skipped.join('|');
+  if (skipped.length && skipKey !== _eqScanSkipLogged) {
+    _eqScanSkipLogged = skipKey;
+    appendAgentLog(`[eq-scan] skipped ${skipped.length} speculative path(s) on non-local drives: ${skipped.join(', ')}`
+      + ` (logged once; add them under Settings → EverQuest folders → "Never search here" to drop them)\n`);
   }
 
   // Rank: eqgame.exe present beats logs-only; more logs wins as a tiebreaker.
@@ -6351,7 +6401,10 @@ function _newestUiIniFile(char) {
   const cfg = loadConfig();
   const hints = Array.isArray(cfg.eqPaths) ? cfg.eqPaths : (cfg.eqPath ? [cfg.eqPath] : []);
   const dirs = new Set();
-  for (const h of [...hints, null]) {
+  // Discovery (the null pass) only when no configured folder works: the Map asks for this on every keep-clear refresh, and
+  // a configured, working folder already answers it (the same rule the scanned-folders reply uses).
+  const configuredWorks = hints.some(h => { try { return _dirHasEqLogs(h); } catch { return false; } });
+  for (const h of (configuredWorks ? hints : [...hints, null])) {
     try {
       const r = findEqInstalls(h);
       for (const f of (r.found || [])) dirs.add(f.path);
@@ -11870,6 +11923,9 @@ function buildTrayMenu() {
     // Same folder as the dashboard's Sounds card button: drop .wav / .mp3 / .ogg files here to use them in triggers.
     { label: 'Open my sounds folder (add your own trigger sounds)', click: () => { _openSoundsFolder(); } },
     { label: 'Show agent log…', click: () => shell.openPath(AGENT_LOG()) },
+    // The guild lead, 2026-12-04: "add an option to open the raidmimic folder, relative to where the install is right under
+    // the agent log". Settings → This PC → Files has the same two.
+    { label: 'Open Raid Mimic folder', click: () => shell.openPath(_installFolder()) },
     { label: 'UI Studio — rescale EQ UI for a new resolution', click: () => openUiStudio() },
     { label: 'Resource use — what Mimic costs this machine', click: () => openResources() },
     { label: '🧍 Models — every race, old and new looks', click: () => openModels() },
@@ -15292,6 +15348,9 @@ ipcMain.handle('get-config', () => configForRenderer(loadConfig()));
 ipcMain.handle('sounds:list', () => soundLib.listSounds(SOUNDS_SHIPPED_DIR(), SOUNDS_USER_DIR()));
 ipcMain.handle('sounds:resolve', (_e, name) => soundLib.resolveSoundUrl(name, SOUNDS_SHIPPED_DIR(), SOUNDS_USER_DIR()));
 ipcMain.handle('sounds:open-folder', () => _openSoundsFolder().then(() => SOUNDS_USER_DIR()));
+// Settings → This PC → Files: the tray's Open → "Show agent log…" and "Open Raid Mimic folder", the same internals.
+ipcMain.handle('files:open-agent-log', () => shell.openPath(AGENT_LOG()));
+ipcMain.handle('files:open-install-folder', () => shell.openPath(_installFolder()));
 // Downloaded callout voices (neuralVoice.js; the guild lead, 2026-10-17). The engine pick itself is cfg.voice
 // (voice.js chooseEngine) and is saved with save-config like the rest. Failures come back as { ok:false, error }
 // in plain words; voice:synth returns the WAV or null, and null means "speak it with the Windows voice".

@@ -1513,6 +1513,8 @@ contextBridge.exposeInMainWorld('mimic', {
   listSounds:       ()     => ipcRenderer.invoke('sounds:list'),
   resolveSound:     (name) => ipcRenderer.invoke('sounds:resolve', name),
   openSoundsFolder: ()     => ipcRenderer.invoke('sounds:open-folder'),
+  openAgentLog: ()         => ipcRenderer.invoke('files:open-agent-log'),
+  openInstallFolder: ()    => ipcRenderer.invoke('files:open-install-folder'),
   // Downloaded callout voices (neuralVoice.js): what is installed, fetch / delete one, and a phrase as a WAV
   // (null = speak it with the Windows voice instead).
   voiceStatus:      ()                    => ipcRenderer.invoke('voice:status'),
