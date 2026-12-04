@@ -1771,9 +1771,14 @@ export const EVENTS: PopEvent[] = [
   "kind": "raid-boss",
   "kindWhy": "The flag boss of the Plane of Earth B. The Avatar's death brings the Essence of Earth, which gives a Mound of Living Stone, one of four parts of the Quintessence of Elements (a step toward the Plane of Time).",
   "groupLimit": "The Essence of Earth flags up to 72 players.",
-  "start": "Kill all twelve Rathe Councilmen at their spawn points. Six can be mesmerized and six cannot. The fight itself is in the Councilman's own script. The event script only tracks deaths and recovery.",
-  "timers": "The Council respawns after 7 minutes. The Avatar can wait 35 minutes, paused during combat and never refilled. After a fail there is a 15 minute wait. After a win, the Council is held for 138 hours. The Council teleports every minute, and the unmezzable ones are checked every 3 seconds.",
+  "start": "Kill all twelve Rathe Councilmen. They stand in a ring around /loc 410, 2050. Six can be mesmerized and six cannot, and which is which is fixed by where each one stands in the ring (the clock below), never by chance.",
+  "timers": "A dead Councilman comes back 7 minutes after it dies unless all twelve are dead by then, so all twelve kills must land inside one 7-minute window. The Avatar can wait 35 minutes, paused during combat and never refilled. After a fail there is a 15 minute wait. After a win, the Council is held for 138 hours.",
   "mechanics": [
+   "Mez by clock, north up (12 is north, then clockwise): MEZ at 1, 3, 5, 6, 8 and 11. NOT mezzable at 12, 2, 4, 7, 9 and 10. The 12 o'clock Councilman stands at /loc 475, 2051 and the 3 o'clock one at /loc 408, 1984. Mimic (beta) marks each Councilman on Target Info and Extended Target with its clock and MEZ or NO MEZ, and keeps the mark after it is pulled.",
+   "Every minute, each engaged Councilman that is not mezzed and is above 11% health teleports a random raider within 600 units of it to one of four spots elsewhere in the zone. Mezzing stops it.",
+   "A Councilman kept mezzed for 10 minutes straight forgets everyone on its hate list.",
+   "The six that cannot be mezzed get weaker as they fall: softer hits at 75%, 50% and 25% health, and below 11% they stop teleporting and their accuracy and attack drop to nothing. Each step shows as \"The ground shudders beneath your feet as flecks of dirt and stone fall away from one of the Rathe.\" One left alone that heals back above 75% gets its full strength back.",
+   "While Warlord Gintolaken is up, the Councilmen never weaken. He comes back 3 days 12 hours after he dies, so plan the Council inside that window.",
    "When all twelve Council deaths are confirmed, the Avatar of Earth appears at /loc 410, 2050. He is level 80 with 500,000 HP.",
    "If the Avatar's 35 minutes of waiting run out, the attempt fails and retries after 15 minutes.",
    "When the Avatar dies, the Essence of Earth appears for the killer. Hail it to be given a Mound of Living Stone, if you have neither it nor a Quintessence of Elements."
@@ -1809,6 +1814,12 @@ export const EVENTS: PopEvent[] = [
    "poearthb/encounters/RatheCouncil.lua:1-24",
    "poearthb/encounters/RatheCouncil.lua:150-200",
    "poearthb/encounters/RatheCouncil.lua:324-326",
+   "poearthb/encounters/RatheCouncil.lua:183-186",
+   "poearthb/A_Rathe_Councilman.lua:1-25",
+   "poearthb/A_Rathe_Councilman.lua:34-46",
+   "poearthb/A_Rathe_Councilman.lua:51-111",
+   "poearthb/A_Rathe_Councilman.lua:113-165",
+   "poearthb/#Warlord_Gintolaken.lua:67-67",
    "poearthb/Essence_of_Earth.lua:28-45",
    "poearthb/#Avatar_of_Earth.lua:1-2"
   ]
