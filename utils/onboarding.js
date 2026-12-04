@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.28': [
+    'PoP flags: being seen in a plane by /who, or looting there, no longer counts as holding its flag (a raid can bring in unflagged members). The Command Center, the hail board and the flag pages show those raiders as unknown until their flags are read.',
+  ],
   '4.1.27': [
     'Rathe Council: Mimic\'s 10-minute mez countdown now sees every mezzed Councilman the raid reports, not only the newest one.',
   ],

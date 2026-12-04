@@ -228,17 +228,31 @@ describe('the stream is scoped to the caller\'s own characters', () => {
     expect((await svc.streamFor({ discordId: '111', wanted: [] })).characters).toEqual({});
   });
 
-  it('merges the three sources the website merges: stored flags, the owner\'s ticks and /who proof', async () => {
+  it('merges stored flags and the owner\'s ticks, and nothing a /who sighting "proves" (the guild lead, 2026-12-04)', async () => {
     const t = world();
     t.pop_who_sightings = [{ character_key: 'aldenmar', zone: 'plane of valor', first_seen: '2026-10-20T20:00:00Z', last_seen: '2026-10-20T21:00:00Z' }];
-    const { svc } = make(fakeDb(t));
+    const db = fakeDb(t);
+    const { svc } = make(db);
     const out = await svc.streamFor({ discordId: '111', wanted: ['Aldenmar'] });
     const a = out.characters.aldenmar;
-    // mavuin_1 from the stored flag, the Grummus kill from the owner's tick (which proves the Crypt key step), the Justice
-    // flag from being seen in Valor (its way in needs it).
+    // mavuin_1 from the stored flag, the Grummus kill from the owner's tick (which proves the Crypt key step). Being seen
+    // in Valor used to add the Justice flag (mavuin_3), because its way in needs it; a raid gets in on 50% flagged, so not now.
     expect(a.held).toContain('mavuin_1');
     expect(a.held).toContain('grummus_1');
-    expect(a.held).toContain('mavuin_3');
+    expect(a.held).not.toContain('mavuin_3');
+    expect(db.reads.filter(r => r.startsWith('rpc/'))).toEqual([]);
+  });
+
+  it('load() returns only pop_flags rows and ticks: a sighting adds nothing', async () => {
+    const t = world();
+    t.pop_who_sightings = [{ character_key: 'brackwyn', zone: 'potorment', first_seen: '2026-10-20T20:00:00Z', last_seen: '2026-10-20T21:00:00Z' }];
+    const withSight = await make(fakeDb(t)).svc.load(['Brackwyn', 'Aldenmar']);
+    t.pop_who_sightings = [];
+    const without = await make(fakeDb(t)).svc.load(['Brackwyn', 'Aldenmar']);
+    expect([...withSight.get('brackwyn')].sort()).toEqual([...without.get('brackwyn')].sort());
+    expect([...withSight.get('aldenmar')].sort()).toEqual([...without.get('aldenmar')].sort());
+    expect([...withSight.get('brackwyn')].sort()).toEqual(BRACKWYN.slice().sort());
+    expect([...withSight.get('aldenmar')].sort()).toEqual(['grummus_dead', 'mavuin_1']);
   });
 });
 

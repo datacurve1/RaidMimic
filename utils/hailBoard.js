@@ -12,7 +12,7 @@
 // in his script). The raid at the kill is snapshotted into it. Read time then sorts every
 // name into one of four places, from what we already collect:
 //   already_flagged — their pop_flags progress already holds the step this hail gives (nothing to track), or
-//                     their own guide tick / a /who sighting in a plane that gate opens says they do.
+//                     their own guide tick says they do (a /who sighting does not: 2026-12-04, see readProof).
 //   hailed          — a flag or checklist grant landed after the kill ('flag'), a hail was witnessed ('seen'),
 //                     or somebody tapped the name ('marked', with who).
 //   still           — everyone else in the kill roster. prior_missing is set when we KNOW they lack the step
@@ -257,10 +257,11 @@ const HAIL_TRIALS = [
 const TRIAL_KILL_SPAN_MS = 15 * MIN;   // the deaths that win a trial all land inside one attempt
 
 // Row sources that prove a state HELD, not when it began, so they settle a raider whenever they were stored:
-// the Seer's recital, a member's own tick on the PoP guide ('tick'), a /who sighting in a gated plane ('who'),
+// the Seer's recital, a member's own tick on the PoP guide ('tick'),
 // and 'credit' — the server's "You have already received credit for completing this trial." (utils/popFlagStages
-// resolveTrial). The 'tick' and 'who' rows are built in readProof below, never stored in pop_flags.
-const PROOF_SOURCES = new Set(['recital', 'tick', 'who', 'credit']);
+// resolveTrial). The 'tick' rows are built in readProof below, never stored in pop_flags. 'who' (a sighting in a
+// gated plane) is no longer a source: presence does not prove a flag (the guild lead, 2026-12-04).
+const PROOF_SOURCES = new Set(['recital', 'tick', 'credit']);
 
 // A catalog name ("#Aerin`Dar", "Terris_Thule") and a log name ("Terris Thule") are the same boss.
 function bossKey(name) {
@@ -313,7 +314,7 @@ function unionNames(...lists) {
 
 // ── The pure part ──────────────────────────────────────────────────────────────────────────────────
 // windows: the stored windows. data: { rows, known } — pop_flags rows ({character, flag_key, source, npc,
-// zone, earned_at}) for the roster, plus the 'tick' / 'who' proof rows readProof builds, and the lower-case
+// zone, earned_at}) for the roster, plus the 'tick' proof rows readProof builds, and the lower-case
 // names we hold a Seer recital for.
 // Returns one view per window, in the contract's shape.
 function buildViews(windows, data, nowMs) {
@@ -661,9 +662,11 @@ function create({ supabase, guildId, now = Date.now, log = console } = {}) {
   }
 
   // The proof pop_flags does not hold (the guild lead, 2026-10-14: the board listed raiders who already had the
-  // flag): a member's own ticks on the PoP guide and /who sightings in a gated plane, as `tick` / `who` rows
-  // shaped like pop_flags rows so buildViews reads them unchanged. One query per source, for the roster only.
-  // A failed read is null for that source and the board runs on what it has, never blocked on this.
+  // flag): a member's own ticks on the PoP guide, as `tick` rows shaped like pop_flags rows so buildViews reads them
+  // unchanged, for the roster only. /who sightings no longer count (the guild lead, 2026-12-04: "/who shouldn't
+  // count"): a raid gets into a plane while half of it is flagged (50%, patch notes 2026-11-23), so standing in one
+  // proves nothing about the flag, and a raider "settled" by a sighting would never be asked to hail.
+  // A failed read is null and the board runs on what it has, never blocked on this.
   async function readProof(names, keys) {
     const want = new Set(keys);
     const out = [];
@@ -674,16 +677,7 @@ function create({ supabase, guildId, now = Date.now, log = console } = {}) {
       `guild_id=eq.${enc(gid())}&character_name=in.(${names.map(enc).join(',')})&select=character_name,item_key,ticked_at`,
       'character_name,item_key').catch(() => null);
     for (const r of ticks || []) flagRows(r.character_name, popSelfProof.flagsForTickKey(r.item_key), r.ticked_at || iso(now()));
-    const zones = popSelfProof.whoZonesProving(want);
-    const sights = zones.length ? await (async () => supabase.rpc('pop_who_sightings',
-      { p_guild_id: gid(), p_names: names.map(lc), p_zones: zones }))().catch(() => null) : [];
-    for (const r of Array.isArray(sights) ? sights : []) {
-      const chart = popSelfProof.WHO_ZONE[lc(r.zone)];
-      for (const f of (chart && popSelfProof.WHO_PROVES[chart]) || []) {
-        if (want.has(f)) out.push({ character: r.character_key, flag_key: f, source: 'who', earned_at: r.first_seen || iso(now()) });
-      }
-    }
-    return { rows: out, ok: Array.isArray(ticks) && Array.isArray(sights) };
+    return { rows: out, ok: Array.isArray(ticks) };
   }
 
   // The data a view is built from. A failed read leaves that part empty (nobody is claimed settled or missing).
