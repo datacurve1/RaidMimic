@@ -1167,13 +1167,15 @@
   var _spokeSoon = false;       // have we said "CH GAP SOON" for this key
   var _spokeLate = false;       // have we said "CH GAP" (overdue) for this key
 
-  function speakGap(text){
+  // `queue`: wait behind whatever is being said instead of cutting it off. The letters chain's lines queue, so with two
+  // chains running a letters gap or pivot never cuts off the numbers chain's line, or its own pivot its own gap.
+  function speakGap(text, queue){
     if (_muted || _wpMutedNow()) return;
     try {
       if (!window.speechSynthesis) return;
       var u = new SpeechSynthesisUtterance(text);
       u.rate = 1.15; u.pitch = 1.0; u.volume = 1.0;
-      window.speechSynthesis.cancel();
+      if (!queue) window.speechSynthesis.cancel();
       window.speechSynthesis.speak(u);
     } catch (e) {}
   }
@@ -1679,7 +1681,53 @@
   // letter. Interrupt / casting / GO / NEXT-with-countdown / "ago" are the numbers block's states, in one compact row.
   var _lettersShown = false;     // a letters block is on screen (the numbers block's "waiting" line steps aside)
   function lettersOwn(L){ return !!(L && L.you_nums && L.you_nums.length); }
-  function lettersBlockHtml(L, now){
+  // The letters chain's own gap + pivot alerts (the guild lead, 2026-12-04: "add the gap and pivot alerts for letters too").
+  // Same rules and fields as the numbers chain's (snapshot.slipped, next_expected_at, the shared mute + lead settings), but its
+  // own state: its own pivot key and its own spoken-once flags, so a gap on one chain never silences or re-fires the other's.
+  // Everything shown or spoken says "Letters" and the slot as its letter. Copied rather than shared with the numbers code
+  // below, which stays exactly as it was. `st` is the state object, `leadSec` the SOON threshold; speech is returned in `say`.
+  var _lAlert = { pivotKey: null, gapKey: null, spokeSoon: false, spokeLate: false };
+  function lettersAlertsReset(st){ st.pivotKey = null; st.gapKey = null; st.spokeSoon = false; st.spokeLate = false; }
+  function lettersLabel(n){ return String.fromCharCode(64 + Number(n)); }
+  function lettersAlerts(L, now, st, leadSec){
+    var out = { pivot: '', gap: null, say: [] };
+    if (!L) { lettersAlertsReset(st); return out; }
+    var sl = L.slipped;
+    if (sl && sl.missed_name) {
+      var hasNext = !!(sl.next_after_name && sl.next_after_name !== sl.missed_name);
+      out.pivot = '<span class="pivot-icon">⚠️</span><span>Letters: <span class="pivot-missed">' + esc(sl.missed_name) + '</span> missed '
+        + esc(lettersLabel(sl.missed_num)) + '.'
+        + (hasNext ? ' Pivot → <span class="pivot-next">' + esc(sl.next_after_name) + '</span></span>' : ' Spot heal NOW.</span>');
+      var pk = sl.missed_num + '|' + sl.missed_name;
+      if (pk !== st.pivotKey) {
+        st.pivotKey = pk;
+        out.say.push(hasNext ? 'Letters pivot — ' + sl.next_after_name + ' instead of ' + sl.missed_name + '.'
+                             : 'Letters spot heal — ' + sl.missed_name + ' missed.');
+      }
+    } else { st.pivotKey = null; }
+    var beatSecs = L.beat_ms ? (L.beat_ms / 1000) : null;
+    var gapState = 'idle', cleric = '';
+    if (L.next_num != null && L.last_ch && beatSecs) {
+      var remMs = ((L.next_expected_at > 0) ? L.next_expected_at : (L.last_ch.atMs + L.beat_ms)) - now;
+      var ns = L.slots && L.slots[L.next_num];
+      cleric = lettersLabel(L.next_num) + ((ns && ns.name) ? ' ' + ns.name : '');
+      if (!((now - (L.updated_at || 0)) > STALE_MS)) {
+        if (remMs <= -GAP_LATE_GRACE_MS) gapState = 'idle';
+        else if (remMs <= 0) gapState = 'late';
+        else if (remMs <= leadSec * 1000) gapState = 'soon';
+      }
+    }
+    var stepKey = (L.last_ch ? L.last_ch.atMs : 0) + ':' + (L.next_num || 0);
+    if (stepKey !== st.gapKey) { st.gapKey = stepKey; st.spokeSoon = false; st.spokeLate = false; }
+    if (gapState !== 'idle') {
+      var tank = L.target || 'tank';
+      out.gap = { late: gapState === 'late', tank: tank, cleric: cleric };
+      if (gapState === 'soon' && !st.spokeSoon) { st.spokeSoon = true; out.say.push('Letters CH gap soon on ' + tank); }
+      if (gapState === 'late' && !st.spokeLate) { st.spokeLate = true; out.say.push('Letters CH gap on ' + tank); }
+    }
+    return out;
+  }
+  function lettersBlockHtml(L, now, al){
     if (!L || !L.slots) return '';
     var nums = Object.keys(L.slots).map(Number).sort(function(a, b){ return a - b; });
     if (!nums.length) return '';
@@ -1728,7 +1776,10 @@
     return '<div class="lhd"><span class="ltag">Letters' + (lettersOwn(L) ? ' · you' : '') + '</span>'
       + '<span class="ltgt">' + (L.target ? 'CH → ' + esc(L.target) : 'CH chain') + '</span>'
       + '<span class="lbeat">' + (beatSecs ? 'beat ' + beatSecs.toFixed(1) + 's' : '') + '</span></div>'
-      + '<div class="rows' + (stale ? ' stale' : '') + '">' + rows + '</div>';
+      + '<div class="rows' + (stale ? ' stale' : '') + '">' + rows + '</div>'
+      + (al && al.pivot ? '<div class="pivotrow">' + al.pivot + '</div>' : '')
+      + (al && al.gap ? '<div class="gaprow show' + (al.gap.late ? ' late' : '') + '"><span class="label">Letters ' + (al.gap.late ? 'CH GAP' : 'CH GAP SOON')
+          + '</span><span class="sep">|</span><span class="tank">' + esc(al.gap.tank) + '</span><span class="sep">|</span><span class="cleric">' + esc(al.gap.cleric) + '</span></div>' : '');
   }
   // Paint it: always UNDER the numbers block, a secondary section (the guild lead, 2026-12-04: "make a second chain show up
   // on the ch chain overlay as a secondary section"); your own letters chain is marked by its border and "· you", not
@@ -1736,7 +1787,13 @@
   function renderLetters(){
     var el = document.getElementById('letters');
     if (!el) return;
-    var html = lettersBlockHtml(_lastLetters, Date.now());
+    var now = Date.now();
+    // The same Auto lead the numbers chain uses, taken from THIS chain's beat (the shared _leadSec follows the numbers chain only).
+    var lb = _lastLetters && _lastLetters.beat_ms ? _lastLetters.beat_ms / 1000 : null;
+    var al = lettersAlerts(_lastLetters, now, _lAlert, (_leadAuto && lb) ? Math.max(0.3, Math.min(3.0, lb * LEAD_AUTO_RATIO)) : _leadSec);
+    var html = lettersBlockHtml(_lastLetters, now, al);
+    if (!html) lettersAlertsReset(_lAlert);
+    else for (var si = 0; si < al.say.length; si++) speakGap(al.say[si], true);
     _lettersShown = !!html;
     el.classList.toggle('on', _lettersShown);
     el.classList.toggle('own', _lettersShown && lettersOwn(_lastLetters));

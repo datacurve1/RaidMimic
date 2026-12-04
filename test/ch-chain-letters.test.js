@@ -251,6 +251,7 @@ const CONSTS = sliceBlock(HTML, '  var CH_CLAIM_WINDOW_MS = 120000;', 'var CH_DD
 const STALE = sliceBlock(HTML, '  var STALE_MS = 60 * 1000;', '\n');
 const HELPERS = sliceBlock(HTML, '  function esc(s){', '\n') + sliceBlock(HTML, '  function pad3(n){', '\n')
   + sliceBlock(HTML, '  function manaCls(m){', '    return \'lo\';\n  }') + sliceBlock(HTML, '  function fmtAgo(secs){', '\n  }');
+const GAP_CONSTS = sliceBlock(HTML, '  var GAP_LATE_GRACE_MS = 3000;', '\n') + sliceBlock(HTML, '  var LEAD_AUTO_RATIO = 0.25;', '\n');
 const LETTERS = sliceBlock(HTML, '  var _lettersShown = false;', '\n  function render(){').replace(/\n  function render\(\)\{$/, '');
 
 function classList() { const s = new Set(); return { toggle: (c, on) => { if (on) s.add(c); else s.delete(c); }, has: (c) => s.has(c) }; }
@@ -262,9 +263,12 @@ function boot() {
   };
   dom.head.parentNode.inserted = []; dom.empty.parentNode.inserted = [];
   const document = { getElementById: (id) => dom[id] || null, querySelector: (sel) => (sel === '.head' ? dom.head : null) };
-  const f = new Function('document', CONSTS + '\n' + STALE + '\n' + HELPERS + '\nvar _lastLetters = null;\n' + LETTERS
-    + '\nreturn { lettersBlockHtml, renderLetters, lettersOwn, set: (v) => { _lastLetters = v; }, shown: () => _lettersShown };');
-  return { api: f(document), dom };
+  // The shared alert settings and the one speech helper, as the page has them; speech is recorded, not spoken.
+  const said = [];
+  const f = new Function('document', 'said', CONSTS + '\n' + STALE + '\n' + GAP_CONSTS + '\n' + HELPERS
+    + '\nvar _leadAuto = true, _leadSec = 1.5;\nfunction speakGap(t){ said.push(t); }\nvar _lastLetters = null;\n' + LETTERS
+    + '\nreturn { lettersBlockHtml, renderLetters, lettersOwn, lettersAlerts, set: (v) => { _lastLetters = v; }, shown: () => _lettersShown };');
+  return { api: f(document, said), dom, said };
 }
 
 function buildMixed(ownLetters) {
@@ -343,3 +347,173 @@ describe('overlay wiring (comment-stripped source)', () => {
     expect(stripCss(HTML)).toMatch(/body\.wp-mini #letters\{display:none !important\}/);
   });
 });
+
+// ── the letters chain's gap + pivot alerts (the guild lead, 2026-12-04: "add the gap and pivot alerts for letters too") ──
+// The letters code is the real renderLetters / lettersAlerts. The numbers chain's gap block is sliced out of the real render() and
+// run beside it, so "each in its own section, each spoken once" is observed, not read off the source.
+const NUM_GAP = sliceBlock(HTML, "    var gapState = 'idle';", "speakGap('CH gap on ' + gapTank); }\n    }");
+function bootNumbers(said) {
+  const els = {};
+  const el = (id) => els[id] || (els[id] = { style: {}, textContent: '', cls: new Set(),
+    classList: { add: (...a) => a.forEach(x => els[id].cls.add(x)), remove: (...a) => a.forEach(x => els[id].cls.delete(x)),
+                 toggle: (c, on) => { if (on) els[id].cls.add(c); else els[id].cls.delete(c); } } });
+  const document = { getElementById: el };
+  const f = new Function('document', 'said', 'pad3', 'STALE_MS', GAP_CONSTS + '\nvar _gapKey = null, _spokeSoon = false, _spokeLate = false, _leadSec = 1.5;\n'
+    + 'function speakGap(t){ said.push(t); }\nvar nextEl = document.getElementById("nextrow"), gapEl = document.getElementById("gaprow");\n'
+    + 'return function (c, now) { var beatSecs = c.beat_ms / 1000, stale = (now - c.updated_at) > STALE_MS;\n'
+    + '  _leadSec = Math.max(0.3, Math.min(3.0, beatSecs * LEAD_AUTO_RATIO));\n' + NUM_GAP + '\n  return gapState; };');
+  const run = f(document, said, (n) => String(n).padStart(3, '0'), 60000);
+  return { run, gapEl: el('gaprow'), tank: el('gaptank'), cleric: el('gapcleric'), lbl: el('gaplbl') };
+}
+// Both chains: three calls 3 s apart (beat 3.0 s), next due at +9 s.
+function twoChains() {
+  say(0, shout('Aldenmar', '001 - CH - Hawkner - Mana: 61%'));
+  say(0, ooc('Aldenmar', 'AAA CH Brackwyn - Mana 90%'));
+  say(3, shout('Corvale', '002 - CH - Hawkner - Mana: 61%'));
+  say(3, ooc('Corvale', 'BBB CH Brackwyn - Mana 80%'));
+  say(6, shout('Rethlan', '003 - CH - Hawkner - Mana: 61%'));
+  say(6, ooc('Rethlan', 'CCC CH Brackwyn - Mana 70%'));
+}
+const at = (sec) => vi.setSystemTime(T0 + sec * 1000);
+
+describe('letters gap alert', () => {
+  it('SOON then overdue: its own gap row inside the Letters section, each spoken once with "Letters", the slot as a letter', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    at(8.6);                                           // 0.4 s before the 9 s due time; Auto lead is 0.75 s
+    api.set(lets());
+    for (let i = 0; i < 5; i++) api.renderLetters();
+    expect(dom.letters.innerHTML).toContain('<div class="gaprow show"><span class="label">Letters CH GAP SOON</span>');
+    expect(dom.letters.innerHTML).toContain('<span class="tank">Brackwyn</span>');
+    expect(dom.letters.innerHTML).toContain('<span class="cleric">A Aldenmar</span>');
+    expect(said).toEqual(['Letters CH gap soon on Brackwyn']);
+    at(9.6);
+    api.set(lets());
+    for (let i = 0; i < 5; i++) api.renderLetters();
+    expect(dom.letters.innerHTML).toContain('gaprow show late"><span class="label">Letters CH GAP</span>');
+    expect(said).toEqual(['Letters CH gap soon on Brackwyn', 'Letters CH gap on Brackwyn']);
+    expect(dom.letters.innerHTML).not.toMatch(/001|002|003/);
+  });
+  it('healthy chain: no gap row, no speech', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    at(6.5); api.set(lets()); api.renderLetters();
+    expect(dom.letters.innerHTML).not.toContain('gaprow');
+    expect(said).toEqual([]);
+  });
+  it('the gap stops being shown once the chain is past the grace window, and a stale chain never alerts', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    at(9 + 3.5); api.set(lets()); api.renderLetters();
+    expect(dom.letters.innerHTML).not.toContain('gaprow');
+    expect(said.filter(s => /gap/.test(s))).toEqual([]);
+  });
+});
+
+describe('letters pivot banner', () => {
+  it('a slip shows "Letters: <missed> missed <letter>. Pivot → <next>" and speaks once', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    at(10.6);                                          // 1.5 x the 3 s beat has passed since the last call
+    const l = lets();
+    expect(l.slipped).toMatchObject({ missed_num: 1, missed_name: 'Aldenmar', next_after_num: 2, next_after_name: 'Corvale' });   // already on the snapshot
+    api.set(l);
+    for (let i = 0; i < 6; i++) api.renderLetters();
+    expect(dom.letters.innerHTML).toContain('<div class="pivotrow">');
+    expect(dom.letters.innerHTML).toContain('Letters: <span class="pivot-missed">Aldenmar</span> missed A.');
+    expect(dom.letters.innerHTML).toContain('Pivot → <span class="pivot-next">Corvale</span>');
+    expect(said.filter(s => /pivot/.test(s))).toEqual(['Letters pivot — Corvale instead of Aldenmar.']);   // (the gap is also overdue here, spoken once on its own)
+    expect(said.length).toBe(2);
+  });
+  it('a new slip speaks again; the same slip does not', () => {
+    twoChains();
+    const { api, said } = boot();
+    at(10.6); api.set(lets()); api.renderLetters(); api.renderLetters();
+    say(11, ooc('Aldenmar', 'AAA CH Brackwyn - Mana 88%'));
+    say(14, ooc('Corvale', 'BBB CH Brackwyn - Mana 78%'));
+    at(19.5); api.set(lets()); api.renderLetters(); api.renderLetters();
+    expect(said.filter(s => /pivot/.test(s)).length).toBe(2);
+  });
+});
+
+describe('both chains at once', () => {
+  it('each shows its own gap in its own section and speaks once; clearing one leaves the other', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    const nb = bootNumbers(said);
+    at(9.6);
+    const n = nums(), l = lets();
+    expect(nb.run(n, Date.now())).toBe('late');
+    api.set(l);
+    for (let i = 0; i < 4; i++) { nb.run(n, Date.now()); api.renderLetters(); }
+    expect(nb.gapEl.cls.has('show')).toBe(true);
+    expect(nb.lbl.textContent).toBe('CH GAP');
+    expect(nb.tank.textContent).toBe('Hawkner');
+    expect(nb.cleric.textContent).toBe('001 Aldenmar');
+    expect(dom.letters.innerHTML).toContain('Letters CH GAP');
+    expect(dom.letters.innerHTML).toContain('Brackwyn');
+    expect(said.slice().sort()).toEqual(['CH gap on Hawkner', 'Letters CH gap on Brackwyn']);
+
+    // The letters chain recovers (slot A calls): its gap goes and nothing numbers-side is touched or re-spoken.
+    say(9.8, ooc('Aldenmar', 'AAA CH Brackwyn - Mana 85%'));
+    at(10);
+    const l2 = lets();
+    api.set(l2);
+    for (let i = 0; i < 4; i++) { nb.run(n, Date.now()); api.renderLetters(); }
+    expect(dom.letters.innerHTML).not.toContain('gaprow');
+    expect(nb.gapEl.cls.has('show')).toBe(true);
+    expect(said.length).toBe(2);
+
+    // …and when IT goes overdue it speaks again, once, without the numbers chain repeating itself.
+    at(9.8 + 3 + 0.5);
+    api.set(lets());
+    for (let i = 0; i < 4; i++) { nb.run(n, Date.now()); api.renderLetters(); }
+    expect(said.filter(s => s === 'Letters CH gap on Brackwyn').length).toBe(2);
+    expect(said.filter(s => s === 'CH gap on Hawkner').length).toBe(1);
+  });
+  it('a letters pivot and a numbers gap do not suppress each other', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    const nb = bootNumbers(said);
+    at(9.6);
+    nb.run(nums(), Date.now());
+    at(10.6);
+    api.set(lets()); api.renderLetters();
+    expect(said.filter(s => /^Letters pivot/.test(s)).length).toBe(1);
+    expect(said).toContain('CH gap on Hawkner');
+    expect(dom.letters.innerHTML).toContain('pivotrow');
+  });
+  it('with no letters chain nothing is drawn or spoken, and the alert state resets', () => {
+    twoChains();
+    const { api, dom, said } = boot();
+    at(10.6); api.set(lets()); api.renderLetters();
+    const spoke = said.length;
+    api.set(null); api.renderLetters();
+    expect(dom.letters.innerHTML).toBe('');
+    api.set(lets()); api.renderLetters();            // the chain comes back: its alerts are new again
+    expect(said.length).toBe(spoke * 2);
+  });
+  it('the letters alert code never touches the numbers chain\'s state (comment-stripped source)', () => {
+    const code = stripJs(sliceBlock(HTML, '  var _lAlert = {', '\n  function lettersBlockHtml'));
+    expect(code).not.toMatch(/_gapKey|_spokeSoon|_spokeLate|_lastPivotKey|_leadSec\s*=[^=]/);
+  });
+  it('letters lines queue behind what is being said; the numbers chain\'s lines still cut in as before', () => {
+    // The real speakGap against a fake speechSynthesis: with two chains, a letters pivot + gap in one frame must both play,
+    // and must not cut off a numbers line already speaking.
+    const calls = [];
+    const window = { speechSynthesis: { cancel: () => calls.push('cancel'), speak: (u) => calls.push('speak:' + u.text) } };
+    function SpeechSynthesisUtterance(t) { this.text = t; }
+    const { speakGap } = evalWith({ window, SpeechSynthesisUtterance },
+      'var _muted = false; function _wpMutedNow(){ return false; }\n' + sliceBlock(HTML, '  function speakGap(text, queue){', '\n  }\n'));
+    speakGap('CH gap on Hawkner');
+    speakGap('Letters pivot — Corvale instead of Brackwyn.', true);
+    speakGap('Letters CH gap on Brackwyn', true);
+    expect(calls).toEqual(['cancel', 'speak:CH gap on Hawkner', 'speak:Letters pivot — Corvale instead of Brackwyn.', 'speak:Letters CH gap on Brackwyn']);
+    expect(stripJs(HTML)).toMatch(/speakGap\(al\.say\[si\], true\)/);
+  });
+});
+
+function evalWith(scope, code) {
+  const names = Object.keys(scope);
+  return new Function(...names, code + '\nreturn { speakGap };')(...names.map(n => scope[n]));
+}

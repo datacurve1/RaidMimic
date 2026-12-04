@@ -98,7 +98,13 @@ chain show up on the ch chain overlay as a secondary section."
 - `/api/state.chChainLetters` (`chChainLettersSnapshot`): the numbers snapshot's shape plus `letters: true` and a `label` per slot.
   `chChainSnapshot()` stays numbers-only (the tank overlay, DI ranker and healer mana read it as the numbers chain).
 - Overlay: a "Letters" section under the numbers block, always secondary; your own letters chain gets a blue border and "· you".
-  Hidden with no letters chain, and in mini mode. Not yet for letters: the ✕ remove button, gap/PIVOT alerts, metronome.
+  Hidden with no letters chain, and in mini mode. Not yet for letters: the ✕ remove button, metronome.
+- **Gap and PIVOT for letters (agent 4.0.142;** the guild lead: "yes add the gap and pivot alerts for letters too"): inside the
+  Letters section, under its rows, from the same snapshot fields (`slipped`, `next_expected_at`): "Letters: <cleric> missed A.
+  Pivot → <cleric>" and "Letters CH GAP SOON / CH GAP | <tank> | A <cleric>", spoken once each with a "Letters" prefix. Own state
+  (`_lAlert`), so neither chain silences or re-fires the other's; copied, not factored, so the numbers path is unchanged. The overlay's
+  🔇 (muted by default) silences these like every overlay line; the Auto lead comes from the letters chain's own beat. Letters lines
+  QUEUE (`speakGap(text, true)`) instead of cancelling, so they never cut off the numbers chain's line or each other.
 - **The spoken GO (both chains):** "Instead of 'OH OH FOUR' as the callout it should say GO FOUR … if someone is AAA or BBB or 555 it
   should just say one of them." The cue is "GO 4" / "GO 5" / "GO A" (spoken "GO ay", since a lone A reads as "uh"), once per cue.
   `test/ch-chain-letters.test.js`.

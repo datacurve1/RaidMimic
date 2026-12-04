@@ -120,7 +120,7 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
-- **🧪 Letters CH chain + "GO 4" callout (2026-12-04, agent 4.0.141 beta)**: a second chain called with letters (`CCC -CH- <tank>`,
+- **🧪 Letters CH chain + "GO 4" callout (2026-12-04, agent 4.0.141 beta; gap + PIVOT alerts for letters 4.0.142)**: a second chain called with letters (`CCC -CH- <tank>`,
   read from shout, raid and /ooc) shows as a secondary "Letters" section on the CH Chain overlay; the spoken GO is "GO 4" / "GO A"
   on both chains instead of "oh oh four". Design: `docs/DESIGN-ch-chain.md` ("A second chain, called with letters").
 
