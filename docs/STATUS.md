@@ -120,6 +120,19 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 One row for debuffs that share a landing line or cannot stack (2026-12-04, agent 4.0.140 beta)**: the guild lead, on
+  Gintolaken: "malo and malosini don't stack, it's whatever the highest level one is", and "target info logic also has
+  the individuals shown". The raid's rows showed every "Malosini" was a bystander (self_cast false) within a second of the
+  shaman's own Malo / Malos: both print "looks very uncomfortable.", and a bystander is crowned the family's longest
+  spell. Target Info: `_sameLandingLine` (built in `_rebuildBuffMatchers` from lines two or more debuffs share) widens
+  `_slowSameFamily`, so the caster's report replaces a bystander's guess for every family, not only slows. Command Center
+  engaged boss: `engagedUpdate` takes `stackDecide` (the server's overwrite rule via `_stackSigFor`/`_stackDecide`, or
+  'same' for a shared line: later end kept), so a pair is one row. `test/debuff-shared-line.test.js`.
+  **Open (bot, `main`, after the raid freeze):** the bot's per-mob debuff list carries no caster flag, so the Command
+  Center can still NAME the bystander's guess (Malosini) while the caster's Malo is the truth; the bot should drop a
+  bystander landing whose `landing_text` matches a `self_cast` one on the same spawn. Also
+  `test/local-recorder.test.js` on `main` needs the same pinned clock (it fails by date from 2026-12-04).
+
 - **🧪 Player directory in the /who overlay (2026-12-03, agent 4.0.139 beta; web half web 2.2.53 on `main`, DECISIONS §677)**:
   the agent looks /who names up on `https://raidmimic.com/api/players?names=` (no auth, 80 a call, 5-minute cache, base
   `WOLFPACK_DIRECTORY_URL`) and adds `dir = {class, race, main}` to listed names only; `who.html` shows a 📇 button that

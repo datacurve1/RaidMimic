@@ -8989,6 +8989,9 @@ function _slowSameFamily(casterName, row) {
   if (!c || !r) return false;
   if (c === r) return true;
   if (row && Array.isArray(row.family) && row.family.some(f => norm(f) === c)) return true;
+  // Any debuff family sharing a landing line, not only slows (the guild lead, 2026-12-04: Malo and Malosini both listed;
+  // every "Malosini" was a bystander's guess at the shaman's own Malo). typeof: test slices lift this function alone.
+  if (typeof _sameLandingLine === 'function' && _sameLandingLine(c, r)) return true;
   return SLOW_AMBIG_FAMILIES.some(f => f.family.has(c) && f.family.has(r));
 }
 // The debuffer's landing takes precedence: while a live, named, caster-reported slow is in the pool, every
@@ -49623,6 +49626,14 @@ let _buffLandingBySuffix = new Map();
 // Powers (a) Target Info showing debuffs ON the mob and (b) the bot's cure queue
 // for raiders not running Mimic (player-target debuffs upload to buff_casts).
 let _debuffLandingBySuffix = new Map();
+let _debuffLineByName = new Map();   // debuff name(lower) → its landing line, only for lines two or more debuffs share
+// Do these two debuffs print the same landing line? Then a bystander cannot tell them apart (Malo and Malosini both
+// print "looks very uncomfortable."), and a guess of one beside the caster's own report of the other is one landing.
+function _sameLandingLine(a, b) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/`/g, "'").trim();
+  const la = _debuffLineByName.get(norm(a));
+  return !!la && la === _debuffLineByName.get(norm(b));
+}
 // A mob's OWN timed beneficial spells (FB-111): suffix(lower) → [{ id, name, dur, durf }]. Neither index above can
 // hold these: the buff index wants a player-shaped name and a tracked keyword, the debuff index wants good === 0.
 let _npcSelfBuffBySuffix = new Map();
@@ -49704,6 +49715,14 @@ function _rebuildBuffMatchers() {
   }
   _buffLandingBySuffix = m;
   _debuffLandingBySuffix = dm;
+  // Debuffs whose landing line is shared with another spell: name(lower) → that line. A bystander sees only the line
+  // and is crowned one of them (parseDebuffLanding), so two of these on one mob may be ONE landing (_sameLandingLine).
+  const lines = new Map();
+  for (const [suffix, arr] of dm) {
+    const names = new Set(arr.map(h => String(h.name).toLowerCase().replace(/`/g, "'")));
+    if (names.size > 1) for (const n of names) lines.set(n, suffix);
+  }
+  _debuffLineByName = lines;
   _npcSelfBuffBySuffix = nm;
   if (m.size || dm.size) console.log(`[buff-landing] indexed ${m.size} buff + ${dm.size} debuff landing messages (${junked} unattributable shared texts dropped)`);
 }
@@ -65670,9 +65689,27 @@ function engagedUpdate(st, inp, nowMs) {
     if (!prev || r.at > prev.at) st.ramps.set(k, { target: r.target, at: r.at });
   }
   // Debuffs: a recast moves an end later, never earlier; one past its end stays listed as OFF.
+  // Two that cannot both be on the mob are one row (the guild lead, 2026-12-04: "malo and malosini don't stack, it's
+  // whatever the highest level one is"): inp.stackDecide(old, new) is the server's rule ('overwrite' = the new one
+  // replaces the old, 'blocked' = the new one cannot have landed, null = they stack), or 'same' for two spells that
+  // print one landing line (a bystander's guess beside the caster's name: the later end is kept). A rival past its end
+  // gives way.
   for (const d of (inp.debuffsFor ? inp.debuffsFor(st.name, row) : [])) {
     if (!d || !d.name || !(d.end_ms > 0)) continue;
-    const k = String(d.name).toLowerCase(), prev = st.debuffs.get(k);
+    const k = String(d.name).toLowerCase();
+    let blocked = false;
+    if (inp.stackDecide) {
+      for (const [ok, o] of st.debuffs) {
+        if (ok === k) continue;
+        const how = inp.stackDecide(o.name, d.name);
+        if (!how) continue;
+        const wins = how === 'overwrite' || o.end_ms <= nowMs || (how === 'same' && d.end_ms > o.end_ms);
+        if (wins) st.debuffs.delete(ok);
+        else blocked = true;
+      }
+    }
+    if (blocked) continue;
+    const prev = st.debuffs.get(k);
     const end = Math.round(Math.max(d.end_ms, prev ? prev.end_ms : 0) / 1000) * 1000;
     st.debuffs.set(k, { name: d.name, kind: d.kind || (prev && prev.kind) || null, end_ms: end });
   }
@@ -65729,6 +65766,13 @@ function _engagedSnapshot(character, nowMs) {
       return best;
     },
     chainTank: () => { const c = chChainSnapshot(); return c && c.target ? String(c.target) : null; },
+    // The server's overwrite rule (_stackDecide), or the same landing line seen two ways: either way one row.
+    // (typeof: the engaged-boss tests lift this block without the spell catalog.)
+    stackDecide: (typeof _stackSigFor !== 'function') ? null : (oldName, newName) => {
+      const so = _stackSigFor(oldName), sn = _stackSigFor(newName);
+      const how = (so && sn) ? _stackDecide({ sig: so }, { sig: sn }) : null;
+      return how || (_sameLandingLine(oldName, newName) ? 'same' : null);
+    },
     rampsFor: (key) => {
       const out = [];
       const mine = [stats.currentRampage, ...Object.values(stats.currentRampages || {})];
