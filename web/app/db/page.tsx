@@ -15,6 +15,7 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { supabaseServer } from '@/lib/supabase-server';
 import { requireMember } from '@/lib/member';
 import { deUnderscore } from '@/lib/npcDecode';
+import { pgrstQuote } from '@/lib/pgrstQuote';
 
 // Per-page metadata so a link pasted into Discord unfurls as what it IS.
 // Without this the page inherits the site-wide description and every
@@ -54,7 +55,8 @@ export default async function DbHubPage({ searchParams }: { searchParams: Promis
     const [itemRes, npcRes, spellRes] = await Promise.all([
       sb.from('eqemu_items').select('id, name').ilike('name', like).limit(LIMIT),
       sb.from('eqemu_npc_types').select('id, name, level, raid_target')
-        .or(`name.ilike.${like},name.ilike.${likeUnderscored}`)
+        // Quoted: typed text inside an .or() string is PostgREST syntax otherwise (see lib/pgrstQuote).
+        .or(`name.ilike.${pgrstQuote(like)},name.ilike.${pgrstQuote(likeUnderscored)}`)
         .order('level', { ascending: false }).limit(LIMIT),
       sb.from('eqemu_spells').select('id, name').ilike('name', like).limit(LIMIT),
     ]);
