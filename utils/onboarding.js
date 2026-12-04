@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.27': [
+    'Rathe Council: Mimic\'s 10-minute mez countdown now sees every mezzed Councilman the raid reports, not only the newest one.',
+  ],
   '4.1.26': [
     'Mimic\'s "Set up for me" now uses your own guild\'s tag channel, set in the guild\'s config, instead of a fixed one.',
   ],

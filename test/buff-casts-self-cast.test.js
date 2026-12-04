@@ -21,10 +21,10 @@ describe('the bot: carries who cast it', () => {
   const pick = sliceBlock(bot, '    const bySpell = new Map();', '    const buffs = [];');
   function run(rows, now) {
     // eslint-disable-next-line no-new-func
-    return new Function('rows', 'now', 'requesterZone', 'zoneMap', '_nameZones', 'targetId',
+    return new Function('rows', 'now', 'requesterZone', 'zoneMap', '_nameZones', 'targetId', 'perSpawn',
       '_zoneScopeKeepForName', '_idScopeKeep', '_isJunkSpellName',
       pick + '\nreturn [...bySpell.values()].map(v => v.row.observer);')(
-      rows, now, null, new Map(), 1, null, () => true, () => true, () => false);
+      rows, now, null, new Map(), 1, null, false, () => true, () => true, () => false);   // perSpawn off: the default read
   }
   const now = Date.now();
   const row = (observer, ageSec, self_cast) => ({

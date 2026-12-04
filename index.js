@@ -12742,7 +12742,7 @@ const _targetBuffsRelayCache = new Map();   // cacheKey → ttlCache entry (the 
 async function _handleAgentTargetBuffs(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
-  let name = '', selfChar = '', targetId = null;
+  let name = '', selfChar = '', targetId = null, perSpawn = false;
   try {
     const sp = new URL(req.url, 'http://x').searchParams;
     name = sp.get('name') || '';
@@ -12751,6 +12751,10 @@ async function _handleAgentTargetBuffs(req, res) {
     // client can supply one. Absent on every unpatched Zeal → served unfiltered.
     const _tid = sp.get('target_id');
     if (_tid && Number.isFinite(Number(_tid))) targetId = Math.trunc(Number(_tid));
+    // per_spawn=1 (agent 4.0.144, the Rathe Council mez countdown; the guild lead, 2026-12-04): keep the newest landing of
+    // each spell PER SPAWN instead of one per spell name, so six Mesmerizes on six same-name Councilmen are six rows.
+    // Off by default: every other reader keeps the one-row-per-spell list it shows today.
+    perSpawn = sp.get('per_spawn') === '1';
   } catch { /* */ }
   if (!name) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -12766,7 +12770,7 @@ async function _handleAgentTargetBuffs(req, res) {
   // without it two raiders targeting DIFFERENT same-name mobs in one zone share
   // a cached list, and the cache silently undoes the filtering below.
   const cacheKey = name.trim().toLowerCase() + '|' + (requesterZone || '*')
-                 + '|' + (targetId != null ? targetId : '*');
+                 + '|' + (targetId != null ? targetId : '*') + (perSpawn ? '|ps' : '');
   const supabase = require('./utils/supabase');
   if (!supabase.isEnabled()) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -12802,7 +12806,7 @@ async function _handleAgentTargetBuffs(req, res) {
       if (!castMs) continue;
       const durSecs = (Number(r.dur_ticks) || 0) * 6;
       if (durSecs > 0 && (now - castMs) > durSecs * 1000) continue;     // expired
-      const k = String(r.spell_name).toLowerCase();
+      const k = String(r.spell_name).toLowerCase() + (perSpawn ? '|' + (Number(r.target_id) > 0 ? Number(r.target_id) : '?') : '');
       const prev = bySpell.get(k);
       // The newest landing of a spell wins (a recast overwrites), EXCEPT that the CASTER's own report outranks a
       // bystander's of the same cast: within 10 s of each other they are one landing, and the caster's is the
