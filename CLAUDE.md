@@ -405,6 +405,13 @@ TLDR names the new FB numbers and what happened to them. The older open backlog 
 say which tranche is next. Screenshots live in the private `feedback-screenshots` bucket, which a cloud
 session cannot open — work from the text and the log excerpt, and say so when a fix rests on a guess about
 which surface the screenshot shows.
+**The same check closes what is already done** (the guild lead, 2026-12-06: *"go through all the feedbacks and mark them
+implemented if they were..do that from now on with the checks for new feedback"*; DECISIONS §682). Each time the open list
+is read, check whether any open report is already implemented (its ask works now in the code on `main` or `beta`, with a
+commit or file to show for it). Close it the way the platform closes reports: a `Fixes FB-n` (or Implements) line in a
+commit on the branch where it shipped, so the bot edits the card and DMs the submitter. Never flip `feedback.status` in the
+database by hand for this; that skips the card and the DM. Strict: a related change is not "implemented"; a partial fix
+stays open with a note of what is left.
 
 ### Working rule — decisions get WRITTEN DOWN, same session
 A decision that lives only in chat is lost: cloud and desktop sessions cannot
