@@ -106,6 +106,21 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-06 — Trust the numbers on the agent dashboard (agent 4.0.147, beta; `qol1-draft`).** A live look at Mimic
+  3.2.2-beta.21 found numbers that disagreed. Fixed: (1) the first-page recap showed 0 boss kills and 0 raid nights beside a best-DPS
+  tile because best-DPS drew on the own-fights file, which the kill and night counts ignored (`_recapModel`): a boss fight with
+  your damage now counts as a kill unless its row says wipe (rows carry `killed` from this version; older rows count but cannot
+  claim a first kill); (2) "Last fights" and the recap skip fights you dealt no damage in; (3) Top Damage said "Spell Crit" for
+  any big spell hit while My Crits (the game's own critical lines, `sessionCrits`) had none: the list now says Spell / Melee, crits
+  live in My Crits only; (4) the character counts say what they count ("Characters with logs on this PC (n)", and the watched
+  count is the whole list, not what is left after the low-level tuck); (5) "This session" read 23,542 minutes because `startedAt`
+  was set at launch and never moved: three hours without a damage event (30 minutes would clear the top-damage lists during a raid wait) (or a dashboard read after it) starts a new session, and
+  only the minutes before the gap go to lifetime. FB-76: the catalog's "Can see invis" chip now reads "May see invis" (Target
+  Info and the Canvas part), because the flag is a claim. `test/qol-trust-numbers.test.js`. Not done, with reasons: Blind mode's
+  Map ⚙ hiding the HUD (cause not found without a Windows run; the focus handler that re-raises the HUD is already there), FB-139
+  Mend (289 s is the server's 290 − 1, verified in `docs/data/class-abilities.json`; the report needs its text), FB-134 spawn id
+  (the name half was a data fix, DECISIONS §637; the spawn id needs placeholder plumbing).
+
 - **🧪 2026-12-06 — Local port is configurable, and checked at first run (Mimic, beta).** The guild lead,
   2026-12-06: *"port needs to be configurable in the application, check ports first at install."* `cfg.agentPort` (1024-65535,
   absent = automatic) is set in Settings › Connection › Local port (Check says "Port N is free / taken by <program> / Mimic is

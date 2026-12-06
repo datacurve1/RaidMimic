@@ -187,7 +187,7 @@ describe('first kills and records need 60 days of cover', () => {
 });
 
 describe('own-fights file', () => {
-  it('feeds DPS history and coverage but never the kill or night counts, and a store fight hides its twin', () => {
+  it('feeds DPS history and coverage, and a store fight hides its twin (the kill and night counts of a fight only this file holds: test/qol-trust-numbers.test.js)', () => {
     const sun = L(2026, 11, 29, 20, 30);
     const row = (boss, startMs, dps) => ({ t: new Date(startMs).toISOString(), end: new Date(startMs + 5 * MIN).toISOString(), mob: boss, zone: 'Plane of Water', char: 'Halric', dmg: dps * 300, dur: 300, dps, boss: true });
     const r = _recapFrom({

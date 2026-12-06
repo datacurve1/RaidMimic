@@ -2598,7 +2598,7 @@ function renderMeCard(s) {
     return (hot ? '<span style="color:var(--green)">●</span> ' : '<span class="dim">○</span> ')
          + '<span class="name">' + esc(c.character) + '</span> <span class="dim" style="font-size:10px">' + fmtAgo(c.lastSeen) + '</span><br>';
   };
-  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Watched characters (' + listedChars.length + ')</div>';
+  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Characters with logs on this PC (' + chars.length + ')</div>';
   if (chars.length === 0) h += '<div class="dim" style="font-size:11px">none yet</div>';
   else {
     h += '<div style="font-size:12px;line-height:1.6">';
@@ -2649,7 +2649,7 @@ function renderMeCard(s) {
   // (Boss names are NPCs — plain span, never class="name", so the /character
   // click-delegation doesn't 404 on them.)
   const fights = (s.recentParses || [])
-    .filter(p => p && p.bossName && p.bossName !== '?' && (p.eventCount > 0 || p.totalDamage > 0))
+    .filter(p => p && p.bossName && p.bossName !== '?' && p.totalDamage > 0)   // totalDamage is THIS player's: a 0 is a fight they did not fight in
     .slice(0, 4);
   h += '<div style="margin-top:10px"><div class="dim" style="font-size:11px;margin-bottom:3px">⚔️ Last fights'
      + (wpGuildSite('/parses') ? ' <a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a>' : '') + '</div>';
@@ -5398,7 +5398,7 @@ function wpPcCtlHtml() {
   var max = (st && st.maxDays) || 60;
   var h = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">';
   h += '<label class="dim" style="font-size:11px">Character <select id="wpPcChar"' + dis + ' onchange="_wpPc.character=this.value">';
-  h += '<option value="">All my characters (' + chars.length + ')</option>';
+  h += '<option value="">All characters with logs on this PC (' + chars.length + ')</option>';
   for (var i = 0; i < chars.length; i++) {
     var c = chars[i];
     h += '<option value="' + esc(c.name) + '"' + (c.name === _wpPc.character ? ' selected' : '') + (c.excluded ? ' disabled' : '') + '>'
@@ -15768,7 +15768,7 @@ function wpSoundOverrideHtml(t, ov) {
       + (secs > LIVE_LIMIT_S ? ' Try ▶ Test once more: the first run after starting Mimic is slower.' : ''), 'bad');
   }
   function namesHtml(){
-    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name</h3>';
+    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name' + (pron && pron.characters ? ' <span class="dim" style="font-weight:normal">· characters with logs on this PC (' + pron.characters.length + ')</span>' : '') + '</h3>';
     if (!pron) return h + '<div class="dim" style="font-size:12px">loading…</div>';
     if (!pron.characters.length) return h + '<div class="dim" style="font-size:12px">No characters found on this PC yet. Play with logging on and they will appear.</div>';
     h += '<div class="dim" style="font-size:11px;margin-bottom:6px">'
