@@ -373,6 +373,10 @@
 <script src="bring-setup.js"></script>
 <script src="sidlRender.js"></script>
 <script>
+  // The agent's port (the guild lead, 2026-12-06: the port is configurable now); 7779 until main answers.
+  var PORT = 7779;
+  if (window.mimic && window.mimic.getAgentPort) window.mimic.getAgentPort().then(function(p){ if (p) PORT = p; });
+  if (window.mimic && window.mimic.onAgentPort) window.mimic.onAgentPort(function(p){ PORT = p; });
   // ── State ────────────────────────────────────────────────────────────────
   // bundle: { file → contents } loaded from disk. We mutate per-window
   // positions in `windows[]` and re-emit on save.
@@ -1683,7 +1687,7 @@
   async function maybePromptPvpSet(){
     var klass = null;
     try {
-      var r = await fetch('http://127.0.0.1:7779/api/state', { cache: 'no-store' });
+      var r = await fetch('http://127.0.0.1:' + PORT + '/api/state', { cache: 'no-store' });
       var s = await r.json();
       var clients = Array.isArray(s.zealClients) ? s.zealClients : [];
       for (var i = 0; i < clients.length; i++) {
@@ -2349,7 +2353,7 @@
   // character with a live Zeal pipe is in-game right now.
   async function _isCharActiveInZeal(charLower){
     try {
-      var r = await fetch('http://127.0.0.1:7779/api/state', { cache: 'no-store' });
+      var r = await fetch('http://127.0.0.1:' + PORT + '/api/state', { cache: 'no-store' });
       var s = await r.json();
       var clients = Array.isArray(s.zealClients) ? s.zealClients : [];
       return clients.some(function(c){ return c && String(c.character).toLowerCase() === charLower; });
@@ -2506,7 +2510,7 @@
     if (_ssNames) return _ssNames;
     // /api/spell-names.json is id→name; /api/spells.json is name→id (wrong way
     // for showing the ids already in a set). Fetch the id→name and invert it.
-    try { var r = await fetch('http://127.0.0.1:7779/api/spell-names.json', { cache:'no-store' });
+    try { var r = await fetch('http://127.0.0.1:' + PORT + '/api/spell-names.json', { cache:'no-store' });
       var map = r.ok ? await r.json() : null; _ssNames = (map && typeof map==='object') ? map : {}; }
     catch (e) { _ssNames = {}; }
     _ssNameId = {}; for (var _nid in _ssNames){ _ssNameId[String(_ssNames[_nid]).toLowerCase()] = _nid; }

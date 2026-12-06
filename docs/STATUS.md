@@ -106,6 +106,17 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-06 — Local port is configurable, and checked at first run (Mimic, beta).** The guild lead,
+  2026-12-06: *"port needs to be configurable in the application, check ports first at install."* `cfg.agentPort` (1024-65535,
+  absent = automatic) is set in Settings › Connection › Local port (Check says "Port N is free / taken by <program> / Mimic is
+  using it now"; Use automatic clears it). The first change through the Tribunal (DECISIONS §680): Torture convicted the first
+  draft (a white number box on the dark page, "engine" and "PID" wording), fixed; from the other trials' notes: `port:set` is
+  a Settings-only channel (`ipcGuard.js` STRICT_CHANNELS), it no longer starts a second engine during the exit backoff, and the
+  first-run check looks at 7779 again after 3 s so an updating install's old engine does not pin it to another port. A chosen port that is busy falls back to automatic with a one-line notice in the agent log
+  and under the field. The first launch after install probes 7777-7799 once and, if 7779 is taken, saves the first free port
+  (7779 upward, then 7777/7778) so it stops drifting per launch. Also fixes `ui-studio.html` fetching a hard-coded 7779.
+  `test/mimic-port-config.test.js`. Not in this change: the dashboard's own Settings (agent side) has no port field.
+
 - **🧪 2026-12-03 — Target Info: attack speed + Suggested line, client half (agent 4.0.129, beta; `claude/mob-attack-speed-client`).**
   The guild lead, 2026-12-02: *"mob attack speed into the target info ... suggest Warrior or knight tank, CH or fast heals ...
   use our past kills and who tanked."* `apps/mimic/mobinfo.html` Stats tab: "Hits every 1.1 s · up to 4,022/s" (red at 1.3 s or

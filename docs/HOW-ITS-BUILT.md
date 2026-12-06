@@ -1642,6 +1642,11 @@ Tests: `test/feedback-log-slice.test.js` (agent + card), `test/feedback-ingest.t
   `test/feedback-replies.test.js`, `test/afb-digest.test.js`, `test/dashboard-feedback-anon-web.test.js` (beta),
   `test/mimic-open-external-eqmimic.test.js` (beta).
 
+### Local port: chosen in Settings, checked at first run (Mimic, 2026-12-06)
+- **Where:** `apps/mimic/main.js` `_choosePort` / `_firstRunPortCheck` / `_portHolder` (Windows: `netstat` + `tasklist`) and the
+  `port:status` / `port:check` / `port:set` handlers; `preload.js` `portStatus` / `portCheck` / `portSet`; the field is in
+  `settings.html` under Connection. Config keys `agentPort`, `portCheckedAt`. Test: `test/mimic-port-config.test.js`.
+
 ### Mimic robustness: tray, config, alert speed, Settings drafts (agent 3.7.27, 2026-09-26)
 - **Tray** (`apps/mimic/main.js` createTray / buildTrayMenu): on Windows/macOS, right-click builds
   the menu and `tray.popUpContextMenu` shows it; only Linux uses `setContextMenu`. ⚠ Do not go back to
