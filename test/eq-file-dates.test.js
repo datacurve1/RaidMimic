@@ -195,7 +195,7 @@ describe('wiring', () => {
   });
   it('the tray item opens the Settings card the buttons live in (parity)', () => {
     expect(main).toMatch(/Fix EQ file dates \(time-zone crash\)…[\s\S]{0,120}openSettings\('eqdates'\)/);
-    expect(settings).toMatch(/<h2 id="eqdates">/);
+    expect(settings).toMatch(/<h2 id="eqdates"[^>]*>/);
     expect(settings).toMatch(/Check my EQ files/);
     expect(settings).toMatch(/Fix them/);
     expect(settings).toMatch(/only file dates/);

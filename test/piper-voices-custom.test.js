@@ -56,7 +56,7 @@ describe('the generated catalogue in Mimic', () => {
     expect(Object.keys(tiers).sort()).toEqual(['free', 'nc', 'research', 'unchecked']);
     const de = nv.findVoice('piper', 'de_DE-thorsten-high');
     expect(de).toMatchObject({ tier: 'unchecked', languageName: 'German (Germany)', licence: nv.UNCHECKED_LICENCE });
-    expect(de.licence).toMatch(/not checked by Wolf Pack/);
+    expect(de.licence).toMatch(/not checked by Raid Mimic/);
     expect(de.modelCardUrl).toMatch(/\/blob\/[0-9a-f]{40}\/de\/de_DE\/thorsten\/high\/MODEL_CARD$/);
     expect(list.every(v => !v.id.startsWith(nv.CUSTOM_PREFIX))).toBe(true);   // a custom id can never collide with a catalogue one
   });
@@ -479,7 +479,7 @@ describe('wiring (comments stripped)', () => {
     expect(dash).toMatch(/if \(eng\.busy \|\| !eng\.cu\.ok\) return;/);
     expect(dash).toMatch(/canUrls = cu\.ok && \/\^https:\\\/\\\/\/i\.test\(cu\.onnx\.trim\(\)\)/);
     // the other languages sit behind an OK screen that says the licence was not checked
-    expect(dash).toContain('Licence not checked by Wolf Pack &mdash; read the model card.');
+    expect(dash).toContain('Licence not checked by Raid Mimic &mdash; read the model card.');
     expect(dash).toContain('I have read the model card and accept its terms');
   });
 

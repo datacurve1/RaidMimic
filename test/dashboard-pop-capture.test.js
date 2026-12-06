@@ -66,7 +66,7 @@ describe('the controls', () => {
     const h = wpPcCtlHtml();
     expect(h).toContain('📥 Capture latest PoP flags, Seer and Maelin messages');
     expect(h).not.toMatch(/id="wpPcGo"[^>]*disabled/);
-    expect(h).toContain('All my characters (3)');
+    expect(h).toContain('All characters with logs on this PC (3)');
     expect(h).toMatch(/<option value="Aldenmar">Aldenmar<\/option>/);
     expect(h).toMatch(/<option value="Rethlan" disabled>Rethlan \(kept out of stats\)<\/option>/);
     expect(h).toMatch(/id="wpPcDays" min="1" max="60" step="1" value="14"/);

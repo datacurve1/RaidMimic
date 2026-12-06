@@ -27,6 +27,7 @@ function load() {
     const _whoLookupCache = new Map();
     const WHO_LOOKUP_TTL_MS = 5 * 60 * 1000;
     function fetchWhoLookup() {}
+    const _playerDirCache = new Map(); const PLAYER_DIR_TTL_MS = 5 * 60 * 1000; function fetchPlayerDirectory() {}
     function _currentTargetState() { return null; }
     const _raidClassByName = new Map();
     function _zealLevelFor() { return null; }
@@ -113,6 +114,7 @@ describe('the overlay draws the column only when switched on', () => {
     'function _setZoneCol(v){ _zoneCol = v; }',
     sliceBlock(html, 'function esc(s){', '}); }'),
     sliceBlock(html, 'function isZek(p){', '}'),
+    sliceBlock(html, 'function dirBadgeHtml(p, klass){', '\n  }'),
     sliceBlock(html, 'function zoneColHtml(zone){', '\n  }'),
     sliceBlock(html, 'function rowHtml(p, gone){', '\n  }'),
     sliceBlock(html, 'function targetHtml(t){', '\n  }'),

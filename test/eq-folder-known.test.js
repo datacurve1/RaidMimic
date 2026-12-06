@@ -106,7 +106,8 @@ describe('TAKP installs are found without browsing', () => {
     // the named entries are only the fast path.
     expect(main).toMatch(/function _takpRoots\(localDrives\)/);
     expect(main).toMatch(/if \(!\/\^takp\/i\.test\(name\)\) continue;/);
-    expect(main).toMatch(/for \(const root of _takpRoots\(local\)\) probe\(root, 'common'\);/);
+    // (2026-12-04: a root on the raider's never-search list is left out, like any other guess.)
+    expect(main).toMatch(/for \(const root of _takpRoots\(local\)\) if \(!_eqScanIgnored\(root, ignore\)\) probe\(root, 'common'\);/);
   });
 
   it('only walks LOCAL fixed drives', () => {

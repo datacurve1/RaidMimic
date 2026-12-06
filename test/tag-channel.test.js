@@ -295,7 +295,7 @@ describe('noteTagChannelLine — the real wire format', () => {
 describe('zeal.ini readiness (readZealTagConfig)', () => {
   // The channel persists in [Zeal] NameplateTagChannel once seen — the
   // dashboard reads it instead of assuming the user is set up.
-  function run(files) {
+  function run(files, guildChannel = null) {
     const block = sliceBlock(src, 'let _zealTagCfgCache = ', '\n  return rows;\n}');
     const prelude = `
       const stats = { watchedLogs: [{ file: 'A:/EQ/Logs/eqlog_Uil_pq.proj.txt' }] };
@@ -303,6 +303,7 @@ describe('zeal.ini readiness (readZealTagConfig)', () => {
       const files = ${JSON.stringify(files)};
       const fs = { existsSync: (p) => p in files, readFileSync: (p) => files[p] };
       const Date_now = Date.now;
+      const _tagChannelName = () => ${JSON.stringify(guildChannel)};
     `;
     // eslint-disable-next-line no-new-func
     return new Function(prelude + block + '\nreturn readZealTagConfig();')();
@@ -392,7 +393,9 @@ describe('zeal.ini readiness (readZealTagConfig)', () => {
   });
 
   it('a missing channel is flagged with the one-time fix', () => {
-    expect(warnsOf('[Zeal]\nNameplateTagEnable=1\n')).toMatch(/\/tag channel ZTwolfpacktag/);
+    expect(warnsOf('[Zeal]\nNameplateTagEnable=1\n')).toMatch(/\/tag channel <your guild's tag channel>/);
+    const named = run({ [INI]: '[Zeal]\nNameplateTagEnable=1\n' }, 'Abcguildtag')[0].warnings.join(' ');
+    expect(named).toMatch(/\/tag channel Abcguildtag/);
   });
 
   it('AbbreviatedChat is read but never warned about — the parser handles both shapes', () => {

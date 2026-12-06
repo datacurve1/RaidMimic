@@ -104,6 +104,20 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **✅ 2026-12-06 — Mimic 3.2.2 stable (agent 4.0.148).** The guild lead: *"push mimic to main from beta"*. File-level
+  graduation of beta's `apps/mimic` and `packages/wolfpack-logsync` (beta at `bf59d6a8`) with the beta tests that cover them,
+  plus beta's test setup (`vitest.config.js` setupFiles, `test/_dashboard-guild-setup.js`, `test/_tray-menu-harness.js`, two
+  fixtures) and `scripts/sync-piper-voices.js`. Two beta tests that read the bot (`target-info-spawn-id-scope`,
+  `debuffer-precedence`) keep main's newer version. Everything listed under agents 4.0.127–4.0.148 below is now stable:
+  Rathe Council clock and mez countdown, the letters CH chain, Target Info spawn id / attack speed / script tricks / shared
+  debuff rows, shared mob positions, the Settings section list, the configurable port, the trust-the-numbers dashboard fixes,
+  the guild history sync. **First stable cut through the Tribunal (DECISIONS §680), all six trials:** Execution, Flame,
+  Lashing, Torture and Hanging innocent; **Stoning guilty on one citation**: the Rathe mez-break line ("<mob> is no longer
+  mezzed. (<attacker> - …)") was cited to EQMacEmu attack.cpp, which does not print it. The line is Quarm's own text (other
+  Quarm log tools key on it), so the comments now say so and that a missing line only lets a run last to its own end.
+  Torture's notes for the next beta: the Settings `.hint` text is 10px grey (raise to 11px, AA grey); "MEZ OK" next to
+  "MEZ 1:35" reads alike. Beta re-parks at 3.2.3.
+
 - **🧪 2026-12-03 — Mob attack speed + tank suggestions, bot half (bot 4.1.20, `claude/mob-attack-speed-bot`).** The guild lead,
   2026-12-02: *"mob attack speed into the target info ... suggest Warrior or knight tank, CH or fast heals ... use our past kills
   and who tanked."* `GET /api/agent/mob-info` (and the zone pack, shape 13) now carries `attack_delay` (tenths of a second per

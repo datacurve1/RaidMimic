@@ -66,6 +66,10 @@
   .r .main{color:#8b949e;font-size:10px;flex-shrink:0}
   /* 🐺 — this guildmate is running Mimic right now. */
   .r .wolf{font-size:11px;flex-shrink:0;line-height:1}
+  /* 📇 — listed in the public Raid Mimic player directory; a button, click opens their page. */
+  .r .dirbadge{background:none;border:none;padding:0;cursor:pointer;font-size:11px;line-height:1;flex-shrink:0;opacity:.8}
+  .r .dirbadge:hover{opacity:1}
+  .r .dirtxt{color:var(--wp-dim);font-size:10px;flex-shrink:0}
   .r .flag{font-size:9px;padding:0 4px;border-radius:3px;flex-shrink:0}
   .r .flag.anon{background:#2d2150;color:#c9a0ff}
   /* Copy-name button on unknown-identity rows — dim until hovered so it
@@ -240,7 +244,7 @@
   function _zoneOf(el){
     if (!el || !el.closest) return null;
     return el.closest('.title, #fpanel, #grip')
-      || (document.body.classList.contains('fixed') ? el.closest('#body') : el.closest('.copybtn, .clspick, .gone-toggle'));
+      || (document.body.classList.contains('fixed') ? el.closest('#body') : el.closest('.copybtn, .clspick, .gone-toggle, .dirbadge'));
   }
   function _hover(on){ try { window.mimic.overlayHoverInteractive(on); } catch (e) {} }
   var _gripDrag = null;
@@ -322,7 +326,8 @@
   // propagates via /who-lookup. _pendingClass keeps a just-made pick shown +
   // editable for a grace window so a mis-click can be corrected before the row
   // resolves to the plain class.
-  var WHO_CLASSES = ['Warrior','Cleric','Paladin','Ranger','Shadow Knight','Druid','Monk','Bard','Rogue','Shaman','Necromancer','Wizard','Magician','Enchanter','Beastlord'];
+  // Alphabetical (the guild lead, 2026-12-03: "This list should be in alpha order").
+  var WHO_CLASSES = ['Bard','Beastlord','Cleric','Druid','Enchanter','Magician','Monk','Necromancer','Paladin','Ranger','Rogue','Shadow Knight','Shaman','Warrior','Wizard'];
   var _pendingClass = {};        // nameLower → { cls, at }
   var CLASS_GRACE_MS = 12000;    // keep the dropdown editable this long after a pick
   // Repaint-pause safety net (#137): tick() suspends repaints while a class
@@ -368,6 +373,7 @@
     var left = '<span class="nm">' + esc(p.name || '?') + '</span>';
     if (p.mimic) left += '<span class="wolf" title="Running Mimic">🐺</span>';
     if (p.main)  left += '<span class="main">(' + esc(p.main) + ')</span>';
+    left += dirBadgeHtml(p, klass);
     if (showPicker) {
       left += classPickerHtml(p.name);
       // Copy-name stays for the Quarm-Discord lookup path.
@@ -387,6 +393,20 @@
     if (gone)  col += '<span class="goneAt">· ' + ago(p.observedAt) + ' ago</span>';
     return '<div class="' + cls + '"><span class="left">' + left + '</span>' + col + '</div>';
   }
+  // The public player directory badge (p.dir comes from the agent for LISTED names only; it is not the guild's
+  // `main` above). Class / race show only where the guild data has none; "(main: X)" only on a row that is not
+  // the main. A button, so the preload arms the hover handshake on a locked overlay.
+  function dirBadgeHtml(p, klass){
+    var d = p && p.dir;
+    if (!d || !p.name) return '';
+    var bits = [];
+    if (!klass && d.class) bits.push(d.class);
+    if (!p.race && d.race) bits.push(d.race);
+    var h = '<button type="button" class="dirbadge" data-wp-interact data-dir-name="' + esc(p.name) + '" title="In the Raid Mimic player directory">📇</button>';
+    if (bits.length) h += '<span class="dirtxt">' + esc(bits.join(' ')) + '</span>';
+    if (d.main && String(d.main).toLowerCase() !== String(p.name).toLowerCase()) h += '<span class="dirtxt">(main: ' + esc(d.main) + ')</span>';
+    return h;
+  }
   // Fail-soft per row (#137 hardening): a single malformed/overridden row must
   // never throw out of the render and blank every other row. The outer poll
   // try/catch keeps setInterval alive; this keeps one bad row isolated.
@@ -403,6 +423,12 @@
   // _zoneOf owner above.
   var _copyFlashUntil = 0;
   bodyEl.addEventListener('click', function(e){
+    var dirBtn = e.target && e.target.closest ? e.target.closest('.dirbadge') : null;
+    if (dirBtn) {
+      var dn = dirBtn.getAttribute('data-dir-name') || '';
+      if (dn) { try { window.mimic.openExternal('https://raidmimic.com/players/' + encodeURIComponent(dn)); } catch (err) {} }
+      return;
+    }
     var btn = e.target && e.target.classList && e.target.classList.contains('copybtn') ? e.target : null;
     if (!btn) return;
     var name = btn.getAttribute('data-name') || '';

@@ -41,7 +41,8 @@ const undeadSees  = { undead: true,  see_invis: true,  see_invis_undead: true  }
 
 describe('which sight fact is worth saying', () => {
   it('warns on a living mob that sees invis', () => {
-    expect(sightChips(livingSees)).toContain('Can see invis');
+    expect(sightChips(livingSees)).toContain('May see invis');   // FB-76: the catalog flag is a claim, not a fact
+    expect(sightChips(livingSees)).not.toContain('Can see invis');
   });
 
   it('says nothing about a living mob that does not', () => {
@@ -52,7 +53,7 @@ describe('which sight fact is worth saying', () => {
 
   it('warns on the rare undead that sees Invis vs Undead', () => {
     const html = sightChips(undeadSees);
-    expect(html).toContain('Can see invis vs undead');
+    expect(html).toContain('May see invis vs undead');
   });
 
   it('stays quiet on the ordinary undead that IVU still works on', () => {
@@ -65,7 +66,7 @@ describe('which sight fact is worth saying', () => {
   it('never tells an undead mob it sees plain invis', () => {
     // True for 98% of them and useless; the raider is casting IVU, not invis.
     for (const m of [undeadNorm, undeadSees]) {
-      expect(sightChips(m)).not.toMatch(/Can see invis(?!\s+vs)/);
+      expect(sightChips(m)).not.toMatch(/(?:Can|May) see invis(?!\s+vs)/);
     }
   });
 

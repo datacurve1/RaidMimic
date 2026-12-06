@@ -99,6 +99,10 @@ describe('installIpcGuard', () => {
 describe('main.js registers every handler through the guard', () => {
   const code = stripJs(readSource(path.join(MIMIC, 'main.js')));
   const install = code.indexOf("require('./ipcGuard').installIpcGuard(ipcMain");
+  it('writes its lines to agent.log, where a member can find them (console alone was invisible, 2026-12-06)', () => {
+    const line = code.slice(install, code.indexOf('\n', install));
+    expect(line).toMatch(/log:\s*\(m\)\s*=>\s*\{[^}]*appendAgentLog\(m/);
+  });
   it('installs the guard before the first registration', () => {
     expect(install).toBeGreaterThan(-1);
     const first = code.search(/ipcMain\.(on|once|handle)\(/);

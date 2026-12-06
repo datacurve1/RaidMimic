@@ -1766,11 +1766,60 @@ describe('the HUD — rounds, damage shield, builder', () => {
 
   // "Cast time is definitely wrong, especially for clickies" — until the agent
   // has timed the gauge, the catalog's time is marked as a guess.
-  it('a cast time the agent could not measure yet is marked ~', () => {
+  it('a cast time the agent could not measure yet is marked ≈ (a "~" read as a minus at ring size)', () => {
     reset();
     const cast = (est) => R.renderHud(s([], { casting: { spell: 'Illusion: Fire Elemental', pct: 40, remaining_ms: 1400, est } }));
-    expect(cast(true)).toMatch(/✦ CAST ~\d/);
+    expect(cast(true)).toMatch(/✦ CAST ≈\d/);
+    expect(cast(true)).not.toMatch(/✦ CAST ~/);
     expect(cast(false)).toMatch(/✦ CAST \d/);
+  });
+
+  // 2026-12-03, "casting time on the hud is never correct" (the ring read "✦ CAST ~4.7", the "~" like a minus):
+  // a cast counts down to its end and then shows its name with no number — never a negative, never past the end.
+  describe('the cast arc never shows a time past the cast\'s end', () => {
+    const castLabel = (casting, ageMs = 0) => {
+      const realNow = Date.now, t0 = realNow();
+      try {
+        // the page ages the poll by (now - _lastAt); _lastAt was set when the script loaded, so move the clock
+        Date.now = () => t0 + ageMs;
+        const d = R.hudData(s([], { casting }));
+        const h = R.renderHud(s([], { casting }));
+        return { d, label: (h.match(/✦ CAST[^<]*/) || [''])[0] };
+      } finally { Date.now = realNow; }
+    };
+    const casting = { spell: 'Complete Healing', pct: 40, remaining_ms: 6000, est: false };
+    it('counts down to 0 and then disappears (name only)', () => {
+      expect(castLabel(casting, 0).d.cast.left).toBeLessThanOrEqual(6000);
+      expect(castLabel(casting, 0).label).toMatch(/✦ CAST \d/);
+      const late = castLabel(casting, 6000 + 4700);      // 4.7 s after the cast should have ended, no new poll yet
+      expect(late.d.cast.left).toBeNull();
+      expect(late.d.cast.frac).toBeGreaterThanOrEqual(0);
+      expect(late.label).not.toMatch(/\d/);
+      expect(late.label).not.toContain('-');
+    });
+    it('a negative or zero time from the agent is shown as no time', () => {
+      for (const remaining_ms of [-4700, 0, null]) {
+        const r = castLabel({ spell: 'Mesmerize', pct: 95, remaining_ms, est: true });
+        expect(r.d.cast.left).toBeNull();
+        expect(r.label).not.toMatch(/[-\d]/);
+      }
+    });
+    it('the ring label never contains a minus, whatever the reading', () => {
+      for (const remaining_ms of [-1, 0, 1, 90, 4700, 9999, 65000]) {
+        for (const age of [0, 500, 20000]) {
+          for (const est of [true, false]) {
+            const r = castLabel({ spell: 'Allure', pct: 30, remaining_ms, est }, age);
+            expect(r.label, JSON.stringify({ remaining_ms, age, est })).not.toContain('-');
+            expect(r.d.cast.frac).toBeGreaterThanOrEqual(0);
+            expect(r.d.cast.frac).toBeLessThanOrEqual(1);
+          }
+        }
+      }
+    });
+    it("the Box's cast line has no number once the time is spent", () => {
+      const box = R.renderA(s([], { casting: { spell: 'Allure', pct: 99, remaining_ms: -300, est: true } }));
+      expect(box).not.toMatch(/-\d/);
+    });
   });
 
   // Round four, the guild lead: "Everything feels very bold, we need to be able

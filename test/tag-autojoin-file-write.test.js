@@ -29,7 +29,7 @@ globalThis.__wpfs = fs; globalThis.__wppath = path;
 const { _iniGetKey, _iniSetKey, _applyAutojoin, _mergeAutojoin } = evalBlock(
   `const fs = globalThis.__wpfs; const path = globalThis.__wppath; const _overlayTuning = {}; const _mimicIdentity = null;\n`
   + sliceBlock(src, 'function _iniSetKey(filePath, section, key, value) {', '\n// "Set up for me" — write the four settings')
-  + '\n' + sliceBlock(src, "const TAG_CHANNEL_NAME = 'Ztwolfpacktag';", '\n// ── Set up EQ for me: the writer '),
+  + '\n' + sliceBlock(src, 'function _tagChannelName() {', '\n// ── Set up EQ for me: the writer '),
   ['_iniGetKey', '_iniSetKey', '_applyAutojoin', '_mergeAutojoin'],
 );
 
@@ -108,24 +108,24 @@ describe('the specs the setup writes', () => {
   function specs(tuning, identity) {
     return evalBlock(
       `const _overlayTuning = ${JSON.stringify(tuning)}; const _mimicIdentity = ${JSON.stringify(identity)};\n`
-      + sliceBlock(src, "const TAG_CHANNEL_NAME = 'Ztwolfpacktag';", '\n// Merge `spec` into an existing autojoin list.'),
+      + sliceBlock(src, 'function _tagChannelName() {', '\n// Merge `spec` into an existing autojoin list.'),
       ['_tagChannelSpecs'],
     )._tagChannelSpecs();
   }
   it('takes the RESOLVED full specs the bot serves', () => {
     const s = specs({ tag_channel_spec: RAID, officer_channel_spec: OFF }, { is_officer: true });
-    expect(s).toEqual({ raid: RAID, officer: OFF });
+    expect(s).toEqual({ raid: RAID, raidName: 'Ztwolfpacktag', officer: OFF });
   });
-  it('refuses a raid spec that names some other channel', () => {
-    // A misconfigured tuning value must not be written into every raider's ini.
-    expect(specs({ tag_channel_spec: 'somethingelse:pw' }, null).raid).toBeNull();
+  it("uses the guild's own channel, whatever it is called", () => {
+    // The bot resolves the guild's channel; no name is baked into the agent.
+    expect(specs({ tag_channel_spec: 'Abcguildtag:pw' }, null)).toMatchObject({ raid: 'Abcguildtag:pw', raidName: 'Abcguildtag' });
   });
   it('withholds the officer channel from non-officers', () => {
     expect(specs({ tag_channel_spec: RAID, officer_channel_spec: OFF }, { is_officer: false }).officer).toBeNull();
     expect(specs({ tag_channel_spec: RAID, officer_channel_spec: OFF }, null).officer).toBeNull();
   });
   it('is null until the bot has a value', () => {
-    expect(specs({}, null)).toEqual({ raid: null, officer: null });
+    expect(specs({}, null)).toEqual({ raid: null, raidName: null, officer: null });
   });
 });
 
@@ -149,5 +149,39 @@ describe('wired into Set Up EQ for me', () => {
   });
   it('tells the dashboard whether the tag channel is even known yet', () => {
     expect(setup).toMatch(/tagChannelKnown: !!_tagChannelSpecs\(\)\.raid/);
+  });
+});
+
+// Behaviour: run the real _applyEqSetup against a temp EQ folder.
+describe('Set Up EQ for me writes the tag channel only when the guild has one', () => {
+  function runSetup(tuning) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-eq-'));
+    fs.writeFileSync(path.join(dir, 'zeal.ini'), '[Zeal]\nExportOnCamp=FALSE\n');
+    fs.writeFileSync(path.join(dir, 'eqclient.ini'), '[Defaults]\nChannelAutoJoin=general\n');
+    globalThis.__wpfs = fs; globalThis.__wppath = path;
+    const { _applyEqSetup } = evalBlock(
+      `const fs = globalThis.__wpfs; const path = globalThis.__wppath; const _overlayTuning = ${JSON.stringify(tuning)}; const _mimicIdentity = null;\n`
+      + `const stats = { watchedLogs: [] }; let _zealCampAt = 0; const _eqSetupDirs = () => [${JSON.stringify(dir)}];\n`
+      + sliceBlock(src, 'const _EQ_SETUP_KEYS = [', '\n// ── /tag channel autojoin ')
+      + '\n' + sliceBlock(src, 'function _iniSetKey(filePath, section, key, value) {', '\n// "Set up for me" — write the four settings')
+      + '\n' + sliceBlock(src, 'function _tagChannelName() {', '\n// ── Set up EQ for me: the writer ')
+      + '\n' + sliceBlock(src, 'function _applyEqSetup() {', '\n// One serialized /api/state snapshot'),
+      ['_applyEqSetup'],
+    );
+    const report = _applyEqSetup();
+    return { report, zeal: fs.readFileSync(path.join(dir, 'zeal.ini'), 'utf8') };
+  }
+  it('writes no NameplateTagChannel without a tag_channel_spec', () => {
+    const { report, zeal } = runSetup({});
+    expect(report.ok).toBe(true);
+    expect(zeal).not.toMatch(/NameplateTagChannel/);
+    expect(JSON.stringify(report)).not.toMatch(/NameplateTagChannel/);
+  });
+  it('writes the guild channel name, and nothing of the password', () => {
+    const { report, zeal } = runSetup({ tag_channel_spec: 'Abcguildtag:pw' });
+    expect(zeal).toMatch(/NameplateTagChannel=Abcguildtag\b/);
+    expect(zeal).not.toMatch(/pw/);
+    expect(report.folders[0].applied).toContain('NameplateTagChannel=Abcguildtag');
+    expect(JSON.stringify(report.folders[0].applied)).not.toMatch(/pw/);
   });
 });

@@ -1519,6 +1519,39 @@ describe('cast time from the cast gauge', () => {
     Object.assign(h._zealState.Aldenmar, { gauges: [{ slot: 7, hp_pct: 5 }], updatedAt: clock });
     expect(h._serializeMeState().casting.remaining_ms).toBeNull();          // just restarted: no rate yet
   });
+  // 2026-12-03, "casting time on the hud is never correct": the reading is as of the snapshot, so its age comes off,
+  // and a time at or past the cast's end is unknown (null), never 0 and never negative.
+  it('takes the snapshot\'s age off the time left, and never answers a time past the end', () => {
+    const zeal = { Aldenmar: { charInfo: [], casting: 'Complete Healing', gauges: [{ slot: 7, hp_pct: 50 }], updatedAt: clock } };
+    const h = load({ zeal, spells: [{ name: 'Complete Healing', cast_ms: 10000 }] });
+    const c0 = h._serializeMeState().casting;
+    expect(c0.remaining_ms).toBe(5000);                                     // catalog, half done
+    expect(c0.est).toBe(true);
+    clock += 1500;                                                          // no new snapshot: the reading is 1.5 s old
+    expect(h._serializeMeState().casting.remaining_ms).toBe(3500);
+    clock += 2000;                                                          // 3.5 s old: still inside the live window, but only 1.5 s of cast left
+    expect(h._serializeMeState().casting.remaining_ms).toBe(1500);
+    clock += 1000;                                                          // 4.5 s old: a frozen gauge is not live
+    const c = h._serializeMeState().casting;
+    expect(c.remaining_ms).toBeNull();
+    expect(c.pct).toBeNull();
+    expect(c.spell).toBe('Complete Healing');
+  });
+  it('a cast already past its estimated end has no time, not a negative one', () => {
+    const zeal = { Aldenmar: { charInfo: [], casting: 'Mesmerize', gauges: [{ slot: 7, hp_pct: 90 }], updatedAt: clock } };
+    const h = load({ zeal, spells: [{ name: 'Mesmerize', cast_ms: 2500 }] });
+    clock += 3000;
+    h._zealState.Aldenmar.updatedAt = clock - 2800;                         // 2.8 s old, and only 250 ms were left
+    expect(h._serializeMeState().casting.remaining_ms).toBeNull();
+  });
+  it('a long silence is a different cast, not one slow one', () => {
+    const zeal = { Aldenmar: { charInfo: [], casting: 'Complete Healing', gauges: [{ slot: 7, hp_pct: 10 }], updatedAt: clock } };
+    const h = load({ zeal });
+    h._serializeMeState();
+    clock += 30_000;                                                        // the same spell, cast again much later
+    Object.assign(h._zealState.Aldenmar, { gauges: [{ slot: 7, hp_pct: 60 }], updatedAt: clock });
+    expect(h._serializeMeState().casting.remaining_ms).toBeNull();          // restarted: not 50% in 30 s
+  });
 });
 
 // "Add Harmtouch tracking to Shadowknight mobs in Target Info … if we tab target

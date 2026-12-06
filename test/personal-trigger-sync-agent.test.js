@@ -288,7 +288,7 @@ describe('local mode makes no request, ever', () => {
       setLocal([row('p_1', 'One')]);
       for (const out of [await agent._triggerSyncPush(), await agent._triggerSyncList(), await agent._triggerSyncPull({ mode: 'merge' }, tmp)]) {
         expect(out).toMatchObject({ ok: false, status: 0, local: true });
-        expect(out.error).toMatch(/linked Wolf Pack account/);
+        expect(out.error).toMatch(/linked guild account/);
       }
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(names()).toEqual(['One']);
@@ -380,7 +380,7 @@ describe('with a linked account: the three bot calls', () => {
 
   it('an unreachable bot is status 0 with a plain sentence', async () => {
     stub(async () => { throw new Error('ECONNRESET'); });
-    expect(await agent._triggerSyncList()).toEqual({ ok: false, status: 0, error: 'could not reach the Wolf Pack server' });
+    expect(await agent._triggerSyncList()).toEqual({ ok: false, status: 0, error: "could not reach your guild's server" });
   });
 
   it('a bad mode or id never reaches the bot', async () => {
@@ -409,7 +409,7 @@ describe('the Triggers tab card', () => {
   });
   it('local mode shows the one line and no buttons', () => {
     const iife = html.slice(html.indexOf('(function setupTriggerSync(){'), html.indexOf('window._wpTrigSync = { mount: mount };'));
-    expect(iife).toMatch(/if \(localMode\(\)\) return h \+ '<div class="dim" style="font-size:12px">Sync needs a linked Wolf Pack account\.<\/div>';/);
+    expect(iife).toMatch(/if \(localMode\(\)\) return h \+ '<div class="dim" style="font-size:12px">Sync needs a linked ' \+ wpGuildAccount\(\) \+ '\.<\/div>';/);
   });
 });
 

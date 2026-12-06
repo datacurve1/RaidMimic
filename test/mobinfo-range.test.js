@@ -189,7 +189,7 @@ describe('agent _mobInfoPos', () => {
     expect(_mobInfoPos(null)).toBeNull();
   });
   it('rides the mobInfo payload', () => {
-    expect(stripJs(agent)).toMatch(/target_pos:\s*_mobInfoPos\(st\),/);
+    expect(stripJs(agent)).toMatch(/target_pos:\s*_mobInfoPosOrRaid\(st\),/);   // your own reading first; test/shared-mob-pos.test.js
   });
 });
 

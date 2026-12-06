@@ -4712,6 +4712,8 @@ function recordTargetBuffLanding(bcEvt) {
   // (typeof-guarded: the source-slice tests lift this function out without its neighbours.)
   if (typeof _applyStackToMap === 'function' && !_applyStackToMap(mp, newKey, entry)) { if (mp.size === 0) _buffLandingsByTarget.delete(k); return; }
   mp.set(newKey, entry);
+  // A mez on a ring mob (the Rathe Council) opens or refreshes its ten-minute run (ringMezLand).
+  try { if (entry.target_id > 0 && _isMezSpell(entry.name)) ringMezLand(entry.target_name, entry.target_id, entry.cast_by, entry.landed_at, entry.landed_at + (Number(entry.dur_ticks) || 0) * 6000); } catch { /* a nicety */ }
   // Bound memory: keep the 400 most-recently-touched targets.
   if (_buffLandingsByTarget.size > 400) {
     const oldest = _buffLandingsByTarget.keys().next().value;
@@ -7765,7 +7767,11 @@ function _chExtraText(text, speaker, line, character) {
   if (_chSetChainLine(text, speaker, line, character)) return;
   const hit = chTranslateExtra(text);
   const ts = parseEqTimestamp(line);
-  if (!hit) { _chNoteUnread(text, ts ? ts.getTime() : Date.now()); return; }
+  if (!hit) {
+    if (_chLettersLine(text, speaker, line, character)) return;   // a second chain, called with letters
+    _chNoteUnread(text, ts ? ts.getTime() : Date.now());
+    return;
+  }
   // A go-cue steers an EXISTING chain only (as the original does), and loose shapes like "go 3" must name a slot it has.
   if (hit.kind === 'go' && !(_chChain && _chChain.slots && _chChain.slots[hit.num])) return;
   const stamp = String(line).match(/^\[[^\]]+\]/);
@@ -7773,6 +7779,70 @@ function _chExtraText(text, speaker, line, character) {
   _chExtraBusy = true;
   try { trackChChainLine(stamp[0] + ' ' + speaker + " shouts, '" + hit.text + "'", character); }
   finally { _chExtraBusy = false; }
+}
+// ── A second, LETTERS chain (the guild lead, 2026-12-04) ──────────────────────────────────────────
+// Mid-raid the raid ran two CH chains at once on two tanks: the numbers chain above ("003 - CH - <tank> - Mana: 61%")
+// and a letters chain on the same shout / OOC channels:
+//   "CCC -CH- Brackwyn - Mana 100%"            (slot letter repeated like the digit is: CCC = slot C)
+//   "DDD CH ~~~{ Brackwyn }~~~, druid mana 56%"  (decorated target, a druid gap-filling)
+//   "DDD GO GO GO!"
+// Same seam as the other guilds' shapes: a letters line is TRANSLATED (A=1 … Z=26) into the canonical numbers text and run
+// through trackChChainLine, so slots, claimants, beat and DDR grades all come from the one code path, but with the LETTERS
+// chain swapped into `_chChain` for the call (and swapped back in a finally). The numbers chain is never touched by a letters
+// line, and a letters line is only tried on a line the numbers readers did not claim. Uppercase A to Z only; like every
+// reader here a line needs CH / Complete Heal (or GO GO) AND a slot AND, for a call, a name-shaped target, so a lone
+// "C" in ordinary chat is never a call. Mana reading is shared (_chManaFromRest).
+let _chChainLetters = null;
+let _lastChGoLetterNum = null;
+const _CH_LET_SLOT = '#?([A-Z])\\1{0,5}(?![A-Za-z])';
+const _CH_LET_SEP = '[\\s:\\-—–>→|<\\[\\](){}=,.~*_#]*';
+const _CH_LET_CALL = new RegExp('^' + _CH_LET_SLOT + _CH_LET_SEP + '(?:[Dd][Rr][Uu][Ii][Dd]\\s+)?' + _CHW + _CH_LET_SEP + _CH_TGT);
+const _CH_LET_GO = new RegExp('^' + _CH_LET_SLOT + '[\\s\\-—–:.>]*[Gg][Oo](?![A-Za-z])(?:[\\s!.,\\-]*(?:[Gg][Oo]|[Nn][Oo][Ww]|[Nn][Ee][Xx][Tt]))+[\\s!.]*$');
+const _chLetterNum = (ch) => ch.charCodeAt(0) - 64;
+const chLetterLabel = (n) => String.fromCharCode(64 + n);
+// Pure: text in, canonical call/go for the LETTERS chain (or null) out.
+function chParseLetters(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 200) return null;
+  let m = t.match(_CH_LET_CALL);
+  if (m && _chLooksLikeName(m[2])) return _chCanon('call', _chLetterNum(m[1]), m[2], _chManaFromRest(m[3]));
+  m = t.match(_CH_LET_GO);
+  return m ? _chCanon('go', _chLetterNum(m[1])) : null;
+}
+function _chRunAsLetters(fn) {
+  const sChain = _chChain, sGo = _lastChGoNum;
+  _chChain = _chChainLetters; _lastChGoNum = _lastChGoLetterNum;
+  try { return fn(); }
+  finally {
+    _chChainLetters = _chChain; _lastChGoLetterNum = _lastChGoNum;
+    _chChain = sChain; _lastChGoNum = sGo;
+  }
+}
+function _chLettersLine(text, speaker, line, character) {
+  const hit = chParseLetters(text);
+  if (!hit) return false;
+  // A go-cue steers an EXISTING letters chain only, and the slot must be one it has.
+  if (hit.kind === 'go' && !(_chChainLetters && _chChainLetters.slots && _chChainLetters.slots[hit.num])) return true;
+  const stamp = String(line).match(/^\[[^\]]+\]/);
+  if (!stamp) return true;
+  _chExtraBusy = true;
+  try {
+    _chRunAsLetters(() => {
+      trackChChainLine(stamp[0] + ' ' + speaker + " shouts, '" + hit.text + "'", character);
+      if (_chChain) _chChain.letters = true;   // speech and labels say the letter, not the number
+    });
+  } finally { _chExtraBusy = false; }
+  return true;
+}
+// The overlay's second block: the same snapshot the numbers chain gets, each slot carrying its letter `label`.
+// null with no letters chain (or one idle past CH_CHAIN_IDLE_RESET_MS).
+function chChainLettersSnapshot() {
+  if (!_chChainLetters) return null;
+  const snap = _chRunAsLetters(() => chChainSnapshot());
+  if (!snap) return null;
+  const slots = {};
+  for (const k of Object.keys(snap.slots)) slots[k] = Object.assign({}, snap.slots[k], { label: chLetterLabel(Number(k)) });
+  return Object.assign({}, snap, { slots, letters: true });
 }
 // ── CH cast interrupted → freeze that slot's bar and put a ✕ on it ───────────
 // Bystander-visible interrupt lines, grounded in the server source Quarm runs
@@ -7789,6 +7859,10 @@ function _chExtraText(text, speaker, line, character) {
 const _CH_INTERRUPT_OTHER_RX = /\]\s+([A-Za-z][A-Za-z'`]*)'s (?:casting|spell) is interrupted[.!]\s*$/i;
 const _CH_INTERRUPT_SELF_RX  = /\]\s+Your spell is interrupted[.!]\s*$/i;
 function trackChChainInterrupt(line, character) {
+  _trackChChainInterruptOne(line, character);
+  if (_chChainLetters) _chRunAsLetters(() => _trackChChainInterruptOne(line, character));   // the letters chain's own ✕
+}
+function _trackChChainInterruptOne(line, character) {
   if (!line || !_chChain) return;                      // never conjures a chain
   if (line.indexOf('interrupted') === -1) return;      // cheap gate (tail hot path)
   let who = null;
@@ -8165,13 +8239,18 @@ function _maybeAnnounceChGo(c, atMs) {
   if (!_chGoTtsEnabled) return;
   const slot = c.slots && c.slots[num];
   if (!slot || !_isOwnCharacterName(slot.name)) return;
-  const label = String(num).padStart(3, '0') + ' GO';
+  // The guild lead asked for this on 2026-12-04: "Instead of 'OH OH FOUR' as the callout it should say GO FOUR ... if someone is
+  // AAA or BBB or 555 it should just say one of them." Was String(num).padStart(3, '0') + ' GO' ("004 GO", which TTS read as "oh oh
+  // four"). Now "GO 4" (one plain number) on the numbers chain and "GO A" (one letter) on the letters chain.
+  const label = 'GO ' + (c.letters ? chLetterLabel(num) : String(num));
+  // Spoken: a lone "A" or "I" reads as a word ("uh", "I"), so those two letters are spelled the way they sound.
+  const said = c.letters ? 'GO ' + ({ A: 'ay', I: 'eye' }[chLetterLabel(num)] || chLetterLabel(num)) : label;
   // A text_overlay-shaped fire on the trigger overlay's ring buffer: the
   // trigger overlay window flashes `text` and speaks `tts` (gated on
   // enableTriggerTts). No new SpeechSynthesis path — this IS the trigger TTS.
   _pushOverlay({
     text:        label,
-    tts:         label,
+    tts:         said,
     color:       'green',
     duration_ms: 4000,
     shownAt:     atMs || Date.now(),
@@ -8989,6 +9068,9 @@ function _slowSameFamily(casterName, row) {
   if (!c || !r) return false;
   if (c === r) return true;
   if (row && Array.isArray(row.family) && row.family.some(f => norm(f) === c)) return true;
+  // Any debuff family sharing a landing line, not only slows (the guild lead, 2026-12-04: Malo and Malosini both listed;
+  // every "Malosini" was a bystander's guess at the shaman's own Malo). typeof: test slices lift this function alone.
+  if (typeof _sameLandingLine === 'function' && _sameLandingLine(c, r)) return true;
   return SLOW_AMBIG_FAMILIES.some(f => f.family.has(c) && f.family.has(r));
 }
 // The debuffer's landing takes precedence: while a live, named, caster-reported slow is in the pool, every
@@ -10321,6 +10403,90 @@ function fetchWhoLookup(names) {
     req.end();
   } catch { for (const n of need) _whoLookupInflight.delete(n.toLowerCase()); }
 }
+// ── player directory (raidmimic.com) ──────────────────────────────────────────────────────────────────
+// The public Raid Mimic player directory: GET <base>/api/players?names=a,b,c → { players: [ { name, server, class?,
+// race?, group?: { id, main, members } } ] }. NO auth and no guild token — the request carries only character names
+// that a /who result already showed on this screen, which is public game data. Nothing else (no logs, no identity,
+// no Discord id) goes with it. Names the directory does not list are absent from the answer.
+// This is SEPARATE from _whoLookupCache above: that one is the guild's private alt knowledge (member-only), this one
+// is public. Never copy one into the other.
+// Cache: lower → { at, data|null }; misses and absences are cached too, so a /who of strangers asks once per 5 min.
+const _playerDirCache = new Map();
+const _playerDirInflight = new Set();
+const PLAYER_DIR_TTL_MS = 5 * 60 * 1000;
+const PLAYER_DIR_BATCH = 80;
+const PLAYER_DIR_TIMEOUT_MS = 8000;
+function _playerDirBase() { return String(process.env.WOLFPACK_DIRECTORY_URL || 'https://raidmimic.com').replace(/\/+$/, ''); }
+function fetchPlayerDirectory(names) {
+  if (!Array.isArray(names) || !names.length) return;
+  const now = Date.now();
+  const need = [];
+  const seen = new Set();
+  for (const n of names) {
+    const s = String(n || '').trim();
+    const k = s.toLowerCase();
+    if (!s || seen.has(k) || _playerDirInflight.has(k)) continue;
+    seen.add(k);
+    const c = _playerDirCache.get(k);
+    if (c && (now - c.at) < PLAYER_DIR_TTL_MS) continue;
+    need.push(s);
+  }
+  if (!need.length) return;
+  for (let i = 0; i < need.length; i += PLAYER_DIR_BATCH) {
+    const batch = need.slice(i, i + PLAYER_DIR_BATCH);
+    for (const n of batch) _playerDirInflight.add(n.toLowerCase());
+    let done = false, req = null;
+    // Overall cap: the socket timeout below only covers idle time, a trickling answer must not hold the names forever.
+    const hard = setTimeout(() => { try { if (req) req.destroy(); } catch { /* gone */ } settle(null); }, PLAYER_DIR_TIMEOUT_MS * 2);
+    if (hard.unref) hard.unref();
+    // Settle once: cache what came back (absent = null, so a miss is not re-asked for 5 minutes), or on any failure
+    // release the names with no cache entry so the next /who tries again.
+    const settle = (listed) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hard);
+      for (const n of batch) _playerDirInflight.delete(n.toLowerCase());
+      if (listed) {
+        const t = Date.now();
+        for (const n of batch) { const k = n.toLowerCase(); _playerDirCache.set(k, { at: t, data: listed[k] || null }); }
+      }
+    };
+    try {
+      const u = new URL(_playerDirBase() + '/api/players?names=' + encodeURIComponent(batch.join(',')));
+      const mod = u.protocol === 'https:' ? https : http;
+      req = mod.request({
+        method: 'GET', hostname: u.hostname, port: u.port, path: u.pathname + u.search,
+        headers: { 'Accept': 'application/json', 'User-Agent': `wolfpack-logsync/${AGENT_VERSION}` },
+        timeout: PLAYER_DIR_TIMEOUT_MS,
+      }, (res) => {
+        let body = '';
+        res.on('data', c => { body += c; if (body.length > 2e6) { req.destroy(); settle(null); } });
+        res.on('end', () => {
+          if (res.statusCode !== 200) return settle(null);
+          const listed = {};
+          try {
+            const j = JSON.parse(body);
+            for (const p of ((j && Array.isArray(j.players)) ? j.players : [])) {
+              if (!p || typeof p.name !== 'string') continue;
+              const g = p.group && typeof p.group === 'object' ? p.group : null;
+              listed[p.name.toLowerCase()] = {
+                name: p.name,
+                class: typeof p.class === 'string' ? p.class : null,
+                race: typeof p.race === 'string' ? p.race : null,
+                main: g && typeof g.main === 'string' ? g.main : null,
+              };
+            }
+          } catch { return settle(null); }
+          settle(listed);
+        });
+      });
+      req.on('error', () => settle(null));
+      req.on('timeout', () => { req.destroy(); settle(null); });
+      req.end();
+    } catch { settle(null); }
+  }
+}
+// ── end player directory ──
 // PVP threat-priority ordering for the /who overlay. CC/burst casters go top
 // (neutralize them first), then heal denial, then DPS, then tanks; unknown
 // classes sink to the middle so they don't crowd the actionable rows. Anonymous
@@ -10379,7 +10545,7 @@ function buildWhoSnapshot() {
   const target = _whoTargetPlayer();
   if ((!currentNames || !currentNames.size) && !target) return null;
   const RECENT_GONE_MS = 30 * 60 * 1000;
-  const current = [], gone = [], lookupNeeded = [];
+  const current = [], gone = [], lookupNeeded = [], dirNeeded = [];
   // Enrich a row from the bot's who-lookup cache. Anon rows get de-anon'd
   // (class/level/guild/Zek → entry.known); the gone list is included too, so a
   // raider who just /anon'd and walked off still shows the class we had
@@ -10412,6 +10578,12 @@ function buildWhoSnapshot() {
       if (data.is_zek) entry.zek = true;              // Zek by history (their guild, or the bot's inference)
     }
     if (!fresh) lookupNeeded.push(v.name);            // resolve enrichment for every row
+    // Public player directory (raidmimic.com), a SEPARATE field from the guild's `main` above: dir.main is the
+    // directory's own group main, never who-lookup's, and neither is copied into the other. Only listed names.
+    const dc = _playerDirCache.get(k);
+    if (dc && (now - dc.at) < PLAYER_DIR_TTL_MS) {
+      if (dc.data) entry.dir = { class: dc.data.class || null, race: dc.data.race || null, main: dc.data.main || null };
+    } else dirNeeded.push(v.name);
   };
   for (const [k, v] of whoData) {
     if (target && k === target.key) continue;   // Shown on top instead.
@@ -10432,6 +10604,7 @@ function buildWhoSnapshot() {
     }
   }
   if (lookupNeeded.length) fetchWhoLookup(lookupNeeded);
+  if (dirNeeded.length) { try { fetchPlayerDirectory(dirNeeded); } catch { /* the directory is optional */ } }
   current.sort(_threatSort);
   gone.sort((a, b) => (Date.parse(b.observedAt || 0) || 0) - (Date.parse(a.observedAt || 0) || 0));
   return {
@@ -13684,7 +13857,7 @@ class EncounterBuilder {
       if (stats.currentEncounterThreat) {
         stats.currentEncounterThreat = { ...stats.currentEncounterThreat, flushedAt: Date.now() };
       }
-      if (this._liveSnap) _recordFightHistory({ ...this._liveSnap, flushedAt: Date.now(), deaths: this.deaths }, this.character);
+      if (this._liveSnap) _recordFightHistory({ ...this._liveSnap, flushedAt: Date.now(), deaths: this.deaths, bossKillConfirmed: this.bossKillConfirmed }, this.character);
       // Mirror to the per-character map so the 2-min stale window applies
       // independently per character (a player's other character can
       // still be mid-fight while this one wraps up).
@@ -14272,6 +14445,22 @@ function _primaryCharacter() {
 // still posted to the guild bot without a token (each rejected with a 401, but the data had left the
 // machine). Null-safe before main() runs, so a test that never starts the agent is unaffected.
 function _localOnly() { return !!(_uploadOpts && !_uploadOpts.token); }
+
+// The guild this install is linked to, for the dashboard's wording and links: { name, site } or null. null means "say your
+// guild and show no link" (local-only, or a guild whose name Mimic did not hand over). Mimic names its hub in
+// WOLFPACK_GUILD_NAME / WOLFPACK_GUILD_SITE; a standalone agent on the built-in bot address is Wolf Pack's.
+function _guildForUi() {
+  const linked = !!(_mimicSessionToken || (_uploadOpts && _uploadOpts.token));
+  if (!linked) return null;
+  const name = String(process.env.WOLFPACK_GUILD_NAME || '').slice(0, 60);
+  if (name) return { name, site: String(process.env.WOLFPACK_GUILD_SITE || '') };
+  if (process.env.WOLFPACK_CLIENT === 'mimic') return null;
+  const onDefault = !!(_uploadOpts && _uploadOpts.botUrl && String(_uploadOpts.botUrl).replace(/\/api\/.*$/, '') === DEFAULT_BOT_URL.replace(/\/api\/.*$/, ''));
+  return onDefault ? { name: 'Wolf Pack', site: 'https://wolfpack.quest' } : null;
+}
+// "the Ashen Vow server" when the guild is known, else "your guild's server".
+function _guildServerWord() { const g = _guildForUi(); return g ? 'the ' + g.name + ' server' : "your guild's server"; }
+function _guildAccountWord() { const g = _guildForUi(); return g ? g.name + ' account' : 'guild account'; }
 
 // A flag-sync-only link (Mimic's "No guild — just sync my PoP flags", DECISIONS §526): the bot gives that session the poll,
 // the version check and the PoP flag upload, and answers 403 to every other route. The durable queue drops a 4xx as
@@ -18148,20 +18337,34 @@ function _meTargetExtras(st, active, now) {
 // ITEM's time, and haste or a focus moves it too, so the gauge's rate is the
 // truth. The first readings of a cast have no rate yet — until the gauge has
 // moved 5% over a quarter second, the catalog time stands in (est).
-const _meCastTrack = new Map();   // charLower → { spell, t0, p0, lastP }
-function _meCastRemaining(cl, st, castG, castE) {
+// The guild lead, 2026-12-03: "casting time on the hud is never correct" (the ring read "✦ CAST ~4.7"; the
+// "~" is the estimate mark and reads as a minus at ring size). Three faults, all in this function:
+//  1. The reading is as of `st.updatedAt` (when the snapshot arrived), but the page counts the answer down from
+//     when IT polled, so a snapshot a second old overstated the time left. The age is taken off here.
+//  2. A reading older than _ME_CAST_STALE_MS is not live (the gauge moves all through a cast), and a gap that
+//     long means a different cast, so the track restarts rather than timing two casts as one slow one.
+//  3. A time at or past the cast's end is "unknown", never 0 and never negative: null shows the spell's name
+//     with no number. The catalog time is still only a guess (haste, focus and clickies move it), hence est.
+const _ME_CAST_STALE_MS = 4000;
+const _meCastTrack = new Map();   // charLower → { spell, t0, p0, lastP, lastT }
+function _meCastRemaining(cl, st, castG, castE, now = Date.now()) {
   if (!st.casting || !castG || castG.pct == null) { _meCastTrack.delete(cl); return null; }
-  const t = st.updatedAt || Date.now(), p = Number(castG.pct);
+  const t = st.updatedAt || now, age = Math.max(0, now - t);
+  const p = Math.max(0, Math.min(100, Number(castG.pct)));
+  if (!Number.isFinite(p) || age > _ME_CAST_STALE_MS) { _meCastTrack.delete(cl); return null; }
   let tr = _meCastTrack.get(cl);
-  if (!tr || tr.spell !== st.casting || p < tr.lastP - 1) {   // a new cast (a repeat restarts low)
-    tr = { spell: st.casting, t0: t, p0: p, lastP: p };
+  if (!tr || tr.spell !== st.casting || p < tr.lastP - 1 || t - tr.lastT > _ME_CAST_STALE_MS) {   // a new cast (a repeat restarts low)
+    tr = { spell: st.casting, t0: t, p0: p, lastP: p, lastT: t };
     _meCastTrack.set(cl, tr);
   }
-  tr.lastP = p;
+  tr.lastP = p; tr.lastT = t;
   const dp = p - tr.p0, dt = t - tr.t0;
-  if (dp >= 5 && dt >= 250) return { ms: Math.max(0, Math.round(dt * (100 - p) / dp)), measured: true };
-  if (castE && castE.cast_ms) return { ms: Math.max(0, Math.round(castE.cast_ms * (1 - p / 100))), measured: false };
-  return null;
+  let ms = null, measured = false;
+  if (dp >= 5 && dt >= 250) { ms = dt * (100 - p) / dp; measured = true; }
+  else if (castE && castE.cast_ms) ms = castE.cast_ms * (1 - p / 100);
+  if (ms == null) return null;
+  ms = Math.round(ms - age);
+  return ms > 0 ? { ms, measured } : null;
 }
 
 // The HUD's side arcs (the guild lead, 2026-10-02): "when there's a rampage, it can be listed next to
@@ -18662,7 +18865,7 @@ function _serializeMeState() {
   const castLeft = _meCastRemaining(cl, st, castG, castE);
   const casting = st.casting ? {
     spell: st.casting,
-    pct: castG ? castG.pct : null,
+    pct: castG && (Date.now() - (st.updatedAt || Date.now())) <= _ME_CAST_STALE_MS ? castG.pct : null,   // a frozen gauge is not progress
     remaining_ms: castLeft ? castLeft.ms : null,
     est: castLeft ? !castLeft.measured : true,
   } : null;
@@ -19304,6 +19507,8 @@ function _serializeCommandCenterState() {
     // Two or more raids at once (§124): which they are and which is yours. Absent with one raid.
     raids:         (bqCached && bqCached.payload && Array.isArray(bqCached.payload.raids) && bqCached.payload.raids.length > 1)
                      ? bqCached.payload.raids : undefined,
+    // The raid's engaged boss, pinned for the whole fight whoever you target (2026-12-03). null when none; a throw hides the card only.
+    engaged:       (() => { try { return _engagedSnapshot(activeChar, Date.now()); } catch { return null; } })(),
     target:        tank.target,
     mt:            tank.mt,
     rampage:       tank.rampage,
@@ -19701,8 +19906,14 @@ const _EQ_SETUP_KEYS = [
   ['zeal.ini',     'Zeal',     'NameplateRaidHealthBars',  'TRUE'],
   ['zeal.ini',     'Zeal',     'NameplateTagPrettyPrint',  'FALSE'],
   ['zeal.ini',     'Zeal',     'NameplateTagSuppress',     'FALSE'],
-  ['zeal.ini',     'Zeal',     'NameplateTagChannel',      'Ztwolfpacktag'],
 ];
+// NameplateTagChannel is NOT a static row: it is the guild's own tag channel,
+// known only when the bot hands this agent a `tag_channel_spec`. No spec (a
+// local-only user, a guild with no tag channel) means the key is left alone.
+function _eqSetupKeys() {
+  const name = _tagChannelName();
+  return name ? _EQ_SETUP_KEYS.concat([['zeal.ini', 'Zeal', 'NameplateTagChannel', name]]) : _EQ_SETUP_KEYS;
+}
 // ── /tag channel autojoin ───────────────────────────────────────────────────
 // The guild lead, 2026-08-26: "we need to add this channel to people's autojoins if
 // they don't have them in their ini file." The channel spec is
@@ -19728,7 +19939,17 @@ const _EQ_SETUP_KEYS = [
 //      Someone who joined with the right name and a wrong/absent password must
 //      be corrected, not skipped — and a duplicate entry with a second password
 //      is worse than either.
-const TAG_CHANNEL_NAME = 'Ztwolfpacktag';
+// The guild's tag channel NAME, from the bot-provided `tag_channel_spec`
+// (`name:password`), else the bot's `tag_channel_name` (the guild's configured
+// channel name, sent without any password) — or null when the guild has neither.
+// Name half only: the password never leaves _tagChannelSpecs().
+function _tagChannelName() {
+  const t = _overlayTuning || {};
+  const rp = _parseChannelSpec(typeof t.tag_channel_spec === 'string' ? t.tag_channel_spec : '');
+  if (rp) return rp.name;
+  const n = typeof t.tag_channel_name === 'string' ? t.tag_channel_name.trim() : '';
+  return /^[A-Za-z0-9_]{1,40}$/.test(n) ? n : null;
+}
 // The join specs a raider actually types, composed at RUNTIME from bot tuning
 // (set by an officer on /admin/overlays): `tag_channel_password` for the raid
 // channel, `tag_officer_channel` (a full "name:password" spec) for officers.
@@ -19741,11 +19962,12 @@ function _tagChannelSpecs() {
   const raid = (typeof t.tag_channel_spec     === 'string') ? t.tag_channel_spec.trim()     : '';
   const off  = (typeof t.officer_channel_spec === 'string') ? t.officer_channel_spec.trim() : '';
   const rp = _parseChannelSpec(raid);
-  // The raid spec must name OUR tag channel — a spec for some other channel is
-  // a misconfiguration, not a join we should write into every raider's ini.
-  const raidOk = rp && rp.name.toLowerCase() === TAG_CHANNEL_NAME.toLowerCase();
+  // The bot resolves the guild's own channel, so a spec that parses is the
+  // guild's channel by definition.
+  const raidOk = !!rp;
   return {
     raid:    raidOk ? raid : null,                                              // null until set
+    raidName: _tagChannelName(),                                                // NAME only — safe to render
     officer: (off && _parseChannelSpec(off) && _mimicIdentity && _mimicIdentity.is_officer) ? off : null,
   };
 }
@@ -19854,7 +20076,7 @@ function _applyEqSetup() {
   const folders = [];
   for (const dir of dirs) {
     const applied = [], notFound = [];
-    for (const [file, section, key, value] of _EQ_SETUP_KEYS) {
+    for (const [file, section, key, value] of _eqSetupKeys()) {
       const r = _iniSetKey(path.join(dir, file), section, key, value);
       if (r === null) { if (!notFound.includes(file)) notFound.push(file); continue; }
       applied.push(key + '=' + value);
@@ -19958,6 +20180,8 @@ function _serializeForDashboard() {
   // Looked up as-is (until 2026-09-24) this was always null for a capitalised
   // name, so Blind Mode's auto-show never fired — the callouts still did.
   const _blindActive = _activeCharacter ? (_blindOut[String(_activeCharacter).toLowerCase()] || null) : null;
+  // A PC that slept with no event since: the session ended at the last event, so the clock below must not span the gap.
+  try { rollSessionIfIdle(Date.now(), false); } catch { void 0; }
 
   return {
     version:            AGENT_VERSION,
@@ -20084,6 +20308,8 @@ function _serializeForDashboard() {
     // window, so an agent restart / pre-push gap never flashes it (#120).
     mimicSignedOutMs:   _mimicSessionToken ? 0 : Math.max(0, Date.now() - (_mimicNoTokenSince || Date.now())),
     mimicIdentity:      _mimicIdentity,
+    // The linked guild's name and website ({ name, site }), or null: the dashboard's wording and links read it.
+    guild:              _guildForUi(),
     // The guild's colour theme (the poll's `theme` stream): Mimic caches it and paints the overlays with it, the
     // dashboard's Overlays tab shows it as the guild palette. null = none held, everything keeps its defaults.
     theme:              _guildTheme.theme,
@@ -20129,6 +20355,9 @@ function _serializeForDashboard() {
     // CH chain rotation snapshot (cleric Complete Heal callouts) — null when
     // no chain has called in the last 5 minutes. Drives chchain.html.
     chChain: chChainSnapshot(),
+    // The second, LETTERS chain ("CCC -CH- <tank>"), same shape plus a `label` per slot; null when none is running.
+    // Its own field so the numbers snapshot (and the tank / DI readers of it) stay exactly as they were.
+    chChainLetters: chChainLettersSnapshot(),
     // What each watched client actually has LOADED, from `/zeal version`.
     // Empty until someone runs it — we never inject commands into the game.
     clientVersions: clientVersionsSnapshot(),
@@ -21328,6 +21557,64 @@ button.wp-key:hover { border-color:var(--blue); }
 .wp-btn.pri { background:var(--wp-accent); border-color:var(--wp-accent); color:#fff; }
 .wp-btn.pri.on { background:#196c2e; border-color:#2ea043; }
 .wp-btn.ghost { background:transparent; }
+/* First page: recap card, raid-night timeline, one-time month reveal (the guild lead, 2026-12-03: "A B and C should all be in"). */
+.wp-fp { border-color:var(--wp-accent); }
+.wp-fp-hd { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; border-bottom:1px solid var(--border); padding-bottom:6px; margin:0 0 12px; }
+.wp-fp-hd h2 { border:0; padding:0; margin:0; }
+.wp-fp-hd .wp-fp-sub { color:var(--dim); font-size:12px; }
+.wp-fp-hd .wp-fp-act { margin-left:auto; display:flex; gap:12px; font-size:12px; }
+.wp-fp-link { color:var(--blue); background:none; border:0; padding:0; font:inherit; cursor:pointer; text-decoration:none; }
+.wp-fp-link:hover, .wp-fp-link:focus-visible { text-decoration:underline; }
+.wp-fp-title { color:var(--text); font-size:22px; font-weight:bold; margin:0 0 4px; }
+.wp-fp-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:0 0 14px; }
+.wp-fp-tile { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; min-width:0; }
+.wp-fp-tile.dash { border-style:dashed; }
+.wp-fp-n { font-size:34px; line-height:1.1; font-weight:bold; font-variant-numeric:tabular-nums; }
+.wp-fp-l { font-size:13px; color:var(--text); }
+.wp-fp-s { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wp-fp-h3 { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 4px; }
+.wp-fp-note { color:var(--dim); font-size:12px; margin:6px 0 2px; }
+.wp-fp-hl { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; border-top:1px solid var(--border); padding:6px 0; font-size:13px; }
+.wp-fp-hl .wp-fp-what { flex:1 1 220px; min-width:0; }
+.wp-fp-tag { display:inline-block; font-size:11px; font-weight:bold; letter-spacing:.04em; padding:1px 6px; border-radius:3px; border:1px solid var(--gold); color:var(--gold); background:color-mix(in srgb, var(--gold) 12%, transparent); white-space:nowrap; }
+.wp-fp-tag.g { border-color:var(--green); color:var(--green); background:color-mix(in srgb, var(--green) 12%, transparent); }
+.wp-fp-bar { height:8px; background:var(--bg); border:1px solid var(--border); border-radius:4px; overflow:hidden; margin:8px 0 12px; }
+.wp-fp-bar > div { height:100%; background:var(--wp-accent); }
+.wp-fp-opts { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
+.wp-fp-opt { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:grid; gap:8px; align-content:start; }
+.wp-fp-opt.rec { border-color:var(--wp-accent); border-width:2px; }
+.wp-fp-opt b { font-size:14px; }
+.wp-fp-night { display:grid; grid-template-columns:150px minmax(0,1fr) 64px minmax(0,170px) 56px; gap:4px 12px; align-items:start; padding:8px 0; border-top:1px solid var(--border); font-size:13px; }
+.wp-fp-night.head { color:var(--dim); font-size:11px; text-transform:uppercase; border-top:0; padding:2px 0; }
+.wp-fp-night .wp-fp-d { font-weight:bold; font-variant-numeric:tabular-nums; }
+.wp-fp-night .wp-fp-t { color:var(--dim); font-size:11px; font-weight:normal; font-variant-numeric:tabular-nums; }
+.wp-fp-night .wp-fp-z { color:var(--dim); font-size:11px; }
+.wp-fp-night .wp-fp-b { margin:0 0 4px; }
+.wp-fp-night .wp-fp-num { font-variant-numeric:tabular-nums; }
+.wp-fp-ok { color:var(--green); }
+.wp-fp-bad { color:var(--red); }
+.wp-fp-sk { opacity:.45; }
+.wp-fp-sk i { display:block; height:10px; border-radius:3px; background:var(--border); margin:4px 0; }
+@media (max-width:760px) { .wp-fp-night { grid-template-columns:100px minmax(0,1fr) 48px; } .wp-fp-night > .wp-fp-lootc, .wp-fp-night > .wp-fp-deathc { display:none; } }
+.wp-fp-rv { position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:56px 16px 120px; overflow:auto;
+            background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--wp-accent) 28%, var(--bg)), var(--bg) 70%); }
+.wp-fp-rv .wp-fp-top { position:absolute; top:14px; left:16px; right:16px; display:flex; align-items:center; gap:10px; color:var(--blue); font-weight:bold; }
+.wp-fp-rv .wp-fp-top .wp-fp-link { margin-left:auto; color:var(--text); font-size:13px; }
+.wp-fp-rv .wp-fp-eye { color:var(--blue); letter-spacing:.2em; font-size:13px; text-transform:uppercase; margin-bottom:12px; }
+.wp-fp-rv .wp-fp-big { font-size:clamp(30px,8vw,76px); font-weight:bold; line-height:1.1; color:var(--text); font-variant-numeric:tabular-nums; }
+.wp-fp-rv .wp-fp-mid { font-size:clamp(16px,3vw,24px); color:var(--text); margin:12px 0 6px; }
+.wp-fp-rv .wp-fp-sm { color:var(--dim); font-size:14px; }
+.wp-fp-rv .wp-fp-tiles { width:min(900px,100%); }
+.wp-fp-rv .wp-fp-tile { text-align:center; background:color-mix(in srgb, var(--panel) 80%, transparent); }
+.wp-fp-bars { display:flex; align-items:flex-end; gap:8px; height:120px; margin:22px auto 6px; }
+.wp-fp-bars i { display:block; width:34px; background:color-mix(in srgb, var(--wp-accent) 45%, var(--bg)); border-radius:3px 3px 0 0; }
+.wp-fp-bars i.best { background:var(--gold); }
+.wp-fp-dots { position:absolute; bottom:78px; left:0; right:0; display:flex; justify-content:center; gap:8px; }
+.wp-fp-dots i { width:9px; height:9px; border-radius:5px; background:var(--border); }
+.wp-fp-dots i.on { width:26px; background:var(--blue); }
+.wp-fp-go { position:absolute; bottom:22px; left:0; right:0; display:flex; justify-content:center; }
+.wp-fp-go .wp-btn { font-size:14px; padding:10px 28px; }
+.wp-fp-rv .wp-fp-lines { display:grid; gap:6px; font-size:16px; }
 .wp-ovbanner { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; justify-content:space-between; border:1px solid var(--gold); color:var(--gold); background:#2a2210; border-radius:5px; padding:4px 10px; font-size:11px; margin:0 0 10px; }
 .wp-lays { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; margin:0 0 10px; }
 .wp-lay { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:8px; display:grid; gap:4px; align-content:start; font-size:11px; min-width:0; }
@@ -21574,7 +21861,7 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
 <div id="wpTopBar">
 <h1 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:2px"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAYF0lEQVR42sWaeZRdVZ3vP3ufc+481FypSk1JJZWkQhIghBCGkMjgc4iAmBJERbAZhOfwsFtb7e5KtQvFfoK2UwtPjKAIVoVBRJExBBAICSSQpDJWpea56t5bdz7D3u+PSmTSfmv1eu951rrrnnXWOfd+f8P+7d/v+z3wnkOLP5/pt87/1kd7e7t8Cxd/FZcAGNr7fIsw5i50dnYaf0vgc06cc2T/nheWv/nmY6V/0bm6XUuAh7776/afXfsr995vbX1E6zdL56zfbv4totHe3m4CIOGhn93zDz+9/h593zfu26317pDWWmithTgZno6ODtXb+1hj562Hj86UW5bfsYjpzL6Lr2m5ftWqS145GY22tjbv/0u6dEAHHUrrqdgvvtv1vd7DuWuzpaYbTnrmmrPKrv3IZz+zdXv7dvNkXkmAVx8ZvajoE1bFkhI3tKzEG7GtFV0/6N6x7e6tt2p9JNbW1uZ1bv5/m1KdnZ1GR0eH6jA71LO/7/z4d75w784jvfa1JasbvOqWEtKmq4Z60lcLA57reE6ZAN3dyzXA5ET2oqLP0k3RCv706uvGaRtXqvRwxvfqzrGv9+977GPP/e7Bf9yw6fKHQQutBUKg/2+Db2tr847P/nHpsz86/m9Pdh3bpCtLqVtV73Xv32esOX25lkuFGDs8eKpy91YJceqEBERXV5untTZSGfsUI2yJ1iULZOuyFl59+XVpxExdcWa9O235WrY/1PtQ50+23mZYUm8R7eI/WxcnclTq9nbZ2dlpvL2K/Gfgn3/y/gs6v3Hghb5xsal63RKvaXWD2rt7t2HbRRY1N4tYeVQ7SsRf2zm4BMDUWiOEAPqimVShvGFFE6Zfirq6eRzs6WPXzj1iyeLFZnxRqSqWB/UbO6e/+ovbfhr79D/ccFPtDaPW9vPb9XMnQHTv6NYArXRpIYSC90RIbmazANgMHDi/VQAsr0K2tbXZT2y7d9PT9/Zsy5REfHUry13XLppHDvYhhObcs9fiOA6RkohWjhTjB1JxAHPLli0C0GNjA6VYMh6OR8kXHNCK01Ys4fVdexnq7yccCsvS6phuuGiZM7x77HMP/fL+/suuuvI77ynCYm5FpZ101Stbn2zMzKRVMBwymta1TC4987TjXW4XaOjSwI63Hh2YeWnFw//zwP0lq1t94Uje6z181BSGSXJ2mrPWriEaDYPyiEejyrQsmcvYVQDmyR+YmSmayvMMw2fieZpcOkchU6S6poaDBw9RUlVKf89RMXhwjynSqLEu99af/nN7s5zyZ1xHW07Ok9rw4mg3aITs4C+u+qczyFGZc4tEAz56n34pe8cnbnlF2P6ERDqm37KlEBlDm66KaufH/33rJROzKly7qsobP5gwKpqWcfTQYRrqa7ELOZKJBEHLwgoGkKZBsWD73mFAOKxdKfAMISy76JDJ5Fi7dgXHe/uwApLupx8l3bePllWNQtoZkeidwLNOu85nRPAZElC4joPWCl/CZkKkueaOT4GXJxDx6c4fPRWefnn0gvr5tWjPwHQkUgsc2yOTcJjt78aIpHU0vcwYOnSc/ft3s+i897N40WIaGuqZzWXIZnPEI0GkJZAB0waQW7Zs0QCNjctnpavTmZkMpmWglUPYb7Bh/RqCmUHUyF7+44F/5ru3X01dSLDujAa9aJl2Kxel3MrmhFvZPOPOX5R0GxbPevH5Cc+s8uuYOYYvsYtgoU+UzvPritq017Q4481bOO2WN064pfXjbsXCKbe5Ne1e1bZMnd1UKq746GrufPTbtNT5mHhjJ+vPOZOWlkXkMmkMQ1AsFIVEEI2bswDm3AIGmJ8yLTGTmSlUZnIZrRxPDAxN0nOwmwd/fie/efhr1C+SPHDLD9ETM4Qb54venkHTNASmBGkYGIaJJSGXtZHRIPbYAZzRPly3QDwcECPZvDE+PE22UEADQoJhSECQSifxBYL8ov3n3Pw9ze2/+gJXXbiFB+/8AZs+exPp2TQl0SjpRFoW01kq5teNARgAmzd3GmzupvhU4X2OsJaalVLV1tTKZc11fOfvP8/nrlvHulMdnrv3KV5+9jhNC2tJZvIUXUXBURRtje1B0VYUXcVkMosM+zj77CocxyMQDDI47rDnlX78AT9FW6E8gesq7IIiX1AkU3mUEBQck6EjR1mxLM+6jWdx5/e30bp6DaevO5fhkQk9NZ4Ss8eHs5dce+a3AoGatATo6mpTbaLNi7SqfUMTA1ja0kXX4dH77qWlzuDyzU1Mv3mUh7ftw4yVYSuN3zKI+E0iQYtgyMIyDdAaRykkgmDARAYsDNPCkC5usUjaFZiWQJoSw29i+PwI08QyDCLBAD4hqJwXZf+bkxx+oZe6hgxXXLWOh+76DyaGhsjbtj56qB9Z7kzNb1o70NHRoSQgXnzkkchT93R+vnf/zDXDqQSJZMFws2m6fnkPV31yJSQH6D1UxLAtogGD0Zk80xmHgitwPcF0apbBqSRp28VnGUgBAVOj3SwOLlp4BAMgtIdyBQofidkio9MpZm0XJS3ytks276Jsj7JoCbt2JikODnDpBXEmRo7wx0cfwQr4ZbqQ1GOp3Py7v3vXfX/a9uhSA+DLl37urJ4ddmePyMWaTm1gNpMTA92vUR0Y51OXVTDbP8LDD/aihY9AyMS2HTBM9h6b4Lm9x0h7IQaSmiO9g8RM8PtDhGKSlSsCFGwXnz9AMqEY6J7GBf7wp4P0pDwmCj72HhlhcmKaunllaK1QnkYELA4eHmdJY5zaBZC3Q3TvG2d+cyvKMIQtw2R3qpX1sdJFsr29XUY/bu0qVI8/6GRS+sjhPmUYBq+9sINLP7AEw3IZGMixc/8ok5k0qUyWeDjIwMAoxzOC//GDe7l7+24e3XOQ2x98klH/fP7wcg8ahSkMTNPCQyCRDI2n2b5/iMu/citdL+/n/ud38ZPfPkP56o08/sphCp5gLJlhYibF8EyBN96cBiXY9KEl5GcG6T3czdj4uJ7oPy6Czbmh8Kl8SwI0iLPz137zss+U1dpjlvKJTHpKhUSO5YtDqJRNX49HPBilPB7H1QajYykGEoJ7fv8EbVd8gnA4yMHu/SxqXc7/evwFwk0toFzwLOyMwMnZ+A3BnsEUf/+jX3HDF7/E8NAAEs2pp6/mrvsfZt7q83nxjR5C4TB+v4/6eTHGhvIUEy6V/llqqi0O7dtHMBz2Kist1t4Yv/WsCze9IJcvXy4Adj7+4in+0bJ5sUhEdL/6qmxp9FMms+RG0/T2TROKBlBao7B49ego5155Nc0trYyM9PPA/b/h9tu+w7LGJn7zy1/wr//+fY6M2eRzmkK2gJtTHDg0yPs2f4LT157JT378I/7xi1/gvNNO43cPdwLwlfYtpByTQqGIVJpI0E//SJ7RngwqleKsVeUkB/vwm5YRnCkXg/fJU9vb2+VbHeK0z1ocacoG8wnXLMzoU+qjZDMpJhMe+49OU3RsbNdDCLACPtaeuxbPdbn7rrtYfcYarvm7z6ITKb5+03Wk8g6BkkYmx5JoB7Rj0D9mc/5/ez8/+eEPueFzN7B+w/kM9PTxza99mcnJQZa1trKweSnFTA7tSZRyGZuYZXAggWM7tC6tpirskRvpyzaLqmKFW+Hv6OhQ5skJ66xPbXrhjTceXPbhlR+uvm3zwO/qytI1xaKnnWBcNK9cTH/fNFOZPCqZx3Y8qqpKMEyT3gN7uPm3D1LMZSmtCJPJ59m793Xqa+uZnXqTcDyOXbDxqwCxaJxnH32I7Y89ysxIPy1NJUxNTzEy0kdl5XmEw2GO75vCKoVoJMDSlQspbV5AOpPCyCRUc6xerv1g8+fXn7niuZ7cYIJvvq0Xam9vl6tWXT60u6cnXZ6JBMr8M+QTRSQe13xsGRktmUllmJ4s8NSLfex8eTeu8lNMzNC3/zAlpT4aaytIpnxU+qa48OIKnFQzrilQpuT88yNU1U4T92n6Du3FCEWwfEFKA/DGK7vwXA0iz1U3X0BZbYCquI+SkA8vkyU74xA2taqWpXL4aS1LL1nXd5KAeItCaW+XbNmid9z/9Kn773no9fXv71VlJUIWizau4+IpjTQhWhnj2FiUV3f1E4ho8DSelkwnkvQdnWL5qYs47aIzeGbXIKliGMOy8LSH8NKsX1VJ0Fbcc+dvqa+NU18dpjwWp+AKZrJFSqIhPvrBanRmkkK2iON4WJj4TD9Wmc957tFqMx9f/a3+8sl/qR2tNW646wbnHRyQEILdL7xQf+SuP73Rc+yJknykTy9oiokF1WHKoiaxoDHXdSoI+SRaC7SWKCkpIihgkA5X8rWtfdQ1tdJQV4vP8lFwHaZmE+zb2811H4hzXnURZ2KaeMxCILGEAO2RKzhoT2H5/DhKULA1g+MZ9h6b0olBS6xccDkNF6y5cuNNlz6gOzsN0dbm/TmFhBD6hBEDL+58YuP4XanbX3txeOOTew7qklBQ1JQHqAxblEX9NFQHaagKEw1LAj4DwxDkiy7VC0uZSk0zNp4mW9zHoe7X8QeCOLaN1i6zRYOhoSILTi/nUH+egvZQQNHR2K4gm/c4dHya/f050kVFsVBkMpnXUgY5Z+2Hh0ouWvy1jTdf+sAJnN475oGTRmzfvt08d+3GvQ89ftedy0cWvi/kn1H9yawwKxZy9uUf5vVX9vLS8Ci/23WMaMhHxC+IhWHBvBLOLQ+woirCh1YFuPuZXkrKSqiPREilcvQeH2TdkhquWNtAOlVgNC1587URxqfzJPMST7soz2TxylNZ8/EVDA+N8Mi9v6a5JqoWVdQZTevrd11y42d+1bm50zgJ/s90ytvXwcaNG91DPc+vPPy9N39a5U7qRdVhYSjB8d7jnLJ6ObduvYMFSxqZzGk2f+mLrL/q05StuoDf70nxencSN1Hk8xeV8q8fbaAu4DI9NopVyHHN2bXccUUd5TrB+ECGe54+xkx8IadfdiWf3fJVqluXMzRb5JM3tnHtLdeRnBhBakXINI2ldaje+/Zd1nn73V9q62rz3k4QGO+YaHdsEM/pB0L33LjtEaOwd+Hi06T6/c4JmVYGqZkEExNJYpFSfvRv32c6keXiTe/jI9dcSy41yRN/eIaJyQwRKQloj9Yqi41L4qTHJ7j2nBquXBNH55P09mf47Y5h9vZO0dK6mFs6vkBFVRW//ul9HOoeJFwSYvD4AA/9/JeEozEGZiVVNTFOaUZPHlAXf+OOf3rx09ff2NvZudno6urW5ttoDdnW1uatu3vFRcHCzOr3fW6h6zc889vrTmFgOMt373iU/S+9xIFXXkUKk/JyP11bt7H+g5dx36/+wOhIiosu3MRrs2me2d9LPCDJFR1Gpgo8u+s4ew75yRU1WRXktPMuYN7UEzzc9QSf+fzNvLHzNY4e7mFxSxmPP/gIjjawi/CpT57DhosW4yRnxLymgPfkVts89Nujn0XwLF1/IYUA8ukijp3UqX1viqldr5F5/RUWFHu57kMrUEqSyRb5yrf/iUs/cSW7X3qNr/7dTfTt348hIJHO8q2tP2bdRy5hx75hXjmWZjhRZFdfmsd39TNrhPjhtp+xYNkSRgenqAmG+fev38adt/2Yyvl1fP/+rSxeuhQ7k2P9mhYuqLPhwMu4xw8ytOM1kc1M6YJhMzfDvMuAzQc2a4DSBaX9OVuTyzhGMOrD0RaDw1kqgzk+vG4pFeWltK5cxJqzTyUcNNn11HPMm1fJVTdezTN/3M6fnnqJnp4hPMfD7zMQGnyepqWiBiOV4+Wde3js14+wIBCh7cw1nBUJs6GlmfmRGD5lU1PfwJqWRVxyTiNH+0Y5NuYhpEFZPKb9riF8UX8fGlrbW9+1kc2VJp3Wo1Xf29hxcNXyPWWrz4rqbQ8Pi8O9SWRA0txQTXV1JY+/eoxFa1ZzYMeLFNKzbLl3K7VNTXzynA3EY1GKriaTTeMzDSplhNaa+ZzeWIuHx2NHurliw0YyeYcj3YfZcMoSapoaGLQdfrbtYZRPs2bZfI4e6sEzLbKZHNdvXkAobHrbn240qjZcdF3bLZ/52fb2dnNjR4cr31ZCAYgwb5qQf8xVIYIRU4dLLErLS1hQX0s2VySZmGTjqnom9+0lb+coqa2hPGZQVao5a8OZTE+kcAsepvBRIcNcuLiFdY3zkZkC1abFl9avZ4HfYk3LAjZedAG7j/UzMTLKivoavnL11YRdQd/AMLGyUipLwiypL6GmoYx0UcrJpCZeGzkCMLl8js+V76AzQUi/9CJl4XGUhS8kdUmZgdIuQcsjHPaRKbikZ2e4+MyFXHXxWVSH/Xzt+i/zzS/9C8WCg/bP3V/i83NG40IqI3HGUikOJqfZOzrO7GwODAONpqk8QmvrUoYSKdLTU1THo3zgwvdTzBQx/YLRRBpbSkrKgzrgj4tgMGTPX71gBODAgQPvMYCuzZ1S25pIONKDDmGFpS6viuHYHoaQoBUBw0BoiyM9QyQTk5yxtIpN61ooLSYosTOsaamjtjJKKGxwdHaCR3v2sWN0gAOZKZ7v7+W1gXESySx2JstsMsGixvkIDelcgdTUJCsb6olHqvFLQSQaBUvgCyidSgtkKDC+fNHpYwBbtnTo9+zEla0HBIC/JNQz3eNHGyb1jQGC/hGKnovtKaTWIBRCmszmXGZyY/gtk9JYhHlllYR8Bi4K1wPHdVGIE6EVjEykOXpwlOaqMmJlcUx8KLtIY2Mjji0wlItPZagrn8/gTDdBv8nyxSVYcb9OTGUpqsCoFbYyJzL+vQacZJlDpdHe6UIQW9qirNakKE0yRYUhJFpINAKURmmN0Ca5nEdyNkk6NYhpSsKxEH6fRcA0saREComrFGMzWSYKORKZLDrvoE0/ds4mZJoox8W1i0i7QFgIZjIulusxrz4KsYBWnkcwFDrm5l02s1l20fXeXmjLFlRHB1S2Vh4//KzQM8NFo7ZG4WibgZEUFbEgUkg0Eg8NQmJKiSkFAVPiL43RPznL4dEJfIYg5DcxjDmNznE90raNKkgUJp7r4hWzuEWNYVho5eDkc6hAAFMoUrNp7KxBIODDyzjknSDltZE+NNzU3iq6Ov7CRrZly9z3KZtOG/U8MzfTbyNtdEO1n5DfhyMNMo4iVfDIFjS2o7E9h6LnkXE90o5HeVmYJXWl1JRG8FkmBWfuurJ8VFVWUFISJlnMMpvO4uWKuK7DbHKGxMwMxVweCYxPTlIRD1EeDxEJmSQnsmJiXBEsDx97e6a8JwIdHXMLo5y6iVAsPDQz6i5RnqFrq8JieKCAp3wooTAtScAwMKQGXDwNSkm01qA14YCPgC9IyIMSpUBq/OYc4TXgFDgyNsqKefMwUlnKGuvIBHLkZnOE8RidmOTQyAix+RGqI5qSkMnMRFYk02Gaa6uGAZafKKHvMQDQ7bRLYQr7jsu+cTQ1aSyxs2ktDB99w7PEKlxAIYUgwxyVqNBzwIUCOTfkoDVKaUwhMA0DA01OKfKOR8p2KdgOuwdGOGdZC1Pj44R8fkKWj7HkLL/btYfhYp6xEYfWRTEsQ+n0pJLS8uvqM2om5rjcA3/VADgfyQ5UpCrcU0z5GRua0HXVfm7+yvsJhsw50Uh7KOWh0WgpMIQxRzULgdIKpefadVMbCDlXLpRSaK1JZYsUsy4D+0d55JWXmRcrA6VI5QtkyXLex5ZyWVM5dsFGZmaZHEwyOSKIRINTS5evGDyR7Bo6/rIBGzZAxw4Ixcv7U8ekdpRW5UFbWcaE1rZAaoFAo7WH1voEbgnCEAKhxZxZeEqDRmittJRgSIk0JcWoFAk7T/lSg6ESi3RiEkMKYkGLhQ0V1FR72lCTmAEoeAVhCumNDdpSF6MjMWIzJwevd7xa8C51UQoh1NP3/fHM4W3P77T8u5FWfk7tF6DlnBAmEAihQZwEK0DPVQV5gm46aYw+ofUpDQoQWuAoDyE1SIllGfgNA6/oUXBcNAIpJKYPhAZ7fCnWytXfu+K262/p3NxptHW9JbaLvyaRCin0Mz/u/FT/rv6bpjPjfkMLG41wxdz4bEip5ZyyhKOUEEjDUygphBBoTxpaYiC1h9JKCOWCVkpLA0OaQghLoJXGcbTWas4vpmloaWk8T6EKGoI6EDHDsrqm4fnzbzv/q+UsTv8fI/Cetz8CAtMw8VwPxJzvT3r0zyKqECeaQX3SAXNREmIuzd72T39WhN4lwOqT3djbkLk5V8w9ItR/TTmfe61AvEtE/Wsf/sK973aS+K/i+Gui+v8GlRj1P1QhM0QAAAAASUVORK5CYII=" alt="" style="height:48px;width:48px;flex:none"><span style="white-space:nowrap">${process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Raid Mimic — Parser'}</span><span style="font-size:13px;font-weight:normal;color:#8b949e;vertical-align:middle">${process.env.WOLFPACK_APP_VERSION ? '(v' + process.env.WOLFPACK_APP_VERSION + ') ' : ''}(agent ${AGENT_VERSION})</span><span id="wpUpdSlot"></span>${(/-/.test(String(process.env.WOLFPACK_APP_VERSION || '')) ? ' ' + (String(process.env.WOLFPACK_APP_VERSION || '').indexOf('-alpha.') >= 0 ? '<span title="Running an alpha build: the Mimic 3.0 overlay builder, tried first" style="font-size:10px;font-weight:600;color:#1a0f2e;background:var(--wp-purple);border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">ALPHA</span>' : '<span title="Running a beta (pre-release) build" style="font-size:10px;font-weight:600;color:#1f1300;background:#f0b429;border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">BETA</span>') + ' <button id="wpRevertStable" title="Switch back to the stable release — Mimic confirms before doing anything" style="font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">↩ stable</button>' : (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpJoinBeta" title="Get beta builds of Mimic — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">⤴ beta</button>' : '')) + (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpAlpha" title="Try the Mimic 3.0 alpha — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">α alpha</button>' : '')}<span id="wpTopRight">
     <button id="wpMailBtn" type="button" style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit;position:relative"
-       title="Notices from the Wolf Pack team">✉<span id="wpMailDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--red,#f87171)"></span></button>
+       title="Notices from your guild">✉<span id="wpMailDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--red,#f87171)"></span></button>
     <!-- 💬 Feedback sits beside Reload in the title row's top-right (the guild lead, 2026-10-29: "put the feedback
          button on the top right. next to the reload"); it had been at the foot of the rail since 2026-09-23. -->
     <button id="wpFbBtn" class="wp-gear" title="Send a bug report or an idea to the officers — optionally with a slice of your log" onclick="wpFeedbackClick()">💬 Feedback</button>
@@ -21583,15 +21870,15 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
 <div id="wpActiveChar"></div>
 <div class="subtle" id="header"></div>
 <div class="wp-quicklinks" id="wpQuickLinks" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
-  <a id="wolfpackQuestLink" href="https://wolfpack.quest" target="_blank" rel="noreferrer"
+  <a id="wolfpackQuestLink" data-gsite="" hidden href="#" target="_blank" rel="noreferrer"
      style="color:var(--blue);border:1px solid var(--border);border-radius:5px;padding:3px 9px;text-decoration:none;font-weight:600"
-     title="Open wolfpack.quest in a new tab (hotkey: W)">wolfpack.quest ↗</a><span>:</span>
-  <a href="https://wolfpack.quest/me" target="_blank" rel="noreferrer" title="Your /me dashboard — stats, settings, recent">/me</a>
-  <a href="https://wolfpack.quest/parses" target="_blank" rel="noreferrer" title="Recent parses (last 30 days)">parses</a>
-  <a href="https://wolfpack.quest/pvp" target="_blank" rel="noreferrer" title="PvP leaderboard">pvp</a>
-  <a href="https://wolfpack.quest/fun" target="_blank" rel="noreferrer" title="Fun counters (Peopleslayer LD, Longest Dire Charm, etc.)">fun</a>
+     title="Open your guild's site in a new tab (hotkey: W)">your guild's site ↗</a><span id="wpQuickColon" hidden>:</span>
+  <a data-gsite="/me" hidden href="#" target="_blank" rel="noreferrer" title="Your /me dashboard — stats, settings, recent">/me</a>
+  <a data-gsite="/parses" hidden href="#" target="_blank" rel="noreferrer" title="Recent parses (last 30 days)">parses</a>
+  <a data-gsite="/pvp" hidden href="#" target="_blank" rel="noreferrer" title="PvP leaderboard">pvp</a>
+  <a data-gsite="/fun" hidden href="#" target="_blank" rel="noreferrer" title="Fun counters (Peopleslayer LD, Longest Dire Charm, etc.)">fun</a>
   <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">
-    <a id="wpRaidLink" href="https://wolfpack.quest/raid" target="_blank" rel="noreferrer"
+    <a id="wpRaidLink" data-gsite="/raid" hidden href="#" target="_blank" rel="noreferrer"
        style="color:var(--orange);border:1px solid var(--orange);border-radius:5px;padding:3px 9px;text-decoration:none"
        title="Raid hub — live grouped roster, color-tier coverage, click-into-character side panel">⚔ /raid ↗</a>
     <button id="wpUiStudioBtn" type="button"
@@ -21747,6 +22034,9 @@ function _isNewerVersion(a, b) {
 function fmtK(n) { n=Number(n||0); if (n<1000) return String(n); if (n<1e6) return (n/1000).toFixed(2)+'K'; return (n/1e6).toFixed(2)+'M'; }
 function fmtAgo(ms) { if(!ms) return '?'; const d=Date.now()-ms; if(d<60000)return Math.floor(d/1000)+'s ago'; if(d<3600000)return Math.floor(d/60000)+'m ago'; if(d<86400000)return Math.floor(d/3600000)+'h ago'; return Math.floor(d/86400000)+'d ago'; }
 function esc(s) { return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]); }
+// Native dialog titled "Raid Mimic" inside Mimic (window.alert() would show the
+// package name); plain alert() in a browser, for standalone parser users.
+function wpAlert(msg) { try { if (window.mimic && window.mimic.notify) { window.mimic.notify(String(msg)); return; } } catch (e) {} alert(msg); }
 // PQDI spell-link helper. The agent fetches the spell catalog from the bot
 // once at startup; it's served to the browser at /api/spells.json as a flat
 // { lowercaseName: id } map. spellLink(name) returns an <a> tag pointing at
@@ -22909,12 +23199,12 @@ function renderHeader(s) {
   if (isMimicHosted && !s.mimicSignedIn) {
     if (s.mimicHasToken) {
       h += '<div class="banner" style="background:#10233b;color:#9fc7ff;border:1px solid var(--wp-accent)">'
-         + '⛓ <b>Verifying your Discord sign-in…</b> Your uploads are still landing under your account; the guild view fills in as soon as the check completes. (If this never clears, open Mimic Settings → <b>Wolf Pack account</b>.)'
+         + '⛓ <b>Verifying your Discord sign-in…</b> Your uploads are still landing under your account; the guild view fills in as soon as the check completes. (If this never clears, open Mimic Settings → <b>Guild account</b>.)'
          + '</div>';
     } else if ((s.mimicSignedOutMs || 0) >= SIGNIN_GRACE_MS) {
       h += '<div class="banner" style="background:#3b0a0a;color:#ffb3b3;border:1px solid var(--wp-red)">'
          + '⛓ <b>Not signed in to Discord.</b> Your parses won&rsquo;t upload and the guild can&rsquo;t see your stats. '
-         + 'Open Mimic Settings → <b>Wolf Pack account</b> to sign in with Discord. '
+         + 'Open Mimic Settings → <b>Guild account</b> to sign in with Discord. '
          + '<button id="bannerOpenSettings" style="margin-left:8px;background:#fff;color:#000;border:0;padding:3px 10px;border-radius:4px;cursor:pointer;font-weight:bold;font-size:11px">Open Settings</button>'
          + '</div>';
     }
@@ -23007,10 +23297,10 @@ function renderHeader(s) {
   if (s.mimicIdentity) {
     const display = s.mimicIdentity.display_name || s.mimicIdentity.discord_id || 'Discord account';
     const officer = s.mimicIdentity.is_officer ? ' <span style="color:var(--gold)" title="Officer">👑</span>' : '';
-    identityChip = ' · <span style="background:#0f2a1a;color:var(--wp-green);border:1px solid #1a7f37;border-radius:3px;font-size:11px;padding:2px 6px;margin-left:4px" title="Linked Mimic install — Settings → Wolf Pack account to manage">⛓ ' + esc(display) + officer + '</span>';
+    identityChip = ' · <span style="background:#0f2a1a;color:var(--wp-green);border:1px solid #1a7f37;border-radius:3px;font-size:11px;padding:2px 6px;margin-left:4px" title="Linked Mimic install — Settings → Guild account to manage">⛓ ' + esc(display) + officer + '</span>';
     // Officers: Admin link rides right next to the username chip.
     if (s.mimicIdentity.is_officer) {
-      identityChip += ' <a href="https://wolfpack.quest/admin" target="_blank" rel="noreferrer" style="color:var(--red);border:1px solid var(--red);border-radius:3px;font-size:11px;padding:2px 6px;text-decoration:none" title="Officer admin — links, agents, triggers, audits">🛡 Admin ↗</a>';
+      if (wpGuildSite('/admin')) identityChip += ' <a href="' + esc(wpGuildSite('/admin')) + '" target="_blank" rel="noreferrer" style="color:var(--red);border:1px solid var(--red);border-radius:3px;font-size:11px;padding:2px 6px;text-decoration:none" title="Officer admin — links, agents, triggers, audits">🛡 Admin ↗</a>';
     }
   } else if (s.mimicHasToken) {
     // Token present but the bot hasn't confirmed identity yet. This branch used
@@ -23134,9 +23424,9 @@ function renderHeader(s) {
         (kinds ? 'Kinds: '       + kinds + '\\n' : '') +
         (j.maxAttempts ? 'Max attempts on any entry so far: ' + j.maxAttempts + '\\n' : '') +
         (j.lastError   ? 'Last error: ' + String(j.lastError).slice(0, 240) : 'No recent errors logged.');
-      alert(msg);
+      wpAlert(msg);
     } catch (err) {
-      alert('Drain request failed: ' + (err && err.message || err));
+      wpAlert('Drain request failed: ' + (err && err.message || err));
     } finally {
       drainLink.textContent = orig;
     }
@@ -23167,6 +23457,10 @@ function renderHeader(s) {
 
 function renderDash(s) {
   let h = '';
+
+  // First page (recap, raid nights; the month reveal is its own overlay): its own #wpFirstPage placeholder,
+  // filled by renderFirstPage from the two local routes, so polling it never repaints #dash.
+  h += '<div id="wpFirstPage"></div>';
 
   // 🐺 Me — the member's own snapshot, front and center (this REPLACES the old
   // prominent logsync/status region). Own #wpMeCard placeholder filled by
@@ -23275,7 +23569,7 @@ function wpPartitionChars(list) {
 }
 function wpLowToggleHtml(n) {
   return '<a href="#" class="wp-low-toggle" style="color:var(--blue)" title="Characters known to be under level ' + WP_LOW_LEVEL
-    + ', and any you hid on wolfpack.quest (a mule, a trader), are tucked away so the lists stay about the characters that raid.">'
+    + ', and any you hid on ' + wpGuildSiteWord() + ' (a mule, a trader), are tucked away so the lists stay about the characters that raid.">'
     + (_wpShowLow ? 'hide ' : 'show ') + n + ' low-level or hidden</a>';
 }
 document.addEventListener('click', function (e) {
@@ -23302,9 +23596,9 @@ var _wpModeMsg = null;          // { text, color }: the line under the list. Par
 var _wpModeMsgT = null, _wpModeRestartT = null;
 function wpModeNote(r) {
   if (r.pending) return 'saved on this PC only';
-  if (r.mode === 'hidden' && r.log_read) return 'hidden on wolfpack.quest, log still read here';
+  if (r.mode === 'hidden' && r.log_read) return 'hidden on ' + wpGuildSiteWord() + ', log still read here';
   if (r.mode !== 'hidden' && r.mode !== 'custom' && !r.log_read) return 'log not read on this PC';
-  if (r.mode === 'custom') return 'set differently on wolfpack.quest';
+  if (r.mode === 'custom') return 'set differently on ' + wpGuildSiteWord();
   return '';
 }
 // Guest characters (the guild lead, 2026-11-09: "when a friend is going to take his files and play as a guest on my
@@ -23338,7 +23632,7 @@ function wpModesHtml(modes, guests) {
   var h = '<details ' + wpKeep('me-char-modes') + ' style="margin-top:6px"><summary class="dim" style="cursor:pointer;font-size:11px">'
     + '👁 How each character shows (' + modes.length + ')</summary>'
     + '<div class="dim" style="font-size:10px;margin:4px 0"><b>Inventory only</b>: kept for your account inventory, left out of every list and chart. '
-    + '<b>Hide completely</b>: Mimic stops reading that log and the website hides it. Same switches as My Stats on wolfpack.quest. '
+    + '<b>Hide completely</b>: Mimic stops reading that log and the website hides it. Same switches as My Stats on ' + esc(wpGuildSiteWord()) + '. '
     + '<b>Guest</b>: someone else plays this character on this PC. Overlays work, nothing is uploaded.</div>'
     + '<div style="font-size:12px;line-height:1.9">';
   modes.forEach(function (r) {
@@ -23370,7 +23664,7 @@ function wpSetCharacterMode(name, mode) {
     : fetch('/api/character-mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ character: name, mode: mode }) }).then(function (r) { return r.json(); });
   Promise.resolve(call).then(function (r) {
     if (!r || r.ok === false) { wpModeSay('Could not save that for ' + name + '. Try again.', 'var(--red)'); return; }
-    var msg = name + ': ' + label + (r.note ? '. ' + r.note : r.synced ? '. Synced with wolfpack.quest.' : '.');
+    var msg = name + ': ' + label + (r.note ? '. ' + r.note : r.synced ? '. Synced with ' + wpGuildSiteWord() + '.' : '.');
     if (r.restart_needed && viaMimic) {
       msg += ' Mimic restarts its engine in a moment to ' + (mode === 'hidden' ? 'stop reading' : 'start reading') + ' that log.';
       clearTimeout(_wpModeRestartT);
@@ -23626,7 +23920,7 @@ function renderMeCard(s) {
         ? ' <span class="name" style="font-size:15px">' + esc(meName) + '</span>'
         : ' <span class="dim" style="font-size:12px;font-weight:normal">— log a character in to populate</span>')
     + '<span style="flex:1"></span>'
-    + '<a href="https://wolfpack.quest/me" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--blue);border:1px solid var(--blue);border-radius:5px;padding:2px 10px;text-decoration:none;font-weight:600" title="Your full /me dashboard — stats, settings, characters, tells, buffs">Open /me ↗</a>'
+    + (wpGuildSite('/me') ? '<a href="' + esc(wpGuildSite('/me')) + '" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--blue);border:1px solid var(--blue);border-radius:5px;padding:2px 10px;text-decoration:none;font-weight:600" title="Your full /me dashboard — stats, settings, characters, tells, buffs">Open /me ↗</a>' : '')
     + '</h2>';
 
   // Zone + compact buffs line (own Zeal state).
@@ -23659,7 +23953,7 @@ function renderMeCard(s) {
     return (hot ? '<span style="color:var(--green)">●</span> ' : '<span class="dim">○</span> ')
          + '<span class="name">' + esc(c.character) + '</span> <span class="dim" style="font-size:10px">' + fmtAgo(c.lastSeen) + '</span><br>';
   };
-  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Watched characters (' + listedChars.length + ')</div>';
+  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Characters with logs on this PC (' + chars.length + ')</div>';
   if (chars.length === 0) h += '<div class="dim" style="font-size:11px">none yet</div>';
   else {
     h += '<div style="font-size:12px;line-height:1.6">';
@@ -23710,10 +24004,10 @@ function renderMeCard(s) {
   // (Boss names are NPCs — plain span, never class="name", so the /character
   // click-delegation doesn't 404 on them.)
   const fights = (s.recentParses || [])
-    .filter(p => p && p.bossName && p.bossName !== '?' && (p.eventCount > 0 || p.totalDamage > 0))
+    .filter(p => p && p.bossName && p.bossName !== '?' && p.totalDamage > 0)   // totalDamage is THIS player's: a 0 is a fight they did not fight in
     .slice(0, 4);
   h += '<div style="margin-top:10px"><div class="dim" style="font-size:11px;margin-bottom:3px">⚔️ Last fights'
-     + ' <a href="https://wolfpack.quest/parses" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a></div>';
+     + (wpGuildSite('/parses') ? ' <a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a>' : '') + '</div>';
   if (fights.length === 0) h += '<div class="dim" style="font-size:11px">no uploads yet</div>';
   else {
     h += '<div style="font-size:12px;line-height:1.6">';
@@ -23722,8 +24016,8 @@ function renderMeCard(s) {
       const dur = (dsec && dsec > 0)
         ? ' <span class="dim">· ' + (dsec < 60 ? dsec + 's' : Math.floor(dsec / 60) + 'm' + (dsec % 60 ? ' ' + (dsec % 60) + 's' : '')) + '</span>'
         : '';
-      h += '<a href="https://wolfpack.quest/parses" target="_blank" rel="noreferrer" style="color:var(--text);text-decoration:none" title="Open recent parses on wolfpack.quest">'
-         + '<span style="color:var(--text)">' + esc(p.bossName) + '</span></a>'
+      h += (wpGuildSite('/parses') ? '<a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--text);text-decoration:none" title="Open recent parses on ' + esc(wpGuildSiteWord()) + '">' : '<span>')
+         + '<span style="color:var(--text)">' + esc(p.bossName) + '</span>' + (wpGuildSite('/parses') ? '</a>' : '</span>')
          + dur + ' <span class="dim">· ' + fmtK(p.totalDamage) + '</span><br>';
     }
     h += '</div>';
@@ -24062,18 +24356,18 @@ function renderSetupChecks(s) {
       try {
         var resp = await fetch('/api/eq-setup', { method: 'POST' });
         var j = await resp.json();
-        if (j && j.eqRunning) { alert('⚠ ' + j.message); }
-        else if (!j || !j.ok) { alert('Could not set up: ' + ((j && j.message) || 'unknown error')); }
+        if (j && j.eqRunning) { wpAlert('⚠ ' + j.message); }
+        else if (!j || !j.ok) { wpAlert('Could not set up: ' + ((j && j.message) || 'unknown error')); }
         else {
           var lines = (j.folders || []).map(function (f) {
             var s2 = f.dir + ': ' + (f.applied || []).join(', ');
             if (f.notFound && f.notFound.length) s2 += '  (missing: ' + f.notFound.join(', ') + ')';
             return s2;
           });
-          alert('✓ Done. Wrote:\\n' + lines.join('\\n') +
+          wpAlert('✓ Done. Wrote:\\n' + lines.join('\\n') +
             '\\n\\nEQ was closed, so these apply next launch. Right now you can type /log on in-game to start logging this session; the Zeal export/pipe settings take effect when EQ restarts.');
         }
-      } catch (err) { alert('Setup request failed: ' + ((err && err.message) || err)); }
+      } catch (err) { wpAlert('Setup request failed: ' + ((err && err.message) || err)); }
       finally { btn.disabled = false; btn.textContent = orig; }
     });
   }
@@ -24233,7 +24527,7 @@ function renderRecentParsesCard(s) {
   if (!el) return;
   const _validParses = (s.recentParses || []).filter(p => p && (p.eventCount > 0 || p.totalDamage > 0) && p.bossName && p.bossName !== '?');
   let h = '<h2>Recent Parses</h2>';
-  if (_validParses.length === 0) h += '<div class="dim">(no uploads yet)</div>';
+  if (_validParses.length === 0) h += '<div class="dim">' + (_wpFp.recap && _wpFp.recap.hasHistory ? 'Fights from your logs are above' : '(no uploads yet)') + '</div>';
   else {
     h += '<table>';
     for (const p of _validParses.slice(0, 5)) {
@@ -24312,7 +24606,9 @@ function renderRecentTellsCard(s) {
   const _rtRows = _rtVisible.map(function (t) {
     const outgoing = t.direction === 'outgoing';
     // SPEAKER → LISTENER in both directions — the left name is who spoke.
-    const otherLink = '<a href="https://wolfpack.quest/me/tells" target="_blank" rel="noreferrer" class="tell-other" style="color:var(--blue);text-decoration:none">' + esc(t.other) + '</a>';
+    const otherLink = wpGuildSite('/me/tells')
+      ? '<a href="' + esc(wpGuildSite('/me/tells')) + '" target="_blank" rel="noreferrer" class="tell-other" style="color:var(--blue);text-decoration:none">' + esc(t.other) + '</a>'
+      : '<span class="tell-other">' + esc(t.other) + '</span>';
     const who = outgoing
       ? '<span class="dim">' + esc(t.character) + '</span> → ' + otherLink
       : otherLink + ' → <span class="dim">' + esc(t.character) + '</span>';
@@ -24643,9 +24939,7 @@ function wireLoadoutControls() {
 
 function buildHealersHtml(s) {
   let h = '<div class="grid"><div class="card wide" data-index="Healers">' +
-          '<h2>Healers This Session ' +
-          '<span style="background:#7c4a06;color:#ffd07a;border:1px solid #d18a2d;border-radius:3px;font-size:9px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:1px">BETA</span>' +
-          '</h2>' +
+          '<h2>Healers This Session</h2>' +
           '<div class="subtle" style="font-size:11px;margin-bottom:6px">Exact amounts depend on the healer running the parser — Quarm does not reveal incoming-heal attribution to the target. Coverage grows as more healers join.</div>';
   const healers = Object.entries(s.sessionHealers||{}).sort((a,b)=>b[1].healed-a[1].healed);
   if (!healers.length) h += '<div class="dim">No healing parsed yet.</div>';
@@ -25708,7 +26002,7 @@ function renderReplayStatus(s) {
     h += '<span style="color:var(--gold)">⏪ Replaying ' + esc(r.logLabel || 'log') + ' <span class="dim">· ' + esc(r.pace === 'fast' ? 'fast' : 'real-time') + '</span></span>';
     h += '<button type="button" id="replayStopBtn" style="background:#3d1418;color:#ff7b72;border:1px solid #6e2a2f;padding:3px 10px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px">■ Stop</button>';
     h += '</div>';
-    h += '<div style="margin-top:5px">' + (r.played || 0) + ' / ' + (r.total || 0) + ' lines · ' + (r.fired || 0) + ' fired · <a href="' + esc(wpReplayWebHref(r.fromMs, r.toMs)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on wolfpack.quest for this window">🎬 raid replay ↗</a></div>';
+    h += '<div style="margin-top:5px">' + (r.played || 0) + ' / ' + (r.total || 0) + ' lines · ' + (r.fired || 0) + ' fired' + (wpReplayWebHref(r.fromMs, r.toMs) ? ' · <a href="' + esc(wpReplayWebHref(r.fromMs, r.toMs)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on ' + esc(wpGuildSiteWord()) + ' for this window">🎬 raid replay ↗</a>' : '') + '</div>';
     h += '<div style="width:100%;background:var(--bg);border-radius:3px;height:6px;overflow:hidden;margin-top:4px"><div style="background:var(--gold);height:100%;width:' + pct + '%"></div></div>';
   } else {
     var label, color;
@@ -25903,7 +26197,7 @@ function _wpNetPart(label, m) {
 // One short paragraph, written to be pasted into Discord.
 function _wpNetSummary(d) {
   var st = d.stats || {};
-  var out = 'Connection check from my PC (Wolf Pack agent, last 10 min): ' + ((d.verdict && d.verdict.text) || '') + ' '
+  var out = 'Connection check from my PC (Raid Mimic agent, last 10 min): ' + ((d.verdict && d.verdict.text) || '') + ' '
     + (_wpNetPart('Router', st.router && st.router.m10) || 'Router not measured') + '. '
     + (_wpNetPart('Game server', st.game && st.game.m10) || 'Game server not measured') + '.';
   if (d.lastFight) {
@@ -26047,7 +26341,7 @@ function wpRbProgHtml() {
   if (d) {
     h += '<div class="dim" style="font-size:11px;margin-top:6px">' + (d.mode === 'schedule'
       ? '📅 Raid nights: ' + wpRbNum(d.matched) + ' of ' + wpRbNum(d.checked) + ' raids fall in the guild raid window (Sun, Wed, Thu 8 pm to midnight Eastern).'
-      : 'Raid-night matching is off: it needs a linked Wolf Pack account.') + '</div>';
+      : 'Raid-night matching is off: it needs a linked ' + wpGuildAccount() + '.') + '</div>';
   }
   return h;
 }
@@ -26131,6 +26425,320 @@ function wpRebuildOpen() {
   go(0);
 }
 
+// ── 🐺 First page: "Your last 30 days" recap, raid-night timeline, one-time month reveal ────────────────────
+// The guild lead, 2026-12-03 ("A B and C should all be in"). Two local routes feed it (GET /api/local/recap and
+// /api/local/nights, both read only the local stores the Rebuild writes; nothing here uploads). An older agent
+// answers 404: _wpFp.state goes to 'none' and the page shows nothing new. The "Build my history" buttons start the
+// EXISTING rebuild (POST /api/local/backfill/start, From date for 30 days, none for everything).
+// Rendering rule: the recap and the timeline each paint into their own placeholder under #wpFirstPage, and every
+// string below is byte-stable for the same data (no "ago" clocks), so a poll that changes nothing rewrites nothing.
+var _wpFp = { recap: null, nights: null, state: 'unknown', busy: false, at: 0, showAll: false, starting: false, startedAt: 0,
+              wasRunning: false, revealOpen: false, revealStep: 0, seenMem: false, skipMem: false };
+var WP_FP_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var WP_FP_SEEN = 'wp:fpRevealSeen', WP_FP_SKIP = 'wp:fpSkip';
+function wpFpFlag(key, mem) { try { if (localStorage.getItem(key) === '1') return true; } catch (e) { void e; } return !!mem; }
+function wpFpSeen() { return wpFpFlag(WP_FP_SEEN, _wpFp.seenMem); }
+function wpFpSkipped() { return wpFpFlag(WP_FP_SKIP, _wpFp.skipMem); }
+function wpFpSetFlag(key) { try { localStorage.setItem(key, '1'); } catch (e) { void e; } }
+function wpFpNum(n) { return Number(n || 0).toLocaleString(); }
+function wpFpPlural(n, one, many) { return wpFpNum(n) + ' ' + (Number(n) === 1 ? one : many); }
+// Local date of a ms epoch, "Nov 15"; of a "YYYY-MM-DD" string without going through a time zone.
+function wpFpDay(v) {
+  if (v == null || v === '') return '';
+  if (typeof v === 'string' && /^\\d{4}-\\d{2}-\\d{2}/.test(v)) return WP_FP_MON[Number(v.slice(5, 7)) - 1] + ' ' + Number(v.slice(8, 10));
+  var d = new Date(Number(v));
+  return isNaN(d.getTime()) ? '' : WP_FP_MON[d.getMonth()] + ' ' + d.getDate();
+}
+function wpFpClock(ms) { var d = new Date(ms); var h = d.getHours(), m = d.getMinutes(); return { t: (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m, ap: h < 12 ? 'AM' : 'PM' }; }
+function wpFpRange(a, b) {
+  if (!a || !b) return '';
+  var x = wpFpClock(a), y = wpFpClock(b);
+  return x.t + (x.ap === y.ap ? '' : ' ' + x.ap) + '–' + y.t + ' ' + y.ap;
+}
+function wpFpShort(boss) { return String(boss || '').split(' the ')[0]; }
+function wpFpTag(text, cls) { return '<span class="wp-fp-tag' + (cls ? ' ' + cls : '') + '">' + esc(text) + '</span>'; }
+function wpFpTile(n, label, sub, color, dashed) {
+  return '<div class="wp-fp-tile' + (dashed ? ' dash' : '') + '"><div class="wp-fp-n"' + (color ? ' style="color:var(--' + color + ')"' : '') + '>' + esc(n) + '</div>'
+    + '<div class="wp-fp-l">' + esc(label) + '</div>' + (sub ? '<div class="wp-fp-s">' + esc(sub) + '</div>' : '') + '</div>';
+}
+// The five numbers. \`live\` = the reading state: counters come from rebuild.found instead of the finished totals.
+function wpFpTiles(r, live) {
+  var f = (r.rebuild && r.rebuild.found) || {};
+  var best = r.best || null;
+  var kills = live ? f.kills : r.kills, nights = live ? f.nights : r.nights;
+  var loot = live ? f.loot : (r.loot && r.loot.count), deaths = live ? f.deaths : (r.deaths && r.deaths.count);
+  var dash = function (v) { return v == null ? '—' : String(v); };
+  var most = r.deaths && r.deaths.most;
+  return '<div class="wp-fp-tiles">'
+    + wpFpTile(dash(kills), live ? 'Fights' : 'Boss kills', live ? '' : (r.bosses != null ? wpFpPlural(r.bosses, 'boss', 'bosses') : '') + (r.zones != null ? ' · ' + wpFpPlural(r.zones, 'zone', 'zones') : ''), 'green')
+    + wpFpTile(dash(nights), 'Raid nights', live || r.nightsWithKill == null ? '' : r.nightsWithKill + ' with a kill', '')
+    + wpFpTile(best && best.dps != null ? wpFpNum(best.dps) : '—', 'Best DPS', best ? wpFpShort(best.boss) + (best.at ? ', ' + wpFpDay(best.at) : '') : '', 'gold')
+    + wpFpTile(dash(loot), 'Loot', live || !r.loot || r.loot.fromBosses == null ? '' : 'from ' + wpFpPlural(r.loot.fromBosses, 'boss', 'bosses'), 'orange')
+    + wpFpTile(dash(deaths), 'Deaths', live || !most ? '' : most.count + ' on ' + most.boss, 'red')
+    + '</div>';
+}
+// A flag arrives as the raw step key ("bastion_of_thunder"); the dashboard has no label map, so title-case it.
+function wpFpFlagName(k) {
+  return String(k || '').replace(/_/g, ' ').trim().replace(/\\b[a-z]/g, function (c) { return c.toUpperCase(); }).replace(/ (Of|The|A)\\b/g, function (w) { return w.toLowerCase(); });
+}
+function wpFpHlRow(h) {
+  var kind = h && h.kind, tag = '', what = '', link = '';
+  if (kind === 'best') {
+    tag = wpFpTag(h.record === true ? 'NEW BEST' : 'BEST THIS MONTH', 'g');   // NEW only when it beat every earlier fight
+    what = wpFpNum(h.dps) + ' DPS on ' + (h.boss || '') + (h.at ? ' · ' + wpFpDay(h.at) : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\\'myparses\\')">My parses →</button>';
+  } else if (kind === 'first_kill') {
+    tag = wpFpTag('FIRST KILL');
+    what = (h.boss || '') + (h.zone ? ' · ' + h.zone : '') + (h.at ? ' · ' + wpFpDay(h.at) : '') + (h.wipesBefore > 0 ? ', after ' + wpFpPlural(h.wipesBefore, 'wipe', 'wipes') : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\\'parses\\')">My fights →</button>';
+  } else if (kind === 'flag') {
+    tag = wpFpTag('NEW FLAG');
+    what = wpFpFlagName(h.flag) + (h.at ? ', ' + wpFpDay(h.at) : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\\'flags\\')">Flags →</button>';
+  } else return '';
+  return '<div class="wp-fp-hl">' + tag + '<span class="wp-fp-what">' + esc(what) + '</span>' + link + '</div>';
+}
+// Local page / tab hops reuse the existing navigation: the My parses tab, and the on-this-PC pages in the middle pane.
+function wpFpGo(where) {
+  if (where === 'myparses') { var b = document.querySelector('.nav button[data-tab="myparses"]'); if (b) b.click(); return; }
+  wpOpenLocalSite(where);
+}
+function wpFpStartCard() {
+  return '<h2 style="border:0;padding:0;margin:0 0 4px">Build my history from my logs</h2>'
+    + '<div class="dim" style="font-size:13px">Boss kills, raid nights, loot, deaths. Read on this PC. Nothing uploads.</div>'
+    + '<div class="wp-fp-opts">'
+    + '<div class="wp-fp-opt rec"><b>Last 30 days</b><div><button type="button" class="wp-btn pri" onclick="wpFpStart(30)">Build it</button> ' + wpFpTag('RECOMMENDED', 'g') + '</div></div>'
+    + '<div class="wp-fp-opt"><b>Everything</b><div><button type="button" class="wp-btn" onclick="wpFpStart(0)">Build it</button></div></div>'
+    + '<div class="wp-fp-opt"><b>Not now</b><div><button type="button" class="wp-btn" onclick="wpFpNotNow()">Skip</button></div></div>'
+    + '</div>'
+    + '<div class="wp-fp-tiles">' + wpFpTile('—', 'Boss kills', '', '', true) + wpFpTile('—', 'Raid nights', '', '', true) + wpFpTile('—', 'Best DPS', '', '', true)
+    + wpFpTile('—', 'Loot', '', '', true) + wpFpTile('—', 'Deaths', '', '', true) + '</div>';
+}
+// What the guild's record added to the numbers, and what it only shows. r.guild = { counted, partial: { fights, kills } } or null.
+// Counted = rows the player uploaded or 2+ raiders saw; partial = one other raider's log, never part of a total. Byte-stable.
+function wpFpGuildNote(g) {
+  if (!g || typeof g !== 'object') return '';
+  var p = g.partial || {}, parts = [];
+  if (g.counted > 0) parts.push(wpFpPlural(g.counted, 'fight', 'fights') + ' from the guild’s record counted (you uploaded them, or 2+ raiders saw them)');
+  if (p.fights > 0) parts.push(wpFpPlural(p.fights, 'fight', 'fights') + ' from one raider’s log not counted, may be partial (see My fights)');
+  return parts.length ? '<div class="wp-fp-note">' + esc(parts.join(' · ')) + '</div>' : '';
+}
+// The recap card. r = /api/local/recap, st = { skip, starting }. '' = show nothing.
+function wpFpRecapHtml(r, st) {
+  if (!r || typeof r !== 'object') return '';
+  st = st || {};
+  var rb = r.rebuild || {};
+  var running = !!rb.running || (!!st.starting && !r.hasHistory);
+  if (running) {
+    var pct = Math.max(0, Math.min(100, Math.round(Number(rb.pct) || 0)));
+    var when = wpFpDay(rb.readingDate);
+    return '<div class="card wide wp-fp">'
+      + '<div class="wp-fp-hd"><div class="wp-fp-title">' + (when ? 'Reading ' + esc(when) + '…' : 'Reading your logs…') + '</div>'
+      + '<span class="wp-fp-sub">' + (r.days ? 'Last ' + r.days + ' days · ' : '') + pct + '%</span>'
+      + '<span class="wp-fp-act"><button type="button" class="wp-btn" onclick="wpFpStop()">Stop</button></span></div>'
+      + '<div class="wp-fp-bar"><div style="width:' + pct + '%"></div></div>'
+      + wpFpTiles(r, true) + '</div>';
+  }
+  if (!r.hasHistory) {
+    if (st.skip) return '<div class="card wide"><span class="dim">No history from your logs yet.</span> <button type="button" class="wp-fp-link" onclick="wpFpUnskip()">Build my history</button></div>';
+    return '<div class="card wide wp-fp">' + wpFpStartCard() + '</div>';
+  }
+  var days = r.days || 30;
+  var hl = (Array.isArray(r.highlights) ? r.highlights : []).map(wpFpHlRow).join('');
+  return '<div class="card wide wp-fp">'
+    + '<div class="wp-fp-hd"><h2>Your last ' + esc(days) + ' days</h2>'
+    + '<span class="wp-fp-sub">' + esc(wpFpDay(r.from)) + ' — ' + esc(wpFpDay(r.to)) + ' · built from your logs</span>'
+    + '<span class="wp-fp-act">' + (r.kills >= 1 ? '<button type="button" class="wp-fp-link" onclick="wpFpReplay()">Replay my month</button>' : '')
+    + '<button type="button" class="wp-fp-link" onclick="wpRebuildOpen()">Rebuild ↻</button></span></div>'
+    + wpFpTiles(r, false)
+    + wpFpGuildNote(r.guild)
+    + (hl ? '<div class="wp-fp-h3">Highlights</div>' + hl : '')
+    + '</div>';
+}
+function wpFpSkeleton(date, dow) {
+  return '<div class="wp-fp-night wp-fp-sk"><div class="wp-fp-d">' + esc(dow + ' ' + wpFpDay(date)) + '</div><div><i style="width:60%"></i><i style="width:40%"></i></div>'
+    + '<div><i></i></div><div class="wp-fp-lootc"><i></i></div><div class="wp-fp-deathc"><i></i></div></div>';
+}
+// Sun/Wed/Thu dates in the window that the stores have not given a night yet and that are older than the date being read.
+function wpFpPending(nights, reading, days) {
+  var have = {}, out = [];
+  for (var i = 0; i < nights.length; i++) have[nights[i].date] = 1;
+  var m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(reading && reading.date || ''));
+  if (!m) return out;
+  var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  for (var k = 0; k < Math.min(days || 30, 40) && out.length < 3; k++) {
+    var dow = d.getDay();
+    var iso = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+    if ((dow === 0 || dow === 3 || dow === 4) && !have[iso]) out.push({ date: iso, dow: names[dow] });
+    d.setDate(d.getDate() - 1);
+  }
+  return out;
+}
+function wpFpNightRow(n) {
+  var bosses = (Array.isArray(n.bosses) ? n.bosses : []).map(function (b) {
+    var tags = (b.firstKill ? ' ' + wpFpTag('FIRST KILL') : '') + (b.best ? ' ' + wpFpTag('BEST', 'g') : '');
+    var meta = [b.zone || '', b.wipes > 0 ? 'wipe ' + b.wipes + '×' : ''].filter(Boolean).join(' · ');
+    return '<div class="wp-fp-b"><span class="' + (b.killed ? 'wp-fp-ok' : 'wp-fp-bad') + '">' + (b.killed ? '✓' : '✗') + '</span> ' + esc(b.name || '') + tags
+      + (meta ? '<div class="wp-fp-z">' + esc(meta) + '</div>' : '') + '</div>';
+  }).join('') || '<span class="dim">no boss fights</span>';
+  var loot = Array.isArray(n.loot) ? n.loot : [];
+  var lootTxt = loot.length ? esc(loot.slice(0, 2).join(', ')) + (loot.length > 2 ? ' <span class="dim">+' + (loot.length - 2) + '</span>' : '') : '<span class="dim">—</span>';
+  var dth = Number(n.deaths) || 0;
+  return '<div class="wp-fp-night"><div class="wp-fp-d">' + esc((n.dow || '') + ' ' + wpFpDay(n.date)) + '<div class="wp-fp-t">' + esc(wpFpRange(n.start, n.end)) + '</div></div>'
+    + '<div>' + bosses + '</div>'
+    + '<div class="wp-fp-num">' + (n.topDps > 0 ? esc(wpFpNum(n.topDps)) : '<span class="dim">—</span>') + '</div>'
+    + '<div class="wp-fp-lootc">' + lootTxt + '</div>'
+    + '<div class="wp-fp-deathc wp-fp-num ' + (dth > 0 ? 'wp-fp-bad' : 'dim') + '">' + dth + '</div></div>';
+}
+// The raid-night timeline. d = /api/local/nights, st = { showAll, days }. '' = show nothing.
+function wpFpNightsHtml(d, st) {
+  if (!d || !Array.isArray(d.nights)) return '';
+  st = st || {};
+  var reading = d.reading && d.reading.running ? d.reading : null;
+  var nights = d.nights;
+  if (!nights.length && !reading) return '';
+  var cap = 12;
+  var shown = st.showAll ? nights : nights.slice(0, cap);
+  var h = '<div class="card wide"><div class="wp-fp-hd"><h2>Raid nights</h2><span class="wp-fp-sub">newest first' + (st.days ? ' · last ' + esc(st.days) + ' days' : '') + '</span></div>'
+    + '<div class="wp-fp-night head"><div>Night</div><div>Bosses</div><div>Top DPS</div><div class="wp-fp-lootc">Loot</div><div class="wp-fp-deathc">Deaths</div></div>';
+  for (var i = 0; i < shown.length; i++) h += wpFpNightRow(shown[i]);
+  if (reading && (st.showAll || nights.length <= cap)) {
+    var pend = wpFpPending(nights, reading, st.days);
+    for (var j = 0; j < pend.length; j++) h += wpFpSkeleton(pend[j].date, pend[j].dow);
+  }
+  if (nights.length > cap) h += '<div style="padding-top:8px"><button type="button" class="wp-fp-link" onclick="wpFpToggleAll()">'
+    + (st.showAll ? 'Show fewer' : 'Show all ' + nights.length + ' nights') + '</button></div>';
+  return h + '</div>';
+}
+// ── The month reveal (B) ──
+function wpFpRevealDue(r, seen) { return !!(r && r.hasHistory && r.kills >= 1 && !seen); }
+function wpFpSteps(r) {
+  var steps = ['head'];
+  if (r.best && r.best.dps != null) steps.push('best');
+  if ((r.highlights || []).some(function (h) { return h && h.kind === 'first_kill'; })) steps.push('first');
+  steps.push('sum');
+  return steps;
+}
+function wpFpBars(r, d) {
+  var fights = [];
+  var ns = d && Array.isArray(d.nights) ? d.nights.slice().reverse() : [];
+  for (var i = 0; i < ns.length; i++) for (var j = 0; j < (ns[i].bosses || []).length; j++) { var b = ns[i].bosses[j]; if (b && b.dps > 0) fights.push(b.dps); }
+  fights = fights.slice(-12);
+  if (fights.length < 2) return '';
+  var max = Math.max.apply(null, fights), top = r.best && r.best.dps != null ? r.best.dps : max;
+  if (top > max) max = top;
+  var bars = fights.map(function (v) { return '<i' + (v === top ? ' class="best"' : '') + ' style="height:' + Math.max(6, Math.round(v / max * 100)) + '%"></i>'; }).join('');
+  return '<div class="wp-fp-bars">' + bars + '</div><div class="wp-fp-sm">Your DPS, ' + fights.length + ' boss fights</div>';
+}
+function wpFpRevealHtml(r, d, step) {
+  var steps = wpFpSteps(r);
+  var i = Math.max(0, Math.min(step | 0, steps.length - 1));
+  var kind = steps[i], last = i === steps.length - 1;
+  var who = r.character ? esc(r.character) + ', you' : 'You';
+  var fks = (r.highlights || []).filter(function (h) { return h && h.kind === 'first_kill'; });
+  var body = '';
+  if (kind === 'head') {
+    body = '<div class="wp-fp-eye">Your last ' + esc(r.days || 30) + ' days</div><div class="wp-fp-big">' + who + ' had a month.</div>'
+      + '<div class="wp-fp-mid">' + esc(wpFpPlural(r.kills, 'boss kill', 'boss kills')) + ' over ' + esc(wpFpPlural(r.nights, 'raid night', 'raid nights')) + '</div>';
+  } else if (kind === 'best') {
+    var first = fks.some(function (h) { return h.boss === r.best.boss; });
+    body = '<div class="wp-fp-eye">Your best fight' + (r.best.at ? ' · ' + esc(wpFpDay(r.best.at)) : '') + '</div>'
+      + '<div class="wp-fp-big"><span style="color:var(--gold)">' + esc(wpFpNum(r.best.dps)) + '</span> DPS</div>'
+      + '<div class="wp-fp-mid">on ' + esc(r.best.boss || '') + '</div>'
+      + (first ? '<div class="wp-fp-sm">first kill</div>' : '') + wpFpBars(r, d);
+  } else if (kind === 'first') {
+    body = '<div class="wp-fp-eye">First kills</div><div class="wp-fp-lines">' + fks.map(function (h) {
+      return '<div>' + esc(h.boss || '') + '<div class="wp-fp-sm">' + esc([h.zone || '', wpFpDay(h.at), h.wipesBefore > 0 ? 'after ' + wpFpPlural(h.wipesBefore, 'wipe', 'wipes') : ''].filter(Boolean).join(' · ')) + '</div></div>';
+    }).join('') + '</div>';
+  } else {
+    var items = (r.loot && r.loot.items) || [];
+    body = '<div class="wp-fp-eye">Your last ' + esc(r.days || 30) + ' days</div><div class="wp-fp-big" style="font-size:clamp(26px,5vw,44px)">' + who + ' had a month.</div>'
+      + '<div style="height:16px"></div>' + wpFpTiles(r, false)
+      + (fks.length ? '<div>' + fks.map(function (h) { return wpFpTag('FIRST KILL ' + wpFpShort(h.boss)); }).join(' ') + '</div>' : '')
+      + (items.length ? '<div class="wp-fp-sm" style="margin-top:12px">' + esc(items.slice(0, 3).join(' · ')) + (items.length > 3 ? ' · +' + (items.length - 3) : '') + '</div>' : '');
+  }
+  var dots = steps.map(function (s, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('');
+  var img = '';
+  try { var src = document.querySelector('#wpTopBar h1 img'); if (src && src.getAttribute('src')) img = '<img src="' + esc(src.getAttribute('src')) + '" alt="" style="height:36px;width:36px">'; } catch (e) { void e; }
+  return '<div class="wp-fp-top">' + img + '<span>Raid Mimic</span><button type="button" class="wp-fp-link" onclick="wpFpRevealClose(false)">Skip</button></div>'
+    + body + '<div class="wp-fp-dots">' + dots + '</div>'
+    + '<div class="wp-fp-go"><button type="button" class="wp-btn pri" onclick="wpFpRevealNext()">' + (last ? 'Go to my dashboard' : 'Next') + '</button></div>';
+}
+function wpFpRevealPaint() {
+  var el = document.getElementById('wpFpReveal');
+  if (!_wpFp.revealOpen || !_wpFp.recap) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'wpFpReveal'; el.className = 'wp-fp-rv'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Your month'); document.body.appendChild(el); }
+  morphInto(el, wpFpRevealHtml(_wpFp.recap, _wpFp.nights, _wpFp.revealStep));
+}
+function wpFpRevealOpen() { _wpFp.revealOpen = true; _wpFp.revealStep = 0; wpFpRevealPaint(); }
+function wpFpReplay() { wpFpRevealOpen(); }
+function wpFpRevealNext() {
+  var n = wpFpSteps(_wpFp.recap || {}).length;
+  if (_wpFp.revealStep >= n - 1) { wpFpRevealClose(true); return; }
+  _wpFp.revealStep++; wpFpRevealPaint();
+}
+function wpFpRevealClose(toDash) {
+  _wpFp.revealOpen = false; _wpFp.seenMem = true; wpFpSetFlag(WP_FP_SEEN);
+  wpFpRevealPaint();
+  if (toDash) { var b = document.querySelector('.nav button[data-tab="dash"]'); if (b && !b.classList.contains('active')) b.click(); }
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && _wpFp.revealOpen) wpFpRevealClose(false); });
+// ── data + wiring ──
+function wpFpRepaint() {
+  var el = document.getElementById('wpFirstPage');
+  if (!el) return;
+  if (_wpFp.state !== 'ok' || !_wpFp.recap) { morphInto(el, ''); return; }
+  if (!document.getElementById('wpFpRecap')) { el.innerHTML = '<div id="wpFpRecap"></div><div id="wpFpNights"></div>'; el._wpLastHtml = null; }
+  var st = { skip: wpFpSkipped(), starting: _wpFp.starting, showAll: _wpFp.showAll, days: _wpFp.recap.days };
+  morphInto(document.getElementById('wpFpRecap'), wpFpRecapHtml(_wpFp.recap, st));
+  morphInto(document.getElementById('wpFpNights'), wpFpNightsHtml(_wpFp.nights, st));
+}
+// A finished read (running, then not) that found a kill opens the reveal once. A start that no poll has seen yet
+// stays "starting" for up to 20 s so a quick read is not mistaken for one that never began.
+function wpFpApply(r, nights) {
+  _wpFp.recap = r; _wpFp.nights = nights; _wpFp.state = 'ok';
+  var running = !!(r.rebuild && r.rebuild.running);
+  if (_wpFp.starting && !running && Date.now() - _wpFp.startedAt > 20000) _wpFp.starting = false;
+  if (running) { _wpFp.starting = false; _wpFp.wasRunning = true; return; }
+  if (_wpFp.starting) return;
+  var was = _wpFp.wasRunning;
+  _wpFp.wasRunning = false;
+  if (was && wpFpRevealDue(r, wpFpSeen())) wpFpRevealOpen();
+}
+function wpFpPoll(force) {
+  if (_wpFp.busy) return;
+  var sec = document.getElementById('dash');
+  if (!force && !(sec && sec.classList.contains('active'))) return;
+  var running = !!(_wpFp.recap && _wpFp.recap.rebuild && _wpFp.recap.rebuild.running) || _wpFp.starting;
+  if (!force && Date.now() - _wpFp.at < (running ? 3000 : 30000)) return;
+  _wpFp.busy = true; _wpFp.at = Date.now();
+  var json = function (r) { if (r.status === 404) return null; if (!r.ok) throw new Error('http ' + r.status); return r.json(); };
+  return fetch('/api/local/recap?days=30', { cache: 'no-store' }).then(json).then(function (r) {
+    if (!r) { _wpFp.state = 'none'; return; }
+    return fetch('/api/local/nights?days=30', { cache: 'no-store' }).then(json).catch(function () { return null; }).then(function (n) { wpFpApply(r, n); });
+  }).catch(function () { void 0; }).then(function () { _wpFp.busy = false; wpFpRepaint(); });
+}
+function renderFirstPage(s) { void s; wpFpPoll(false); wpFpRepaint(); }
+function wpFpStart(days) {
+  var body = { fresh: false };
+  if (days) {
+    var d = new Date(); d.setDate(d.getDate() - days);
+    body.since = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+  }
+  _wpFp.starting = true; _wpFp.startedAt = Date.now(); _wpFp.wasRunning = true; wpFpRepaint();
+  return fetch('/api/local/backfill/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function () { return wpFpPoll(true); }, function () { _wpFp.starting = false; _wpFp.wasRunning = false; wpFpRepaint(); });
+}
+function wpFpStop() {
+  return fetch('/api/local/backfill/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(function () { return wpFpPoll(true); }, function () { return wpFpPoll(true); });
+}
+function wpFpNotNow() { _wpFp.skipMem = true; wpFpSetFlag(WP_FP_SKIP); wpFpRepaint(); }
+function wpFpUnskip() { _wpFp.skipMem = false; try { localStorage.removeItem(WP_FP_SKIP); } catch (e) { void e; } wpFpRepaint(); }
+function wpFpToggleAll() { _wpFp.showAll = !_wpFp.showAll; wpFpRepaint(); }
+// ── /First page ──
+
 // ── 📥 Capture latest PoP flags, Seer and Maelin messages (Logsync tab, under Rebuild) ─────────────────────
 // The guild lead, 2026-10-26: "add a button into the logsync for 'capture latest popflags, seer, and maelin
 // messages'". The website's "Sync from my logs" reader, started from this PC with no website request:
@@ -26155,7 +26763,7 @@ function wpPcCtlHtml() {
   var max = (st && st.maxDays) || 60;
   var h = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">';
   h += '<label class="dim" style="font-size:11px">Character <select id="wpPcChar"' + dis + ' onchange="_wpPc.character=this.value">';
-  h += '<option value="">All my characters (' + chars.length + ')</option>';
+  h += '<option value="">All characters with logs on this PC (' + chars.length + ')</option>';
   for (var i = 0; i < chars.length; i++) {
     var c = chars[i];
     h += '<option value="' + esc(c.name) + '"' + (c.name === _wpPc.character ? ' selected' : '') + (c.excluded ? ' disabled' : '') + '>'
@@ -26267,7 +26875,7 @@ function wpRcHtml(s) {
        + '<span class="dim" style="font-size:12px">running ' + esc(wpRcDur(now - r.since)) + ' · ends in ' + esc(wpRcDur(r.expires - now)) + ' (a pass lasts ' + Math.round(r.ttl_ms / 3600000) + ' hours)</span>'
        + '<button type="button" class="wp-btn" onclick="wpRcLeave()">✕ Leave this raid code</button></div>';
     h += '<div style="font-size:12px;margin-bottom:6px">' + (guest
-      ? '<b>GUEST</b> · this PC is not signed in to Wolf Pack, so everything it records stays here and is marked GUEST.'
+      ? '<b>GUEST</b> · this PC is not signed in to ' + wpGuildName() + ', so everything it records stays here and is marked GUEST.'
       : '<b>Away raid</b> · you are in someone else\\'s raid. Your own characters still sync and the live overlays work; the record of the raid (fights, loot, rolls, chat) stays on this PC.')
       + ' <span class="dim">' + (r.held_total > 0 ? r.held_total.toLocaleString() + ' record uploads held back so far.' : 'Parses, kills, loot, rolls, chat and PvP stay on this PC while the code is on; live overlay data still flows.') + '</span></div>';
   } else {
@@ -26287,7 +26895,7 @@ function wpRcRepaint(s) {
   if (!document.getElementById('wpRcBody')) {
     el.innerHTML = '<h2>🎟 Join a raid with a code</h2>'
       + '<div class="subtle">In someone else\\'s raid? Enter the code they gave you. While it is on, what this PC records of the raid (fights, kills, loot, rolls, chat) is kept here, tagged with the code, '
-      + 'and none of it is sent to the Wolf Pack record or DKP. Your overlays keep working, target info, buff queue and callouts included. The pass ends by itself after 6 hours. '
+      + 'and none of it is sent to ' + wpGuildRecord() + ' or DKP. Your overlays keep working, target info, buff queue and callouts included. The pass ends by itself after 6 hours. '
       + 'Parses made under a code show a code badge, and GUEST on a PC that is not signed in.</div>'
       + '<div id="wpRcBody"></div><input type="file" id="wpRcFile" accept=".rmpack,application/gzip" style="display:none" onchange="wpRcMerge(this)">';
     el._wpLastHtml = null;
@@ -26318,7 +26926,7 @@ function wpRcJoin() {
   }, function () { _wpRc.note = 'The agent did not answer.'; _wpRc.tone = ''; wpRcRefresh(); });
 }
 function wpRcLeave() {
-  wpRcPost({ clear: true }).then(function () { _wpRc.note = 'Left the raid code. Fights, loot and chat are being recorded to Wolf Pack again.'; _wpRc.tone = 'ok'; wpRcRefresh(); },
+  wpRcPost({ clear: true }).then(function () { _wpRc.note = 'Left the raid code. Fights, loot and chat are being recorded to ' + wpGuildName() + ' again.'; _wpRc.tone = 'ok'; wpRcRefresh(); },
     function () { _wpRc.note = 'The agent did not answer.'; _wpRc.tone = ''; wpRcRefresh(); });
 }
 function wpRcExport() {
@@ -26622,8 +27230,8 @@ function _wpMpVsUsual(dps, usual) {
 // The fight's name, as a link to its card on wolfpack.quest. Only a real-looking id becomes a link.
 function _wpMpFightLink(f) {
   var label = esc(f.name || 'Fight'), eid = String(f.eid || '');
-  if (!/^[0-9a-f][0-9a-f-]{7,39}$/i.test(eid)) return label;
-  return '<a href="https://wolfpack.quest/parses/' + eid + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open this fight on wolfpack.quest">' + label + '</a>';
+  if (!/^[0-9a-f][0-9a-f-]{7,39}$/i.test(eid) || !wpGuildSite('')) return label;
+  return '<a href="' + esc(wpGuildSite('/parses/' + eid)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open this fight on ' + esc(wpGuildSiteWord()) + '">' + label + '</a>';
 }
 // Dots per fight at (when, DPS), the raid-night average as a line, one faint band per raid night.
 // \`asOf\` is when the answer arrived (stored with it, so the same data always draws the same picture).
@@ -26767,7 +27375,7 @@ function wpMpSplitChars(chars, selected) {
   folded.sort(function (a, b) { return (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0) || cmp(a, b); });
   return { shown: shown, folded: folded };
 }
-var WP_MP_HIDDEN_TIP = 'Hidden on wolfpack.quest/me (Hide from lists)';
+function wpMpHiddenTip() { return wpGuildSite('') ? 'Hidden on ' + wpGuildSiteWord() + '/me (Hide from lists)' : 'Hidden on ' + wpGuildSiteWord() + ' (Hide from lists)'; }
 // The whole tab, from _wpMp alone.
 function wpMpHtml() {
   var m = _wpMp, i, split = wpMpSplitChars(m.chars, m.char), local = m.src === 'local';
@@ -26789,27 +27397,27 @@ function wpMpHtml() {
   if (split.shown.length > 1 || split.folded.length) {
     var cchip = function (c) {
       var on = String(c.name).toLowerCase() === m.char.toLowerCase(), hid = c.hidden === true;
-      return chip('char', c.name, c.name, on, hid ? WP_MP_HIDDEN_TIP : (c.class || ''), hid && !on);
+      return chip('char', c.name, c.name, on, hid ? wpMpHiddenTip() : (c.class || ''), hid && !on);
     };
     chars = chip('char', '', 'All', !m.char);
     for (i = 0; i < split.shown.length; i++) chars += cchip(split.shown[i]);
     if (split.folded.length) {
-      chars += '<button type="button" class="wp-btn ghost" onclick="wpMpMore()" title="Characters with no fights in 30 days' + (local ? '' : ', and ones hidden on wolfpack.quest/me') + '">'
+      chars += '<button type="button" class="wp-btn ghost" onclick="wpMpMore()" title="Characters with no fights in 30 days' + (local ? '' : ', and ones hidden on ' + wpGuildSiteWord() + (wpGuildSite('') ? '/me' : '')) + '">'
         + (m.showAll ? 'fewer' : '+' + split.folded.length + ' more') + '</button>';
       if (m.showAll) for (i = 0; i < split.folded.length; i++) chars += cchip(split.folded[i]);
     }
   }
-  var site = 'https://wolfpack.quest/me/parses?w=' + m.w + '&scope=' + m.scope + (m.char ? '&char=' + encodeURIComponent(m.char) : '');
+  var site = wpGuildSite('/me/parses') + '?w=' + m.w + '&scope=' + m.scope + (m.char ? '&char=' + encodeURIComponent(m.char) : '');
   h += '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:0 0 10px">'
     +  row('Window', wins) + row('Show', scopes) + (chars ? row('Character', chars) : '')
     +  '<span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">'
     +  '<button type="button" class="wp-btn ghost" onclick="wpMpRefresh()" title="' + (local ? 'Read this PC&rsquo;s log again' : 'Ask the guild server again') + '">↻</button>'
-    +  (local ? '' : '<a class="wp-btn ghost" href="' + esc(site) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="text-decoration:none;color:var(--blue)">Open on wolfpack.quest ↗</a>')
+    +  ((local || !wpGuildSite('')) ? '' : '<a class="wp-btn ghost" href="' + esc(site) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="text-decoration:none;color:var(--blue)">Open on ' + esc(wpGuildSiteWord()) + ' ↗</a>')
     +  '</span></div>';
   var dimNote = function (t) { return '<div class="dim" style="font-size:12px;line-height:1.5;margin:6px 0">' + t + '</div>'; };
   if (split.folded.length) {
     h += dimNote(local ? 'Characters with no fights in 30 days are tucked away.' : 'Characters with no fights in 30 days, and ones you hid on '
-      + '<a href="https://wolfpack.quest/me" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none">wolfpack.quest/me</a>, are tucked away.');
+      + (wpGuildSite('/me') ? '<a href="' + esc(wpGuildSite('/me')) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none">' + esc(wpGuildSiteWord()) + '/me</a>' : esc(wpGuildSiteWord())) + ', are tucked away.');
   }
   // Search, Zone, By day, Clear. The pickers come from the last answer (the zones and mobs in the window and
   // scope, before the search and zone narrow them) and wait for one; By day only regroups what is drawn.
@@ -26982,7 +27590,8 @@ function wpMpLink(a) {
 // It wants both ends and a window under 24h (makeWindow); anything else it answers with its session picker,
 // so that is what a missing or unusable window links to. Opens via wpMpLink (Mimic's open-external).
 function wpReplayWebHref(fromMs, toMs) {
-  var base = 'https://wolfpack.quest/raid/session';
+  var base = wpGuildSite('/raid/session');
+  if (!base) return '';   // the guild has no known site: callers leave the link out
   if (!isFinite(fromMs) || !isFinite(toMs) || !(toMs > fromMs) || toMs - fromMs > 24 * 3600 * 1000) return base;
   return base + '?from=' + encodeURIComponent(new Date(fromMs).toISOString()) + '&to=' + encodeURIComponent(new Date(toMs).toISOString());
 }
@@ -26993,7 +27602,7 @@ function wpReplayLinkSync() {
   if (!a) return;
   var f = document.getElementById('replayFrom'), t = document.getElementById('replayTo');
   var href = wpReplayWebHref(f && f.value ? new Date(f.value).getTime() : NaN, t && t.value ? new Date(t.value).getTime() : NaN);
-  if (a.getAttribute('href') !== href) a.setAttribute('href', href);
+  if (href && a.getAttribute('href') !== href) a.setAttribute('href', href);
 }
 function renderReplayCard(s) {
   var h = '<div class="grid">';
@@ -27032,7 +27641,7 @@ function renderReplayCard(s) {
        + '<label style="cursor:pointer"><input type="radio" name="replayPace" value="fast"> fast</label></span></label>';
     h += '<button type="button" id="replayStartBtn" style="background:#1c2733;color:var(--gold);border:1px solid var(--border);padding:5px 14px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px">▶ Start</button>';
     h += '</div>';
-    h += '<div style="font-size:11px;margin-top:6px"><a id="replayWebLink" href="https://wolfpack.quest/raid/session" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on wolfpack.quest for the From/To window above (sign-in required; windows over 24 hours open the session picker)">🎬 Raid replay on wolfpack.quest ↗</a></div>';
+    if (wpReplayWebHref(NaN, NaN)) h += '<div style="font-size:11px;margin-top:6px"><a id="replayWebLink" href="' + esc(wpReplayWebHref(NaN, NaN)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on ' + esc(wpGuildSiteWord()) + ' for the From/To window above (sign-in required; windows over 24 hours open the session picker)">🎬 Raid replay on ' + esc(wpGuildSiteWord()) + ' ↗</a></div>';
     h += '<div id="replayMsg" class="dim" style="font-size:11px;margin-top:6px;min-height:14px"></div>';
     h += '<div id="wpReplayStatus"></div>';
     h += '<div class="dim" style="font-size:11px;margin-top:6px">Replay fires are rehearsals — they speak + flash with a ⏪ tag but never upload, relay, or touch your live cooldowns. One replay at a time; blocked during a live fight. Real-time hears the fight as it happened; fast pauses briefly on each fire for a quick audit.</div>';
@@ -27234,11 +27843,11 @@ function renderGuildTriggersCard(s) {
   var gt = _wpGt.rows || (s && s.guildTriggerCount === 0 ? [] : null);
   // Layout A (the guild lead, 2026-10-21): the whole list starts folded - it is reference, not something to watch. The
   // card (#wpGuildTriggers) carries class wp-fold; wpKeep remembers it open, and each group inside keeps its own fold.
-  var h = '<details ' + wpKeep('trig|guild') + '><summary><h2>🛡️ Guild triggers <span class="dim" style="font-size:11px;font-weight:normal">(' + (gt ? gt.length + ' loaded · ' : '') + 'read-only: click one to see its settings; officers edit on wolfpack.quest/admin/triggers)</span></h2></summary>';
+  var h = '<details ' + wpKeep('trig|guild') + '><summary><h2>🛡️ Guild triggers <span class="dim" style="font-size:11px;font-weight:normal">(' + (gt ? gt.length + ' loaded · ' : '') + 'read-only: click one to see its settings; officers edit on ' + esc(wpGuildSiteWord()) + (wpGuildSite('') ? '/admin/triggers' : '') + ')</span></h2></summary>';
   if (gt === null) {
     h += '<div class="dim" style="font-size:12px">Loading the guild triggers…</div>';
   } else if (gt.length === 0) {
-    h += '<div class="dim" style="font-size:12px">No guild triggers loaded. Officers can add them at <a href="https://wolfpack.quest/admin/triggers" target="_blank" rel="noreferrer" style="color:var(--blue)">/admin/triggers</a>.</div>';
+    h += '<div class="dim" style="font-size:12px">No guild triggers loaded. Officers can add them ' + (wpGuildSite('/admin/triggers') ? 'at <a href="' + esc(wpGuildSite('/admin/triggers')) + '" target="_blank" rel="noreferrer" style="color:var(--blue)">/admin/triggers</a>' : 'on ' + esc(wpGuildSiteWord())) + '.</div>';
   } else {
     h += '<div class="dim" style="font-size:11px;margin-bottom:4px">' + gt.length + ' trigger' + (gt.length === 1 ? '' : 's') + ' loaded</div>';
     // Grouped (see wpGuildGroupOf): one collapsible section per group, each with its own table. The rows
@@ -27355,7 +27964,7 @@ var WP_OVERLAY_ROWS = [
   ['mobinfo', 'Target Info',         'Current target: HP, AC, resists, special attacks, drop table — and, for a Shadow Knight mob, whether it still has its Harm Touch.'],
   ['buffQueue','Buff queue',         'Raid/group buff + debuff/cure queue with severity sort; pick a class to focus. Fills non-Mimic raiders from observed casts.'],
   ['who',     '/who',                'Latest /who in zone + recently-gone; anon rows de-anon\\'d from history.'],
-  ['chat',    'Chat [beta]',         'Your chat in a window of its own, off the EverQuest screen if you like: one feed, colour-coded by channel, with a chip for each (Guild, Raid, Say, OOC/Shout, Auction, NPC) to show or hide it. Tells appear when Settings has Tells on Local or Synced. Group, Officer and custom channels are hidden until you switch them on in the window\\'s ⚙. Lines stay on this PC in memory, are never uploaded, and are gone when Mimic restarts. Works in local mode.'],
+  ['chat',    'Chat',                'Your chat in a window of its own, off the EverQuest screen if you like: one feed, colour-coded by channel, with a chip for each (Guild, Raid, Say, OOC/Shout, Auction, NPC) to show or hide it. Tells appear when Settings has Tells on Local or Synced. Group, Officer and custom channels are hidden until you switch them on in the window\\'s ⚙. Lines stay on this PC in memory, are never uploaded, and are gone when Mimic restarts. Works in local mode.'],
   ['melody',  'Melody',              'Bard /melody twist queue with cast bar + buff-window timers; ⏹ when you stop singing.'],
   ['zeal',    'Tick',                'Server tick countdown for each character on Zeal, plus your charmed mob\\'s own tick. Bars or dials. Click the status line for the Zeal health check and this PC\\'s clock offset.'],
   ['threat',  'Threat meter',        'Per-fight aggro: swing/proc/spell/heal stacked breakdown per player, leader highlighted, pet hate rolled into owner. Aggro AAs like Disruptive Persecution and de-aggro spells like Concussion count via a CAST_HATE map; zoning clears your hate.'],
@@ -27365,8 +27974,8 @@ var WP_OVERLAY_ROWS = [
   ['command', 'Command Center',      'One-window raid board: boss/MT/rampage/enrage/Death Touch (same data as Tank HUD), plus raid-wide DA/invuln status and healer mana parsed from raid-chat macros, plus Curse/Cure alerts from the buff queue. Reads /api/command-center.'],
   ['popraid', 'PoP raids',           'Planes of Power / PoTime encounter slideshow: callouts, guide stats + live drop table, raid-wide shared objective checkboxes, EQProgression diagrams + phase videos, and a flag button that reports guide-vs-Quarm anomalies to the officers.'],
   ['me',      'HUD',                 'Your own character: HP, mana or endurance, the server tick and your swing timer, your cooldowns (combat ability, Mend, Feign Death, Taunt, Lay on Hands, Harm Touch, discipline, and Boastful Bellow once a bard uses it), your target\\'s name on top of its bar with who it is hitting above that, its level, class, resists and slow state curved inside, F/R badges if it flurries or rampages, a mark at 97% if it summons and at the last 10% if it enrages (gone once the enrage ends), damage in beside your health and out on the right, hugging the ring: the mob\\'s running total, then older rounds as one number each and the newest rounds hit by hit, procs in purple (older rounds slide into the total; after the fight it stays, dim, until the next), your damage shield the same way with its per-hit button (red DS OFF with the time left while Mark of the Plague Lords or another shield-cancelling debuff is on you), a ✗ on a failed Feign Death, and your class numbers. Pick Box or the HUD ring in its corner; ⚙ chooses which parts the HUD shows, their text size and how thick the lines are, saved per character. Comes up by itself when you are blinded. Tip: add /pipe fd to your Feign Death hotkey — a feign that works prints nothing, so this is how the HUD sees it.'],
-  ['map',     'Map [beta]','The zone from above, north up: walls, every spawn point as a dot (named and raid targets bold, danger badges for see-invisible, see-hide, summon), you as an arrow, your group, raid and target. Respawn timers run as a window (earliest to latest) coloured red / yellow / green, flashing when a spawn just became possible; a mob you saw die starts its own, or click a dot and mark it Killed, Empty or Up. A death that could be one of several spawn points shows "?" rings and starts no timer until you settle it. Timers list on the right, soonest first. Needs Zeal 1.4.8 for your target\\'s position. Drag and the wheel pan and zoom (switch on the hand button while locked), Follow me is on by default, Fit zone shows it all, a floor picker appears in multi-level zones. Your positions stay on this machine.'],
-  ['maptimers', 'Map timers [beta]', 'The Map\\'s respawn-timers list as a window of its own: move it anywhere on the screen and lock it in place. Right-click the Map\\'s Timers button to pop it out; its ✕ puts the list back in the Map. Click a timer to centre the Map on that spawn point.'],
+  ['map',     'Map',                 'The zone from above, north up: walls, every spawn point as a dot (named and raid targets bold, danger badges for see-invisible, see-hide, summon), you as an arrow, your group, raid and target. Respawn timers run as a window (earliest to latest) coloured red / yellow / green, flashing when a spawn just became possible; a mob you saw die starts its own, or click a dot and mark it Killed, Empty or Up. A death that could be one of several spawn points shows "?" rings and starts no timer until you settle it. Timers list on the right, soonest first. Needs Zeal 1.4.8 for your target\\'s position. Drag and the wheel pan and zoom (switch on the hand button while locked), Follow me is on by default, Fit zone shows it all, a floor picker appears in multi-level zones. Your positions stay on this machine.'],
+  ['maptimers', 'Map timers',        'The Map\\'s respawn-timers list as a window of its own: move it anywhere on the screen and lock it in place. Right-click the Map\\'s Timers button to pop it out; its ✕ puts the list back in the Map. Click a timer to centre the Map on that spawn point.'],
 ];
 
 // One line per overlay for the Overlays tab's list and Add cards (option C, the
@@ -29204,7 +29813,7 @@ function renderAdmin(s) {
   if (tabBtn && tabBtn.style.display === 'none') tabBtn.style.display = '';
   if (!sec) return;
   function lk(path, label, tip) {
-    return '<a href="https://wolfpack.quest' + path + '" target="_blank" rel="noreferrer" title="' + esc(tip) + '"'
+    return '<a href="' + esc(wpGuildSite(path)) + '" target="_blank" rel="noreferrer" title="' + esc(tip) + '"'
       + ' style="color:var(--text);border:1px solid var(--border);border-radius:5px;padding:5px 11px;text-decoration:none;font-size:12px">' + label + '</a>';
   }
   const who = (s.mimicIdentity && s.mimicIdentity.display_name) || 'officer';
@@ -29220,7 +29829,7 @@ function renderAdmin(s) {
   // toggles + arm-confirm survive #admin repaints; officer-gated on the data).
   h += '<div id="wpKillSwitches" class="card wide" style="display:none"></div>';
   // Quick links to the web admin surfaces.
-  h += '<div class="card wide"><h2>🔗 Web admin <span class="dim" style="font-size:11px;font-weight:normal">— opens on wolfpack.quest (officer-gated there too)</span></h2>'
+  if (wpGuildSite('')) h += '<div class="card wide"><h2>🔗 Web admin <span class="dim" style="font-size:11px;font-weight:normal">— opens on ' + esc(wpGuildSiteWord()) + ' (officer-gated there too)</span></h2>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'
     + lk('/admin/overlays', '🎚 Overlay tuning knobs', 'the free-form numeric knobs (ext/off-heal/CH) — kill switches are now in the card above')
     + lk('/admin/triggers', '⚡ Triggers', 'promote / edit guild triggers')
@@ -30241,10 +30850,10 @@ function renderInfo(s) {
     h += '<div style="margin:6px 0;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:11px">'
       +  '<div style="color:var(--gold);font-weight:600;margin-bottom:3px">Set up tagging</div>'
       +  '<div class="dim">1. Settings → <b>Set up EQ for me</b> writes the tag keys to zeal.ini (enable, tooltip, filter, raid bars; prettyprint + suppress OFF — both would silently kill capture). Close EQ first.</div>'
-      +  '<div class="dim">2. In game, once: <code>/tag channel ztwolfpacktag</code></div>'
+      +  '<div class="dim">2. In game, once: <code>/tag channel ' + (_zj.raidName ? esc(_zj.raidName) : '&lt;your guild\\'s tag channel&gt;') + '</code></div>'
       +  (_zj.raid
            ? '<div class="dim">3. Join the channel: <code>/join ' + esc(_zj.raid) + '</code></div>'
-           : '<div class="dim">3. Join the channel: <code>/join ztwolfpacktag:&lt;password&gt;</code> — ask an officer for it (they set it on the admin page; it will show here once set).</div>')
+           : '<div class="dim">3. Join your guild\\'s tag channel — ask an officer for its name and password (it will show here once your guild sets one).</div>')
       +  (_zj.officer ? '<div class="dim">Officers also: <code>/join ' + esc(_zj.officer) + '</code></div>' : '')
       +  '<div class="dim" style="margin-top:3px">⚠ Arrows not drawing? We did <b>not</b> change your nameplate keys (colors, health bars) — those are your display settings. If tags draw nothing, check nameplates are on.</div>'
       +  '</div>';
@@ -30508,7 +31117,7 @@ function renderRaidTab(q) {
   // expand their buffs across the bottom. ─────────────────────────────────
   h += '<div class="card wide"><h2>⚔ Raid '
     + '<span class="dim" style="font-size:11px;font-weight:normal">(your raid only — HP from Zeal group gauges)</span> '
-    + '<a href="https://wolfpack.quest/raid" target="_blank" rel="noreferrer" style="color:var(--orange);font-size:11px;font-weight:normal;float:right">full raid hub ↗</a></h2>';
+    + (wpGuildSite('/raid') ? '<a href="' + esc(wpGuildSite('/raid')) + '" target="_blank" rel="noreferrer" style="color:var(--orange);font-size:11px;font-weight:normal;float:right">full raid hub ↗</a>' : '') + '</h2>';
   var roster = (q && q.roster) || [];
   if (!roster.length) {
     h += '<div class="dim" style="font-size:12px">No raid roster flowing yet — join a raid (or group) with Mimic running and this fills in within seconds.</div>';
@@ -30832,8 +31441,8 @@ function renderOptin(o) {
   h += '<div class="card wide"><h2>🏦 Account list for My account inventory</h2>' +
        '<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">' +
        '<input type="checkbox" id="wpUseAccountList"' + (o.useAccountList !== false ? ' checked' : '') + '>' +
-       '<span>Use my account list from wolfpack.quest</span></label>' +
-       '<div class="subtle" style="margin-top:5px">The inventory page on this PC can ask wolfpack.quest which of your characters are on which EverQuest game account (the list you keep on /me/accounts), so each shared bank counts once per real account. Unticked, Mimic never asks and guesses the accounts from the shared-bank files instead. Nothing from this PC is uploaded either way.</div></div>';
+       '<span>Use my account list from ' + esc(wpGuildSiteWord()) + '</span></label>' +
+       '<div class="subtle" style="margin-top:5px">The inventory page on this PC can ask ' + esc(wpGuildSiteWord()) + ' which of your characters are on which EverQuest game account (the list you keep on /me/accounts), so each shared bank counts once per real account. Unticked, Mimic never asks and guesses the accounts from the shared-bank files instead. Nothing from this PC is uploaded either way.</div></div>';
 
   // ── Oversized live log (the guild lead, 2026-09-22) ────────────────────────
   // EverQuest never trims eqlog_<Name>_pq.proj.txt and the client slows down on
@@ -31200,6 +31809,32 @@ async function refreshOptin() {
 
 var _refreshFailures = 0;
 var _refreshInFlight = false;
+// The guild this install is linked to, from /api/state \`guild\` ({ name, site }). null = local-only, or a guild whose name
+// Mimic did not hand over: the wording then says "your guild" and a link to the guild's website is hidden, never pointed
+// at another guild's site.
+function wpGuild() { var s = window.__wpLastState; return (s && s.guild && typeof s.guild === 'object') ? s.guild : null; }
+function wpGuildName() { var g = wpGuild(); return (g && g.name) ? String(g.name) : 'your guild'; }
+// "Ashen Vow account" / "guild account"; "the Ashen Vow record" / "your guild's record".
+function wpGuildAccount() { var g = wpGuild(); return (g && g.name) ? g.name + ' account' : 'guild account'; }
+function wpGuildRecord() { var g = wpGuild(); return (g && g.name) ? 'the ' + g.name + ' record' : "your guild's record"; }
+// The guild's website address for a path ('/me' -> 'https://guild.example/me'), or '' when the guild has no site.
+function wpGuildSite(path) {
+  var g = wpGuild(); var b = (g && /^https?:\\/\\/[^\\s"'<>]+$/i.test(g.site || '')) ? String(g.site).replace(/\\/+$/, '') : '';
+  return b ? b + (path || '') : '';
+}
+// How the site reads in a sentence: its host ('ashenvow.example'), else "your guild's site".
+function wpGuildSiteWord() { var b = wpGuildSite(''); return b ? b.replace(/^https?:\\/\\//i, '') : "your guild's site"; }
+// Paint the header's quick links: each [data-gsite] anchor shows only when the guild's site is known.
+function wpApplyGuildLinks() {
+  var as = document.querySelectorAll('a[data-gsite]'); var any = false;
+  for (var i = 0; i < as.length; i++) {
+    var u = wpGuildSite(as[i].getAttribute('data-gsite') || '');
+    as[i].hidden = !u; if (u) { any = true; if (as[i].getAttribute('href') !== u) as[i].setAttribute('href', u); }
+  }
+  var main = document.getElementById('wolfpackQuestLink');
+  if (main) { var t = wpGuildSiteWord() + ' ↗'; if (main.textContent !== t) main.textContent = t; }
+  var colon = document.getElementById('wpQuickColon'); if (colon) colon.hidden = !any;
+}
 async function refresh() {
   // One poll at a time, capped at 5s. setInterval kept stacking overlapping
   // fetches against a stalled engine (boot burst over a big log set), so the
@@ -31219,6 +31854,7 @@ async function refresh() {
     const s = await (await fetch('/api/state', _ctl ? { cache: 'no-store', signal: _ctl.signal } : { cache: 'no-store' })).json();
     _refreshFailures = 0;
     window.__wpLastState = s;   // stash for delegated handlers (DKP tick player lists, etc.)
+    try { wpApplyGuildLinks(); } catch (e) {}
     var _eb = document.getElementById('wpConnError'); if (_eb) _eb.remove();
     // Preserve scroll across the render batch. Change-detection means most
     // polls rewrite nothing (no shift); when the ACTIVE section does rewrite
@@ -31230,7 +31866,7 @@ async function refresh() {
     // catch below — leaving the body blank with no error anywhere. Now a
     // failing section shows its own error card (visible on-screen, not just the
     // log) and the other sections still render.
-    var _sections = [['header', renderHeader], ['dash', renderDash],
+    var _sections = [['header', renderHeader], ['dash', renderDash], ['firstpage', renderFirstPage],
                      // 🐺 Me card + ⚙ Engine (must run right after renderDash so the
                      // #wpMeCard / #wpEngine placeholders exist; renderEngine builds the
                      // nested #wpSetupChecks/#wpEngineStats/#wpWatchedLogs children BEFORE
@@ -31839,8 +32475,8 @@ function wpRenderMailBtn(){
   var unread = 0;
   for (var i = 0; i < _wpNotices.length; i++) { if (_wpNotices[i] && _wpNotices[i].id > readId) unread++; }
   btn.style.display = _wpNotices.length ? "inline-flex" : "none";
-  if (unread > 0) { btn.classList.add("wp-mail-unread"); if (dot) dot.style.display = "block"; btn.title = unread + " unread notice" + (unread === 1 ? "" : "s") + " from the Wolf Pack team"; }
-  else { btn.classList.remove("wp-mail-unread"); if (dot) dot.style.display = "none"; btn.title = "Notices from the Wolf Pack team"; }
+  if (unread > 0) { btn.classList.add("wp-mail-unread"); if (dot) dot.style.display = "block"; btn.title = unread + " unread notice" + (unread === 1 ? "" : "s") + " from " + wpGuildName(); }
+  else { btn.classList.remove("wp-mail-unread"); if (dot) dot.style.display = "none"; btn.title = "Notices from " + wpGuildName(); }
 }
 function wpRenderMailPanel(){
   var panel = document.getElementById("wpMailPanel");
@@ -31970,7 +32606,8 @@ document.addEventListener('keydown', (e) => {
   const tag = (e.target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
   e.preventDefault();
-  document.getElementById('wolfpackQuestLink')?.click();
+  var _gl = document.getElementById('wolfpackQuestLink');
+  if (_gl && !_gl.hidden) _gl.click();
 });
 
 async function dismissTopDamage(key) {
@@ -32168,7 +32805,8 @@ async function dismissTopDamage(key) {
     return true;
   }
   function openCharacter(name){
-    var u = "https://wolfpack.quest/character/" + encodeURIComponent(name);
+    var u = wpGuildSite("/character/" + encodeURIComponent(name));
+    if (!u) return;   // no known guild site: nothing to open
     window.open(u, "_blank", "noopener,noreferrer");
   }
   document.addEventListener("click", function(e){
@@ -32415,7 +33053,7 @@ async function dismissTopDamage(key) {
     if (existing) existing.remove();
     var box = document.createElement("div");
     box.className = "wp-server-overlay";
-    var html = "<h5>🌐 wolfpack.quest — " + (data && data.scope || "server view") + "</h5>";
+    var html = "<h5>🌐 " + wpGuildSiteWord() + " — " + (data && data.scope || "server view") + "</h5>";
     if (!data || data.error){
       html += "<div class=meta>" + (data && data.error || "fetch failed") + "</div>";
       box.innerHTML = html;
@@ -32485,7 +33123,7 @@ async function dismissTopDamage(key) {
     var wrap = document.createElement("span");
     wrap.className = "wp-source-toggle";
     var localBtn  = document.createElement("button"); localBtn.textContent  = "🛰 local";   localBtn.title  = "What the agent is observing live (this session)";
-    var serverBtn = document.createElement("button"); serverBtn.textContent = "🌐 server"; serverBtn.title = "wolfpack.quest aggregates (Supabase, last 30d / lifetime)";
+    var serverBtn = document.createElement("button"); serverBtn.textContent = "🌐 server"; serverBtn.title = wpGuildSiteWord() + " aggregates (Supabase, last 30d / lifetime)";
     var mode = modes[key] === "server" ? "server" : "local";
     if (mode === "local")  localBtn.classList.add("active");
     if (mode === "server") serverBtn.classList.add("active");
@@ -34527,7 +35165,7 @@ function wpTrigSettingsHtml(t, scope) {
     if (t.notes) add('Notes', esc(String(t.notes).slice(0, 300)));
   }
   var foot = guild
-    ? '<a href="https://wolfpack.quest/admin/triggers?edit=' + encodeURIComponent(t.id || '') + '" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Edit on wolfpack.quest</a> <span class="dim">&middot; officers only; guild triggers are changed there</span>'
+    ? (wpGuildSite('/admin/triggers') ? '<a href="' + esc(wpGuildSite('/admin/triggers') + '?edit=' + encodeURIComponent(t.id || '')) + '" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Edit on ' + esc(wpGuildSiteWord()) + '</a> <span class="dim">&middot; officers only; guild triggers are changed there</span>' : '<span class="dim">Officers change guild triggers on ' + esc(wpGuildSiteWord()) + '.</span>')
     : (t.builtin_timer
       ? '<span class="dim">This one is a switch: turn it on or off under Suggested triggers.</span>'
       : '<button type="button" data-trig-edit="' + esc(t.id || '') + '" style="background:var(--wp-accent);color:#fff;border:0;padding:4px 12px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px;font-weight:bold">&#9998; Edit these settings</button>'
@@ -34758,7 +35396,7 @@ function wpTrigApplyForm(base, f) {
         + '<td style="color:' + esc(actionColor) + '">' + esc(actionText) + '</td>'
         + '<td style="white-space:nowrap">'
         + '<button type="button" data-trig-fire="' + esc(t.id || '') + '" style="background:#21262d;color:var(--green);border:1px solid var(--border);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:3px;margin-right:4px" title="Test-fire this trigger: run a fake matching log line through the same matching/cooldown logic and speak the real alert out loud — stays on this computer only, nothing saved or sent. See the checkpoint log below for what it checked.">▶ Rehearse</button>'
-        + '<button type="button" data-trig-promote="' + esc(t.id || '') + '" style="background:#21262d;color:var(--blue);border:1px solid var(--border);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:3px;margin-right:4px" title="Open wolfpack.quest/admin/triggers prefilled with this trigger so an officer can promote it to the guild set">↑ Promote</button>'
+        + (wpGuildSite('/admin/triggers') ? '<button type="button" data-trig-promote="' + esc(t.id || '') + '" style="background:#21262d;color:var(--blue);border:1px solid var(--border);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:3px;margin-right:4px" title="Open ' + esc(wpGuildSiteWord()) + '/admin/triggers prefilled with this trigger so an officer can promote it to the guild set">↑ Promote</button>' : '')
         + '<button type="button" data-trig-delete="' + esc(t.id || '') + '" style="background:transparent;border:0;color:var(--red);cursor:pointer;font-size:13px" title="Delete">✕</button>'
         + '</td>'
         + '</tr>';
@@ -34930,7 +35568,7 @@ function wpTrigApplyForm(base, f) {
     var r = await fetch('/api/personal-triggers');
     var j = r.ok ? await r.json() : { triggers: [] };
     var row = (j.triggers || []).filter(function(x){ return x.id === id; })[0];
-    if (!row) { alert('Trigger not found.'); return; }
+    if (!row) { wpAlert('Trigger not found.'); return; }
     editing = { id: id, row: row };
     applyEditUi();
     var panel = document.getElementById('trigEditorPanel');
@@ -34957,7 +35595,7 @@ function wpTrigApplyForm(base, f) {
     const r = await fetch('/api/personal-triggers');
     const j = r.ok ? await r.json() : { triggers: [] };
     const t = (j.triggers || []).find(function(x){ return x.id === id; });
-    if (!t) { alert('Trigger not found.'); return; }
+    if (!t) { wpAlert('Trigger not found.'); return; }
     const action = (Array.isArray(t.actions) && t.actions[0]) || {};
     var params = new URLSearchParams();
     params.set('name',          t.name || '');
@@ -34967,7 +35605,9 @@ function wpTrigApplyForm(base, f) {
     if (action.duration_ms) params.set('overlay_ms',    String(action.duration_ms));
     if (t.cooldown_seconds) params.set('cooldown',      String(t.cooldown_seconds));
     params.set('notes', 'Promoted from ' + ((window && window.mimic) ? 'Mimic' : 'the local parser') + ' — review and adjust before saving.');
-    window.open('https://wolfpack.quest/admin/triggers?' + params.toString(), '_blank', 'noopener,noreferrer');
+    var _promoteUrl = wpGuildSite('/admin/triggers');
+    if (!_promoteUrl) return;   // no known guild site to promote on
+    window.open(_promoteUrl + '?' + params.toString(), '_blank', 'noopener,noreferrer');
   }
   async function onFire(id, scope) {
     if (!id) return;
@@ -35334,15 +35974,15 @@ function wpTrigApplyForm(base, f) {
       body: JSON.stringify({ character: ch }),
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.ok) {
-        alert('Archived to LogArchive\\\\' + j.archived_name + '. In EverQuest type /log off, then /log on, so EQ starts writing the new file.');
+        wpAlert('Archived to LogArchive\\\\' + j.archived_name + '. In EverQuest type /log off, then /log on, so EQ starts writing the new file.');
       } else if (j && j.reason === 'in_use') {
-        alert('EverQuest still has the log open. In game type /log off, click again, then /log on.');
+        wpAlert('EverQuest still has the log open. In game type /log off, click again, then /log on.');
       } else if (j && j.reason === 'not_found') {
-        alert('That log is no longer being watched, so nothing was archived.');
+        wpAlert('That log is no longer being watched, so nothing was archived.');
       } else {
-        alert('Could not archive the log: ' + ((j && j.message) || 'unknown error'));
+        wpAlert('Could not archive the log: ' + ((j && j.message) || 'unknown error'));
       }
-    }).catch(function (err) { alert('Could not archive the log: ' + (err && err.message || err)); });
+    }).catch(function (err) { wpAlert('Could not archive the log: ' + (err && err.message || err)); });
   }
   function wpLogRotateToggle(off) {
     fetch('/api/log-rotate/toggle', {
@@ -35913,7 +36553,7 @@ function wpTrigApplyForm(base, f) {
   }
   function render(){
     var h = '<h2>🔄 Sync between your PCs <span class="dim" style="font-size:11px;font-weight:normal">(personal triggers and What you hear)</span></h2>';
-    if (localMode()) return h + '<div class="dim" style="font-size:12px">Sync needs a linked Wolf Pack account.</div>';
+    if (localMode()) return h + '<div class="dim" style="font-size:12px">Sync needs a linked ' + wpGuildAccount() + '.</div>';
     h += '<div class="dim" style="font-size:11px;margin-bottom:6px">Push saves this PC\\'s personal triggers and your What you hear settings to your account. On another PC, Pull brings them in. Guild triggers are not part of it. A pull backs up both files here first, and triggers that post to Discord arrive switched off.</div>';
     h += '<button type="button" class="wp-btn pri" data-ts="push"' + (busy ? ' disabled' : '') + '>⬆ Push to my account</button> '
       + '<button type="button" class="wp-btn" data-ts="pull"' + (busy ? ' disabled' : '') + '>⬇ Pull…</button>';
@@ -36304,7 +36944,7 @@ function wpSoundOverrideHtml(t, ov) {
     if (research) h += '<div style="border:2px solid var(--red);border-radius:4px;padding:6px 8px;color:var(--red)"><b>Research only and experimental.</b> This voice is built from data licensed for research use only. Using it for game callouts may fall outside that licence; you take that on yourself by downloading it. It may also sound or behave unexpectedly.</div>';
     h += '<div>Licence: <b>' + esc(v.licence) + '</b> &middot; <a href="' + esc(v.modelCardUrl) + '" target="_blank" rel="noopener noreferrer">Model card</a></div>'
       + '<div class="dim">' + esc(v.credit) + '</div>';
-    if (unchecked) h += '<div style="border:1px solid var(--border);border-radius:4px;padding:6px 8px"><b>Licence not checked by Wolf Pack &mdash; read the model card.</b> It is published by the Piper project; what you may do with the voice depends on the data it was trained on. You take that on yourself by downloading it.</div>';
+    if (unchecked) h += '<div style="border:1px solid var(--border);border-radius:4px;padding:6px 8px"><b>Licence not checked by Raid Mimic &mdash; read the model card.</b> It is published by the Piper project; what you may do with the voice depends on the data it was trained on. You take that on yourself by downloading it.</div>';
     else if (!research) h += '<div>For personal, non-commercial use. Mimic downloads it from its publisher for you; we don\\'t share it.</div>';
     h += '<label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-vn-acc="terms"' + (a.terms ? ' checked' : '') + '> ' + (unchecked ? 'I have read the model card and accept its terms' : 'I accept these terms') + '</label>';
     if (research) h += '<label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-vn-acc="research"' + (a.research ? ' checked' : '') + '> I understand this voice is for research use only and is experimental</label>';
@@ -36374,8 +37014,8 @@ function wpSoundOverrideHtml(t, ov) {
       more.forEach(function(c){ (byLang[c.languageName || c.lang] = byLang[c.languageName || c.lang] || []).push(c); });
       var names = Object.keys(byLang).sort();
       if (!byLang[eng.moreLang]) eng.moreLang = names[0];
-      h += '<details ' + wpKeep('vn|piper|more', anyOpen(more)) + ' style="width:100%;padding-left:22px;margin-top:6px"><summary style="font-size:12px;cursor:pointer"><b>More voices</b> <span class="dim">' + more.length + ' in ' + names.length + ' other languages &mdash; licence not checked by Wolf Pack</span></summary>'
-        + '<div class="dim" style="font-size:11px;margin:2px 0">Every other model Piper publishes. Wolf Pack has not read their licences: each one shows its model card and asks for your OK first.</div>'
+      h += '<details ' + wpKeep('vn|piper|more', anyOpen(more)) + ' style="width:100%;padding-left:22px;margin-top:6px"><summary style="font-size:12px;cursor:pointer"><b>More voices</b> <span class="dim">' + more.length + ' in ' + names.length + ' other languages &mdash; licence not checked by Raid Mimic</span></summary>'
+        + '<div class="dim" style="font-size:11px;margin:2px 0">Every other model Piper publishes. Raid Mimic has not read their licences: each one shows its model card and asks for your OK first.</div>'
         + '<select data-vn-morelang style="' + INPUT_STYLE + ';max-width:100%;margin:2px 0">';
       names.forEach(function(n){ h += '<option value="' + esc(n) + '"' + (n === eng.moreLang ? ' selected' : '') + '>' + esc(n) + ' (' + byLang[n].length + ')</option>'; });
       h += '</select>' + piperRows(byLang[eng.moreLang], ch, mi) + '</details>';
@@ -36493,7 +37133,7 @@ function wpSoundOverrideHtml(t, ov) {
       + (secs > LIVE_LIMIT_S ? ' Try ▶ Test once more: the first run after starting Mimic is slower.' : ''), 'bad');
   }
   function namesHtml(){
-    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name</h3>';
+    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name' + (pron && pron.characters ? ' <span class="dim" style="font-weight:normal">· characters with logs on this PC (' + pron.characters.length + ')</span>' : '') + '</h3>';
     if (!pron) return h + '<div class="dim" style="font-size:12px">loading…</div>';
     if (!pron.characters.length) return h + '<div class="dim" style="font-size:12px">No characters found on this PC yet. Play with logging on and they will appear.</div>';
     h += '<div class="dim" style="font-size:11px;margin-bottom:6px">'
@@ -36524,7 +37164,7 @@ function wpSoundOverrideHtml(t, ov) {
       h += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px">'
         + '<input type="text" data-vn-say value="' + esc(d) + '" placeholder="how it sounds, e.g. Ahl-den-mar" maxlength="80" style="flex:1;min-width:160px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 6px;font-family:inherit;font-size:12px">'
         + '<button type="button" data-vn-hear-draft style="background:var(--panel);color:var(--green);border:1px solid var(--border);border-radius:3px;cursor:pointer;font-size:11px;padding:3px 8px" title="Hear what is typed">&#9654;</button>'
-        + '<button type="button" data-vn-save-guild style="background:var(--wp-accent);color:#fff;border:0;border-radius:4px;padding:4px 10px;cursor:pointer;font-family:inherit;font-size:11px"' + (pron.signed_in ? '' : ' disabled title="Needs a linked Wolf Pack account"') + '>Save for the guild</button>'
+        + '<button type="button" data-vn-save-guild style="background:var(--wp-accent);color:#fff;border:0;border-radius:4px;padding:4px 10px;cursor:pointer;font-family:inherit;font-size:11px"' + (pron.signed_in ? '' : ' disabled title="Needs a linked ' + wpGuildAccount() + '"') + '>Save for the guild</button>'
         + '<button type="button" data-vn-save-local style="background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 10px;cursor:pointer;font-family:inherit;font-size:11px">This PC only</button>'
         + '<span class="dim" style="font-size:11px">' + esc(notes[nm] || '') + '</span></div></div>';
     }
@@ -36537,7 +37177,7 @@ function wpSoundOverrideHtml(t, ov) {
     // survives. Taking an element out of the page drops its focus, so the caret is handed back too.
     var ae = document.activeElement, had = ae && phraseEl.contains(ae) ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, top: ae.scrollTop } : null;
     el.innerHTML = '<h2>🗣 Voice &amp; names <span class="dim" style="font-size:11px;font-weight:normal">(how callouts sound, and how your characters are said)</span></h2>'
-      + '<div class="dim" style="font-size:11px;margin-bottom:4px"><a href="https://wolfpack.quest/me/voice" target="_blank" rel="noreferrer" title="Open wolfpack.quest in a new tab">Say your name and pronunciations on wolfpack.quest &#8599;</a></div>'
+      + (wpGuildSite('/me/voice') ? '<div class="dim" style="font-size:11px;margin-bottom:4px"><a href="' + esc(wpGuildSite('/me/voice')) + '" target="_blank" rel="noreferrer" title="Open ' + esc(wpGuildSiteWord()) + ' in a new tab">Say your name and pronunciations on ' + esc(wpGuildSiteWord()) + ' &#8599;</a></div>' : '')
       + engineHtml() + voiceHtml() + namesHtml();
     var slot = el.querySelector('#wpVoicePhraseSlot');
     if (slot) slot.appendChild(phraseEl);
@@ -36873,6 +37513,9 @@ const COMMAND_HTML = `<!doctype html>
   .da-chip.up   {color:#1a1200;background:#f0c419}
   .da-chip.soon {color:#04270c;background:#56d364}
   .da-chip.down {color:#fff;background:#8b2222}
+  /* Engaged boss: tank / ramp line; the debuff countdowns reuse the DA chips (gold while running, red under 0:15 and once OFF). */
+  .eng-who{font-size:11px;margin:3px 0 2px}
+  .eng-who .cls{margin:0 5px 0 3px}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -37535,6 +38178,47 @@ const COMMAND_HTML = `<!doctype html>
     return h;
   }
 
+  // The raid's engaged boss (the guild lead, 2026-12-03): pinned for the whole fight, whoever you target. The agent
+  // sends s.engaged = { name, hp, hp_age_s, tank, ramp, debuffs, slow_seen }; every debuff carries an absolute end (ms on
+  // this machine's clock) and the clock text is written once a second by paintEngClocks, never put in the HTML.
+  // An end is the landing plus the catalog length, so OFF means that estimate ran out with no recast seen.
+  function engClockState(endMs, nowMs){
+    var left = Math.round((endMs - nowMs) / 1000);
+    if (!(left > 0)) return { text: 'OFF', off: true, crit: true };
+    return { text: Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'), off: false, crit: left <= 15 };
+  }
+  // Whole 10 s steps (a minute and up, whole minutes), so an age never makes the card's HTML differ every poll.
+  function engAgeText(s){ return s >= 60 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 10) * 10 + 's ago'; }
+  function engagedHtml(e){
+    var hp = e.hp == null ? null : Math.max(0, Math.min(100, Math.round(e.hp)));
+    var age = e.hp_age_s != null && e.hp_age_s >= 8 ? e.hp_age_s : null;
+    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>'
+          + '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
+          + '<div class="val">' + (hp == null ? '—' : hp + '%') + (age != null ? ' · last seen ' + engAgeText(age) : '') + '</div></div>';
+    var who = '';
+    who += 'Tank <b>' + (e.tank ? esc(e.tank.name) : 'not seen') + '</b>'
+         + (e.tank && e.tank.age_s >= 20 ? '<span class="cls">' + engAgeText(e.tank.age_s) + '</span>' : '');
+    if (e.ramp) who += ' · Ramp <b>' + esc(e.ramp.target) + '</b>'
+         + (e.ramp.age_s >= 60 ? '<span class="cls">' + engAgeText(e.ramp.age_s) + '</span>' : '');
+    h += '<div class="eng-who">' + who + '</div><div class="list">';
+    var ds = e.debuffs || [];
+    if (!e.slow_seen) h += '<div class="row"><span class="nm">Slow</span><span class="cls">none seen</span></div>';
+    for (var i = 0; i < ds.length; i++) {
+      var d = ds[i];
+      h += '<div class="row"><span class="nm">' + esc(d.name) + '</span>' + (d.kind ? '<span class="cls">' + esc(d.kind) + '</span>' : '')
+         + '<span class="da-chip up" data-eng-end="' + Number(d.end_ms) + '"></span></div>';
+    }
+    return h + '</div></div>';
+  }
+  function paintEngClocks(){
+    var els = contentEl.querySelectorAll('[data-eng-end]'), now = Date.now();
+    for (var i = 0; i < els.length; i++) {
+      var st = engClockState(Number(els[i].getAttribute('data-eng-end')), now);
+      var cls = 'da-chip ' + (st.crit ? 'down' : 'up');
+      if (els[i].textContent !== st.text) els[i].textContent = st.text;
+      if (els[i].className !== cls) els[i].className = cls;
+    }
+  }
   function rampHtml(r, multi){
     var rhp = r.hp_pct == null ? null : Math.max(0, Math.min(100, Math.round(r.hp_pct)));
     var rda = r.da || null;
@@ -37833,6 +38517,9 @@ const COMMAND_HTML = `<!doctype html>
 
     var html = '';
     if (s.raids && s.raids.length > 1) html += raidsNoteHtml(s.raids);
+
+    // The raid's engaged boss, above everything: your own target's card below stays as it was.
+    if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {
@@ -38206,6 +38893,7 @@ const COMMAND_HTML = `<!doctype html>
   // the text is written here, once a second, so a clock never makes the card's HTML differ.
   function paintHailClocks(){
     try { paintMgbClocks(); } catch (e) { void e; }
+    try { paintEngClocks(); } catch (e) { void e; }
     var els = contentEl.querySelectorAll('.hail-clock'), now = Date.now();
     for (var i = 0; i < els.length; i++) {
       var st = hailClockState(Number(els[i].getAttribute('data-end')), now);
@@ -38513,6 +39201,8 @@ function startWebDashboard(port) {
       if (_localDeathsRoute(req, res)) return;   // How I died: this PC's death stories, from disk
       // Rebuild from my logs (the block above module.exports): start / stop / status, and the raids it found. Local only.
       if (await _localBackfillRoute(req, res)) return;
+      // The dashboard's first page: GET /api/local/recap and /api/local/nights, summaries of those same local stores.
+      if (_localRecapRoute(req, res)) return;
       // Capture latest PoP flags, Seer and Maelin messages (dashboard button): the website's "Sync from my logs" reader, started here.
       if (await _localPopRescanRoute(req, res)) return;
       if (_localParsesRoute(req, res)) return;
@@ -38869,6 +39559,9 @@ function startWebDashboard(port) {
       // Kite coach (map.html): one loop summary out, the guild's loops for the zone in.
       if (req.url === '/api/kite-loop' && req.method === 'POST') return _handleKiteLoopPost(req, res);
       if (req.url && req.url.split('?')[0] === '/api/kite-loops' && req.method === 'GET') return _handleKiteLoopsGet(req, res);
+      // Map settings per account / per character (map.html): relayed to the bot, fail open.
+      if (req.url && req.url.split('?')[0] === '/api/settings' && req.method === 'GET') return _handleSettingsGet(req, res);
+      if (req.url === '/api/settings' && (req.method === 'PUT' || req.method === 'POST')) return _handleSettingsPut(req, res);
       // "What you hear" — per-person rules for every callout (the guild lead, 2026-10-12).
       if (req.url && req.url.split('?')[0] === '/api/trigger-rules' && (req.method === 'GET' || req.method === 'POST')) return _handleTriggerRules(req, res);
       // Enrage callout mutes: this mob / all, this session / this mob always (2026-10-19).
@@ -38995,6 +39688,7 @@ function startWebDashboard(port) {
           // A targeted player's timers ride their row (the overlay asks with timers=1).
           try { if (/[?&]timers=1(?:&|$)/.test(req.url)) selfPayload = _attachExtRowTimers(selfPayload, Date.now(), fetchCharacterLiveState); }
           catch { /* the chips are extra: never break the list */ }
+          selfPayload = { ...selfPayload, targets: _attachRingToExtRows(selfPayload.targets, selfCharacter, Date.now()) };
           return res.end(JSON.stringify(selfPayload));
         }
         fetchExtendedTarget(selfCharacter);
@@ -39041,6 +39735,8 @@ function startWebDashboard(port) {
         try {
           if (Array.isArray(outPayload.targets)) outPayload = { ...outPayload, targets: _attachPipeTotToExtRows(outPayload.targets, selfSt, Date.now()) };
         } catch { /* the pipe must never break the proxy */ }
+        // Ring mobs (the Rathe Council): clock + mez on each row of that name. No-op in any other zone.
+        if (Array.isArray(outPayload.targets)) outPayload = { ...outPayload, targets: _attachRingToExtRows(outPayload.targets, selfCharacter, Date.now()) };
         // #56 — serial-track engine observes each NPC row's HP (K computation +
         // simultaneous same-name detection) and, when the display flag is on,
         // adds the local K≥2 ambiguity marker. Runs after V2 so it sees the same
@@ -39134,7 +39830,7 @@ function startWebDashboard(port) {
         const opts = _uploadOpts;
         if (!opts || !opts.botUrl || !opts.token) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ ok: false, reason: 'not connected to Wolf Pack — sign in from Settings first' }));
+          return res.end(JSON.stringify({ ok: false, reason: 'not connected to your guild — sign in from Settings first' }));
         }
         let slice = null;
         if (p && p.attach_log) {
@@ -41026,7 +41722,9 @@ function saveStatsSoon() {
 }
 
 // Classify the ability of a damage event for the dashboard's "top damage" lists.
-// Returns one of: 'Melee Crit', 'Spell Crit' (DoT, proc, nuke), or 'Hit'.
+// Returns one of: 'Melee', 'Spell' (DoT, proc, nuke), or 'Hit'. These said "Melee Crit" / "Spell Crit" until 2026-12-06,
+// but a big hit is not a crit: Top Damage showed a "Spell Crit" for a character whose My Crits panel (which counts the
+// game's own critical lines) had none. Crits are counted in sessionCrits only.
 const MELEE_ABILITIES = new Set([
   // Multi-word class skills (SPECIAL_VERB_RX) — melee for DPS bucketing.
   'flying kick','round kick','dragon punch','eagle strike','tiger claw',
@@ -41039,13 +41737,34 @@ const MELEE_ABILITIES = new Set([
   'tail-slap','tail-swipe','tail-thrash','shoot','fire','throw','fling',
 ]);
 function classifyDamage(event) {
-  if (event.ability && /^(non-melee|dot)$/i.test(event.ability)) return 'Spell Crit';
-  if (event.ability && MELEE_ABILITIES.has(String(event.ability).toLowerCase())) return 'Melee Crit';
-  return event.ability ? 'Spell Crit' : 'Hit';
+  if (event.ability && /^(non-melee|dot)$/i.test(event.ability)) return 'Spell';
+  if (event.ability && MELEE_ABILITIES.has(String(event.ability).toLowerCase())) return 'Melee';
+  return event.ability ? 'Spell' : 'Hit';
+}
+
+// A session ends when nothing was parsed for SESSION_IDLE_MS (a PC that slept, a client left up overnight). The dashboard's
+// "This session" read 23,542 minutes (2026-12-06) because startedAt was set at launch and never moved. The minutes up to the
+// last event are credited to the lifetime total first, so the idle gap is not counted as played time.
+// Three hours, not thirty minutes: a raid waits on spawns, breaks and corpse runs for longer than half an hour, and a roll
+// clears the session's top-damage lists mid-raid. Three hours still ends a session left running overnight.
+const SESSION_IDLE_MS = 3 * 60 * 60 * 1000;
+function rollSessionIfIdle(now = Date.now(), touch = true) {
+  const last = stats._lastEventAt || 0;
+  if (touch) stats._lastEventAt = now;
+  if (!last || now - last <= SESSION_IDLE_MS) return false;
+  const playedMin = Math.round((last - stats.startedAt) / 60000);
+  const delta = playedMin - (stats._accountedSessionMin || 0);
+  if (delta > 0) stats.lifetime.totalMinutes = (stats.lifetime.totalMinutes || 0) + delta;
+  resetSessionStats();
+  stats.startedAt = now;
+  stats._accountedSessionMin = 0;
+  stats._lastEventAt = touch ? now : 0;     // a view-only roll leaves a new session with no event yet, so the next poll cannot roll it again
+  return true;
 }
 
 function recordEventForDashboard(event, character) {
   if (!event || event.type !== 'damage' || !event.amount) return;
+  rollSessionIfIdle();
   stats.sessionEvents++;
 
   const attacker = event.attacker || character || 'You';
@@ -41510,12 +42229,16 @@ function setupKeypressHandler() {
     // W = open wolfpack.quest in the default browser. Available from any view
     // since it's a shortcut to leave the terminal and look at the web app.
     if (key === 'w' || key === 'W') {
-      const url = process.env.WOLFPACK_WEB_URL || 'https://wolfpack.quest';
-      const cmd = process.platform === 'win32' ? `start "" "${url}"`
-                : process.platform === 'darwin' ? `open "${url}"`
-                : `xdg-open "${url}"`;
-      try { require('child_process').exec(cmd); } catch {}
-      process.stdout.write(`${ANSI.dim}\n  Opening ${url} in your browser...${ANSI.reset}\n`);
+      // The linked guild's own site (none known, nothing to open: never another guild's).
+      const _wg = _guildForUi();
+      const url = process.env.WOLFPACK_WEB_URL || (_wg && _wg.site) || '';
+      if (url) {
+        const cmd = process.platform === 'win32' ? `start "" "${url}"`
+                  : process.platform === 'darwin' ? `open "${url}"`
+                  : `xdg-open "${url}"`;
+        try { require('child_process').exec(cmd); } catch {}
+        process.stdout.write(`${ANSI.dim}\n  Opening ${url} in your browser...${ANSI.reset}\n`);
+      }
     }
     // [B] — detach into a background service and exit this window. The new
     // process runs hidden (no cmd.exe window on Windows) and opens the web
@@ -43201,7 +43924,7 @@ function runOptinBackfill(files, opts = {}) {
     // matters most — old logs may contain raids the member would prefer not
     // to expose. The live tail gate elsewhere covers ongoing capture.
     if (!shouldUploadForCharacter(f.character)) {
-      log(`  Skipping ${f.character} — exclude_from_stats set on wolfpack.quest /me`);
+      log(`  Skipping ${f.character} — exclude_from_stats set on your guild's /me page`);
       continue;
     }
     // Fresh start clears any stale abort flag from a previous run.
@@ -43964,7 +44687,7 @@ function uploadEncounter(payload, { botUrl, token, dryRun }) {
     if (!stats._optOutLoggedFor) stats._optOutLoggedFor = new Set();
     if (!stats._optOutLoggedFor.has(payload.character)) {
       stats._optOutLoggedFor.add(payload.character);
-      console.log(`[prefs] skipping encounter upload for ${payload.character} — exclude_from_stats set on wolfpack.quest /me`);
+      console.log(`[prefs] skipping encounter upload for ${payload.character} — exclude_from_stats set on your guild's /me page`);
     }
     return Promise.resolve();
   }
@@ -47750,6 +48473,22 @@ function _tgtMarkKilled(e, now, how) {
   e.killedHow = how;
   return true;
 }
+// The ring info (clock, mez, src) for an entry that is a ring-encounter mob, at the moment it was last seen. A better
+// reading (on its home point, or identified by spawn id) replaces a position-only guess; a guess never replaces one.
+// → true when the entry changed. Never the live mez countdown: a past card is history.
+function _tgtNoteRing(e, st, zone, now) {
+  try {
+    const short = _mapZoneShort(zone);
+    if (!short || !ringEncounterFor(short, e.name)) return false;
+    const r = ringInfoFor(short, e.name, e.id || 0, _ringPosOfTarget(st, short, now), now);
+    if (!r || !(Number(r.clock) >= 1)) return false;
+    if (e.ring && r.src === 'pos' && e.ring.src !== 'pos') return false;
+    const next = { clock: r.clock, mez: r.mez, src: r.src, tip: r.tip };
+    if (e.ring && e.ring.clock === next.clock && e.ring.mez === next.mez && e.ring.src === next.src) return false;
+    e.ring = next;
+    return true;
+  } catch { return false; }
+}
 // Every Zeal frame for a character (prev = the one before it). Cheap: one list walk of at most 50.
 function _tgtHistNoteFromState(character, prev, next, now = Date.now()) {
   if (!character) return;
@@ -47779,6 +48518,11 @@ function _tgtHistNoteFromState(character, prev, next, now = Date.now()) {
         e.hp = hp;
         if (e.minHp == null || hp < e.minHp) { e.minHp = hp; changed = true; }
       }
+      // A ring mob (the Rathe Council) keeps where it stood on its ring, so paging back and the list can say "6 o'clock · MEZ OK".
+      if (_tgtNoteRing(e, next, zone, now)) changed = true;
+      // Its level, when Zeal sends one (1.4.8+), for the list view.
+      const lv = Math.trunc(Number(next.target_level));
+      if (lv > 0 && e.lvl !== lv) { e.lvl = lv; changed = true; }
       // Its bar went from above zero to 0 under the same name (and id, when both frames carry one): it died in the target window.
       if (hp === 0 && !e.killedMs && prev && typeof prev.target_hp_pct === 'number' && prev.target_hp_pct > 0
           && String(prev.target_name || '').replace(/^#/, '').trim().toLowerCase() === raw.toLowerCase()
@@ -47860,9 +48604,12 @@ function _pastMobInfo(e, now = Date.now()) {
     target_buffs: [], target_is_pc: false, target_slots: null, target_casting: [], target_slow: null,
     target_mana: null, target_lastcast: null, target_player: null, target_npc_ht: null, target_timers: null,
     target_lull: lullVerdictFor(e.name, zone),
+    script_mechanics: scriptMechanicsFor(e.name, zone, cached && cached.mob ? cached.mob.id : null),
     target_hits: mobHitTypesFor(e.name),
     target_invis: seeInvisObsFor(e.name, null),
     target_hist_key: e.key,
+    target_id: e.id > 0 ? e.id : null,       // the same field names as a live card, so the overlay's #id and clock chips draw
+    target_ring: e.ring || null,
     past: { key: e.key, firstMs: e.firstMs, lastMs: e.lastMs, minHp: e.minHp, killedMs: e.killedMs || null, killedHow: e.killedHow || null, restored: !!e.restored },
   };
 }
@@ -47872,7 +48619,7 @@ function _targetHistoryPayload(haveRev, key, now = Date.now()) {
   const rev = _tgtRevision();
   const out = { rev, max: TGT_HIST_MAX };
   if (haveRev && haveRev === rev) out.unchanged = true;
-  else out.targets = _tgtHist.map(e => { const { ch, ...rest } = e; void ch; return rest; });
+  else out.targets = _tgtHist.map(e => { const { ch, ...rest } = e; void ch; return { ...rest, target_id: e.id > 0 ? e.id : null, ring: e.ring || null }; });
   if (key) out.mi = _pastMobInfo(_tgtHist.find(x => x.key === key), now);
   return out;
 }
@@ -48878,6 +49625,44 @@ function _localQuestScriptedRoute(req, res) {
   return true;
 }
 
+// Boss tricks that only the server's scripts carry (hate drops, leash wipes, reset-and-heal), from the dataset's
+// `mechanics` section (scripts/quest-mechanics.js). The guild lead, raid night 2026-12-02: "Warlord Gintolaken doesn't
+// show that he has a memory blur, but he did it multiple times" — a script, not a spell, so no spell list shows it.
+// Rows are keyed by zone dir + the script file's name; the target matches on its normalised name in its zone (the
+// zone is skipped when unknown, and then only an unambiguous name counts). Returns [{type, ..., script}] or null.
+// Rows read from an encounter script (<zone>/encounters/*.lua) carry the exact `npc_id` and may have no name at all;
+// when the target's catalog npc id is known (`npcId`, the mob-info row's id) that id wins over the name, since an
+// npc type id names one npc in one zone.
+let _scriptMechIdx = null, _scriptMechIdIdx = null, _scriptMechSrc = null;
+function scriptMechanicsFor(name, zoneId, npcId) {
+  const rows = _questScripted && _questScripted.mechanics;
+  if (!Array.isArray(rows) || !rows.length || !name) return null;
+  if (_scriptMechSrc !== rows) {
+    _scriptMechSrc = rows;
+    _scriptMechIdx = new Map();
+    _scriptMechIdIdx = new Map();
+    for (const r of rows) {
+      if (!r || !Array.isArray(r.mechanics) || !r.mechanics.length) continue;
+      if (Number(r.npc_id) > 0) {
+        const id = Number(r.npc_id);
+        if (!_scriptMechIdIdx.has(id)) _scriptMechIdIdx.set(id, []);
+        _scriptMechIdIdx.get(id).push(...r.mechanics);
+      }
+      if (!r.npc_name) continue;
+      const k = _normMobNameAgent(r.npc_name);
+      if (!_scriptMechIdx.has(k)) _scriptMechIdx.set(k, []);
+      _scriptMechIdx.get(k).push(r);
+    }
+  }
+  const byId = Number(npcId) > 0 ? _scriptMechIdIdx.get(Number(npcId)) : null;
+  if (byId) return byId;
+  const cands = _scriptMechIdx.get(_normMobNameAgent(name));
+  if (!cands) return null;
+  const short = _mapZoneShort(zoneId);
+  const hit = short ? cands.filter(r => r.zone === short) : (cands.length === 1 ? cands : []);
+  return hit.length ? hit[0].mechanics : null;
+}
+
 // Local item search for the wishlist picker. No network, no database.
 // Ranked so typing "cloak" puts "Cloak of Flames" above "Shroud Cloak Clasp":
 // exact, then prefix, then word-start, then anywhere; ties alphabetical.
@@ -48985,6 +49770,14 @@ let _buffLandingBySuffix = new Map();
 // Powers (a) Target Info showing debuffs ON the mob and (b) the bot's cure queue
 // for raiders not running Mimic (player-target debuffs upload to buff_casts).
 let _debuffLandingBySuffix = new Map();
+let _debuffLineByName = new Map();   // debuff name(lower) → its landing line, only for lines two or more debuffs share
+// Do these two debuffs print the same landing line? Then a bystander cannot tell them apart (Malo and Malosini both
+// print "looks very uncomfortable."), and a guess of one beside the caster's own report of the other is one landing.
+function _sameLandingLine(a, b) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/`/g, "'").trim();
+  const la = _debuffLineByName.get(norm(a));
+  return !!la && la === _debuffLineByName.get(norm(b));
+}
 // A mob's OWN timed beneficial spells (FB-111): suffix(lower) → [{ id, name, dur, durf }]. Neither index above can
 // hold these: the buff index wants a player-shaped name and a tracked keyword, the debuff index wants good === 0.
 let _npcSelfBuffBySuffix = new Map();
@@ -49066,6 +49859,14 @@ function _rebuildBuffMatchers() {
   }
   _buffLandingBySuffix = m;
   _debuffLandingBySuffix = dm;
+  // Debuffs whose landing line is shared with another spell: name(lower) → that line. A bystander sees only the line
+  // and is crowned one of them (parseDebuffLanding), so two of these on one mob may be ONE landing (_sameLandingLine).
+  const lines = new Map();
+  for (const [suffix, arr] of dm) {
+    const names = new Set(arr.map(h => String(h.name).toLowerCase().replace(/`/g, "'")));
+    if (names.size > 1) for (const n of names) lines.set(n, suffix);
+  }
+  _debuffLineByName = lines;
   _npcSelfBuffBySuffix = nm;
   if (m.size || dm.size) console.log(`[buff-landing] indexed ${m.size} buff + ${dm.size} debuff landing messages (${junked} unattributable shared texts dropped)`);
 }
@@ -49688,11 +50489,11 @@ function _pcCharacterModeRows() {
 }
 // One short line per way a choice can stay on this PC, shown verbatim by Mimic's onboarding and the dashboard.
 const CHARACTER_MODE_NOTES = {
-  local:        'Saved on this PC. Sign in to sync it with wolfpack.quest.',
-  'signed-out': 'Saved on this PC. Sign in to sync it with wolfpack.quest.',
+  local:        "Saved on this PC. Sign in to sync it with your guild's site.",
+  'signed-out': "Saved on this PC. Sign in to sync it with your guild's site.",
   'bot-old':    'Saved on this PC. The guild server needs its update before this syncs.',
-  'not-linked': 'Saved on this PC. This character is not linked to your account on wolfpack.quest yet.',
-  offline:      'Saved on this PC. Could not reach wolfpack.quest; pick it again later to sync.',
+  'not-linked': "Saved on this PC. This character is not linked to your account on your guild's site yet.",
+  offline:      "Saved on this PC. Could not reach your guild's site; pick it again later to sync.",
 };
 // The website's three flags off a ?mine=1 row: the flags themselves, else the ones its `mode` stands for.
 const _MODE_FLAG_KEYS = ['hidden_from_lists', 'exclude_from_stats', 'exclude_inventory'];
@@ -49995,10 +50796,10 @@ async function _postRecruitStage(characters) {
 }
 const RECRUIT_NOTES = {
   local:        'Local mode: nothing is sent to the guild server.',
-  'signed-out': 'Sign in to Wolf Pack first (Settings), then pick your characters.',
+  'signed-out': 'Sign in to your guild first (Settings), then pick your characters.',
   'bot-old':    'The guild server needs its update before this can save. Try again later.',
-  'not-linked': 'Your Discord account is not set up on wolfpack.quest yet. Ask an officer.',
-  offline:      'Could not reach wolfpack.quest. Try again in a minute.',
+  'not-linked': "Your Discord account is not set up on your guild's site yet. Ask an officer.",
+  offline:      "Could not reach your guild's site. Try again in a minute.",
   'bad-request': 'That list was not accepted. Check the names (letters only) and try again.',
 };
 // GET /api/recruit-card — whether to show the card and what goes in it. Only reaches the guild server when
@@ -50736,7 +51537,7 @@ function readZealTagConfig() {
         if (suppress) warnings.push('`/tag suppress on` — Zeal drops the tag before it is written to the log. Run `/tag suppress off`.');
         else if (filter && prettyprint) warnings.push('`/tag prettyprint on` rewrites tags to "text => mob" and strips the spawn id, so same-name mobs cannot be told apart. Run `/tag prettyprint off`.');
         if (enabled === false) warnings.push('`NameplateTagEnable=0` — incoming tags are ignored. Run `/tag on`.');
-        if (!channel) warnings.push('No tag channel set. Run `/tag channel ZTwolfpacktag` once (Zeal remembers it).');
+        if (!channel) warnings.push('No tag channel set. Run `/tag channel ' + (_tagChannelName() || '<your guild\'s tag channel>') + '` once (Zeal remembers it).');
         rows.push({ dir: path.dirname(ini), channel, enabled, suppress, prettyprint, filter, abbrev, warnings });
       } catch { /* unreadable ini — skip this dir */ }
     }
@@ -53254,7 +54055,7 @@ async function _handleVoiceReport(req, res) {
 // Local mode (no token) never calls out: the dashboard shows one dim line instead. The bot's routes are
 // /api/agent/personal-triggers/{push,list,pull}; the dashboard talks to /api/trigger-sync/* below.
 const TRIGGER_SYNC_KEEP_BACKUPS = 3;
-const TRIGGER_SYNC_LOCAL_MSG = 'Sync needs a linked Wolf Pack account.';
+const TRIGGER_SYNC_LOCAL_MSG = 'Sync needs a linked guild account.';
 const _TS_RULE_KEY_RX = /^(group|guild|personal|builtin):.{1,200}$/;
 // A trigger row as plain JSON: every `_`-prefixed key (compiled regex, scope...) dropped, as the bot does too.
 function _tsPlain(t) {
@@ -53394,7 +54195,7 @@ async function _tsCall(method, route, body) {
     const j = await r.json().catch(() => null);
     if (!r.ok) return { ok: false, status: r.status, error: String((j && j.error) || ('the server answered ' + r.status)) };
     return { ok: true, data: j || {} };
-  } catch { return { ok: false, status: 0, error: 'could not reach the Wolf Pack server' }; }
+  } catch { return { ok: false, status: 0, error: 'could not reach ' + _guildServerWord() }; }
 }
 async function _triggerSyncPush() {
   const out = await _tsCall('POST', 'push', {
@@ -53771,7 +54572,7 @@ async function pollPronunciations({ botUrl, token, force = false } = {}) {
 }
 // A call to one of the bot's pronunciation routes (suggest, set). Local mode makes none.
 async function _pronBotCall(method, route, body) {
-  if (_localOnly() || !_canAskGuildForFights()) return { ok: false, status: 0, local: true, error: 'Needs a linked Wolf Pack account.' };
+  if (_localOnly() || !_canAskGuildForFights()) return { ok: false, status: 0, local: true, error: 'Needs a linked ' + _guildAccountWord() + '.' };
   try {
     const base = _uploadOpts.botUrl.replace(/\/encounter(\?.*)?$/, '');
     const headers = { ..._characterPrefsHeaders() };
@@ -53781,7 +54582,7 @@ async function _pronBotCall(method, route, body) {
     if (r.status === 404 && !(j && j.error)) return { ok: false, status: 404, error: 'The server has no pronunciation list yet.' };
     if (!r.ok) return { ok: false, status: r.status, error: String((j && j.error) || ('the server answered ' + r.status)) };
     return { ok: true, data: j || {} };
-  } catch { return { ok: false, status: 0, error: 'could not reach the Wolf Pack server' }; }
+  } catch { return { ok: false, status: 0, error: 'could not reach ' + _guildServerWord() }; }
 }
 function _pronStatePayload() {
   const merged = _pronMergedMap();
@@ -54661,6 +55462,7 @@ function _consumeRelayFires(data) {
     const firedAtLocal = _relayFiredAtLocal(fire);
     if (_hasRecentFire(fireKey, firedAtLocal)) continue;
     _markFireSeen(fireKey, firedAtLocal);
+    try { _engagedNoteRelayedRampage(fire, firedAtLocal); } catch { /* the pin is extra: never break the relay */ }
     // Ghost-callout TTL (#76): after a queue backlog, a relayed fire can arrive
     // minutes late (posted_at is fresh, but the ORIGINAL fired_at is stale) and
     // speak as if live. Drop anything older than RELAY_STALE_MS at consumption —
@@ -54764,6 +55566,9 @@ setInterval(_pollRelayFires, 1500).unref();
 // when a stronger slow expires over a still-live weaker one. .unref() so test
 // harnesses can exit cleanly (same rationale as the relay poll above).
 setInterval(_tickSlowCallouts, 1000).unref();
+
+// The Rathe Council's ten-minute mez clock: one spoken warning per run at 1:00 left, on the caster's own Mimic (ringMezSpeak).
+setInterval(() => { try { ringMezSpeak(Date.now()); } catch { void 0; } }, 1000).unref();
 
 // ── Multiplexed poll (#106) ─────────────────────────────────────────────────
 // One loop that replaces the six per-client GET loops (recent-fires 1.5s,
@@ -57806,6 +58611,7 @@ function _mapApplyShared(zone, j, now) {
         n: Math.max(1, Math.trunc(Number(t.n)) || 1), age: Math.max(0, botNow - at), by });   // age on the bot's clock, when the pull came back
     }
     _mapSync.targets[zone] = { rows, pulledAt: now };
+    try { for (const r of rows) ringNote(zone, r.name, r.id, r); } catch { /* a nicety: never break the pull */ }   // another raider's reading of a ring mob on its home point
     // Another raider's target is a sighting here too (the guild lead, 2026-11-17: "if another raider has targetted a mob
     // and knows that mob has died" it should come off everyone's map). The FIRST place we hear of a spawn id is kept, as a
     // first tab of our own is; a later death of that id (Zeal's death message, a slain line) is then placed on its spawn
@@ -58185,8 +58991,12 @@ function _mapConsFor(character, now) {
 // tick when that is known, exactly as the timer bars are.
 // radiusFactor is null: the catalog ships no SPA 30 base value, so the overlay uses its own stand-in (a guess).
 // byBard: the caster's class when we know who cast it (your own casts), else the two bard lull songs by name.
-// ⚠ Nothing says when damage breaks a mez or when a pacify fails against a too-high-level mob, so a row can outlive
-// the real effect until its own `until`.
+// ⚠ A damage break is announced in Quarm logs as "<mob> is no longer mezzed. (<attacker> - <melee or spell>)" (no spawn
+// id). Source status (the Tribunal's Trial of Stoning, 2026-12-06): NOT found in public EQMacEmu source (attack.cpp only
+// fades the mez there, with a debug log), so the text is Quarm's own and unverified against server code; other Quarm log
+// tools key on the same " is no longer mezzed. (" text. If it never prints, a run lasts to its own `until`, as before. Only the Rathe Council's ten-minute run reads it so far (ringMezBreakLine);
+// these rows do not, so one can still outlive a damage break until its own `until`. Nothing says when a pacify fails
+// against a too-high-level mob either.
 const MAP_BARD_LULLS = new Set(["kelin's lugubrious lament", 'silent song of quellious']);
 const MAP_CC_MAX = 60;
 function _mapCcStates(now) {
@@ -58330,6 +59140,29 @@ function _mapPosNote(zone, id, loc, now) {
   for (const [k, v] of _mapPosMem.m) if (now - v.at > MAP_POS_KEEP_MS) _mapPosMem.m.delete(k); else break;
   while (_mapPosMem.m.size > MAP_PIN_MAX) _mapPosMem.m.delete(_mapPosMem.m.keys().next().value);
 }
+// A mob you target that your own Zeal gives no position for. If any raider reports a mob's position, everyone has it (the
+// guild lead, 2026-12-03). Your own reading of your own target always wins when you have one; this is only the fallback.
+// The reporter's position already rides the bot's shared targets (`shared` = _mapSync.targets[zone]; no new stream), keyed
+// by spawn id. There is no distance test anywhere: a missing own position is the only condition. Spawn id first. With no id of yours, by name only when exactly ONE mob of that name is reported in the zone (two
+// would be a guess). With an id of yours that no row carries, nothing: a same-name row with another id is another mob.
+// A reading older than MAP_RAID_POS_MAX_MS (bot clock + the time since the pull) is not a position: mobs walk.
+// → { x, y, z, age_ms, by: 'id' | 'name' } in the Map's server frame, or null. Pure.
+const MAP_RAID_POS_MAX_MS = 30 * 1000;
+function _mapRaidPosFor(shared, id, name, now) {
+  if (!shared || !Array.isArray(shared.rows)) return null;
+  const idn = Number(id) > 0 ? Math.trunc(Number(id)) : 0;
+  let hit = null, by = 'id';
+  if (idn) hit = shared.rows.find(t => t.id === idn) || null;
+  else {
+    const want = _mapNormName(name);
+    const same = want ? shared.rows.filter(t => _mapNormName(t.name) === want) : [];
+    if (same.length === 1) { hit = same[0]; by = 'name'; }
+  }
+  if (!hit) return null;
+  const age = Math.max(0, hit.age + (now - shared.pulledAt));
+  if (!(age <= MAP_RAID_POS_MAX_MS)) return null;
+  return { x: hit.x, y: hit.y, z: hit.z, age_ms: Math.round(age), by };
+}
 // The Map's targeter lines (the guild lead, 2026-11-25: "dashed lines from other targetters running mimic to their target.
 // faint green for friendly/NPC, red for engaged mobs, yellow for mobs not engaged/moving"). One row per (raider, mob) from
 // the bot's shared targets (`by`, bot 4.1.13+), you left out: { by, id, name, x, y, z, kind }. kind:
@@ -58367,7 +59200,7 @@ function _mapSeenPos(seen, own, shared, zone, now) {
       const at = r ? shared.pulledAt - r.age : 0;
       if (r && (!best || at > best.at)) best = { x: r.x, y: r.y, z: r.z, at };
     }
-    if (own && Number(own.id) === id && own.x != null && (own.type == null || own.type === 1)) best = { x: own.x, y: own.y, z: own.z, at: now };
+    if (own && Number(own.id) === id && own.x != null && !own.raid && (own.type == null || own.type === 1)) best = { x: own.x, y: own.y, z: own.z, at: now };
     if (best && now - best.at <= MAP_POS_KEEP_MS) s.pos = { x: best.x, y: best.y, z: best.z, at: best.at };
   }
 }
@@ -58648,6 +59481,15 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
     const ttId = tt && typeof tt === 'object' ? Math.trunc(Number(tt.id)) : 0;
     const ttName = tt && typeof tt.name === 'string' ? tt.name.trim().slice(0, 64) : '';
     if (ttId > 0 && ttName && ttId !== out.target.id) out.target.tot = { id: ttId, name: ttName };
+    // No position of your own: the raid's reading of this same mob, with its age (see
+    // _mapRaidPosFor). `raid` marks it so nothing treats it as a live read of yours. Local, nothing is uploaded.
+    if (out.target.x == null && zone && (out.target.type == null || out.target.type === 1) && !MAP_CORPSE_RE.test(String(st.target_name))) {
+      const rpos = _mapRaidPosFor(_mapSync.targets[zone], out.target.id, st.target_name, now);
+      if (rpos) {
+        Object.assign(out.target, { x: rpos.x, y: rpos.y, z: rpos.z, raid: { age_ms: rpos.age_ms, by: rpos.by } });
+        out.target.dist = self ? Math.round(_mapDist2(rpos, self)) : null;
+      }
+    }
     // Pinned (see "Pins"): the spawn point this live target is tied to, for the overlay's line and "→ pinned".
     const pin = zone ? _mapPinGet(zone, out.target.id, st.target_name) : null;
     if (pin) out.target.point_id = pin.point_id;
@@ -58662,7 +59504,7 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
   try { out.pet = _mapPetFor(character, st, zone, self, now); } catch { out.pet = null; }
   // The raid's focus mob (_mapFocusTarget), placed only where we truly know it: your own target when it is that mob.
   out.focus = _mapFocusTarget(character);
-  if (out.focus && out.target && out.target.x != null && (out.target.type == null || out.target.type === 1)
+  if (out.focus && out.target && out.target.x != null && !out.target.raid && (out.target.type == null || out.target.type === 1)
       && _mapNormName(out.target.name) === _mapNormName(out.focus.name)
       && (out.focus.id == null || out.target.id == null || out.focus.id === out.target.id)) {
     Object.assign(out.focus, { x: out.target.x, y: out.target.y, z: out.target.z, at: 'target' });
@@ -58836,6 +59678,7 @@ function _mapNoteState(character, prev, next, now) {
   } catch { /* health memory is a nicety: never break the frame */ }
   if (isNpc && tl && next.target_id > 0 && next.target_name && !MAP_CORPSE_RE.test(String(next.target_name))) {
     _mapNoteSighting(zone, next.target_id, next.target_name, tl, now);
+    try { ringNote(zone, next.target_name, next.target_id, tl); } catch { /* a nicety */ }   // a ring mob on its home point: its spawn id remembers the clock + mez
     if (Number(next.target_hp_pct) > 0) _mapPosNote(zone, next.target_id, tl, now);
     _mapNotePath(zone, next.target_name, tl, now);   // a tracked NPC (Thelin): one more point on his trail
     // A LIVE, UNPULLED mob standing at exactly one point is pinned there (and synced as "seen"); see "Pins".
@@ -59128,6 +59971,76 @@ function _handleKiteLoopsGet(req, res) {
 }
 // ── end Kite loops ──
 
+// ── Settings sync (Map settings per account and per character) ──────────────────────────────────────────────────────
+// GET /api/settings?kind=map[&character=] -> { account, character, updated_at } ; PUT /api/settings { kind, character?, data }.
+// Both relay to the bot's /api/agent/settings. Fail open: no token, a paused agent, a 404 (bot not deployed yet) or any error
+// answers { account: null, character: null } / 202 and the Map keeps its localStorage copy. The last good GET is held per
+// character for _SETTINGS_TTL_MS; a PUT updates that cache at once and goes out after _SETTINGS_PUT_MS (latest write wins per
+// kind + character), so dragging a slider is one request.
+const _SETTINGS_PUT_MS = 1500, _SETTINGS_TTL_MS = 5 * 60 * 1000, _SETTINGS_RETRY_MS = 60 * 1000;
+const _settingsCache = new Map();   // 'kind|character' -> { at, val }
+const _settingsPuts = new Map();    // 'kind|character' -> { timer, body }
+let _settingsRetryAt = 0;
+const _settingsEmpty = () => ({ account: null, character: null, updated_at: null });
+const _settingsKind = (k) => (k === 'map' ? k : '');
+const _settingsChar = (c) => { const s = String(c == null ? '' : c).trim(); return /^[A-Za-z][A-Za-z' `-]{0,31}$/.test(s) ? s : ''; };
+function _settingsGet(kind, character, done) {
+  const key = kind + '|' + character.toLowerCase(), now = Date.now(), hit = _settingsCache.get(key);
+  if (hit && now - hit.at < _SETTINGS_TTL_MS) return done(hit.val);
+  if (!_mapFetchAllowed() || now < _settingsRetryAt) return done(_settingsEmpty());
+  _mapSyncRequest('GET', '?kind=' + kind + (character ? '&character=' + encodeURIComponent(character) : ''), null, (err, status, buf) => {
+    if (err || status !== 200) { _settingsRetryAt = Date.now() + _SETTINGS_RETRY_MS; return done(_settingsEmpty()); }
+    try {
+      const j = JSON.parse(buf.toString('utf8')) || {};
+      const val = { account: j.account && typeof j.account === 'object' ? j.account : null, character: j.character && typeof j.character === 'object' ? j.character : null, updated_at: j.updated_at || null };
+      _settingsCache.set(key, { at: Date.now(), val });
+      done(val);
+    } catch { done(_settingsEmpty()); }
+  }, '/settings');
+}
+function _settingsPut(kind, character, data) {
+  const key = kind + '|' + character.toLowerCase(), prev = _settingsCache.get(key);
+  const val = Object.assign(_settingsEmpty(), prev ? prev.val : {});
+  val[character ? 'character' : 'account'] = data;
+  _settingsCache.set(key, { at: Date.now(), val });
+  // The account copy is shared by every character's cache entry; drop the others so they re-read it.
+  if (!character) for (const k of [..._settingsCache.keys()]) if (k !== key && k.startsWith(kind + '|')) _settingsCache.delete(k);
+  const pkey = key + '|' + (character ? 'c' : 'a'), old = _settingsPuts.get(pkey);
+  if (old) clearTimeout(old.timer);
+  const body = { kind, data }; if (character) body.character = character;
+  const timer = setTimeout(() => {
+    _settingsPuts.delete(pkey);
+    if (!_mapFetchAllowed() || Date.now() < _settingsRetryAt) return;
+    _mapSyncRequest('PUT', '', body, (err, status) => { if (err || (status >= 400 && status !== 400)) _settingsRetryAt = Date.now() + _SETTINGS_RETRY_MS; }, '/settings');
+  }, _SETTINGS_PUT_MS);
+  if (timer.unref) timer.unref();
+  _settingsPuts.set(pkey, { timer, body });
+}
+function _handleSettingsGet(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!_localOriginOk(req)) return send(403, { error: 'forbidden origin' });
+  let q = null;
+  try { q = new URL(req.url, 'http://127.0.0.1').searchParams; } catch { return send(200, _settingsEmpty()); }
+  const kind = _settingsKind(q.get('kind'));
+  if (!kind) return send(400, { error: 'kind is required' });
+  const ch = _settingsChar(q.get('character')) || _mapActiveCharacter(Date.now()) || '';
+  try { _settingsGet(kind, ch, (v) => send(200, v)); } catch { send(200, _settingsEmpty()); }
+}
+async function _handleSettingsPut(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!_localOriginOk(req)) return send(403, { error: 'forbidden origin' });
+  let b = null;
+  try { b = JSON.parse((await _readBody(req, 64 * 1024)) || '{}'); } catch (e) { return send(/too large/.test(String(e && e.message)) ? 413 : 400, { error: 'bad body' }); }
+  const kind = _settingsKind(b && b.kind);
+  if (!kind || !b.data || typeof b.data !== 'object' || Array.isArray(b.data)) return send(400, { error: 'kind and data are required' });
+  const wantChar = b.character != null && b.character !== '';
+  const ch = wantChar ? (_settingsChar(b.character) || _mapActiveCharacter(Date.now()) || '') : '';
+  if (wantChar && !ch) return send(202, { ok: false });   // a character-level save with no character known: nothing to key it by
+  try { _settingsPut(kind, ch, b.data); } catch { void 0; }
+  send(202, { ok: true });
+}
+// ── end Settings sync ──
+
 // A timer written in the last two seconds is flushed on the way out.
 process.on('exit', () => { try { if (_mapSaveTimer) _mapSaveNow(); } catch { void 0; } try { if (_mapSync.saveTimer) _mapOutboxSaveNow(); } catch { void 0; } });
 
@@ -59394,7 +60307,10 @@ function fetchTargetBuffs(name, selfChar, targetId) {
   if (selfChar && !_isGuestChar(selfChar)) url += '&character=' + encodeURIComponent(selfChar);   // #141 zone scope
   // Lets the bot drop rows proven to belong to a different same-name spawn.
   // Omitted when unknown → the bot serves unfiltered, exactly as before.
-  if (targetId != null) url += '&target_id=' + encodeURIComponent(targetId);
+  // 'per_spawn' (the Rathe mez countdown): every spawn's newest landing of each spell, not one row per spell name, so six
+  // Mesmerizes on six Councilmen are six rows (bot 4.1.27+; an older bot ignores it and dedups by name as before).
+  if (targetId === 'per_spawn') url += '&per_spawn=1';
+  else if (targetId != null) url += '&target_id=' + encodeURIComponent(targetId);
   try {
     const u = new URL(url);
     const mod = u.protocol === 'https:' ? https : http;
@@ -60183,11 +61099,13 @@ function _myFightCredit(perPlayer, character) {
   return dmg;
 }
 // `tag` ({ code, role }, optional) marks a fight made under a raid code; a row without one is byte-for-byte what it was.
-function _myFightRow(startMs, endMs, mob, zone, char, dmg, dur, boss, tag) {
+// `killed` (optional boolean): whether the mob's death was seen. Absent on older rows, which the recap counts as kills.
+function _myFightRow(startMs, endMs, mob, zone, char, dmg, dur, boss, tag, killed) {
   const row = {
     t: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), mob: String(mob), zone: zone || null,
     char: String(char), dmg: Math.round(dmg), dur, dps: Math.round(dmg / dur * 10) / 10, boss: !!boss,
   };
+  if (typeof killed === 'boolean') row.killed = killed;
   if (tag && tag.code) { row.code = tag.code; row.role = tag.role; }
   return row;
 }
@@ -60213,7 +61131,7 @@ function _myFightsNote(et, character) {
     if (r.char.toLowerCase() === cl && r.mob.toLowerCase() === ml && Math.abs(Date.parse(r.t) - startMs) < MYFIGHTS_DEDUPE_MS) return null;
   }
   const z = _myFightZone(character);
-  const row = _myFightRow(startMs, endMs, mob, z.name, character, dmg, dur, _myFightIsBoss(mob, z.id), _raidTag());
+  const row = _myFightRow(startMs, endMs, mob, z.name, character, dmg, dur, _myFightIsBoss(mob, z.id), _raidTag(), typeof et.bossKillConfirmed === 'boolean' ? et.bossKillConfirmed : undefined);
   _myFights.push(row);
   _trimMyFights();
   _saveMyFightsSoon();
@@ -60227,7 +61145,7 @@ function _cleanMyFightRow(r) {
   if (!(t > 0) || !(end > 0) || !mob || !char || !(dmg > 0) || !(Number(r.dur) > 0)) return null;
   const code = _raidCodeNormalize(r.code);
   return _myFightRow(t, end, mob, r.zone ? String(r.zone).slice(0, 64) : null, char, dmg, dur, r.boss === true,
-    code ? { code, role: r.role === 'away' ? 'away' : 'guest' } : null);
+    code ? { code, role: r.role === 'away' ? 'away' : 'guest' } : null, r.killed);
 }
 function _saveMyFights(file = _myFightsFile) {
   try {
@@ -61408,6 +62326,9 @@ function buildMobInfo() {
   const targetMove = classifyMovement({ runspeed: mobBody ? mobBody.runspeed : null, rootActive: rootActiveOn(buffs), observed: _tgtMoveNote(st, Date.now()) });
   return {
     target_name:    st.target_name,
+    // The spawn id Zeal sends for the target (the guild lead, 2026-12-03: "TARGET info should have spawn ID on it as
+    // well"). Null on a client that sends none; 0 means no target, never spawn zero.
+    target_id:      _curIdForRelay > 0 ? _curIdForRelay : null,
     target_hp_pct:  st.target_hp_pct != null ? st.target_hp_pct : null,
     target_hp_cur:  targetVals ? targetVals.cur : null,
     target_hp_max:  targetVals ? targetVals.max : null,
@@ -61455,6 +62376,9 @@ function buildMobInfo() {
     // 'unaffected', spell, caster_level, at_ms } (learned from the server's
     // message) / null (unknown — the overlay draws nothing).
     target_lull:    lullVerdictFor(st.target_name, myZoneId),
+    // What the server's script does to this mob's fight that no spell or ability shows (hate drops, leash wipes,
+    // reset-and-heal): [{type, ..., script}] from the bundled quest-scripted dataset, or null (scriptMechanicsFor).
+    script_mechanics: scriptMechanicsFor(st.target_name, myZoneId, cached && cached.mob ? cached.mob.id : null),
     // How this mob hits, from the melee verbs seen: { seen, slash, pierce, blunt, max, verbs } or
     // null until one was seen (noteMobMelee). Local only; the overlay draws nothing for null.
     target_hits:    mobHitTypesFor(st.target_name),
@@ -61463,7 +62387,9 @@ function buildMobInfo() {
     // Which Target Info history entry this target is, so the pager steps past it (null when none).
     target_hist_key: _tgtLiveKey(st),
     // Where you and the target stand (Zeal loc / target_loc), for Target Info's live distance. Local only.
-    target_pos: _mobInfoPos(st),
+    target_pos: _mobInfoPosOrRaid(st),
+    // A ring mob (the Rathe Council): { clock, mez, src, tip } or null for every other target (ringInfoFor).
+    target_ring: _ringForTarget(st, selfChar),
   };
 }
 // { self: {x,y,z}, target: {x,y,z} } in the server's axes, or null unless BOTH positions arrived with a real z (the
@@ -61478,6 +62404,298 @@ function _mobInfoPos(st) {
   };
   const self = pick(st.loc), target = pick(st.target_loc);
   return self && target ? { self, target } : null;
+}
+// Target Info with no reading of your own for the target: the raid's newest one for that same mob (_mapRaidPosFor: spawn
+// id first, name only when one mob of that name is reported), so the distance shows like it does for your own reading.
+// `raid` ({ age_ms, by }) tells the overlay to label it "seen by raid". Null unless your own position is real too. Pure.
+function _mobInfoRaidPos(st, shared, now) {
+  if (!st || !st.target_name || !st.loc || !Number.isFinite(Number(st.loc.z)) || st.loc.z === null) return null;
+  if (st.target_type != null && Number(st.target_type) !== 1) return null;   // players and corpses are not mobs
+  if (MAP_CORPSE_RE.test(String(st.target_name))) return null;
+  const self = _mapServerXY(st.loc);
+  if (!self || (self.x === 0 && self.y === 0 && self.z === 0)) return null;
+  const r = _mapRaidPosFor(shared, Number.isFinite(st.target_id) ? st.target_id : null, st.target_name, now);
+  return r ? { self, target: { x: r.x, y: r.y, z: r.z }, raid: { age_ms: r.age_ms, by: r.by } } : null;
+}
+// Your own reading when you have one, else the raid's. Asks the bot for the raid's targets itself (the Map's own pull,
+// shared and 10 s throttled) because Target Info may be open with the Map closed.
+function _mobInfoPosOrRaid(st) {
+  const own = _mobInfoPos(st);
+  if (own || !st || !st.target_name) return own;
+  const zone = _mapZoneShort(st.zone);
+  if (!zone) return null;
+  const now = Date.now();
+  try { _mapSyncPull(zone, now); } catch { /* a nicety */ }
+  return _mobInfoRaidPos(st, _mapSync.targets[zone], now);
+}
+
+// ── Ring encounters: a clock position, and mez or no mez, for mobs that look the same ───────────────────────────────
+// The guild lead, 2026-12-04, for the Rathe Council: "we need the spawn id mixed with mob position to denote which are
+// mezzable and which are not ... which position they're in based on a 'clock' with North heading. 12 North, 1, 2, 3
+// clockwise". Twelve mobs named "A Rathe Councilman" stand on a ring; two NPC types share the name and the look, and which
+// type spawns is fixed BY SPAWN POINT (SecretsOTheP/quests poearthb/encounters/RatheCouncil.lua, POINTS: the first six are
+// the mezzable type, 222003; the rest are 222039, special ability 13, unmezzable). So a mob standing on its home point
+// tells you what it is, and its spawn id (Zeal's entity id) keeps telling you after it has been pulled and walked off.
+// Coordinates are the server frame (+Y north, +X WEST), the frame _mapServerXY and the zone-spawn table use. The clock is
+// the HOME point: where the raid assigns the mob. Standing off every point, a mob gets only "~N o'clock?", from where it is
+// now, and never a mez claim. One more ring is one more entry here.
+const RING_ENCOUNTERS = [
+  {
+    zone: 'poearthb', name: 'a rathe councilman',
+    center: { x: 2051.2, y: 407.7 }, snap: 15,
+    // The ten-minute mez clock: poearthb/A_Rathe_Councilman.lua (SecretsOTheP/quests 572bc06, lines 136-165). When a mezzable
+    // councilman becomes mezzed a "ten_min" timer starts (600 s, from the FIRST moment of the continuous mez: rathe_mez_since).
+    // A check runs every 1 s; the moment it is NOT mezzed the timer is stopped and the clock resets. Still mezzed when the 10
+    // minutes run out, it wipes its hate list. So refreshing a mez before it breaks does NOT reset the clock: the mez has to
+    // actually end (expire, or be broken by damage) for at least a moment, and a re-mez then starts a fresh 10 minutes.
+    // An entry without mezWipeSec has no countdown.
+    mezWipeSec: 600,
+    tip: 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and above 11% health teleports a raider on its hate list away. Mezzed 10 minutes straight, it forgets its hate list. The unmezzable ones hit softer at 75/50/25/11%. A dead one is back in 7 minutes, unless all 12 are dead.',
+    points: [
+      { clock: 12, x: 2051, y: 475, mez: false, spawn2: 369381 },
+      { clock: 1,  x: 2019, y: 464, mez: true,  spawn2: 369382 },
+      { clock: 2,  x: 1996, y: 437, mez: false, spawn2: 369383 },
+      { clock: 3,  x: 1984, y: 408, mez: true,  spawn2: 369384 },
+      { clock: 4,  x: 1996, y: 377, mez: false, spawn2: 369385 },
+      { clock: 5,  x: 2018, y: 352, mez: true,  spawn2: 369386 },
+      { clock: 6,  x: 2051, y: 340, mez: true,  spawn2: 369387 },
+      { clock: 7,  x: 2084, y: 353, mez: false, spawn2: 369376 },
+      { clock: 8,  x: 2107, y: 376, mez: true,  spawn2: 369377 },
+      { clock: 9,  x: 2119, y: 408, mez: false, spawn2: 369378 },
+      { clock: 10, x: 2106, y: 439, mez: false, spawn2: 369379 },
+      { clock: 11, x: 2083, y: 463, mez: true,  spawn2: 369380 },
+    ],
+  },
+];
+function _ringName(n) { return String(n == null ? '' : n).replace(/^#/, '').replace(/_/g, ' ').trim().toLowerCase(); }
+function ringEncounterFor(zone, name) {
+  const nm = _ringName(name);
+  return RING_ENCOUNTERS.find(e => e.zone === zone && e.name === nm) || null;
+}
+// The home point a position stands on (within enc.snap units), else null. Pure.
+function ringHomeFor(enc, pos) {
+  if (!enc || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  let best = null, bd = Infinity;
+  for (const p of enc.points) {
+    const d = Math.hypot(pos.x - p.x, pos.y - p.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best && bd <= enc.snap ? best : null;
+}
+// The clock hour (1..12) of a position around the ring's centre; north = 12, clockwise as seen on a north-up map. +X is
+// west, so east is the centre's x minus the mob's. Null at the centre, where the direction means nothing. Pure.
+function ringClockNow(enc, pos) {
+  if (!enc || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  const east = enc.center.x - pos.x, north = pos.y - enc.center.y;
+  if (Math.hypot(east, north) < 20) return null;
+  const deg = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+  const h = Math.round(deg / 30) % 12;
+  return h === 0 ? 12 : h;
+}
+// spawn id -> { clock, mez }, learned the moment a councilman with a known id is seen standing on a home point. One zone
+// at a time: a new zone drops everything (spawn ids are only good within one zone's run).
+const _ringMem = { zone: null, m: new Map() };
+const _ringMezRuns = new Map();   // spawn id -> { since, lastLandAt, until, by, wipe, endedAt, warned } (see "Mez runs" below)
+const RING_MEM_MAX = 200;
+function ringZoneTick(zone) {
+  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); }
+}
+function ringNote(zone, name, id, pos) {
+  ringZoneTick(zone);
+  const enc = ringEncounterFor(zone, name);
+  id = Math.trunc(Number(id));
+  if (!enc || !(id > 0)) return;
+  const home = ringHomeFor(enc, pos);
+  if (!home) return;
+  _ringMem.m.delete(id);
+  _ringMem.m.set(id, { clock: home.clock, mez: home.mez });
+  while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
+}
+// What the overlays draw for one mob: { clock, mez, src, tip } or null (not a ring mob, or nothing known).
+//   src 'id'   — this spawn id was seen on its home point earlier;  src 'home' — it stands on its home point now
+//   src 'pos'  — on no point and never identified: only where it is now, mez null (never a guess)
+// Pure apart from learning (a mob seen at home with an id is remembered by that id).
+// `mez_run` rides the same object when this spawn id is mezzed and the encounter has a mezWipeSec: { since, wipe_s, left_s, by }.
+function ringInfoFor(zone, name, id, pos, atMs) {
+  const enc = ringEncounterFor(zone, name);
+  if (!enc) return null;
+  ringZoneTick(zone);
+  const sid = Math.trunc(Number(id));
+  const run = sid > 0 ? ringMezRunFor(enc, sid, atMs == null ? Date.now() : atMs) : null;
+  const withRun = (o) => (run ? { ...o, mez_run: run } : o);
+  const home = pos ? ringHomeFor(enc, pos) : null;
+  if (home) {
+    if (sid > 0) ringNote(zone, name, sid, pos);
+    return withRun({ clock: home.clock, mez: home.mez, src: 'home', tip: enc.tip });
+  }
+  const mem = sid > 0 ? _ringMem.m.get(sid) : null;
+  if (mem) return withRun({ clock: mem.clock, mez: mem.mez, src: 'id', tip: enc.tip });
+  const now = pos ? ringClockNow(enc, pos) : null;
+  if (now) return withRun({ clock: now, mez: null, src: 'pos', tip: enc.tip });
+  return run ? { clock: null, mez: null, src: 'run', tip: enc.tip, mez_run: run } : null;
+}
+// ── Mez runs: the ten-minute hate wipe (RING_ENCOUNTERS[].mezWipeSec) ────────────────────────────────────────────────
+// The guild lead, 2026-12-04: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then
+// remez." One run per spawn id: { since, lastLandAt, until, by, wipe, endedAt, warned }. How an event reaches it:
+//   a mez landing on the id (your own landing, or a raider's relayed buff_casts row): starts a run if none is on, or if the last
+//     one ended; a landing while the mez is still on is a REFRESH and keeps `since` (the server's clock does not reset either).
+//     A landing older than the run's end (a relayed row that outlived a break) is stale and ignored.
+//   the caster's "Your <spell> spell has worn off." (noteMyMezWornOff): ends it. Expiry with no refresh (until passed): ends it.
+//   a break line, "A Rathe Councilman is no longer mezzed. (<attacker> - melee)" (Quarm's own text: not in public EQMacEmu
+//     source, see the note above _mapCcStates; no spawn id, the attacker named): ends the run of the id the attacker
+//     is on (own Zeal target, or the raid's shared targets per raider); with no such id, the ONE active run if exactly one is
+//     on; otherwise nothing changes and the break is unattributed. Never a guess between two.
+function ringMezActive(run, atMs) { return !!run && !run.endedAt && run.until > atMs; }
+function ringMezLand(name, id, by, landedAt, untilAt) {
+  const enc = RING_ENCOUNTERS.find(e => e.mezWipeSec && e.name === _ringName(name));
+  id = Math.trunc(Number(id));
+  if (!enc || !(id > 0) || !Number.isFinite(landedAt) || !Number.isFinite(untilAt) || !(untilAt > landedAt)) return null;
+  const run = _ringMezRuns.get(id);
+  if (run && run.endedAt && landedAt <= run.endedAt) return null;
+  if (ringMezActive(run, landedAt)) {
+    run.lastLandAt = Math.max(run.lastLandAt, landedAt);
+    run.until = Math.max(run.until, untilAt);
+    if (by) run.by = String(by);
+    return run;
+  }
+  const fresh = { since: landedAt, lastLandAt: landedAt, until: untilAt, by: by ? String(by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false };
+  _ringMezRuns.delete(id);
+  _ringMezRuns.set(id, fresh);
+  while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
+  return fresh;
+}
+// The caster's "Your <spell> spell has worn off." for a landing of theirs: the run ends, unless a newer landing (another caster's
+// mez over yours) is what keeps the mob mezzed.
+function ringMezWornOff(landing, atMs) {
+  const id = Math.trunc(Number(landing && landing.target_id));
+  const run = id > 0 ? _ringMezRuns.get(id) : null;
+  if (ringMezActive(run, atMs) && run.lastLandAt <= Number(landing.landed_at)) ringMezEnd(id, atMs);
+}
+function ringMezEnd(id, atMs) {
+  const run = _ringMezRuns.get(Math.trunc(Number(id)));
+  if (run && !run.endedAt) { run.endedAt = atMs; return true; }
+  return false;
+}
+// → { since, wipe_s, left_s, by } while the id is mezzed, else null. left_s counts down from wipe_s and stops at 0 (still mezzed
+// at 0 = the wipe is due: the overlays say "WIPED?").
+function ringMezRunFor(enc, id, atMs) {
+  if (!enc || !enc.mezWipeSec) return null;
+  const run = _ringMezRuns.get(id);
+  if (!ringMezActive(run, atMs)) return null;
+  return { since: run.since, wipe_s: enc.mezWipeSec, left_s: Math.max(0, Math.round(enc.mezWipeSec - (atMs - run.since) / 1000)), by: run.by };
+}
+// The spawn id a raider is on: your own character's Zeal target (when it is a ring mob), else the raid's shared targets that name
+// them (`by`, lowercase). Null unless exactly one id comes out.
+function _ringAttackerTargetId(enc, attacker, zone) {
+  const lc = String(attacker || '').toLowerCase();
+  if (!lc) return null;
+  for (const ch of Object.keys(_zealState || {})) {
+    if (String(ch).toLowerCase() !== lc) continue;
+    const st = _zealState[ch];
+    return st && st.target_id > 0 && ringEncounterFor(zone, st.target_name) === enc ? st.target_id : null;
+  }
+  const sh = _mapSync.targets[zone];
+  const ids = new Set();
+  for (const r of (sh && Array.isArray(sh.rows) ? sh.rows : [])) {
+    if (Array.isArray(r.by) && r.by.includes(lc) && ringEncounterFor(zone, r.name) === enc) ids.add(r.id);
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}
+// The break line for a ring mob → { id, attributed } (attributed false: nothing was changed), or null for any other line.
+function ringMezBreakLine(line, character, atMs) {
+  if (!line || line.indexOf('is no longer mezzed') === -1) return null;
+  const m = /\]\s+(.+?) is no longer mezzed\.\s+\((.+?) - .*\)\s*$/i.exec(line);
+  if (!m) return null;
+  const cl = String(character || '').toLowerCase();
+  let st = null;
+  for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
+  const zone = st ? _mapZoneShort(st.zone) : null;
+  const enc = zone ? ringEncounterFor(zone, m[1]) : null;
+  if (!enc || !enc.mezWipeSec) return null;
+  ringZoneTick(zone);
+  const tid = _ringAttackerTargetId(enc, m[2], zone);
+  if (tid) return { id: tid, attributed: true, ended: ringMezEnd(tid, atMs) };   // a known target that holds no run: nothing to end, and no fallback
+  const on = [..._ringMezRuns].filter(([, r]) => ringMezActive(r, atMs));
+  if (on.length === 1) return { id: on[0][0], attributed: true, ended: ringMezEnd(on[0][0], atMs) };
+  return { id: null, attributed: false, ended: false };
+}
+// A relayed buff_casts row (the bot's target-buffs answer: name, owner, target_id, observed_at_ms, total_secs) that is a mez on a ring mob.
+function ringMezIngestRows(rows, atMs) {
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    const id = Math.trunc(Number(r && r.target_id)), at = Number(r && r.observed_at_ms), tot = Number(r && r.total_secs);
+    if (!(id > 0) || !(at > 0) || !(tot > 0) || !_isMezSpell(r.name) || !(at + tot * 1000 > atMs)) continue;
+    ringMezLand(r.target_name || 'a rathe councilman', id, r.owner || r.caster, at, at + tot * 1000);
+  }
+}
+// The one warning per run, at 1:00 left, on the machine whose character cast the mez that is on it: [{ id, clock, text }].
+function ringMezWarnings(atMs, isOwn) {
+  const out = [];
+  for (const [id, run] of _ringMezRuns) {
+    if (run.warned || !ringMezActive(run, atMs) || !run.by || !isOwn(run.by)) continue;
+    const left = run.wipe - (atMs - run.since) / 1000;
+    if (left > 60 || left <= 0) continue;
+    run.warned = true;
+    const mem = _ringMem.m.get(id);
+    out.push({ id, clock: mem ? mem.clock : null, text: 'Break and re-mez' + (mem ? ' ' + mem.clock + ' o\'clock' : '') });
+  }
+  return out;
+}
+// Speaks them through the trigger overlay's ring buffer, the path the CH GO cue uses (no new speech path).
+function ringMezSpeak(atMs) {
+  for (const w of ringMezWarnings(atMs, _isOwnCharacterName)) {
+    _pushOverlay({ text: w.text, tts: w.text, color: 'amber', duration_ms: 6000, shownAt: atMs, firedAt: atMs,
+      trigger: 'Rathe mez', scope: 'guild', rule_key: 'builtin:rathe_mez', test: false });
+  }
+}
+// Your own pull of the raid's mez landings on this encounter's mobs (unfiltered by spawn id, so every councilman's), read each call.
+function _ringMezPullRemote(enc, character, atMs) {
+  if (!enc.mezWipeSec || !character) return;
+  try {
+    // per_spawn: one row per spell PER SPAWN (an unfiltered read keeps one row per spell name, so five of six mezzes
+    // would be hidden and a refresh could look like a fresh 10:00). Its own cache key, apart from Target Info's read.
+    fetchTargetBuffs(enc.name, character, 'per_spawn');
+    const c = _targetBuffsByName.get(_relayCacheKey(enc.name, character, 'per_spawn'));
+    if (c && Array.isArray(c.buffs)) ringMezIngestRows(_sanitizeRemoteBuffs(c.buffs, atMs, 0), atMs);
+  } catch { /* the relay's rows are just not there yet; a nicety */ }
+}
+// The target's position in the server frame: Zeal's target_loc, else the raid's reading of the same spawn id.
+function _ringPosOfTarget(st, zone, now) {
+  const own = _mapServerXY(st && st.target_loc);
+  if (own && !(own.x === 0 && own.y === 0)) return own;
+  const id = st && Number.isFinite(st.target_id) && st.target_id > 0 ? st.target_id : null;
+  return id ? _mapRaidPosFor(_mapSync.targets[zone], id, st.target_name, now) : null;
+}
+function _ringForTarget(st, character) {
+  try {
+    if (!st || !st.target_name) return null;
+    const zone = _mapZoneShort(st.zone);
+    const enc = zone ? ringEncounterFor(zone, st.target_name) : null;
+    if (!enc) return null;
+    const now = Date.now();
+    _ringMezPullRemote(enc, character, now);
+    return ringInfoFor(zone, st.target_name, st.target_id, _ringPosOfTarget(st, zone, now), now);
+  } catch { return null; }
+}
+// Extended Target rows carry a spawn id and no position: the id's memory, else the raid's or your own reading of that id.
+function _attachRingToExtRows(rows, character, now) {
+  try {
+    if (!Array.isArray(rows) || !rows.length) return rows;
+    const cl = String(character || '').toLowerCase();
+    let st = null;
+    for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
+    const zone = st ? _mapZoneShort(st.zone) : null;
+    if (!zone || !RING_ENCOUNTERS.some(e => e.zone === zone)) return rows;
+    for (const e of RING_ENCOUNTERS) if (e.zone === zone) _ringMezPullRemote(e, character, now);
+    return rows.map(t => {
+      if (!t || (t.kind != null && t.kind !== 'npc') || !ringEncounterFor(zone, t.name)) return t;
+      const id = Number(t.spawn_id) > 0 ? Math.trunc(Number(t.spawn_id)) : null;
+      let pos = null;
+      if (id && st && st.target_id === id) pos = _ringPosOfTarget(st, zone, now);
+      else if (id) pos = _mapRaidPosFor(_mapSync.targets[zone], id, t.name, now);
+      const ring = ringInfoFor(zone, t.name, id, pos, now);
+      return ring ? { ...t, ring } : t;
+    });
+  } catch { return rows; }
 }
 
 // ── Live character state → bot → Supabase (wolfpack.quest/me) ───────────────
@@ -63881,7 +65099,10 @@ function noteMyMezWornOff(line, character) {
       if (!best || (Number(b.landed_at) || 0) > (Number(best.landed_at) || 0)) best = b;
     }
   }
-  if (best) best.worn_off_at = Date.now();
+  if (best) {
+    best.worn_off_at = Date.now();
+    try { ringMezWornOff(best, best.worn_off_at); } catch { /* a nicety */ }   // a ring mob's ten-minute run ends with its mez
+  }
 }
 
 // ── Dispel watch (agent 4.0.11) ─────────────────────────────────────────────────────────────────────
@@ -64811,6 +66032,210 @@ function _councilNoteSlainLine(line, nowMs) {
   const m = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX);
   if (m && _isCouncilName(m[1])) councilSlain(_council, nowMs);
 }
+// ── Engaged boss (the guild lead, 2026-12-03) ───────────────────────────────
+// "I should have seen her on the command center the ENTIRE time, and her tank (and Ramp if applicable)... When a boss
+// is engaged its crucial we have that detail even if we're out of range. When is slow falling off? debuffs?"
+// The Command Center pins the raid's engaged boss for the whole fight, whoever you target and wherever you stand.
+// Every input is raid-wide data this agent already holds: the bot's Extended Target rows (every raider's target HP and
+// the debuff landings, in _extTargetCache: no new request), the relayed "New Rampage" fires, and the combat log of
+// whoever is near. engagedUpdate / engagedCard are pure (the callbacks in `inp` carry everything impure), so a test
+// drives them directly. A debuff end is the landing time plus the catalog duration, an estimate: "OFF" means that
+// estimate ran out with no recast seen, not that the game said so.
+const ENGAGED_LOST_S = 150;         // a pinned boss nobody has reported for this long is let go (Xegony resets at 120 s)
+const ENGAGED_DEAD_HP = 3;          // last seen at or under this % and then gone: a kill
+const ENGAGED_MIN_RAIDERS = 4;      // an unlisted named mob needs this many raiders on it to count as the raid's boss
+const ENGAGED_TANK_FRESH_S = 15;    // a melee connect this recent names the tank outright
+const ENGAGED_RAMP_SINCE_MS = 30_000;   // a rampage this long before the pin still belongs to the fight
+const ENGAGED_OFF_KEEP_MS = 60_000; // an ended non-slow debuff stays listed this long (a slow stays until the fight ends)
+const ENGAGED_DEBUFF_MAX = 8;
+function _engagedFresh() {
+  return { key: null, name: null, since: 0, seen_at: 0, hp: null, hp_at: 0, stale: false, boss: false,
+    tank: null, ramps: new Map(), debuffs: new Map() };
+}
+const _engaged = _engagedFresh();
+const _remoteRampages = new Map();   // victim (lower) → { target, boss (label lower | null), at } from relayed "New Rampage" fires
+function _engagedKey(name) { return String(name || '').toLowerCase().replace(/^#/, '').replace(/_/g, ' ').trim(); }
+// The raid's boss among the Extended Target rows: a live NPC row that the catalog calls a raid target, or a named mob
+// with raiders on it; catalog bosses first, then the most raiders, then the more hurt one.
+function engagedPick(rows, isBoss) {
+  let best = null, bestBoss = false;
+  for (const r of (rows || [])) {
+    if (!r || r.kind !== 'npc' || r.stale || !(r.raider_count >= 1)) continue;
+    const boss = !!(isBoss && isBoss(r.name));
+    if (!boss && !(r.is_named && !r.ambiguous && r.raider_count >= ENGAGED_MIN_RAIDERS)) continue;
+    const better = !best || (boss && !bestBoss)
+      || (boss === bestBoss && (r.raider_count > best.raider_count
+        || (r.raider_count === best.raider_count && (r.hp_pct == null ? 101 : r.hp_pct) < (best.hp_pct == null ? 101 : best.hp_pct))));
+    if (better) { best = r; bestBoss = boss; }
+  }
+  return best ? { row: best, boss: bestBoss } : null;
+}
+// A kill, from this machine's own log or an HP of zero: drops the pin at once.
+function engagedNoteSlain(st, name) {
+  if (st.key && _engagedKey(name) === st.key) { const f = _engagedFresh(); for (const k of Object.keys(f)) st[k] = f[k]; return true; }
+  return false;
+}
+function engagedUpdate(st, inp, nowMs) {
+  const rows = Array.isArray(inp.rows) ? inp.rows : [];
+  const reset = () => { const f = _engagedFresh(); for (const k of Object.keys(f)) st[k] = f[k]; };
+  const rowsOf = (k) => rows.filter(r => r && r.kind === 'npc' && _engagedKey(r.name) === k);
+  let fresh = st.key ? rowsOf(st.key).find(r => !r.stale) : null;
+  const pick = engagedPick(rows, inp.isBoss);
+  if (pick) {
+    const pk = _engagedKey(pick.row.name);
+    if (!st.key || (!fresh && pk !== st.key) || (fresh && pk !== st.key && pick.boss && !st.boss)) {
+      reset();
+      st.key = pk; st.name = pick.row.name; st.since = nowMs; st.boss = pick.boss;
+      fresh = pick.row;
+    }
+  }
+  if (!st.key) return null;
+  const staleRow = fresh ? null : rowsOf(st.key)[0] || null;
+  const row = fresh || staleRow;
+  if (fresh) {
+    st.seen_at = nowMs; st.stale = false;
+    if (fresh.hp_pct != null) { st.hp = fresh.hp_pct; st.hp_at = inp.at || nowMs; }
+  } else {
+    st.stale = true;
+    if (staleRow) {
+      st.seen_at = Math.max(st.seen_at, nowMs - (Number(staleRow.stale_secs) || 0) * 1000);
+      if (staleRow.hp_pct != null && st.hp == null) { st.hp = staleRow.hp_pct; st.hp_at = nowMs; }
+    }
+  }
+  if (st.hp != null && st.hp <= 0) { reset(); return null; }
+  if (!row && st.hp != null && st.hp <= ENGAGED_DEAD_HP) { reset(); return null; }   // seen nearly dead, then gone: killed
+  if (nowMs - st.seen_at > ENGAGED_LOST_S * 1000) { reset(); return null; }
+  // The tank: a fresh melee connect in a log near the boss, else the raid's observations (the bot's hit_tanks),
+  // else the heal chain's target; the last name found is kept and shown with its age.
+  const lt = inp.localTank ? inp.localTank(st.key) : null;
+  if (lt && lt.name && nowMs - lt.at <= ENGAGED_TANK_FRESH_S * 1000) st.tank = { name: lt.name, at: lt.at, source: 'log' };
+  else if (fresh && Array.isArray(fresh.hit_tanks) && fresh.hit_tanks.length) st.tank = { name: String(fresh.hit_tanks[0]), at: inp.at || nowMs, source: 'raid' };
+  else if (!st.tank || nowMs - st.tank.at > ENGAGED_TANK_FRESH_S * 1000) {
+    const ch = inp.chainTank ? inp.chainTank() : null;
+    if (ch) st.tank = { name: ch, at: nowMs, source: 'chain' };
+  }
+  // Rampage victims for this boss since the pin (a little before it, for a fight already running).
+  for (const r of (inp.rampsFor ? inp.rampsFor(st.key) : [])) {
+    if (!r || !r.target || !(r.at >= st.since - ENGAGED_RAMP_SINCE_MS)) continue;
+    const k = String(r.target).toLowerCase(), prev = st.ramps.get(k);
+    if (!prev || r.at > prev.at) st.ramps.set(k, { target: r.target, at: r.at });
+  }
+  // Debuffs: a recast moves an end later, never earlier; one past its end stays listed as OFF.
+  // Two that cannot both be on the mob are one row (the guild lead, 2026-12-04: "malo and malosini don't stack, it's
+  // whatever the highest level one is"): inp.stackDecide(old, new) is the server's rule ('overwrite' = the new one
+  // replaces the old, 'blocked' = the new one cannot have landed, null = they stack), or 'same' for two spells that
+  // print one landing line (a bystander's guess beside the caster's name: the later end is kept). A rival past its end
+  // gives way.
+  for (const d of (inp.debuffsFor ? inp.debuffsFor(st.name, row) : [])) {
+    if (!d || !d.name || !(d.end_ms > 0)) continue;
+    const k = String(d.name).toLowerCase();
+    let blocked = false;
+    if (inp.stackDecide) {
+      for (const [ok, o] of st.debuffs) {
+        if (ok === k) continue;
+        const how = inp.stackDecide(o.name, d.name);
+        if (!how) continue;
+        const wins = how === 'overwrite' || o.end_ms <= nowMs || (how === 'same' && d.end_ms > o.end_ms);
+        if (wins) st.debuffs.delete(ok);
+        else blocked = true;
+      }
+    }
+    if (blocked) continue;
+    const prev = st.debuffs.get(k);
+    const end = Math.round(Math.max(d.end_ms, prev ? prev.end_ms : 0) / 1000) * 1000;
+    st.debuffs.set(k, { name: d.name, kind: d.kind || (prev && prev.kind) || null, end_ms: end });
+  }
+  return engagedCard(st, nowMs);
+}
+function engagedCard(st, nowMs) {
+  if (!st.key) return null;
+  const secs = (ms) => Math.max(0, Math.round((nowMs - ms) / 1000));
+  let ramp = null;
+  for (const r of st.ramps.values()) if (!ramp || r.at > ramp.at) ramp = r;
+  const debuffs = [];
+  let slow = false;
+  for (const d of st.debuffs.values()) {
+    const off = d.end_ms <= nowMs;
+    if (d.kind === 'slow') slow = true;
+    if (off && d.kind !== 'slow' && nowMs - d.end_ms > ENGAGED_OFF_KEEP_MS) continue;
+    debuffs.push({ name: d.name, kind: d.kind, end_ms: d.end_ms, off });
+  }
+  debuffs.sort((a, b) => (b.kind === 'slow') - (a.kind === 'slow') || a.off - b.off || a.end_ms - b.end_ms || (a.name < b.name ? -1 : 1));
+  return {
+    name: st.name, hp: st.hp == null ? null : Math.round(st.hp),
+    // Seconds since the HP was last reported by anyone: nothing while the raid is on her, a number once it is not.
+    hp_age_s: st.stale ? secs(st.seen_at) : null,
+    tank: st.tank ? { name: st.tank.name, age_s: secs(st.tank.at), source: st.tank.source } : null,
+    ramp: ramp ? { target: ramp.target, age_s: secs(ramp.at) } : null,
+    debuffs: debuffs.slice(0, ENGAGED_DEBUFF_MAX), slow_seen: slow,
+  };
+}
+// A relayed "New Rampage" fire names a victim (and the boss's first name when two or more were rampaging). Kept apart from
+// stats.currentRampage on purpose: that one drives the Tank overlay and its own freshness rules.
+function _engagedNoteRelayedRampage(fire, atMs) {
+  if (!fire || fire.name !== 'New Rampage') return;
+  const target = fire.captures && fire.captures.target;
+  if (!target) return;
+  let boss = null;
+  try { const j = JSON.parse(String(fire.key || '').slice('rampage:'.length)); if (j && j.boss) boss = String(j.boss).toLowerCase(); } catch { /* unlabelled */ }
+  _remoteRampages.set(String(target).toLowerCase(), { target: String(target), boss, at: atMs });
+  if (_remoteRampages.size > 24) _remoteRampages.delete(_remoteRampages.keys().next().value);
+}
+function _engagedSnapshot(character, nowMs) {
+  if (!character || _isGuestChar(character)) { if (_engaged.key) { const f = _engagedFresh(); for (const k of Object.keys(f)) _engaged[k] = f[k]; } return null; }
+  fetchExtendedTarget(character);
+  const cached = _extTargetCache.get(String(character).trim().toLowerCase());
+  const rows = cached && cached.payload && Array.isArray(cached.payload.targets) ? cached.payload.targets : [];
+  const zk = Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase());
+  const zoneId = zk && _zealState[zk] && Number.isFinite(Number(_zealState[zk].zone)) ? Number(_zealState[zk].zone) : null;
+  const at = cached ? cached.at : nowMs;
+  return engagedUpdate(_engaged, {
+    rows, at,
+    isBoss: (n) => { try { return _myFightIsBoss(n, zoneId) || _isEnrageBoss(n); } catch { return false; } },
+    localTank: (key) => {
+      let best = null;
+      for (const h of (stats.recentTankHits || [])) if (h && _engagedKey(h.mob) === key && (!best || h.tsMs > best.at)) best = { name: h.tank, at: h.tsMs };
+      return best;
+    },
+    chainTank: () => { const c = chChainSnapshot(); return c && c.target ? String(c.target) : null; },
+    // The server's overwrite rule (_stackDecide), or the same landing line seen two ways: either way one row.
+    // (typeof: the engaged-boss tests lift this block without the spell catalog.)
+    stackDecide: (typeof _stackSigFor !== 'function') ? null : (oldName, newName) => {
+      const so = _stackSigFor(oldName), sn = _stackSigFor(newName);
+      const how = (so && sn) ? _stackDecide({ sig: so }, { sig: sn }) : null;
+      return how || (_sameLandingLine(oldName, newName) ? 'same' : null);
+    },
+    rampsFor: (key) => {
+      const out = [];
+      const mine = [stats.currentRampage, ...Object.values(stats.currentRampages || {})];
+      for (const r of mine) if (r && r.target && r.at && (!r.attacker || _engagedKey(r.attacker) === key)) out.push({ target: r.target, at: r.at });
+      for (const r of _remoteRampages.values()) if (!r.boss || key.indexOf(r.boss) !== -1) out.push({ target: r.target, at: r.at });
+      return out;
+    },
+    debuffsFor: (name, row) => {
+      const out = [];
+      const kindOf = (n) => {
+        const e = _spellByNameLower.get(String(n || '').toLowerCase());
+        const cc = e && Array.isArray(e.cc) ? e.cc : [];
+        return cc.includes('slow') ? 'slow' : (CATALOG_CC_KINDS.find(k => cc.includes(k)) || null);
+      };
+      // The bot's landings on the row: remaining_secs was worked out when the bot answered, and a restored (stale) row
+      // answered stale_secs ago.
+      for (const d of ((row && row.debuffs) || [])) {
+        if (!d || !d.name || d.remaining_secs == null) continue;
+        const rem = Number(d.remaining_secs) - (row.stale ? (Number(row.stale_secs) || 0) : 0);
+        out.push({ name: d.name, kind: kindOf(d.name), end_ms: at + rem * 1000 });
+      }
+      // This machine's own landings (fresher than the bot's), debuffs only.
+      for (const b of targetBuffsFor(_engagedKey(name), row && row.spawn_id != null ? row.spawn_id : undefined)) {
+        if (!b || !b.name || b.good === 1) continue;
+        out.push({ name: b.name, kind: kindOf(b.name), end_ms: nowMs + (Number(b.remaining_secs) || 0) * 1000 });   // a fallen-off one reads 0 s left
+      }
+      return out;
+    },
+  }, nowMs);
+}
+// ── end engaged boss ─────────────────────────────────────────────────────────
 function _hailBoardSnapshot(nowMs, raidNames) {
   const out = [];
   for (const w of _hailBoard.windows) {
@@ -68561,6 +69986,8 @@ async function main() {
         // is not behind the upload opt-out.
         try { noteDispelLine(line, b.character); } catch (e) { void e; }
         if (!_sourceExcluded) { try { noteMyMezWornOff(line, b.character); } catch (e) { void e; } }
+        // "A Rathe Councilman is no longer mezzed. (<attacker> - melee)": damage broke a ring mob's mez; ends its ten-minute run.
+        if (!_sourceExcluded) { try { ringMezBreakLine(line, b.character, Date.now()); } catch (e) { void e; } }
         // Prefer the cast-correlated resolution (our own cast); fall back to the
         // tracked-buff index match for buffs we only witnessed as a bystander.
         const bcEvt = (!_sourceExcluded ? resolveSelfCastLanding(line, b.character) : null)
@@ -68714,6 +70141,7 @@ async function main() {
         // pet — same-named different mob).
         checkCharmPetDeath(line, b.character);
         try { _councilNoteSlainLine(line, Date.now()); } catch { void 0; }
+        try { if (_engaged.key && line.indexOf('slain') !== -1) { const sm = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX); if (sm) engagedNoteSlain(_engaged, sm[1]); } } catch { void 0; }
 
         // #142 — a boss death clears that mob's countdown timers (tank-buster,
         // deathtouch) so no phantom "next in Xs" lingers on the corpse; and a
@@ -68956,6 +70384,7 @@ const _LSTORE_POLICY = {
   death_story:    { retainDays: 90, maxBytes: 50 * _LSTORE_MB },   // "How I died": the last 30 s before each of your deaths
   hub_encounter:  { retainDays: 120, maxBytes: 64 * _LSTORE_MB },   // the guild's merged encounters, for My parses' difference
   hub_state:      { retainDays: 30, maxBytes: 4 * _LSTORE_MB },
+  guild_history:  { retainDays: 0, maxBytes: 32 * _LSTORE_MB },    // the player's own guild history, tiered (GET /api/agent/my-history); the byte cap drops the oldest day first
   pop_flags:      { retainDays: 400, maxBytes: 5 * _LSTORE_MB },   // the PoP flags page on this PC (the guild lead, 2026-11-16): step keys only
 };
 const _LSTORE_POLICY_DEFAULT = { retainDays: 0, maxBytes: 256 * _LSTORE_MB };   // 0 days = no age limit, the byte cap still applies
@@ -69409,6 +70838,7 @@ function _localTrackTick(nowMs = Date.now()) {
 }
 
 function _localRecorderStart() {
+  try { _myHistoryStart(); } catch { void 0; }
   if (_localTrack.frameTimer || process.env.WP_LOCAL_TRACK === '0') return false;
   if (_uploadOpts && _uploadOpts.dryRun) return false;
   _localTrack.frameTimer = setInterval(() => { _localTrackTick(); }, _localTrackStepS() * 1000);
@@ -71124,6 +72554,354 @@ async function _localBackfillRoute(req, res) {
 }
 function _rebuildSetCandidatesForTest(fn) { _rb.candidates = fn; }
 function _rebuildResetForTest() { Object.assign(_rb, { state: 'idle', running: false, stop: false, startedAt: 0, finishedAt: 0, sinceMs: 0, files: [], error: null, waiting: null, waitedMs: 0, dkp: null, promise: null, candidates: null }); }
+
+// ── Recap: the dashboard's first page (2026-12-03) ──
+// GET /api/local/recap?days=30 and GET /api/local/nights?days=30, answered from the local stores the Rebuild writes
+// (fight, raid_session, death, loot, zone_visit, pop_flags) and from logsync.myfights.json. Local only: no network,
+// no upload queue. The pure helpers take plain record arrays so a test can run them without files; the route reads
+// the stores ONCE per store generation (the cursors move whenever a rebuild writes) and keeps the answer.
+// Rules the numbers follow (docs/STATUS.md): a "first kill" or a record DPS is claimed only when the stores reach at
+// least 60 days before it, because with less history we cannot know it was the first.
+const RECAP_COVERAGE_MS = 60 * 86400_000;
+const RECAP_NIGHT_GAP_MS = 30 * 60_000;
+const RECAP_DEDUPE_MS = 90_000;
+const RECAP_NIGHTS_MAX = 40;
+const RECAP_HIGHLIGHTS_MAX = 4;
+const RECAP_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const RECAP_KINDS = ['fight', 'raid_session', 'death', 'loot', 'zone_visit', 'pop_flags', 'guild_history'];
+function _recapDays(v) {
+  const n = Math.trunc(Number(v));
+  return Number.isFinite(n) && n >= 1 ? Math.min(400, n) : 30;
+}
+const _recapP2 = (n) => String(n).padStart(2, '0');
+function _recapDate(d) { return d.getFullYear() + '-' + _recapP2(d.getMonth() + 1) + '-' + _recapP2(d.getDate()); }
+// The raid night a moment belongs to: the player's local date, with the small hours counted to the evening before.
+function _recapNightDate(ms) {
+  const d = new Date(ms);
+  return d.getHours() < 5 ? _recapDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)) : _recapDate(d);
+}
+function _recapDow(dateStr) {
+  const p = String(dateStr).split('-').map(Number);
+  return RECAP_DOW[new Date(p[0], p[1] - 1, p[2]).getDay()];
+}
+// Sun / Wed / Thu, 19:30 to 00:30 local: the guild's raid evening.
+function _recapRaidEvening(ms) {
+  const d = new Date(ms);
+  const mins = d.getHours() * 60 + d.getMinutes();
+  if (!(mins >= 19 * 60 + 30 || mins <= 30)) return null;
+  const date = _recapNightDate(ms);
+  const dow = _recapDow(date);
+  return dow === 'Sun' || dow === 'Wed' || dow === 'Thu' ? date : null;
+}
+const _recapOwnDps = (rec) => {
+  const me = String(rec.character || '').toLowerCase();
+  const p = (Array.isArray(rec.players) ? rec.players : []).find(x => x && String(x.name || '').toLowerCase() === me);
+  return p && Number(p.dps) > 0 ? Math.round(Number(p.dps)) : null;
+};
+// data: { fights, sessions, deaths, loot, visits, flags, myFights } (plain records); opts: { now, days, excluded(character) }.
+// Returns everything both routes need, computed once.
+function _recapModel(data, o = {}) {
+  const d = data || {};
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  const days = _recapDays(o.days);
+  const from = now - days * 86400_000;
+  const excl = typeof o.excluded === 'function' ? o.excluded : () => false;
+  const mine = (c) => c == null || c === '' || !excl(c);       // a record with no character (imported loot) is not excluded
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  let coverageFrom = null;
+  const seen = (ms) => { if (Number.isFinite(ms) && ms > 0 && (coverageFrom == null || ms < coverageFrom)) coverageFrom = ms; };
+
+  // Fights: this PC's records, the own character's DPS read out of each; the 365-day own-fights file adds DPS history
+  // (it has no kill flag, so it feeds the records and the coverage, never the kill or night counts).
+  const raw = [];
+  for (const r of arr(d.fights)) {
+    if (!r || !r.boss || !Number.isFinite(r.start) || !r.character || excl(r.character)) continue;
+    seen(r.start);
+    // A fight the player dealt no damage in is not one of theirs to count (2026-12-06, "Last fights" listed 0-damage
+    // fights). The stored list holds the top 60 damage dealers, so a full list that lacks the player proves nothing.
+    if (Array.isArray(r.players) && r.players.length < 60) {
+      const me = String(r.character).toLowerCase();
+      if (!r.players.some(p => p && String(p.name || '').toLowerCase() === me && (Number(p.dmg) > 0 || Number(p.dps) > 0))) continue;
+    }
+    raw.push({ boss: String(r.boss), zone: r.zone || null, start: r.start, end: Number.isFinite(r.end) ? r.end : r.start, killed: r.killed === true, known: true, dps: _recapOwnDps(r), character: String(r.character) });
+  }
+  const storeKeys = new Set(raw.map(f => f.character.toLowerCase() + '|' + f.boss.toLowerCase()));
+  for (const r of arr(d.myFights)) {
+    if (!r || r.boss !== true || !r.char || !r.mob || excl(r.char)) continue;
+    const start = Date.parse(r.t), end = Date.parse(r.end);
+    if (!(start > 0)) continue;
+    seen(start);
+    const k = String(r.char).toLowerCase() + '|' + String(r.mob).toLowerCase();
+    if (storeKeys.has(k) && raw.some(f => f.known && f.character.toLowerCase() + '|' + f.boss.toLowerCase() === k && Math.abs(f.start - start) < RECAP_DEDUPE_MS)) continue;
+    // Root cause of "0 boss kills, 0 raid nights, yet a best DPS" (2026-12-06): this file feeds best-DPS but was kept
+    // out of the kill and night counts, so a PC that had never run the rebuild showed a boss in one tile and zero in the
+    // other two. A boss fight with player damage is a kill unless the row says it was a wipe (rows written since agent
+    // 3.6.x carry `killed`; older rows have none, so they count but cannot claim a first kill: `unsure`).
+    raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: r.killed !== false, known: true, unsure: typeof r.killed !== 'boolean', dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
+  }
+  // The guild's record of this player's own fights (kind guild_history, d.guildFights; the player's own rows, each with a tier).
+  // certain + solid rows count like a local fight, EXCEPT where this PC recorded the same boss at the same moment: then the local
+  // row's numbers stay and the guild row is dropped (never counted twice). A partial row (one other raider's log decided what was
+  // seen) is never added to a total: it goes to `partials`, which only shows it and blocks a claim it could contradict.
+  const partials = [];
+  const localRows = raw.slice();
+  const twinOf = (boss, start) => localRows.find(f => f.boss.toLowerCase() === boss.toLowerCase() && Math.abs(f.start - start) < RECAP_DEDUPE_MS);
+  for (const g of arr(d.guildFights)) {
+    if (!g || !g.npc || !g.character || excl(g.character)) continue;
+    const start = Date.parse(g.started_at);
+    if (!(start > 0)) continue;
+    const dps = Number(g.dps) > 0 ? Math.round(Number(g.dps)) : null;
+    const end = start + (Number(g.duration) > 0 ? Number(g.duration) * 1000 : 0);
+    if (twinOf(g.npc, start)) continue;
+    if (g.tier === 'partial') { if (!partials.some(p => p.boss.toLowerCase() === String(g.npc).toLowerCase() && Math.abs(p.start - start) < RECAP_DEDUPE_MS)) partials.push({ boss: String(g.npc), start, end, killed: g.kill === true, dps }); continue; }
+    if (g.tier !== 'certain' && g.tier !== 'solid') continue;
+    seen(start);
+    const dup = raw.find(f => f.guild && f.boss.toLowerCase() === String(g.npc).toLowerCase() && Math.abs(f.start - start) < RECAP_DEDUPE_MS);
+    if (dup) { if (dps != null && (dup.dps == null || dps > dup.dps)) dup.dps = dps; continue; }
+    raw.push({ boss: String(g.npc), zone: null, start, end, killed: g.kill === true, known: true, dps, character: String(g.character), guild: true, tier: g.tier });
+  }
+  // One fight per boss and moment, however many of this account's characters recorded it.
+  raw.sort((a, b) => a.start - b.start);
+  const fights = [];
+  const lastBy = new Map();
+  for (const f of raw) {
+    const k = f.boss.toLowerCase();
+    const prev = lastBy.get(k);
+    if (prev && Math.abs(f.start - prev.start) < RECAP_DEDUPE_MS) {
+      prev.killed = prev.killed || f.killed;
+      prev.known = prev.known || f.known;
+      prev.unsure = !!prev.unsure && !!f.unsure;
+      if (f.dps != null && (prev.dps == null || f.dps > prev.dps)) prev.dps = f.dps;
+      if (f.end > prev.end) prev.end = f.end;
+      if (!prev.zone && f.zone) prev.zone = f.zone;
+      continue;
+    }
+    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, unsure: !!f.unsure, dps: f.dps, guild: f.guild === true };
+    fights.push(m); lastBy.set(k, m);
+  }
+
+  const sessions = arr(d.sessions).filter(r => r && Number.isFinite(r.start) && Number.isFinite(r.end) && mine(r.character));
+  for (const s of sessions) seen(s.start);
+  const deaths = arr(d.deaths).filter(r => r && r.own === true && Number.isFinite(r.at) && mine(r.character));
+  for (const x of arr(d.deaths)) if (x && Number.isFinite(x.at) && mine(x.character)) seen(x.at);
+  const loot = arr(d.loot).filter(r => r && r.self === true && !r.imported && r.item && Number.isFinite(r.at) && mine(r.character));
+  for (const x of arr(d.loot)) if (x && Number.isFinite(x.at) && mine(x.character)) seen(x.at);
+  const visits = arr(d.visits).filter(r => r && r.zone && Number.isFinite(r.from) && mine(r.character));
+  for (const v of visits) seen(v.from);
+
+  // History per boss, for "first" and "record": only fights the player is known to have been in.
+  const covers = (at) => coverageFrom != null && coverageFrom <= at - RECAP_COVERAGE_MS;
+  const firstKillAt = new Map();                  // boss -> the earliest known kill
+  for (const f of fights) if (f.known && f.killed && !firstKillAt.has(f.boss.toLowerCase())) firstKillAt.set(f.boss.toLowerCase(), f);
+  // A partial row we do not count may still show an earlier kill (or a higher DPS), so it blocks a "first" or "record" claim.
+  const partialKillBefore = (f) => partials.some(p => p.killed && p.start < f.start && p.boss.toLowerCase() === f.boss.toLowerCase());
+  const isFirstKill = (f) => f.known && f.killed && !f.unsure && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f && !partialKillBefore(f);
+  const wipesBefore = (f) => fights.filter(x => x.known && !x.killed && x.start < f.start && x.boss.toLowerCase() === f.boss.toLowerCase()).length;
+  // A record: beats every earlier own fight on that boss, and the player had killed it before (a first kill is not a record).
+  const isRecord = (boss, dps, at) => {
+    if (!(dps > 0) || !covers(at)) return false;
+    const bl = boss.toLowerCase();
+    if (partials.some(p => p.boss.toLowerCase() === bl && p.start < at && p.dps != null && p.dps >= dps)) return false;
+    let earlierKills = 0;
+    for (const x of fights) {
+      if (x.boss.toLowerCase() !== bl || !(x.start < at)) continue;
+      if (x.killed || !x.known) earlierKills++;     // an own-fights row has no kill flag: it counts as an earlier go
+      if (x.dps != null && x.dps >= dps) return false;
+    }
+    return earlierKills > 0;
+  };
+
+  // Nights: raid sessions of this PC's characters that overlap (or sit within the gap) are one night; a raid evening
+  // with a boss fight and no session is a night too.
+  const groups = [];
+  for (const s of sessions.slice().sort((a, b) => a.start - b.start)) {
+    const g = groups[groups.length - 1];
+    if (g && s.start <= g.end + RECAP_NIGHT_GAP_MS) {
+      if (s.end > g.end) g.end = s.end;
+      for (const z of arr(s.zones)) if (z && z.zone && g.zones.indexOf(z.zone) < 0) g.zones.push(z.zone);
+    } else {
+      groups.push({ start: s.start, end: s.end, zones: arr(s.zones).filter(z => z && z.zone).map(z => z.zone).filter((z, i, a) => a.indexOf(z) === i), fights: [] });
+    }
+  }
+  const knownFights = fights.filter(f => f.known);
+  const strays = new Map();
+  for (const f of knownFights) {
+    const g = groups.find(x => f.start >= x.start - RECAP_NIGHT_GAP_MS && f.start <= x.end + RECAP_NIGHT_GAP_MS);
+    if (g) { g.fights.push(f); continue; }
+    const ev = _recapRaidEvening(f.start);
+    if (!ev) continue;
+    const t = strays.get(ev) || { start: f.start, end: f.end, zones: [], fights: [] };
+    if (f.start < t.start) t.start = f.start;
+    if (f.end > t.end) t.end = f.end;
+    t.fights.push(f);
+    strays.set(ev, t);
+  }
+  const all = groups.concat([...strays.values()]).filter(g => g.start >= from && g.start <= now);
+  all.sort((a, b) => b.start - a.start);
+  const nights = all.map(g => {
+    const byBoss = new Map();
+    for (const f of g.fights) {
+      const k = f.boss.toLowerCase();
+      const b = byBoss.get(k) || { name: f.boss, zone: f.zone, killed: false, wipes: 0, dps: null, firstKill: false, best: false, _at: f.start };
+      if (f.killed) { b.killed = true; if (isFirstKill(f)) b.firstKill = true; } else b.wipes++;
+      if (!b.zone && f.zone) b.zone = f.zone;
+      if (f.dps != null && (b.dps == null || f.dps > b.dps)) { b.dps = f.dps; b._at = f.start; }
+      byBoss.set(k, b);
+      if (f.zone && g.zones.indexOf(f.zone) < 0) g.zones.push(f.zone);
+    }
+    const bosses = [...byBoss.values()].map(b => {
+      b.best = b.dps != null && isRecord(b.name, b.dps, b._at);
+      delete b._at;
+      return b;
+    });
+    const lo = g.start - RECAP_NIGHT_GAP_MS, hi = g.end + RECAP_NIGHT_GAP_MS;
+    const items = loot.filter(x => x.at >= lo && x.at <= hi).sort((a, b) => a.at - b.at).map(x => x.item);
+    const date = _recapNightDate(g.start);
+    return {
+      date, dow: _recapDow(date), start: g.start, end: g.end, zones: g.zones, bosses,
+      topDps: bosses.reduce((m, b) => Math.max(m, b.dps || 0), 0), loot: items.slice(0, 12),
+      deaths: deaths.filter(x => x.at >= lo && x.at <= hi).length,
+    };
+  });
+  return { now, days, from, coverageFrom, fights, partials, knownFights, sessions, deaths, loot, visits, nights, flags: arr(d.flags).filter(r => r && r.flag_key && mine(r.character)), isFirstKill, isRecord, wipesBefore, covers };
+}
+function _recapFrom(data, o = {}) {
+  const m = _recapModel(data, o);
+  const inWin = (ms) => ms >= m.from && ms <= m.now;
+  const win = m.fights.filter(f => inWin(f.start));
+  const kills = m.knownFights.filter(f => f.killed && inWin(f.start));
+  const zones = new Set();
+  for (const f of win) if (f.zone) zones.add(f.zone.toLowerCase());
+  for (const v of m.visits) if (inWin(v.from)) zones.add(String(v.zone).toLowerCase());
+  let best = null;
+  for (const f of win) if (f.dps != null && (!best || f.dps > best.dps)) best = { dps: f.dps, boss: f.boss, at: f.start };
+  const lootWin = m.loot.filter(x => inWin(x.at));
+  const fromBosses = lootWin.filter(x => kills.some(k => x.at >= k.start && x.at <= k.end + 20 * 60_000)).length;
+  const items = [];
+  for (const x of lootWin.slice().sort((a, b) => b.at - a.at)) if (items.indexOf(x.item) < 0 && items.length < 8) items.push(x.item);
+  const deathWin = m.deaths.filter(x => inWin(x.at));
+  const byBoss = new Map();
+  for (const x of deathWin) {
+    const f = m.fights.find(y => x.at >= y.start - 3000 && x.at <= y.end + 3000);
+    if (f) byBoss.set(f.boss, (byBoss.get(f.boss) || 0) + 1);
+  }
+  let most = null;
+  for (const [boss, count] of byBoss) if (count >= 2 && (!most || count > most.count)) most = { boss, count };
+  const chars = new Set();
+  for (const f of (Array.isArray(data && data.fights) ? data.fights : [])) if (f && f.character && inWin(f.start) && !(o.excluded && o.excluded(f.character))) chars.add(String(f.character));
+  for (const s of m.sessions) if (s.character && inWin(s.start)) chars.add(String(s.character));
+  const hl = [];
+  if (best) hl.push({ kind: 'best', boss: best.boss, dps: best.dps, at: best.at, record: m.isRecord(best.boss, best.dps, best.at) });
+  for (const f of kills) if (m.isFirstKill(f)) hl.push({ kind: 'first_kill', boss: f.boss, zone: f.zone, at: f.start, wipesBefore: m.wipesBefore(f) });
+  const flagSeen = new Set();
+  for (const r of m.flags.slice().sort((a, b) => Date.parse(a.earned_at) - Date.parse(b.earned_at))) {
+    const at = Date.parse(r.earned_at);
+    if (!inWin(at) || flagSeen.has(r.flag_key)) continue;
+    flagSeen.add(r.flag_key);
+    hl.push({ kind: 'flag', flag: String(r.flag_key), at });
+  }
+  hl.sort((a, b) => b.at - a.at);
+  return {
+    from: m.from, to: m.now, days: m.days, character: chars.size === 1 ? [...chars][0] : null,
+    hasHistory: win.length > 0 || m.nights.length > 0 || lootWin.length > 0 || deathWin.length > 0,
+    coverageFrom: m.coverageFrom,
+    kills: kills.length, bosses: new Set(kills.map(f => f.boss.toLowerCase())).size, zones: zones.size,
+    nights: m.nights.length, nightsWithKill: m.nights.filter(n => n.bosses.some(b => b.killed)).length,
+    best, loot: { count: lootWin.length, fromBosses, items }, deaths: { count: deathWin.length, most },
+    highlights: hl.slice(0, RECAP_HIGHLIGHTS_MAX),
+    // What the guild's record added (certain + solid rows counted above) and what it only shows (partial rows: one other
+    // raider's log decided what was seen, so they are never part of a total). null when the record has nothing in this window.
+    guild: (() => {
+      const counted = win.filter(f => f.guild).length;
+      const pw = m.partials.filter(p => inWin(p.start));
+      return counted || pw.length ? { counted, partial: { fights: pw.length, kills: pw.filter(p => p.killed).length } } : null;
+    })(),
+  };
+}
+function _nightsFrom(data, o = {}) {
+  return { nights: _recapModel(data, o).nights.slice(0, RECAP_NIGHTS_MAX) };
+}
+// ── end recap helpers ──
+
+// The stores, read once per generation. A rebuild's puts move the cursors, which drops the cache.
+const _recapCache = { gen: '', store: null, data: null, chars: [], out: new Map() };
+function _recapGeneration(store) {
+  const parts = RECAP_KINDS.map(k => { const c = store.cursor(k); return c.seq + '.' + c.count + '.' + c.lastTs; });
+  const my = _myFights.length ? _myFights[_myFights.length - 1].t : '';
+  return parts.join('|') + '|' + _myFights.length + '|' + my;
+}
+function _recapLoad(store) {
+  const gen = _recapGeneration(store);
+  if (_recapCache.data && _recapCache.gen === gen && _recapCache.store === store) return _recapCache;
+  const rows = (kind) => store.scan(kind).map(e => e.rec).filter(Boolean);
+  const data = { fights: rows('fight'), sessions: rows('raid_session'), deaths: rows('death'), loot: rows('loot'), visits: rows('zone_visit'), flags: rows('pop_flags'), myFights: _myFights.slice() };
+  // The guild's record of this player's own rows (certain / solid / partial tiers). Fights go to the model, which counts only
+  // certain + solid; confirmed PoP flags join the local ones (one per flag key).
+  const gh = _myHistoryRows(store);
+  data.guildFights = gh.fights;
+  const haveFlag = new Set(data.flags.map(r => String(r && r.flag_key || '') + '|' + String(r && r.character || '').toLowerCase()));
+  for (const r of gh.flags) if (r.flag_key && !haveFlag.has(r.flag_key + '|' + String(r.character || '').toLowerCase())) data.flags.push({ flag_key: r.flag_key, character: r.character, earned_at: r.earned_at });
+  const chars = new Set();
+  for (const k of ['fights', 'sessions', 'deaths', 'loot', 'visits']) for (const r of data[k]) if (r.character) chars.add(String(r.character));
+  for (const r of data.myFights) if (r.char) chars.add(String(r.char));
+  for (const r of data.flags) if (r.character) chars.add(String(r.character));
+  Object.assign(_recapCache, { gen, store, data, chars: [...chars].sort(), out: new Map() });
+  return _recapCache;
+}
+function _recapProgress(store) {
+  const st = _rebuildStatus();
+  const files = st.files || [];
+  const total = files.reduce((a, f) => a + (f.total || 0), 0);
+  const done = files.reduce((a, f) => a + (f.state === 'done' ? (f.total || 0) : (f.bytePos || 0)), 0);
+  let readingDate = null;
+  if (st.running) {
+    let last = 0;
+    try { for (const k of ['fight', 'raid_session', 'zone_visit']) last = Math.max(last, store.cursor(k).lastTs || 0); } catch { last = 0; }
+    if (last > 0) readingDate = _recapDate(new Date(last));
+  }
+  return {
+    running: !!st.running, pct: total > 0 ? Math.min(100, Math.floor(done / total * 100)) : (st.state === 'done' ? 100 : 0), readingDate,
+    found: { kills: st.totals.fights, nights: st.totals.sessions, loot: st.totals.loot, deaths: st.totals.deaths },
+  };
+}
+// kind: 'recap' | 'nights'. Cached per store generation, per window and per excluded set; `now` counts in whole minutes.
+function _recapAnswer(kind, days, store = _localTrackStore(), now = Date.now()) {
+  const c = _recapLoad(store);
+  const ex = c.chars.filter(n => _rebuildExcluded(n));
+  const key = kind + '|' + _recapDays(days) + '|' + Math.floor(now / 60_000) + '|' + ex.join(',');
+  let out = c.out.get(key);
+  if (!out) {
+    const o = { now, days, excluded: (n) => ex.indexOf(String(n)) >= 0 || _rebuildExcluded(n) };
+    out = kind === 'nights' ? _nightsFrom(c.data, o) : _recapFrom(c.data, o);
+    if (c.out.size > 20) c.out.clear();
+    c.out.set(key, out);
+  }
+  const prog = _recapProgress(store);
+  return kind === 'nights'
+    ? Object.assign({}, out, { reading: { running: prog.running, date: prog.readingDate } })
+    : Object.assign({}, out, { rebuild: prog });
+}
+// GET /api/local/recap[?days=] and GET /api/local/nights[?days=]. Answered from disk, never uploaded. Returns true when it answered.
+function _localRecapRoute(req, res) {
+  const url = req && req.url;
+  if (!url || (url.indexOf('/api/local/recap') !== 0 && url.indexOf('/api/local/nights') !== 0)) return false;
+  let u;
+  try { u = new URL(url, 'http://x'); } catch { return false; }
+  const kind = u.pathname === '/api/local/recap' ? 'recap' : u.pathname === '/api/local/nights' ? 'nights' : null;
+  if (!kind) return false;
+  const send = (status, body, extra) => {
+    res.writeHead(status, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, extra || {}));
+    res.end(JSON.stringify(body));
+    return true;
+  };
+  if (req.method !== 'GET') return send(405, { error: 'method not allowed' }, { Allow: 'GET' });
+  try {
+    return send(200, _recapAnswer(kind, u.searchParams.get('days')));
+  } catch (e) {
+    console.log('[api/local/' + kind + '] failed:', e && (e.message || e));
+    return send(500, { error: 'recap unavailable' });
+  }
+}
 // ── My parses on the local site, and the difference from the guild's record (local-first, 2026-10-21) ──────
 // The local site's /local/parses/ page (web/local/app/parses) reads two routes, both answered from this PC:
 //   GET /api/local/parses?since=<iso>&limit=<n>&scope=all|bosses
@@ -71155,8 +72933,8 @@ const LOCAL_HUB_WAIT_MS = 6_000;              // a list request waits this long 
 const LOCAL_HUB_REASONS = {
   ok: '',
   pending: 'Asking the guild server…',
-  local_only: 'This PC runs Mimic without a Wolf Pack sign-in, so there is no guild record here.',
-  signed_out: 'Mimic is not signed in to Wolf Pack right now.',
+  local_only: 'This PC runs Mimic without a guild sign-in, so there is no guild record here.',
+  signed_out: 'Mimic is not signed in to your guild right now.',
   not_member: 'The guild server did not accept this sign-in for the guild record.',
   not_deployed: 'The guild server does not offer the guild record yet.',
   unavailable: 'The guild server did not answer. Mimic tries again in a couple of minutes.',
@@ -71268,6 +73046,151 @@ async function _localHubSync(o = {}) {
   return run;
 }
 
+// ---- the player's own guild history, with how sure each fact is (the guild lead, 2026-12-06) ----
+// GET /api/agent/my-history pages the player's OWN rows from the guild's record: confirmed kills, OpenDKP attendance and loot,
+// PoP flags (all tier `certain`) and fights (tier `solid` when this player's agent uploaded the fight or 2+ raiders did,
+// `partial` when one other raider's log is all there is, because that raider's chat filters decided what was seen). They are
+// kept in the store as kind `guild_history` with the tier on every row, and read two ways:
+//   * the recap and the records count only certain + solid; a partial row is never added to a total (and it blocks a
+//     "first kill" or "record" claim it could contradict);
+//   * My fights lists them, tagged, and never double-counts a fight this PC also recorded (the local row's numbers win).
+// Same rules as the hub sync above: feature-detected, never throws, nothing uploaded, the one call carries the usual bearer.
+// A 404 (older bot) or 403 backs off for hours and logs nothing.
+const MY_HISTORY_KIND = 'guild_history';
+const MY_HISTORY_EVERY_MS = 4 * 3600_000;
+const MY_HISTORY_MISSING_MS = 6 * 3600_000;
+const MY_HISTORY_RETRY_MS = 15 * 60_000;
+const MY_HISTORY_PAGE_LIMIT = 300;
+const MY_HISTORY_PAGES_MAX = 12;
+const MY_HISTORY_FIRST_DELAY_MS = 45_000;
+const MY_HISTORY_TIERS = ['certain', 'solid', 'partial'];
+const _myHist = { status: 'pending', syncedAt: 0, nextAt: 0, inflight: null, timer: null, cache: null };
+function _myHistoryResetForTest() { Object.assign(_myHist, { status: 'pending', syncedAt: 0, nextAt: 0, inflight: null, cache: null }); }
+const _mhTier = (t) => (MY_HISTORY_TIERS.indexOf(t) >= 0 ? t : 'partial');   // an unknown tier is the least sure one
+// The words the pages show for a row's tier. One place, so the dashboard and My fights agree.
+function _myHistoryLabel(r) {
+  if (!r) return '';
+  if (r.tier === 'certain') return 'confirmed record';
+  if (r.self_uploaded) return 'you uploaded';
+  if (Number(r.uploaders_count) >= 2) return 'seen by ' + Number(r.uploaders_count) + ' raiders';
+  return 'from one raider’s log — may be partial';
+}
+// ONLY these fields are kept (an allow-list). Returns { id, ts, rec } or null.
+function _myHistoryClean(section, e) {
+  if (!e || typeof e !== 'object') return null;
+  const ms = (v) => { const t = Date.parse(v); return t > 0 ? t : 0; };
+  const lc = (v) => String(v || '').toLowerCase();
+  if (section === 'fights') {
+    const t = ms(e.started_at);
+    if (!t || typeof e.encounter_id !== 'string' || !e.character || !e.npc) return null;
+    return { id: 'f:' + e.encounter_id + ':' + lc(e.character), ts: t, rec: { t: 'fight', encounter_id: e.encounter_id, npc: _hubStr(e.npc, 120), started_at: new Date(t).toISOString(),
+      duration: _hubNum(e.duration), kill: e.kill === true, character: _hubStr(e.character, 40), damage: _hubNum(e.damage), dps: _hubNum(e.dps),
+      uploaders_count: _hubNum(e.uploaders_count) || 0, self_uploaded: e.self_uploaded === true, tier: _mhTier(e.tier), basis: _hubStr(e.basis, 12) } };
+  }
+  if (section === 'kills') {
+    const t = ms(e.at);
+    if (!t || typeof e.encounter_id !== 'string' || !e.npc) return null;
+    return { id: 'k:' + e.encounter_id, ts: t, rec: { t: 'kill', encounter_id: e.encounter_id, npc: _hubStr(e.npc, 120), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'loot') {
+    const t = ms(e.at);
+    if (!t || !Number.isFinite(Number(e.id)) || !e.item) return null;
+    return { id: 'l:' + e.id, ts: t, rec: { t: 'loot', item: _hubStr(e.item, 80), character: _hubStr(e.character, 40), dkp: _hubNum(e.dkp), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'pop_flags') {
+    const t = ms(e.earned_at) || Date.now();
+    if (!Number.isFinite(Number(e.id)) || !e.flag_key) return null;
+    return { id: 'p:' + e.id, ts: t, rec: { t: 'flag', character: _hubStr(e.character, 40), flag_key: _hubStr(e.flag_key, 60), zone: _hubStr(e.zone, 40), stage: _hubStr(e.stage, 24), earned_at: _hubStr(e.earned_at, 40), tier: 'certain' } };
+  }
+  if (section === 'ticks') {
+    const t = ms(e.at);
+    if (!t || !Number.isFinite(Number(e.tick_id)) || !e.character) return null;
+    return { id: 'a:' + e.tick_id + ':' + lc(e.character), ts: t, rec: { t: 'tick', raid_id: _hubNum(e.raid_id), character: _hubStr(e.character, 40), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'summary') {
+    if (!e.main) return null;
+    return { id: 's:' + lc(e.main), ts: Date.now(), rec: { t: 'summary', main: _hubStr(e.main, 40), ra_30d: _hubNum(e.ra_30d), ra_90d: _hubNum(e.ra_90d), ra_lifetime: _hubNum(e.ra_lifetime),
+      raids_attended: _hubNum(e.raids_attended), raids_total: _hubNum(e.raids_total), first_attended: _hubStr(e.first_attended, 40), last_attended: _hubStr(e.last_attended, 40), tier: 'certain' } };
+  }
+  return null;
+}
+// Apply one page. Returns the number of rows put. A re-sent row replaces its earlier copy (same id).
+function _myHistoryApply(store, page) {
+  let put = 0;
+  const take = (section, list) => {
+    for (const e of Array.isArray(list) ? list : []) {
+      const c = _myHistoryClean(section, e);
+      if (c && store.put(MY_HISTORY_KIND, c.id, c.rec, { ts: c.ts })) put++;
+    }
+  };
+  take('fights', page && page.fights); take('kills', page && page.kills); take('loot', page && page.loot);
+  take('pop_flags', page && page.pop_flags);
+  take('ticks', page && page.attendance && page.attendance.ticks); take('summary', page && page.attendance && page.attendance.summary);
+  return put;
+}
+// The kept rows by type, held until the store's change counter moves.
+function _myHistoryRows(store) {
+  const seq = store.cursor(MY_HISTORY_KIND).seq;
+  if (_myHist.cache && _myHist.cache.store === store && _myHist.cache.seq === seq) return _myHist.cache.rows;
+  const rows = { fights: [], kills: [], loot: [], flags: [], ticks: [], summary: [] };
+  for (const e of store.scan(MY_HISTORY_KIND)) {
+    const r = e.rec;
+    if (!r || typeof r !== 'object') continue;
+    const k = r.t === 'fight' ? 'fights' : r.t === 'kill' ? 'kills' : r.t === 'loot' ? 'loot' : r.t === 'flag' ? 'flags' : r.t === 'tick' ? 'ticks' : r.t === 'summary' ? 'summary' : null;
+    if (k) rows[k].push(r);
+  }
+  _myHist.cache = { store, seq, rows };
+  return rows;
+}
+// One sync: page the bot from the stored cursor until `more` is false (or MY_HISTORY_PAGES_MAX pages). Never throws; the
+// outcome is _myHist.status. o = { store, opts, fetch, now, force }.
+async function _myHistorySync(o = {}) {
+  const store = o.store || _localTrackStore();
+  const opts = o.opts !== undefined ? o.opts : _uploadOpts;
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  if (!_localHubCanAsk(opts)) return { status: 'local_only' };
+  if (_myHist.inflight) return _myHist.inflight;
+  if (!o.force && now < _myHist.nextAt) return { status: _myHist.status };
+  const run = (async () => {
+    const doFetch = o.fetch || fetch;
+    const done = (status, wait) => { _myHist.status = status; _myHist.nextAt = now + wait - 30_000; if (status === 'ok') _myHist.syncedAt = now; return { status }; };
+    try {
+      const base = String(opts.botUrl).replace(/\/encounter(\?.*)?$/, '');
+      const headers = { Authorization: 'Bearer ' + opts.token, 'User-Agent': 'wolfpack-logsync/' + AGENT_VERSION };
+      if (_mimicSessionToken) headers['X-Wolfpack-Mimic-Session'] = _mimicSessionToken;
+      const saved = store.get(LOCAL_HUB_STATE_KIND, 'my_history');
+      let since = saved && typeof saved.cursor === 'string' ? saved.cursor : '';
+      for (let page = 0; page < MY_HISTORY_PAGES_MAX; page++) {
+        const r = await doFetch(base + '/my-history?limit=' + MY_HISTORY_PAGE_LIMIT + (since ? '&since=' + encodeURIComponent(since) : ''), { headers, signal: AbortSignal.timeout(20_000) });
+        if (r.status === 404) return done('not_deployed', MY_HISTORY_MISSING_MS);   // an older bot: quiet, hours
+        if (r.status === 403) return done('not_member', MY_HISTORY_MISSING_MS);
+        if (r.status === 401) return done('signed_out', MY_HISTORY_RETRY_MS);
+        if (r.status === 400 && since) { store.put(LOCAL_HUB_STATE_KIND, 'my_history', { cursor: '' }); return done('unavailable', MY_HISTORY_RETRY_MS); }   // a cursor the bot refuses: start over
+        if (r.status === 429) return done('unavailable', Math.max(MY_HISTORY_RETRY_MS, (Number(r.headers && r.headers.get && r.headers.get('retry-after')) || 0) * 1000));
+        if (!r.ok) return done('unavailable', MY_HISTORY_RETRY_MS);
+        const j = await r.json();
+        if (!j || j.ok === false || !Array.isArray(j.fights)) return done('unavailable', MY_HISTORY_RETRY_MS);
+        if (j.shed === true) return done('unavailable', MY_HISTORY_RETRY_MS);
+        _myHistoryApply(store, j);
+        if (typeof j.cursor === 'string' && j.cursor && j.cursor !== since) { since = j.cursor; store.put(LOCAL_HUB_STATE_KIND, 'my_history', { cursor: since }); }
+        if (!j.more) break;
+      }
+      return done('ok', MY_HISTORY_EVERY_MS);
+    } catch { return done('unavailable', MY_HISTORY_RETRY_MS); }
+  })();
+  _myHist.inflight = run;
+  run.then(() => { _myHist.inflight = null; }, () => { _myHist.inflight = null; });
+  return run;
+}
+// On start and every few hours. A PC with no token or no bot address asks nothing.
+function _myHistoryStart() {
+  if (_myHist.timer || process.env.WP_MY_HISTORY === '0') return false;
+  _myHist.timer = setInterval(() => { _myHistorySync().catch(() => {}); }, MY_HISTORY_EVERY_MS);
+  const first = setTimeout(() => { _myHistorySync().catch(() => {}); }, MY_HISTORY_FIRST_DELAY_MS);
+  for (const t of [_myHist.timer, first]) if (t && t.unref) t.unref();
+  return true;
+}
+
 // ---- this PC's own fights ----
 const _fightMobKey = (s) => _localBossKey(s);
 function _localFightId(start, key) { return Math.round(start).toString(36) + '-' + crypto.createHash('sha1').update(key).digest('hex').slice(0, 6); }
@@ -71356,12 +73279,36 @@ function _localFights(store) {
     if (Array.isArray(it.deaths) && it.deaths.length && !f.deaths) f.deaths = it.deaths;
     f.sources.push(it.rank === 1 ? 'myfights' : it.rank === 2 ? 'store' : 'ring');
   }
+  // The guild's record of this player's own fights (kind guild_history). A row for a fight this PC also recorded (same mob,
+  // start within the hub's ten minutes) adds NOTHING to its numbers: the local row wins and only the tier rides along. A fight
+  // only the guild's record has is listed on its own, own row only, tagged with its tier.
+  try {
+    let added = false;
+    for (const g of _myHistoryRows(store).fights) {
+      const start = Date.parse(g.started_at);
+      if (!(start > 0) || !g.npc) continue;
+      const key = _fightMobKey(g.npc);
+      let near = null, gap = Infinity;
+      for (const f of fights) { const d = Math.abs(f.start - start); if (f.key === key && d < LOCAL_HUB_MATCH_MS && d < gap) { near = f; gap = d; } }
+      const hist = { tier: _mhTier(g.tier), basis: g.basis || null, uploaders_count: g.uploaders_count || 0, self_uploaded: g.self_uploaded === true };
+      if (near) {
+        if (!near.history) near.history = hist;
+        if (near.guildOnly && !near.mineRows.some(m => m.char.toLowerCase() === String(g.character).toLowerCase())) near.mineRows.push({ char: String(g.character), dmg: Number(g.damage) || 0, dps: Number(g.dps) || null });
+        continue;
+      }
+      const dur = Number(g.duration) > 0 ? Number(g.duration) : 1;
+      fights.push({ key, name: _localBossShow(g.npc), start, end: start + dur * 1000, dur, zone: null, boss: true, mineRows: [{ char: String(g.character), dmg: Number(g.damage) || 0, dps: Number(g.dps) || null }],
+        rows: null, deaths: null, sources: ['guild'], history: hist, guildOnly: true });
+      added = true;
+    }
+    if (added) fights.sort((a, b) => a.start - b.start);
+  } catch { void 0; }
   for (const f of fights) {
     f.players = f.rows ? _localFoldPlayers(f.rows, f.dur) : null;
     if (f.boss == null) { try { f.boss = !!_myFightIsBoss(f.name, null); } catch { f.boss = false; } }
     // The own row: the fight log's (pets credited, whole fight) when it has one, else the own characters among the players.
     const mine = f.mineRows.length ? f.mineRows : (f.players || []).filter(p => p.own && p.dmg > 0).map(p => ({ char: p.name, dmg: p.dmg }));
-    f.mine = mine.map(m => ({ char: m.char, dmg: m.dmg, dps: Math.round(m.dmg / Math.max(1, f.dur) * 10) / 10 })).sort((a, b) => b.dmg - a.dmg);
+    f.mine = mine.map(m => ({ char: m.char, dmg: m.dmg, dps: m.dps > 0 ? m.dps : Math.round(m.dmg / Math.max(1, f.dur) * 10) / 10 })).sort((a, b) => b.dmg - a.dmg);
     f.id = _localFightId(f.start, f.key);
     delete f.rows; delete f.mineRows;
   }
@@ -71433,6 +73380,7 @@ function _localFightListRow(f, enc) {
     seen_total: f.players ? f.players.reduce((a, p) => a + p.dmg, 0) : null, guild: null,
   };
   if (f.code) { row.code = f.code; row.role = f.role; if (f.imported) row.imported = true; }
+  if (f.history) row.history = { ...f.history, label: _myHistoryLabel(f.history), guild_only: !!f.guildOnly };
   if (enc) {
     const d = _localParseDiff(f, enc);
     row.guild = { damage: d.raid.guild_damage, seen_pct: d.raid.seen_pct, others: d.players_only_others.count, classification: d.hub.classification,
@@ -71441,7 +73389,8 @@ function _localFightListRow(f, enc) {
   return row;
 }
 function _localFightDetail(f) {
-  const tag = f.code ? { code: f.code, role: f.role, imported: !!f.imported } : {};
+  const tag = Object.assign(f.code ? { code: f.code, role: f.role, imported: !!f.imported } : {},
+    f.history ? { history: { ...f.history, label: _myHistoryLabel(f.history), guild_only: !!f.guildOnly } } : {});
   return { ...tag, id: f.id, t: new Date(f.start).toISOString(), end: new Date(f.end).toISOString(), name: f.name, zone: f.zone, boss: !!f.boss, dur: f.dur,
     mine: f.mine, detail: !!f.players, players: f.players, healers: _localFightHealers(f), deaths: _localFightDeaths(f), deaths_kept: Array.isArray(f.deaths),
     sources: [...new Set(f.sources)] };
@@ -72216,7 +74165,7 @@ const PARTY_FATAL = {
   bad_character:   'This character name cannot be shared (letters only).',
   bad_party:       'That is not a party code.',
   no_party:        'That party is gone (it ended 15 minutes after its last member left, or the relay restarted). Create a new one or ask for a fresh code.',
-  not_your_character: "This character isn't linked to your account — link it on raidmimic.com/characters or wolfpack.quest.",
+  not_your_character: "This character isn't linked to your account — link it on raidmimic.com/characters or your guild's site.",
 };
 const PARTY_BLOCK_TEXT = {
   signed_out:   'Sign in with Discord in Mimic to use a party.',
@@ -72820,7 +74769,7 @@ async function _partyRoute(req, res) {
 // Export internals for tests; only run main() when invoked directly as CLI.
 module.exports = {
   // Quest-scripted spawns and loot (2026-11-19): see the block above searchItemCatalog.
-  loadQuestScriptedFromDisk, fetchQuestScripted, _localQuestScriptedRoute, _questScriptedForTest: () => _questScripted,
+  loadQuestScriptedFromDisk, fetchQuestScripted, _localQuestScriptedRoute, scriptMechanicsFor, _questScriptedForTest: () => _questScripted,
   _questScriptedResetForTest: () => { _questScripted = null; _questScriptedBody = ''; },
   // Raid Mimic party (2026-11-15): see the block above module.exports.
   _buffQueueTtl, _buffQueueFast, _maybeUploadRaidRoster, _resetBuffQueueFastForTest: () => { _buffQueueFastUntil = 0; },
@@ -72832,6 +74781,7 @@ module.exports = {
   PARTY_FATAL, PARTY_BACKOFF_MS, PARTY_MAX_ROWS,
   // Rebuild from my logs (2026-10-21): see the block above module.exports.
   _rebuildStart, _rebuildStop, _rebuildStatus, _rebuildRaids, _rebuildScheduleMatch, _rebuildDkpPass, _rebuildDkpMode, _localBackfillRoute,
+  _recapFrom, _nightsFrom, _recapAnswer, _localRecapRoute,
   _rebuildStartRequest, _rebuildSetCandidatesForTest, _rebuildResetForTest, _rebuildWait: () => _rb.promise,
   _uploadQueueLenForTest: () => _uploadQueue.length,
   AGENT_VERSION,
@@ -72841,6 +74791,8 @@ module.exports = {
   // My parses on the local site + the guild's record kept beside it (2026-10-21): see the block above module.exports.
   _localParsesAnswer, _localParsesRoute, _localFights, _localFoldPlayers, _localParseDiff, _localHubMatch, _localHubClean, _localHubApply, _localHubEncounters, _localHubSync,
   _localHubStatus, _localHubResetForTest, LOCAL_HUB_KIND, LOCAL_HUB_STATE_KIND, LOCAL_HUB_MATCH_MS,
+  // The player's own guild history, tiered (2026-12-06): see the block above `_myHistorySync`.
+  _myHistorySync, _myHistoryApply, _myHistoryClean, _myHistoryRows, _myHistoryLabel, _myHistoryStart, _myHistoryResetForTest, _myHist, MY_HISTORY_KIND, MY_HISTORY_MISSING_MS,
   // Raid codes (2026-10-21): see the block above module.exports.
   _raidCodeNormalize, _raidCodeSet, _raidCodeClear, _raidCodeActive, _raidCodeStatus, _raidCodeHolds, _raidTag, _raidCodeSaveFight, _raidCodeNoteLoot,
   _raidPersonKey, _rmpackBuild, _rmpackParse, _rmpackImport, _rmCleanMinute, _rmMergeMinute, _raidCodeRoute, _raidCodeSetFileForTest,
@@ -72875,7 +74827,7 @@ module.exports = {
   _durationWithExtensions, _reinforcementPct, _setDurationFociCatalog, _castingKit, _ownDurTicks, _statsForTest: () => stats,
   SOURCELESS_SPELLS, BARD_SONGS,
   EncounterBuilder, characterFromFilename, isBackupLogFile, _splitBackupSuffix,
-  trackChChainLine, chChainSnapshot, removeChChainSlot,
+  trackChChainLine, chChainSnapshot, removeChChainSlot, chChainLettersSnapshot, chParseLetters,
   _parseSntpReply,
   // Roll-call item labels — pure parser, tested against real captured chat.
   parseRollItemLine, _cleanRollItemCandidate, ROLL_ITEM_LINK_MS,
@@ -72920,7 +74872,7 @@ module.exports = {
   CH_DDR_PERFECT_MS, CH_DDR_GREAT_MS, CH_DDR_GOOD_MS,
   CH_DDR_MARVELOUS_STREAK, CH_DDR_MIN_BEATS, CH_DDR_DISPLAY_MS,
   _setChDdrEnabledForTest: (v) => { _chDdrEnabled = !!v; },
-  _resetChChainForTest: () => { _chChain = null; _lastChGoNum = null; _chUnread.length = 0; },
+  _resetChChainForTest: () => { _chChain = null; _lastChGoNum = null; _chChainLetters = null; _lastChGoLetterNum = null; _chUnread.length = 0; },
   _setWatchedLogsForTest: (logs) => { stats.watchedLogs = logs || []; },
   // CH chain: other guilds' call shapes + learned templates (2026-10-23).
   chParseBuiltinExtra, chParseSetChain, chTranslateExtra, chGuessRoles, chLearnPreview, chLearnSave, chLearnRemove, chLearnState, chTemplates,
