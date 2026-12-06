@@ -58991,8 +58991,10 @@ function _mapConsFor(character, now) {
 // tick when that is known, exactly as the timer bars are.
 // radiusFactor is null: the catalog ships no SPA 30 base value, so the overlay uses its own stand-in (a guess).
 // byBard: the caster's class when we know who cast it (your own casts), else the two bard lull songs by name.
-// ⚠ A damage break IS announced: "<mob> is no longer mezzed. (<attacker> - <melee or spell>)" (EQMacEmu zone/attack.cpp,
-// MessageClose, SpellWornOff; no spawn id). Only the Rathe Council's ten-minute run reads it so far (ringMezBreakLine);
+// ⚠ A damage break is announced in Quarm logs as "<mob> is no longer mezzed. (<attacker> - <melee or spell>)" (no spawn
+// id). Source status (the Tribunal's Trial of Stoning, 2026-12-06): NOT found in public EQMacEmu source (attack.cpp only
+// fades the mez there, with a debug log), so the text is Quarm's own and unverified against server code; other Quarm log
+// tools key on the same " is no longer mezzed. (" text. If it never prints, a run lasts to its own `until`, as before. Only the Rathe Council's ten-minute run reads it so far (ringMezBreakLine);
 // these rows do not, so one can still outlive a damage break until its own `until`. Nothing says when a pacify fails
 // against a too-high-level mob either.
 const MAP_BARD_LULLS = new Set(["kelin's lugubrious lament", 'silent song of quellious']);
@@ -62539,8 +62541,8 @@ function ringInfoFor(zone, name, id, pos, atMs) {
 //     one ended; a landing while the mez is still on is a REFRESH and keeps `since` (the server's clock does not reset either).
 //     A landing older than the run's end (a relayed row that outlived a break) is stale and ignored.
 //   the caster's "Your <spell> spell has worn off." (noteMyMezWornOff): ends it. Expiry with no refresh (until passed): ends it.
-//   a break line, "A Rathe Councilman is no longer mezzed. (<attacker> - melee)" (EQMacEmu zone/attack.cpp, MessageClose,
-//     SpellWornOff, "%s is no longer mezzed. (%s - %s)", no spawn id, the attacker named): ends the run of the id the attacker
+//   a break line, "A Rathe Councilman is no longer mezzed. (<attacker> - melee)" (Quarm's own text: not in public EQMacEmu
+//     source, see the note above _mapCcStates; no spawn id, the attacker named): ends the run of the id the attacker
 //     is on (own Zeal target, or the raid's shared targets per raider); with no such id, the ONE active run if exactly one is
 //     on; otherwise nothing changes and the break is unattributed. Never a guess between two.
 function ringMezActive(run, atMs) { return !!run && !run.endedAt && run.until > atMs; }
