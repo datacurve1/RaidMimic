@@ -764,6 +764,86 @@ function findFreePort(start, left = 20) {
   });
 }
 
+// ── Local port (the guild lead, 2026-12-06: "port needs to be configurable in the application, check ports first at install") ──
+// cfg.agentPort = a chosen port (1024-65535) or absent/null = automatic (BASE_PORT, then upward). The first launch after install
+// probes 7777-7799 once and, when BASE_PORT is taken, SAVES the first free one so the port stops drifting from launch to launch.
+let _portNotice = '';   // shown under Settings > Connection > Local port; '' when nothing needs saying
+function _validPort(p) {
+  const n = (typeof p === 'string' && /^\s*\d+\s*$/.test(p)) ? Number(p) : p;
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
+}
+function _probePort(port) {
+  return new Promise((resolve) => {
+    try {
+      const srv = net.createServer();
+      srv.once('error', () => { try { srv.close(); } catch { /* */ } resolve(false); });
+      srv.once('listening', () => srv.close(() => resolve(true)));
+      srv.listen(port, '127.0.0.1');
+    } catch { resolve(true); }   // fail open: a probe that cannot run never blocks the agent
+  });
+}
+// Which port the agent should try, and why it may differ from the one asked for. Never throws.
+async function _choosePort(cfg) {
+  const chosen = _validPort(cfg && cfg.agentPort);
+  if (chosen && await _probePort(chosen)) return { port: chosen, notice: '' };
+  const port = await findFreePort(BASE_PORT);
+  if (!chosen) return { port, notice: '' };
+  const notice = `Port ${chosen} was in use, so Mimic is using ${port} this time.`;
+  try { appendAgentLog(`[mimic] chosen port ${chosen} is busy; using ${port}\n`); } catch { /* */ }
+  return { port, notice };
+}
+// First launch after install: probe 7777-7799 together; if BASE_PORT is busy keep the first free port. 7779 upward first,
+// 7777/7778 last (left for Parser.bat). Saved once (portCheckedAt) so it never moves again by itself.
+async function _firstRunPortCheck(cfg) {
+  if (!cfg || cfg.portCheckedAt) return cfg;
+  try {
+    const ports = [];
+    for (let p = 7777; p <= 7799; p++) ports.push(p);
+    const free = await Promise.all(ports.map(_probePort));
+    const isFree = (p) => free[ports.indexOf(p)];
+    const patch = { portCheckedAt: new Date().toISOString() };
+    if (!isFree(BASE_PORT) && !_validPort(cfg.agentPort)) {
+      const order = ports.filter(p => p >= BASE_PORT).concat(ports.filter(p => p < BASE_PORT));
+      const pick = order.find(isFree);
+      if (pick) {
+        patch.agentPort = pick;
+        try { appendAgentLog(`[mimic] first run: port ${BASE_PORT} is busy; keeping port ${pick}\n`); } catch { /* */ }
+      }
+    }
+    const next = Object.assign(loadConfig(), patch);
+    saveConfig(next);
+    return Object.assign({}, cfg, patch);
+  } catch { return cfg; }
+}
+// Windows only: the process listening on a port. Pure parsers first, so they can be tested without a shell.
+function _parseNetstatPid(text, port) {
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = line.trim().match(/^TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)$/i);
+    if (m && Number(m[1]) === port) return Number(m[2]);
+  }
+  return null;
+}
+function _parseTasklistName(text) {
+  const m = String(text || '').trim().match(/^"([^"]+)"/);
+  return m ? m[1] : null;
+}
+async function _portHolder(port) {
+  const busy = !(await _probePort(port));
+  const out = { port, busy };
+  if (!busy || process.platform !== 'win32') return out;
+  try {
+    const { execFile } = require('child_process');
+    const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { windowsHide: true, timeout: 5000 }, (err, so) => err ? reject(err) : resolve(String(so))));
+    const pid = _parseNetstatPid(await run('netstat', ['-ano', '-p', 'tcp']), port);
+    if (!pid) return out;
+    out.pid = pid;
+    const name = _parseTasklistName(await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']));
+    if (name) out.name = name;
+  } catch { /* busy is still the answer */ }
+  return out;
+}
+// ── end local port ──
+
 // ── Wait until the agent's dashboard is answering ───────────────────────────
 function waitForAgent(port, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
@@ -4638,9 +4718,12 @@ function _node16ShimArgs() {
 
 async function launchAgent() {
   if (quitting) return;
-  const cfg = loadConfig();
+  let cfg = loadConfig();
   const agentPath = ensureWritableAgent();
-  agentPort = await findFreePort(BASE_PORT);
+  cfg = await _firstRunPortCheck(cfg);
+  const _pc = await _choosePort(cfg);
+  agentPort = _pc.port;
+  _portNotice = _pc.notice;
 
   // The agent holds the Zeal-update notice in memory, so a relaunch (config
   // save, crash, tray "Restart agent") wipes it. Without this it would stay
@@ -15566,6 +15649,29 @@ ipcMain.handle('overlay-setup-code', (_e, opts) => _getSetupCode(opts));
 ipcMain.handle('overlay-setup-import', () => _importSetupFile());
 ipcMain.handle('overlay-setup-enter-code', () => _enterSetupCode());
 ipcMain.handle('get-agent-port', () => agentPort);
+// Settings > Connection > Local port (the guild lead, 2026-12-06). Set saves the choice and restarts the engine the way
+// relaunch-agent does; null = automatic.
+ipcMain.handle('port:status', () => {
+  const cfg = loadConfig();
+  return { current: agentPort, configured: _validPort(cfg.agentPort), notice: _portNotice || '', checkedAt: cfg.portCheckedAt || null };
+});
+ipcMain.handle('port:check', async (_e, port) => {
+  const p = _validPort(port);
+  if (!p) return { port: null, error: 'Use a number from 1024 to 65535.' };
+  if (p === agentPort) return { port: p, busy: true, ours: true };
+  return _portHolder(p);
+});
+ipcMain.handle('port:set', async (_e, port) => {
+  const p = port === null || port === undefined || port === '' ? null : _validPort(port);
+  if (port !== null && port !== undefined && port !== '' && !p) return { ok: false, error: 'Use a number from 1024 to 65535.' };
+  const cfg = loadConfig();
+  if ((_validPort(cfg.agentPort) || null) === p) return { ok: true, changed: false };
+  if (p) cfg.agentPort = p; else delete cfg.agentPort;
+  saveConfig(cfg);
+  appendAgentLog(`[mimic] local port set to ${p || 'automatic'} in Settings — restarting agent\n`);
+  if (agentProc) { try { agentProc.kill(); } catch { /* */ } } else { await launchAgent(); }
+  return { ok: true, changed: true };
+});
 // The planned raid routes shipped with Mimic (raidRoutes.json) for the Map's "Planned route" layer: map.html is a file:// page, so main
 // reads the file once and hands it over (null when it is missing or unreadable; the layer then draws nothing).
 let _raidRoutesCache;
