@@ -37,6 +37,33 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    key: 'mimic-3-2-2-2026-12-06',
+    title: 'Mimic 3.2.2',
+    version: 'Mimic 3.2.2 · Agent 4.0.148',
+    date: '2026-12-06',
+    headline: 'Rathe Council and CH chain help, Target Info that knows the mob, and dashboard numbers you can trust.',
+    features: [
+      { name: 'Rathe Council', blurb: 'Each Councilman shows where he stands as a clock position (12 is north) and whether he can be mezzed. A 10-minute countdown per mezzed Councilman tells you when to break and re-mez.' },
+      { name: 'Two CH chains', blurb: 'A second chain called with letters shows as its own section. Callouts are one word: "GO 4", "GO C". Gap and pivot alerts work for both chains.' },
+      { name: 'Target Info', blurb: 'Shows the target\'s spawn ID, how fast it hits, and a suggested tank, heals and defensives. Boss tricks that only the server\'s scripts carry are listed. Malo and Malosini share one row. Your target history keeps the spawn ID and clock position, and has a list view.' },
+      { name: 'Positions from the raid', blurb: 'The Map and Target Info use another raider\'s reading of a mob\'s position when yours is missing.' },
+      { name: 'Your first page', blurb: 'The dashboard opens on your last 30 days, and now counts kills, raid nights and your best DPS from the same fights. Fights the guild saw are added, each tagged by how sure it is.' },
+      { name: 'Settings', blurb: 'A section list down the left. Choose the port Mimic uses on your PC (it checks for a free one the first time). Open the agent log or the Raid Mimic folder. Tell Mimic which drives never to search.' },
+      { name: 'Your guild, not ours', blurb: 'Mimic and the dashboard name your own guild, and Set up for me writes your guild\'s tag channel.' },
+      { name: '/who', blurb: 'Players who list themselves on raidmimic.com are marked.' },
+    ],
+    fixes: [
+      'The first page no longer says 0 boss kills next to a boss as your best DPS.',
+      'Fights where you did no damage no longer show in Last fights.',
+      'Top Damage no longer labels a big spell hit as a crit.',
+      '"This session" no longer counts days when the PC was asleep.',
+      'Target Info says "May see invis" when the catalog is only a claim.',
+      'UI Studio works when Mimic uses a port other than 7779.',
+      'The HUD cast bar clears casts that already ended, and marks estimates with ≈.',
+      'Mimic searches for EverQuest folders far less often, and the agent log has timestamps.',
+    ],
+  },
+  {
     key: 'mimic-3-2-1-2026-12-02',
     title: 'Mimic 3.2.1',
     version: 'Mimic 3.2.1 · Agent 4.0.126',
