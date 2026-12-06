@@ -3505,6 +3505,12 @@ Personal data lives on each player's PC; the hub keeps the shared raid record. N
   `encounter_tombstones`, two indexes), which is committed but NOT applied by the cut: apply it (SQL Editor, off a raid
   night) before or right after the push; until then the route cannot read the new column and the difference stays
   unavailable. Tests: `test/local-sync.test.js`, `test/encounters-change-cursor-migration.test.js`.
+- **My history: your own guild history, each fact tagged (bot 4.1.29, 2026-12-06).** `GET /api/agent/my-history?since=<cursor>`
+  (`utils/myHistory.js`, one route in `index.js`, budget/shed kind `my_history`, 20 a minute) returns the caller's own fights,
+  confirmed kills, OpenDKP attendance ticks and loot, and PoP flags, each with a `tier`: certain (records), solid (the player
+  uploaded the fight, or 2+ distinct uploaders did), partial (one other raider's upload). `exclude_from_stats` characters are
+  left out and nothing predates `character_data_floor.member_since`. One cursor, gzip, no migration. The agent stores the rows
+  as kind `guild_history` and labels them on the dashboard. Test: `test/my-history.test.js`.
 - **Raid Mimic (the rename, Mimic 3.0.0, DECISIONS §404).** `productName` "Raid Mimic", artifacts `Raid-Mimic-*` and
   `Raid-Mimic-Setup-*`; `appId` (`quest.wolfpack.mimic`) and the package `name` (`wolfpack-mimic`, which names the userData
   folder `%APPDATA%\wolfpack-mimic`) are unchanged, so an existing install updates in place and keeps its settings.

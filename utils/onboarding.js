@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.29': [
+    'Mimic can now pull your own guild history (attendance, loot, PoP flags, confirmed kills, and each fight\'s numbers) into its local store. Every row says how certain it is: records are certain, a fight is solid when you or two or more raiders uploaded it, and partial when one other raider\'s log is all we have.',
+  ],
   '4.1.28': [
     'PoP flags: being seen in a plane by /who, or looting there, no longer counts as holding its flag (a raid can bring in unflagged members). The Command Center, the hail board and the flag pages show those raiders as unknown until their flags are read.',
   ],
