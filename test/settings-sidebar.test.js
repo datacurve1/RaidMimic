@@ -29,8 +29,18 @@ const h2s = [...html.matchAll(/^ {2}<h2\b([^>]*)>([\s\S]*?)<\/h2>/gm)].map((m) =
 }));
 
 describe('Settings section list', () => {
-  it('finds the 16 sections', () => {
-    expect(h2s.length).toBe(16);   // +1 2026-12-04: This PC → Files (agent log, Raid Mimic folder)
+  it('finds the 17 sections', () => {
+    expect(h2s.length).toBe(17);   // +1 2026-12-04: This PC → Files (agent log, Raid Mimic folder); +1 2026-12-06: Game → Steam Deck (Linux only)
+  });
+
+  it('Steam Deck is its own Game entry, listed only on Linux', () => {
+    const deck = h2s.find((h) => h.id === 'deck');
+    expect(deck && deck.nav).toBe('Steam Deck');
+    expect(deck.group).toBe('Game');
+    expect(deck.attrs).toMatch(/data-linux-only/);
+    const code = html.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).toMatch(/const onLinux = \/\^Linux\/i\.test\(navigator\.platform/);
+    expect(code).toMatch(/hasAttribute\('data-linux-only'\) && !onLinux\) n\.removeAttribute\('data-group'\)/);
   });
 
   it('every section heading carries a list label and group, and each label appears once', () => {

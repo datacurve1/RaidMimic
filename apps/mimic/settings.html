@@ -223,10 +223,12 @@
     <div id="uiStudioCharList" style="margin-top:8px"></div>
   </div>
 
-  <!-- Steam Deck launcher (#156). Hidden entirely off Linux — main.js returns
-       { supported:false } and _renderDeckLauncher() removes the section. -->
+  <!-- Steam Deck launcher (#156): its own entry in the section list, Linux only (the guild lead, 2026-12-06:
+       "give it its own Steam Deck entry"). data-linux-only: off Linux the section wrapper drops the heading's
+       data-group, so the section is never listed and never shown, while its elements stay for the listeners
+       below. The panel stays hidden until main.js answers { supported:true } (_renderDeckLauncher). -->
+  <h2 id="deck" data-group="Game" data-nav="Steam Deck" data-linux-only>Steam Deck — one launcher</h2>
   <div id="deckSection" style="display:none">
-    <h2>Steam Deck — one launcher</h2>
     <div class="sub">Put <b>one entry in Steam</b> that starts Mimic and EverQuest together, so Gaming Mode needs a single press. Mimic writes a launcher script and adds it to your Steam library. It waits for EverQuest to close before letting go, so Steam tracks your playtime properly.</div>
 
     <div id="deckPanel" style="margin-top:10px">
@@ -628,10 +630,12 @@
     cols.id = 'cols';
     document.body.insertBefore(cols, firstH2);
     let sec = null;
+    const onLinux = /^Linux/i.test(navigator.platform || '');
     for (let n = cols.nextSibling; n; ) {
       const next = n.nextSibling;
       if (n.nodeType === 1 && (n.tagName === 'SCRIPT' || n.querySelector('#save'))) break;
       if (n.nodeType === 1 && n.tagName === 'H2') {
+        if (n.hasAttribute('data-linux-only') && !onLinux) n.removeAttribute('data-group');   // unlisted = never shown
         sec = document.createElement('section');
         sec.className = 'sec';
         cols.appendChild(sec);
