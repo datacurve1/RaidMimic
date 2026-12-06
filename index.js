@@ -12980,6 +12980,7 @@ const _SHED_KINDS = new Set([
   'guild_chat',                                                // the GET feed for Mimic's out-of-game Chat overlay (a read of an in-memory ring)
   'replay_window',                                             // the GET behind the agent's Rehearse tab (a read of past nights)
   'local_sync',                                                // the GET that fills a player's local copy of the guild's parses (a re-readable catch-up)
+  'my_history',                                                // the GET that fills a player's own tiered guild history (a re-readable catch-up)
   'raid_route',                                                // the GET behind the Map's saved raid route line (a decoration, re-asked at the next zone-in)
   // Raid history (utils/raidHistory.js): not ingest routes but the writer's six streams. `flag_shed_hist_<stream>` stops
   // the SAVING (the live feature each rides on is untouched); the writer reads the flag from the same tuning map. They
@@ -13108,6 +13109,8 @@ const _BUDGET_DEFAULTS = {
   // Local copy of the guild's parses: pages of up to 200 whole encounters (~250 KB raw, ~40 KB gzipped). The first fill is
   // ~185 pages for a full history, so 30/min is a fill in about six minutes; over budget is a 429 the agent backs off on.
   local_sync:      { perMin: 30,  durable: false, get: true },
+  // A player's own tiered guild history: pages of up to 500 of THEIR rows (~240 KB raw, ~20 KB gzipped); a heavy player's first fill is a handful of pages.
+  my_history:      { perMin: 20,  durable: false, get: true },
   // Mimic Spawn map sync (GET poll + POST push share it). A poll every few seconds per open map is ~20/min;
   // over budget is a 429 the agent backs off on (get:true applies to both verbs).
   map_sync:        { perMin: 60,  durable: false, get: true },
@@ -18774,6 +18777,22 @@ async function _handleAgentLocalSyncGet(req, res) {
   const body = Buffer.from(JSON.stringify(r.body), 'utf8');
   const gzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
   res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, gzip ? { 'Content-Encoding': 'gzip' } : {}));
+  return res.end(gzip ? require('zlib').gzipSync(body) : body);
+}
+
+// GET /api/agent/my-history?since=<iso|cursor>&limit=300&scope=<bosses|all> — the caller's OWN guild history, each fact tagged
+// certain / solid / partial (utils/myHistory.js has the tiers, the floor and the opt-out rules). Identity is the token's discord id.
+async function _handleAgentMyHistory(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _ptsJson(res, 503, { error: 'database unavailable' });
+  const mh = require('./utils/myHistory');
+  const r = await mh.serve(supabase, String(identity.discord_id || ''), mh.parseQuery(req.url), Date.now());
+  if (r.status !== 200) return _ptsJson(res, r.status, r.body);
+  const body = Buffer.from(JSON.stringify(r.body), 'utf8');
+  const gzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' }, gzip ? { 'Content-Encoding': 'gzip' } : {}));
   return res.end(gzip ? require('zlib').gzipSync(body) : body);
 }
 
@@ -26017,6 +26036,18 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentLocalSyncGet(req, res); }
     catch (err) {
       console.error('[local-sync] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/my-history') {
+    // The shed ack carries cursor:null — "nothing for you, keep the cursor you hold" — never an empty page that reads as caught up.
+    if (await _isShedded('my_history', res, { ok: true, shed: true, cursor: null, more: false })) return;
+    if (await _overBudget('my_history', req, res)) return;
+    try { return await _handleAgentMyHistory(req, res); }
+    catch (err) {
+      console.error('[my-history] handler error:', err);
       if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
       return;
     }
