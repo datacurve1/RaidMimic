@@ -74,14 +74,16 @@ describe('wpNightLootHtml — values', () => {
   it('adds a Value (pp) column: platinum per row, a dash when the item has no price', () => {
     const html = wpNightLootHtml(BODY([CLOAK, ROW('Aldenmar', 'Mystery Drop', null, null)]));
     expect(html).toContain('<th>Value (pp)</th>');
-    expect(html).toContain('<td class="num">54.0</td>');
+    expect(html).toContain('<td class="num dim" title="NO DROP: not counted toward value">ND</td>');   // the Cloak is NO DROP: ND in place of 54.0
+    expect(html).not.toContain('54.0');
     expect(html).toContain('<td>Mystery Drop</td><td class="dim">The Overthere</td><td class="num">—</td>');
   });
 
   it('marks NO DROP rows with a small dim ND tag, and only those', () => {
     const html = wpNightLootHtml(BODY([CLOAK, ROW('Aldenmar', 'Spider Silk', 250, false)]));
-    expect(html.match(/>ND</g)).toHaveLength(1);
+    expect(html.match(/>ND</g)).toHaveLength(2);   // the item tag and the value cell of the one NO DROP row
     expect(html).toContain('Cloak of Flames <span class="dim" style="font-size:10px" title="NO DROP');
+    expect(html).toContain('<td>Spider Silk</td><td class="dim">The Overthere</td><td class="num">0.3</td>');
     expect(html).toContain('<td>Spider Silk</td>');
   });
 
@@ -113,7 +115,7 @@ describe('wpNightLootHtml — totals by character', () => {
 
   it('has Character | Items | Vendor value (pp) | NO DROP, sorted by value however the body arrives', () => {
     const html = wpNightLootHtml(body);
-    expect(html).toContain('<th>Character</th><th>Items</th><th>Vendor value (pp)</th><th>NO DROP</th>');
+    expect(html).toContain('<th>Character</th><th>Items</th><th>Vendor value (pp)</th><th title="NO DROP items are counted here but not in the value">NO DROP</th>');
     const t = html.slice(html.indexOf('Totals by character'));
     expect(t.indexOf('Aldenmar')).toBeLessThan(t.indexOf('Corvale'));
     expect(t.indexOf('Corvale')).toBeLessThan(t.indexOf('Brackwyn'));
@@ -124,7 +126,7 @@ describe('wpNightLootHtml — totals by character', () => {
   it('sits above the list and carries the footnote', () => {
     const html = wpNightLootHtml(body);
     expect(html.indexOf('Totals by character')).toBeLessThan(html.indexOf('<th>Time</th>'));
-    expect(html).toContain('Value = the item&rsquo;s base merchant value from the item database (what EverQuest prices it at), not bazaar prices. NO DROP items can only be sold to a merchant.');
+    expect(html).toContain('Value = the item&rsquo;s base merchant value from the item database (what EverQuest prices it at), not bazaar prices. NO DROP items don&rsquo;t count toward value.');
   });
 
   it('says how many items are not in the item database, only when there are some', () => {
