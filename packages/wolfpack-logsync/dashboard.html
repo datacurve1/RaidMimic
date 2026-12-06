@@ -219,6 +219,7 @@ button.wp-key:hover { border-color:var(--blue); }
 .wp-fp-l { font-size:13px; color:var(--text); }
 .wp-fp-s { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wp-fp-h3 { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 4px; }
+.wp-fp-note { color:var(--dim); font-size:12px; margin:6px 0 2px; }
 .wp-fp-hl { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; border-top:1px solid var(--border); padding:6px 0; font-size:13px; }
 .wp-fp-hl .wp-fp-what { flex:1 1 220px; min-width:0; }
 .wp-fp-tag { display:inline-block; font-size:11px; font-weight:bold; letter-spacing:.04em; padding:1px 6px; border-radius:3px; border:1px solid var(--gold); color:var(--gold); background:color-mix(in srgb, var(--gold) 12%, transparent); white-space:nowrap; }
@@ -5159,6 +5160,15 @@ function wpFpStartCard() {
     + '<div class="wp-fp-tiles">' + wpFpTile('—', 'Boss kills', '', '', true) + wpFpTile('—', 'Raid nights', '', '', true) + wpFpTile('—', 'Best DPS', '', '', true)
     + wpFpTile('—', 'Loot', '', '', true) + wpFpTile('—', 'Deaths', '', '', true) + '</div>';
 }
+// What the guild's record added to the numbers, and what it only shows. r.guild = { counted, partial: { fights, kills } } or null.
+// Counted = rows the player uploaded or 2+ raiders saw; partial = one other raider's log, never part of a total. Byte-stable.
+function wpFpGuildNote(g) {
+  if (!g || typeof g !== 'object') return '';
+  var p = g.partial || {}, parts = [];
+  if (g.counted > 0) parts.push(wpFpPlural(g.counted, 'fight', 'fights') + ' from the guild’s record counted (you uploaded them, or 2+ raiders saw them)');
+  if (p.fights > 0) parts.push(wpFpPlural(p.fights, 'fight', 'fights') + ' from one raider’s log not counted, may be partial (see My fights)');
+  return parts.length ? '<div class="wp-fp-note">' + esc(parts.join(' · ')) + '</div>' : '';
+}
 // The recap card. r = /api/local/recap, st = { skip, starting }. '' = show nothing.
 function wpFpRecapHtml(r, st) {
   if (!r || typeof r !== 'object') return '';
@@ -5187,6 +5197,7 @@ function wpFpRecapHtml(r, st) {
     + '<span class="wp-fp-act">' + (r.kills >= 1 ? '<button type="button" class="wp-fp-link" onclick="wpFpReplay()">Replay my month</button>' : '')
     + '<button type="button" class="wp-fp-link" onclick="wpRebuildOpen()">Rebuild ↻</button></span></div>'
     + wpFpTiles(r, false)
+    + wpFpGuildNote(r.guild)
     + (hl ? '<div class="wp-fp-h3">Highlights</div>' + hl : '')
     + '</div>';
 }

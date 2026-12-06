@@ -21573,6 +21573,7 @@ button.wp-key:hover { border-color:var(--blue); }
 .wp-fp-l { font-size:13px; color:var(--text); }
 .wp-fp-s { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wp-fp-h3 { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 4px; }
+.wp-fp-note { color:var(--dim); font-size:12px; margin:6px 0 2px; }
 .wp-fp-hl { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; border-top:1px solid var(--border); padding:6px 0; font-size:13px; }
 .wp-fp-hl .wp-fp-what { flex:1 1 220px; min-width:0; }
 .wp-fp-tag { display:inline-block; font-size:11px; font-weight:bold; letter-spacing:.04em; padding:1px 6px; border-radius:3px; border:1px solid var(--gold); color:var(--gold); background:color-mix(in srgb, var(--gold) 12%, transparent); white-space:nowrap; }
@@ -26513,6 +26514,15 @@ function wpFpStartCard() {
     + '<div class="wp-fp-tiles">' + wpFpTile('—', 'Boss kills', '', '', true) + wpFpTile('—', 'Raid nights', '', '', true) + wpFpTile('—', 'Best DPS', '', '', true)
     + wpFpTile('—', 'Loot', '', '', true) + wpFpTile('—', 'Deaths', '', '', true) + '</div>';
 }
+// What the guild's record added to the numbers, and what it only shows. r.guild = { counted, partial: { fights, kills } } or null.
+// Counted = rows the player uploaded or 2+ raiders saw; partial = one other raider's log, never part of a total. Byte-stable.
+function wpFpGuildNote(g) {
+  if (!g || typeof g !== 'object') return '';
+  var p = g.partial || {}, parts = [];
+  if (g.counted > 0) parts.push(wpFpPlural(g.counted, 'fight', 'fights') + ' from the guild’s record counted (you uploaded them, or 2+ raiders saw them)');
+  if (p.fights > 0) parts.push(wpFpPlural(p.fights, 'fight', 'fights') + ' from one raider’s log not counted, may be partial (see My fights)');
+  return parts.length ? '<div class="wp-fp-note">' + esc(parts.join(' · ')) + '</div>' : '';
+}
 // The recap card. r = /api/local/recap, st = { skip, starting }. '' = show nothing.
 function wpFpRecapHtml(r, st) {
   if (!r || typeof r !== 'object') return '';
@@ -26541,6 +26551,7 @@ function wpFpRecapHtml(r, st) {
     + '<span class="wp-fp-act">' + (r.kills >= 1 ? '<button type="button" class="wp-fp-link" onclick="wpFpReplay()">Replay my month</button>' : '')
     + '<button type="button" class="wp-fp-link" onclick="wpRebuildOpen()">Rebuild ↻</button></span></div>'
     + wpFpTiles(r, false)
+    + wpFpGuildNote(r.guild)
     + (hl ? '<div class="wp-fp-h3">Highlights</div>' + hl : '')
     + '</div>';
 }
@@ -70371,6 +70382,7 @@ const _LSTORE_POLICY = {
   death_story:    { retainDays: 90, maxBytes: 50 * _LSTORE_MB },   // "How I died": the last 30 s before each of your deaths
   hub_encounter:  { retainDays: 120, maxBytes: 64 * _LSTORE_MB },   // the guild's merged encounters, for My parses' difference
   hub_state:      { retainDays: 30, maxBytes: 4 * _LSTORE_MB },
+  guild_history:  { retainDays: 0, maxBytes: 32 * _LSTORE_MB },    // the player's own guild history, tiered (GET /api/agent/my-history); the byte cap drops the oldest day first
   pop_flags:      { retainDays: 400, maxBytes: 5 * _LSTORE_MB },   // the PoP flags page on this PC (the guild lead, 2026-11-16): step keys only
 };
 const _LSTORE_POLICY_DEFAULT = { retainDays: 0, maxBytes: 256 * _LSTORE_MB };   // 0 days = no age limit, the byte cap still applies
@@ -70824,6 +70836,7 @@ function _localTrackTick(nowMs = Date.now()) {
 }
 
 function _localRecorderStart() {
+  try { _myHistoryStart(); } catch { void 0; }
   if (_localTrack.frameTimer || process.env.WP_LOCAL_TRACK === '0') return false;
   if (_uploadOpts && _uploadOpts.dryRun) return false;
   _localTrack.frameTimer = setInterval(() => { _localTrackTick(); }, _localTrackStepS() * 1000);
@@ -72553,7 +72566,7 @@ const RECAP_DEDUPE_MS = 90_000;
 const RECAP_NIGHTS_MAX = 40;
 const RECAP_HIGHLIGHTS_MAX = 4;
 const RECAP_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const RECAP_KINDS = ['fight', 'raid_session', 'death', 'loot', 'zone_visit', 'pop_flags'];
+const RECAP_KINDS = ['fight', 'raid_session', 'death', 'loot', 'zone_visit', 'pop_flags', 'guild_history'];
 function _recapDays(v) {
   const n = Math.trunc(Number(v));
   return Number.isFinite(n) && n >= 1 ? Math.min(400, n) : 30;
@@ -72624,6 +72637,27 @@ function _recapModel(data, o = {}) {
     // 3.6.x carry `killed`; older rows have none, so they count but cannot claim a first kill: `unsure`).
     raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: r.killed !== false, known: true, unsure: typeof r.killed !== 'boolean', dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
   }
+  // The guild's record of this player's own fights (kind guild_history, d.guildFights; the player's own rows, each with a tier).
+  // certain + solid rows count like a local fight, EXCEPT where this PC recorded the same boss at the same moment: then the local
+  // row's numbers stay and the guild row is dropped (never counted twice). A partial row (one other raider's log decided what was
+  // seen) is never added to a total: it goes to `partials`, which only shows it and blocks a claim it could contradict.
+  const partials = [];
+  const localRows = raw.slice();
+  const twinOf = (boss, start) => localRows.find(f => f.boss.toLowerCase() === boss.toLowerCase() && Math.abs(f.start - start) < RECAP_DEDUPE_MS);
+  for (const g of arr(d.guildFights)) {
+    if (!g || !g.npc || !g.character || excl(g.character)) continue;
+    const start = Date.parse(g.started_at);
+    if (!(start > 0)) continue;
+    const dps = Number(g.dps) > 0 ? Math.round(Number(g.dps)) : null;
+    const end = start + (Number(g.duration) > 0 ? Number(g.duration) * 1000 : 0);
+    if (twinOf(g.npc, start)) continue;
+    if (g.tier === 'partial') { if (!partials.some(p => p.boss.toLowerCase() === String(g.npc).toLowerCase() && Math.abs(p.start - start) < RECAP_DEDUPE_MS)) partials.push({ boss: String(g.npc), start, end, killed: g.kill === true, dps }); continue; }
+    if (g.tier !== 'certain' && g.tier !== 'solid') continue;
+    seen(start);
+    const dup = raw.find(f => f.guild && f.boss.toLowerCase() === String(g.npc).toLowerCase() && Math.abs(f.start - start) < RECAP_DEDUPE_MS);
+    if (dup) { if (dps != null && (dup.dps == null || dps > dup.dps)) dup.dps = dps; continue; }
+    raw.push({ boss: String(g.npc), zone: null, start, end, killed: g.kill === true, known: true, dps, character: String(g.character), guild: true, tier: g.tier });
+  }
   // One fight per boss and moment, however many of this account's characters recorded it.
   raw.sort((a, b) => a.start - b.start);
   const fights = [];
@@ -72640,7 +72674,7 @@ function _recapModel(data, o = {}) {
       if (!prev.zone && f.zone) prev.zone = f.zone;
       continue;
     }
-    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, unsure: !!f.unsure, dps: f.dps };
+    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, unsure: !!f.unsure, dps: f.dps, guild: f.guild === true };
     fights.push(m); lastBy.set(k, m);
   }
 
@@ -72657,12 +72691,15 @@ function _recapModel(data, o = {}) {
   const covers = (at) => coverageFrom != null && coverageFrom <= at - RECAP_COVERAGE_MS;
   const firstKillAt = new Map();                  // boss -> the earliest known kill
   for (const f of fights) if (f.known && f.killed && !firstKillAt.has(f.boss.toLowerCase())) firstKillAt.set(f.boss.toLowerCase(), f);
-  const isFirstKill = (f) => f.known && f.killed && !f.unsure && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f;
+  // A partial row we do not count may still show an earlier kill (or a higher DPS), so it blocks a "first" or "record" claim.
+  const partialKillBefore = (f) => partials.some(p => p.killed && p.start < f.start && p.boss.toLowerCase() === f.boss.toLowerCase());
+  const isFirstKill = (f) => f.known && f.killed && !f.unsure && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f && !partialKillBefore(f);
   const wipesBefore = (f) => fights.filter(x => x.known && !x.killed && x.start < f.start && x.boss.toLowerCase() === f.boss.toLowerCase()).length;
   // A record: beats every earlier own fight on that boss, and the player had killed it before (a first kill is not a record).
   const isRecord = (boss, dps, at) => {
     if (!(dps > 0) || !covers(at)) return false;
     const bl = boss.toLowerCase();
+    if (partials.some(p => p.boss.toLowerCase() === bl && p.start < at && p.dps != null && p.dps >= dps)) return false;
     let earlierKills = 0;
     for (const x of fights) {
       if (x.boss.toLowerCase() !== bl || !(x.start < at)) continue;
@@ -72724,7 +72761,7 @@ function _recapModel(data, o = {}) {
       deaths: deaths.filter(x => x.at >= lo && x.at <= hi).length,
     };
   });
-  return { now, days, from, coverageFrom, fights, knownFights, sessions, deaths, loot, visits, nights, flags: arr(d.flags).filter(r => r && r.flag_key && mine(r.character)), isFirstKill, isRecord, wipesBefore, covers };
+  return { now, days, from, coverageFrom, fights, partials, knownFights, sessions, deaths, loot, visits, nights, flags: arr(d.flags).filter(r => r && r.flag_key && mine(r.character)), isFirstKill, isRecord, wipesBefore, covers };
 }
 function _recapFrom(data, o = {}) {
   const m = _recapModel(data, o);
@@ -72770,6 +72807,13 @@ function _recapFrom(data, o = {}) {
     nights: m.nights.length, nightsWithKill: m.nights.filter(n => n.bosses.some(b => b.killed)).length,
     best, loot: { count: lootWin.length, fromBosses, items }, deaths: { count: deathWin.length, most },
     highlights: hl.slice(0, RECAP_HIGHLIGHTS_MAX),
+    // What the guild's record added (certain + solid rows counted above) and what it only shows (partial rows: one other
+    // raider's log decided what was seen, so they are never part of a total). null when the record has nothing in this window.
+    guild: (() => {
+      const counted = win.filter(f => f.guild).length;
+      const pw = m.partials.filter(p => inWin(p.start));
+      return counted || pw.length ? { counted, partial: { fights: pw.length, kills: pw.filter(p => p.killed).length } } : null;
+    })(),
   };
 }
 function _nightsFrom(data, o = {}) {
@@ -72789,6 +72833,12 @@ function _recapLoad(store) {
   if (_recapCache.data && _recapCache.gen === gen && _recapCache.store === store) return _recapCache;
   const rows = (kind) => store.scan(kind).map(e => e.rec).filter(Boolean);
   const data = { fights: rows('fight'), sessions: rows('raid_session'), deaths: rows('death'), loot: rows('loot'), visits: rows('zone_visit'), flags: rows('pop_flags'), myFights: _myFights.slice() };
+  // The guild's record of this player's own rows (certain / solid / partial tiers). Fights go to the model, which counts only
+  // certain + solid; confirmed PoP flags join the local ones (one per flag key).
+  const gh = _myHistoryRows(store);
+  data.guildFights = gh.fights;
+  const haveFlag = new Set(data.flags.map(r => String(r && r.flag_key || '') + '|' + String(r && r.character || '').toLowerCase()));
+  for (const r of gh.flags) if (r.flag_key && !haveFlag.has(r.flag_key + '|' + String(r.character || '').toLowerCase())) data.flags.push({ flag_key: r.flag_key, character: r.character, earned_at: r.earned_at });
   const chars = new Set();
   for (const k of ['fights', 'sessions', 'deaths', 'loot', 'visits']) for (const r of data[k]) if (r.character) chars.add(String(r.character));
   for (const r of data.myFights) if (r.char) chars.add(String(r.char));
@@ -72994,6 +73044,151 @@ async function _localHubSync(o = {}) {
   return run;
 }
 
+// ---- the player's own guild history, with how sure each fact is (the guild lead, 2026-12-06) ----
+// GET /api/agent/my-history pages the player's OWN rows from the guild's record: confirmed kills, OpenDKP attendance and loot,
+// PoP flags (all tier `certain`) and fights (tier `solid` when this player's agent uploaded the fight or 2+ raiders did,
+// `partial` when one other raider's log is all there is, because that raider's chat filters decided what was seen). They are
+// kept in the store as kind `guild_history` with the tier on every row, and read two ways:
+//   * the recap and the records count only certain + solid; a partial row is never added to a total (and it blocks a
+//     "first kill" or "record" claim it could contradict);
+//   * My fights lists them, tagged, and never double-counts a fight this PC also recorded (the local row's numbers win).
+// Same rules as the hub sync above: feature-detected, never throws, nothing uploaded, the one call carries the usual bearer.
+// A 404 (older bot) or 403 backs off for hours and logs nothing.
+const MY_HISTORY_KIND = 'guild_history';
+const MY_HISTORY_EVERY_MS = 4 * 3600_000;
+const MY_HISTORY_MISSING_MS = 6 * 3600_000;
+const MY_HISTORY_RETRY_MS = 15 * 60_000;
+const MY_HISTORY_PAGE_LIMIT = 300;
+const MY_HISTORY_PAGES_MAX = 12;
+const MY_HISTORY_FIRST_DELAY_MS = 45_000;
+const MY_HISTORY_TIERS = ['certain', 'solid', 'partial'];
+const _myHist = { status: 'pending', syncedAt: 0, nextAt: 0, inflight: null, timer: null, cache: null };
+function _myHistoryResetForTest() { Object.assign(_myHist, { status: 'pending', syncedAt: 0, nextAt: 0, inflight: null, cache: null }); }
+const _mhTier = (t) => (MY_HISTORY_TIERS.indexOf(t) >= 0 ? t : 'partial');   // an unknown tier is the least sure one
+// The words the pages show for a row's tier. One place, so the dashboard and My fights agree.
+function _myHistoryLabel(r) {
+  if (!r) return '';
+  if (r.tier === 'certain') return 'confirmed record';
+  if (r.self_uploaded) return 'you uploaded';
+  if (Number(r.uploaders_count) >= 2) return 'seen by ' + Number(r.uploaders_count) + ' raiders';
+  return 'from one raider’s log — may be partial';
+}
+// ONLY these fields are kept (an allow-list). Returns { id, ts, rec } or null.
+function _myHistoryClean(section, e) {
+  if (!e || typeof e !== 'object') return null;
+  const ms = (v) => { const t = Date.parse(v); return t > 0 ? t : 0; };
+  const lc = (v) => String(v || '').toLowerCase();
+  if (section === 'fights') {
+    const t = ms(e.started_at);
+    if (!t || typeof e.encounter_id !== 'string' || !e.character || !e.npc) return null;
+    return { id: 'f:' + e.encounter_id + ':' + lc(e.character), ts: t, rec: { t: 'fight', encounter_id: e.encounter_id, npc: _hubStr(e.npc, 120), started_at: new Date(t).toISOString(),
+      duration: _hubNum(e.duration), kill: e.kill === true, character: _hubStr(e.character, 40), damage: _hubNum(e.damage), dps: _hubNum(e.dps),
+      uploaders_count: _hubNum(e.uploaders_count) || 0, self_uploaded: e.self_uploaded === true, tier: _mhTier(e.tier), basis: _hubStr(e.basis, 12) } };
+  }
+  if (section === 'kills') {
+    const t = ms(e.at);
+    if (!t || typeof e.encounter_id !== 'string' || !e.npc) return null;
+    return { id: 'k:' + e.encounter_id, ts: t, rec: { t: 'kill', encounter_id: e.encounter_id, npc: _hubStr(e.npc, 120), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'loot') {
+    const t = ms(e.at);
+    if (!t || !Number.isFinite(Number(e.id)) || !e.item) return null;
+    return { id: 'l:' + e.id, ts: t, rec: { t: 'loot', item: _hubStr(e.item, 80), character: _hubStr(e.character, 40), dkp: _hubNum(e.dkp), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'pop_flags') {
+    const t = ms(e.earned_at) || Date.now();
+    if (!Number.isFinite(Number(e.id)) || !e.flag_key) return null;
+    return { id: 'p:' + e.id, ts: t, rec: { t: 'flag', character: _hubStr(e.character, 40), flag_key: _hubStr(e.flag_key, 60), zone: _hubStr(e.zone, 40), stage: _hubStr(e.stage, 24), earned_at: _hubStr(e.earned_at, 40), tier: 'certain' } };
+  }
+  if (section === 'ticks') {
+    const t = ms(e.at);
+    if (!t || !Number.isFinite(Number(e.tick_id)) || !e.character) return null;
+    return { id: 'a:' + e.tick_id + ':' + lc(e.character), ts: t, rec: { t: 'tick', raid_id: _hubNum(e.raid_id), character: _hubStr(e.character, 40), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'summary') {
+    if (!e.main) return null;
+    return { id: 's:' + lc(e.main), ts: Date.now(), rec: { t: 'summary', main: _hubStr(e.main, 40), ra_30d: _hubNum(e.ra_30d), ra_90d: _hubNum(e.ra_90d), ra_lifetime: _hubNum(e.ra_lifetime),
+      raids_attended: _hubNum(e.raids_attended), raids_total: _hubNum(e.raids_total), first_attended: _hubStr(e.first_attended, 40), last_attended: _hubStr(e.last_attended, 40), tier: 'certain' } };
+  }
+  return null;
+}
+// Apply one page. Returns the number of rows put. A re-sent row replaces its earlier copy (same id).
+function _myHistoryApply(store, page) {
+  let put = 0;
+  const take = (section, list) => {
+    for (const e of Array.isArray(list) ? list : []) {
+      const c = _myHistoryClean(section, e);
+      if (c && store.put(MY_HISTORY_KIND, c.id, c.rec, { ts: c.ts })) put++;
+    }
+  };
+  take('fights', page && page.fights); take('kills', page && page.kills); take('loot', page && page.loot);
+  take('pop_flags', page && page.pop_flags);
+  take('ticks', page && page.attendance && page.attendance.ticks); take('summary', page && page.attendance && page.attendance.summary);
+  return put;
+}
+// The kept rows by type, held until the store's change counter moves.
+function _myHistoryRows(store) {
+  const seq = store.cursor(MY_HISTORY_KIND).seq;
+  if (_myHist.cache && _myHist.cache.store === store && _myHist.cache.seq === seq) return _myHist.cache.rows;
+  const rows = { fights: [], kills: [], loot: [], flags: [], ticks: [], summary: [] };
+  for (const e of store.scan(MY_HISTORY_KIND)) {
+    const r = e.rec;
+    if (!r || typeof r !== 'object') continue;
+    const k = r.t === 'fight' ? 'fights' : r.t === 'kill' ? 'kills' : r.t === 'loot' ? 'loot' : r.t === 'flag' ? 'flags' : r.t === 'tick' ? 'ticks' : r.t === 'summary' ? 'summary' : null;
+    if (k) rows[k].push(r);
+  }
+  _myHist.cache = { store, seq, rows };
+  return rows;
+}
+// One sync: page the bot from the stored cursor until `more` is false (or MY_HISTORY_PAGES_MAX pages). Never throws; the
+// outcome is _myHist.status. o = { store, opts, fetch, now, force }.
+async function _myHistorySync(o = {}) {
+  const store = o.store || _localTrackStore();
+  const opts = o.opts !== undefined ? o.opts : _uploadOpts;
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  if (!_localHubCanAsk(opts)) return { status: 'local_only' };
+  if (_myHist.inflight) return _myHist.inflight;
+  if (!o.force && now < _myHist.nextAt) return { status: _myHist.status };
+  const run = (async () => {
+    const doFetch = o.fetch || fetch;
+    const done = (status, wait) => { _myHist.status = status; _myHist.nextAt = now + wait - 30_000; if (status === 'ok') _myHist.syncedAt = now; return { status }; };
+    try {
+      const base = String(opts.botUrl).replace(/\/encounter(\?.*)?$/, '');
+      const headers = { Authorization: 'Bearer ' + opts.token, 'User-Agent': 'wolfpack-logsync/' + AGENT_VERSION };
+      if (_mimicSessionToken) headers['X-Wolfpack-Mimic-Session'] = _mimicSessionToken;
+      const saved = store.get(LOCAL_HUB_STATE_KIND, 'my_history');
+      let since = saved && typeof saved.cursor === 'string' ? saved.cursor : '';
+      for (let page = 0; page < MY_HISTORY_PAGES_MAX; page++) {
+        const r = await doFetch(base + '/my-history?limit=' + MY_HISTORY_PAGE_LIMIT + (since ? '&since=' + encodeURIComponent(since) : ''), { headers, signal: AbortSignal.timeout(20_000) });
+        if (r.status === 404) return done('not_deployed', MY_HISTORY_MISSING_MS);   // an older bot: quiet, hours
+        if (r.status === 403) return done('not_member', MY_HISTORY_MISSING_MS);
+        if (r.status === 401) return done('signed_out', MY_HISTORY_RETRY_MS);
+        if (r.status === 400 && since) { store.put(LOCAL_HUB_STATE_KIND, 'my_history', { cursor: '' }); return done('unavailable', MY_HISTORY_RETRY_MS); }   // a cursor the bot refuses: start over
+        if (r.status === 429) return done('unavailable', Math.max(MY_HISTORY_RETRY_MS, (Number(r.headers && r.headers.get && r.headers.get('retry-after')) || 0) * 1000));
+        if (!r.ok) return done('unavailable', MY_HISTORY_RETRY_MS);
+        const j = await r.json();
+        if (!j || j.ok === false || !Array.isArray(j.fights)) return done('unavailable', MY_HISTORY_RETRY_MS);
+        if (j.shed === true) return done('unavailable', MY_HISTORY_RETRY_MS);
+        _myHistoryApply(store, j);
+        if (typeof j.cursor === 'string' && j.cursor && j.cursor !== since) { since = j.cursor; store.put(LOCAL_HUB_STATE_KIND, 'my_history', { cursor: since }); }
+        if (!j.more) break;
+      }
+      return done('ok', MY_HISTORY_EVERY_MS);
+    } catch { return done('unavailable', MY_HISTORY_RETRY_MS); }
+  })();
+  _myHist.inflight = run;
+  run.then(() => { _myHist.inflight = null; }, () => { _myHist.inflight = null; });
+  return run;
+}
+// On start and every few hours. A PC with no token or no bot address asks nothing.
+function _myHistoryStart() {
+  if (_myHist.timer || process.env.WP_MY_HISTORY === '0') return false;
+  _myHist.timer = setInterval(() => { _myHistorySync().catch(() => {}); }, MY_HISTORY_EVERY_MS);
+  const first = setTimeout(() => { _myHistorySync().catch(() => {}); }, MY_HISTORY_FIRST_DELAY_MS);
+  for (const t of [_myHist.timer, first]) if (t && t.unref) t.unref();
+  return true;
+}
+
 // ---- this PC's own fights ----
 const _fightMobKey = (s) => _localBossKey(s);
 function _localFightId(start, key) { return Math.round(start).toString(36) + '-' + crypto.createHash('sha1').update(key).digest('hex').slice(0, 6); }
@@ -73082,12 +73277,36 @@ function _localFights(store) {
     if (Array.isArray(it.deaths) && it.deaths.length && !f.deaths) f.deaths = it.deaths;
     f.sources.push(it.rank === 1 ? 'myfights' : it.rank === 2 ? 'store' : 'ring');
   }
+  // The guild's record of this player's own fights (kind guild_history). A row for a fight this PC also recorded (same mob,
+  // start within the hub's ten minutes) adds NOTHING to its numbers: the local row wins and only the tier rides along. A fight
+  // only the guild's record has is listed on its own, own row only, tagged with its tier.
+  try {
+    let added = false;
+    for (const g of _myHistoryRows(store).fights) {
+      const start = Date.parse(g.started_at);
+      if (!(start > 0) || !g.npc) continue;
+      const key = _fightMobKey(g.npc);
+      let near = null, gap = Infinity;
+      for (const f of fights) { const d = Math.abs(f.start - start); if (f.key === key && d < LOCAL_HUB_MATCH_MS && d < gap) { near = f; gap = d; } }
+      const hist = { tier: _mhTier(g.tier), basis: g.basis || null, uploaders_count: g.uploaders_count || 0, self_uploaded: g.self_uploaded === true };
+      if (near) {
+        if (!near.history) near.history = hist;
+        if (near.guildOnly && !near.mineRows.some(m => m.char.toLowerCase() === String(g.character).toLowerCase())) near.mineRows.push({ char: String(g.character), dmg: Number(g.damage) || 0, dps: Number(g.dps) || null });
+        continue;
+      }
+      const dur = Number(g.duration) > 0 ? Number(g.duration) : 1;
+      fights.push({ key, name: _localBossShow(g.npc), start, end: start + dur * 1000, dur, zone: null, boss: true, mineRows: [{ char: String(g.character), dmg: Number(g.damage) || 0, dps: Number(g.dps) || null }],
+        rows: null, deaths: null, sources: ['guild'], history: hist, guildOnly: true });
+      added = true;
+    }
+    if (added) fights.sort((a, b) => a.start - b.start);
+  } catch { void 0; }
   for (const f of fights) {
     f.players = f.rows ? _localFoldPlayers(f.rows, f.dur) : null;
     if (f.boss == null) { try { f.boss = !!_myFightIsBoss(f.name, null); } catch { f.boss = false; } }
     // The own row: the fight log's (pets credited, whole fight) when it has one, else the own characters among the players.
     const mine = f.mineRows.length ? f.mineRows : (f.players || []).filter(p => p.own && p.dmg > 0).map(p => ({ char: p.name, dmg: p.dmg }));
-    f.mine = mine.map(m => ({ char: m.char, dmg: m.dmg, dps: Math.round(m.dmg / Math.max(1, f.dur) * 10) / 10 })).sort((a, b) => b.dmg - a.dmg);
+    f.mine = mine.map(m => ({ char: m.char, dmg: m.dmg, dps: m.dps > 0 ? m.dps : Math.round(m.dmg / Math.max(1, f.dur) * 10) / 10 })).sort((a, b) => b.dmg - a.dmg);
     f.id = _localFightId(f.start, f.key);
     delete f.rows; delete f.mineRows;
   }
@@ -73159,6 +73378,7 @@ function _localFightListRow(f, enc) {
     seen_total: f.players ? f.players.reduce((a, p) => a + p.dmg, 0) : null, guild: null,
   };
   if (f.code) { row.code = f.code; row.role = f.role; if (f.imported) row.imported = true; }
+  if (f.history) row.history = { ...f.history, label: _myHistoryLabel(f.history), guild_only: !!f.guildOnly };
   if (enc) {
     const d = _localParseDiff(f, enc);
     row.guild = { damage: d.raid.guild_damage, seen_pct: d.raid.seen_pct, others: d.players_only_others.count, classification: d.hub.classification,
@@ -73167,7 +73387,8 @@ function _localFightListRow(f, enc) {
   return row;
 }
 function _localFightDetail(f) {
-  const tag = f.code ? { code: f.code, role: f.role, imported: !!f.imported } : {};
+  const tag = Object.assign(f.code ? { code: f.code, role: f.role, imported: !!f.imported } : {},
+    f.history ? { history: { ...f.history, label: _myHistoryLabel(f.history), guild_only: !!f.guildOnly } } : {});
   return { ...tag, id: f.id, t: new Date(f.start).toISOString(), end: new Date(f.end).toISOString(), name: f.name, zone: f.zone, boss: !!f.boss, dur: f.dur,
     mine: f.mine, detail: !!f.players, players: f.players, healers: _localFightHealers(f), deaths: _localFightDeaths(f), deaths_kept: Array.isArray(f.deaths),
     sources: [...new Set(f.sources)] };
@@ -74568,6 +74789,8 @@ module.exports = {
   // My parses on the local site + the guild's record kept beside it (2026-10-21): see the block above module.exports.
   _localParsesAnswer, _localParsesRoute, _localFights, _localFoldPlayers, _localParseDiff, _localHubMatch, _localHubClean, _localHubApply, _localHubEncounters, _localHubSync,
   _localHubStatus, _localHubResetForTest, LOCAL_HUB_KIND, LOCAL_HUB_STATE_KIND, LOCAL_HUB_MATCH_MS,
+  // The player's own guild history, tiered (2026-12-06): see the block above `_myHistorySync`.
+  _myHistorySync, _myHistoryApply, _myHistoryClean, _myHistoryRows, _myHistoryLabel, _myHistoryStart, _myHistoryResetForTest, _myHist, MY_HISTORY_KIND, MY_HISTORY_MISSING_MS,
   // Raid codes (2026-10-21): see the block above module.exports.
   _raidCodeNormalize, _raidCodeSet, _raidCodeClear, _raidCodeActive, _raidCodeStatus, _raidCodeHolds, _raidTag, _raidCodeSaveFight, _raidCodeNoteLoot,
   _raidPersonKey, _rmpackBuild, _rmpackParse, _rmpackImport, _rmCleanMinute, _rmMergeMinute, _raidCodeRoute, _raidCodeSetFileForTest,
