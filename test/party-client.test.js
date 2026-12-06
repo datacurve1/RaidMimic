@@ -825,7 +825,7 @@ describe('auto mode: the client state machine', () => {
     expect(s.error.message).toBe(agent.PARTY_FATAL.not_your_character);
     expect(s.error.message).toMatch(/isn't linked to your account/);
     expect(s.error.message).toMatch(/raidmimic\.com\/characters/);
-    expect(s.error.message).toMatch(/wolfpack\.quest/);
+    expect(s.error.message).toMatch(/your guild's site/);
     char = 'Brackwyn'; advance(2000);                      // another character is a fresh try
     expect(FakeWS.all).toHaveLength(2);
     expect(last().sent.length).toBe(0);

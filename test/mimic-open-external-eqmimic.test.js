@@ -22,6 +22,13 @@ describe('open-external allowlist', () => {
     expect(ALLOW.test('https://eqmimic.quest.evil.example/feedback')).toBe(false);
     expect(ALLOW.test('http://eqmimic.quest/feedback')).toBe(false);
   });
+  it('opens a player-directory page on raidmimic.com, and nothing else there', () => {
+    expect(ALLOW.test('https://raidmimic.com/players/Aldenmar')).toBe(true);
+    expect(ALLOW.test('https://raidmimic.com/players/Aldenmar?x=1')).toBe(false);
+    expect(ALLOW.test('https://raidmimic.com/players/')).toBe(false);
+    expect(ALLOW.test('https://raidmimic.com/guilds')).toBe(false);
+    expect(ALLOW.test('https://raidmimic.com.evil.example/players/Aldenmar')).toBe(false);
+  });
   it('still opens the existing sites', () => {
     expect(ALLOW.test('https://wolfpack.quest/pop/guide')).toBe(true);
     expect(ALLOW.test('https://www.pqdi.cc/npc/1')).toBe(true);

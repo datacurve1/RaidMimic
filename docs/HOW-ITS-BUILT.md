@@ -3547,6 +3547,13 @@ Personal data lives on each player's PC; the hub keeps the shared raid record. N
   (`local/rebuild.json` holds a byte cursor and snapshot per file, taken only where no fight is open), throttled, and waits
   while a live fight is on. Linked members get sessions marked as matching the guild's raid schedule; local-only skips that.
   Test: `test/local-backfill.test.js`.
+- **The dashboard's first page: your last 30 days (agent 4.0.135, beta; the guild lead picked A + B + C, 2026-12-03).**
+  `GET /api/local/recap?days=` and `/api/local/nights?days=` answer from the Rebuild store above plus
+  `logsync.myfights.json` (pure `_recapFrom` / `_nightsFrom`, cached per store generation; no network). The Dashboard tab
+  opens on a recap card (kills, raid nights, best DPS, loot, deaths, highlights), the raid-night timeline under it, and a
+  one-time full-window reveal after the first read that finds a kill. With no history it offers "Build my history" (last
+  30 days / everything / not now), which starts the Rebuild. "First kill" and "new best" only show when the store covers
+  60 days before the fight. Tests: `test/local-recap.test.js`, `test/dashboard-first-page.test.js`.
 - **My parses + the difference (3.8.47).** The local site's `/local/parses/` page reads `/api/local/parses[/<id>]`, merging this
   PC's own fight log (one row per own character, 365 days), the History ring (all players, 7 days) and rebuilt `fight` records
   by mob + start within 8 s. The difference against the guild's merged record uses the hub's `local-sync` route, which is

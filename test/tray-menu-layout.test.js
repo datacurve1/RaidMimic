@@ -36,13 +36,22 @@ const NEW_ITEMS = [/^ {2}↳ Span all screens/, /^✨ Setup walkthrough$/, /^�
   // ... and its checkbox, "Share with my in-game group and raid" (party auto mode, 2026-11-15; default off).
   /^🐺 Share with my in-game group and raid$/,
   // ... and the Models window beside Resource use (old and new race models, built from the player's EQ folder).
-  /^🧍 Models — every race, old and new looks$/];
+  /^🧍 Models — every race, old and new looks$/,
+  // ... and the install folder, right under "Show agent log…" (the guild lead, 2026-12-04).
+  /^Open Raid Mimic folder$/];
 // Items still in the menu, same label, whose handler or state was changed on purpose after the snapshot was taken (the
 // snapshot is left as it was). They are compared by label only, so each must still exist; every other item is compared whole.
 //   Arrange the canvas: enabled follows hideOverlays, and it asks first when the Canvas is off;
 //   Send feedback: opens the in-app feedback window first, the browser route is the fallback;
 //   Revert to stable: visible only while on a beta/alpha track.
-const EVOLVED = ['  ↳ Arrange the canvas…', 'Send feedback — bug or idea', '↩ Revert to stable…'];
+//   Open wolfpack.quest: opens the linked guild's own site now (the wording sweep, 2026-12-03).
+const EVOLVED = ['  ↳ Arrange the canvas…', 'Send feedback — bug or idea', '↩ Revert to stable…', 'Open wolfpack.quest ↗'];
+// The wording sweep (2026-12-03): a local-only PC names no guild, so the two labels that named Wolf Pack read neutrally and
+// the Open item is left out. A linked install keeps every label as it was.
+const SWEPT = (name, s) => (/local only/.test(name)
+  ? s.replace('Connect to Wolf Pack…', 'Connect to your guild…').replace('read on wolfpack.quest/me/tells', "read on your guild's site")
+  : s);
+const SWEPT_OUT = (name, s) => /local only/.test(name) && JSON.parse(s).label === 'Open wolfpack.quest ↗';
 const EVOLVED_NORM = (s) => { const l = JSON.parse(s).label; return EVOLVED.includes(l) ? JSON.stringify({ label: l, evolved: true }) : s; };
 // Items the snapshot has that were removed on purpose: the beta-only A / B layout submenu for that walkthrough.
 const REMOVED = [
@@ -209,6 +218,7 @@ describe('the groups behind the submenus', () => {
       'Open dashboard in browser',
       'Open my sounds folder (add your own trigger sounds)',
       'Show agent log…',
+      'Open Raid Mimic folder',
       'UI Studio — rescale EQ UI for a new resolution',
       'Resource use — what Mimic costs this machine',
       '🧍 Models — every race, old and new looks',
@@ -226,7 +236,7 @@ describe('the groups behind the submenus', () => {
   it('the dynamic conditionals still follow their inputs', () => {
     const pend = sub(top('win32 beta build, local only, update pending, no uninstaller'), 'Settings');
     const names = labelsOf(pend);
-    expect(names).toContain('Connect to Wolf Pack…');
+    expect(names).toContain('Connect to your guild…');
     expect(names).not.toContain('Uninstall Raid Mimic…');
     // agent only hides the overlay-only items; Linux drops the Windows-only block
     const agent = labelsOf(sub(top('win32 agent only'), 'Settings'));
@@ -243,11 +253,12 @@ describe('nothing lost, nothing changed, nothing sneaked in', () => {
   for (const name of Object.keys(SCENARIOS)) {
     it(name, () => {
       const now = flatten(top(name)).map(EVOLVED_NORM);
-      const before = BEFORE[name].items.map(RENAMED).map(EVOLVED_NORM);
+      const before = BEFORE[name].items.map(RENAMED).map((x) => SWEPT(name, x)).map(EVOLVED_NORM);
       // every old item (same type / checked / enabled / visible / handler) is still there ...
-      const missing = before.filter((x) => !now.includes(x) && !REMOVED.includes(x));
+      const gone = (x) => REMOVED.includes(x) || SWEPT_OUT(name, x);
+      const missing = before.filter((x) => !now.includes(x) && !gone(x));
       expect(missing).toEqual([]);
-      const removed = before.filter((x) => REMOVED.includes(x)).length;
+      const removed = before.filter(gone).length;
       // ... and the only additions are the new structure
       const extra = now.filter((x) => !before.includes(x)).map((x) => JSON.parse(x));
       for (const e of extra) {

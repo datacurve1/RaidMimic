@@ -33,7 +33,9 @@ const A = REAL.anchors;
 const ESC_SRC = sliceBlock(popHtml, 'function esc(s){', '[c]); }); }');
 const QUEST_BLOCK = sliceBlock(popHtml, '// ── PoP quests — renderers', '// ── /PoP quests — renderers');
 const FLAGS_BLOCK = sliceBlock(popHtml, '// ── PoP flags — renderers', '// ── /PoP flags — renderers');
-const R = evalBlock(ESC_SRC + '\n' + QUEST_BLOCK + '\n' + FLAGS_BLOCK,
+// The page learns the linked guild's site from Mimic's status; these tests read it as Wolf Pack's.
+const GUILD_SRC = "let GUILD_SITE = 'https://wolfpack.quest';\n" + sliceBlock(popHtml, 'function guildSiteWord(){', '; }');
+const R = evalBlock(GUILD_SRC + '\n' + ESC_SRC + '\n' + QUEST_BLOCK + '\n' + FLAGS_BLOCK,
   ['flagsHtml', 'flagsMiniHtml', 'flagsPickHtml', 'flagsBackHtml', 'fQuestKey', 'fPlaneKey', 'fAgo']);
 const html = R.flagsHtml(body(), { A, Q, ageText: 'read 2m ago', cap: null });
 const count = (s, sub) => s.split(sub).length - 1;

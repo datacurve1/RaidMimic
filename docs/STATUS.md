@@ -122,6 +122,82 @@ next touch one rather than assuming a missing row means a missing doc.
   from a real capture, and confirm the DPS numbers (SK Harm Touch, geared-pet HP, best SK corpse weapon = highest raw
   weapon damage since the pet ignores delay).
 
+- **🧪 Target Info history: spawn id, clock tag, and a list view (2026-12-04, agent 4.0.146 beta)**: the guild lead: "target
+  info review (previous targets) doesn't have the spawn id, or tags or the rathe council clock location when perusing. We
+  should probably have a list view for targets as well". The history ring stores `target_id`, `lvl` (Zeal 1.4.8+) and, for
+  a ring mob, `ring {clock, mez, src, tip}` from `ringInfoFor` (`_tgtNoteRing`; a position guess never overwrites a home or
+  id reading; no `mez_run` is ever stored, so a past card shows no countdown). Target Info: a past card shows the "#id" and
+  clock chips; "☰ List" in the pager lists the ring newest first (name, #id, clock chip, level, alive/killed and when, lowest
+  HP), a row opens its card; the choice persists (`wpTargetPgView`); never in mini mode or Canvas pieces.
+  `test/target-history-list.test.js`.
+
+- **🧪 Quieter EverQuest search, a never-search list, timestamped agent.log, Open Raid Mimic folder (2026-12-04, agent 4.0.145
+  beta)**: the guild lead's agent.log showed "[eq-scan] skipped 2 speculative path(s) on non-local drives: B:\Quarm, B:\EQ"
+  every few seconds (B: is a NAS backup). Cause: `saveConfig` cleared the 30 s scan cache on every save (overlay bounds
+  saves are constant), and the Map's keep-clear lookup (`_newestUiIniFile`) ran discovery even with a working configured
+  folder. Now the cache clears only when a folder setting changes (`_eqCfgSig`), the Map lookup skips discovery when a
+  configured folder works, the skip line is logged once per set, and Settings → EverQuest folders has "Never search here"
+  (`cfg.eqScanIgnore`; guesses only). Every agent.log line starts with the local time (`_stampAgentLog`). Tray → Open →
+  "Open Raid Mimic folder" (the exe's folder) under "Show agent log…", with both in Settings → This PC → Files.
+  `test/eq-scan-quiet.test.js`.
+
+- **🧪 Rathe Council: 10-minute mez countdown (2026-12-04, agent 4.0.144 beta; bot 4.1.27 `per_spawn`, PR #99)**: the guild
+  lead: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then remez."
+  A_Rathe_Councilman.lua 136-165: ten minutes of CONTINUOUS mez wipes its hate list; a refresh does not reset it, a break does
+  (checked every second). `_ringMezRuns` per spawn id from mez landings (own, and the raid's via target-buffs `per_spawn=1`);
+  ended by "Your <spell> spell has worn off.", expiry, or the server's break line "<mob> is no longer mezzed. (<attacker> -
+  <spell|melee>)" (EQMacEmu zone/attack.cpp), attributed by the attacker's target id, else the only active run, else nothing.
+  Chip "MEZ 7:42" (purple, orange at 2:00, red at 1:00, "WIPED?"), page-side 1 s tick; "Break and re-mez <N> o'clock" spoken
+  at 1:00 on the caster's machine only. `test/rathe-mez-timer.test.js`. Without bot 4.1.27 the raid read collapses to one
+  row per spell name (the caster's own countdown is still right).
+
+- **🧪 Rathe Council: clock + MEZ OK / NO MEZ on each Councilman (2026-12-04, agent 4.0.143 beta; plan text web 2.2.54)**: the
+  guild lead: "we need the spawn id mixed with mob position to denote which are mezzable and which are not ... a 'clock' with
+  North heading". Mez is fixed by spawn point (two spawn groups, one NPC type each at 100%; RatheCouncil.lua types the same
+  twelve points and removes a mismatch). `RING_ENCOUNTERS` (one entry: the twelve points, clock, mez, center 2051, 408; +X is
+  west), `ringInfoFor`: on a home point → learns spawn id → clock + mez; a remembered id keeps it after the pull; position
+  only → "~N o'clock?" with no mez claim. Learned from your own target (`_mapNoteState`) and the raid's shared target
+  positions (`_mapApplyShared`); shown on Target Info (`target_ring`) and Extended Target (`row.ring`). Limit: Extended
+  Target rows carry no position, so a Councilman nobody targeted on its point shows nothing.
+  `test/rathe-council-clock.test.js`.
+
+- **🧪 Letters CH chain + "GO 4" callout (2026-12-04, agent 4.0.141 beta; gap + PIVOT alerts for letters 4.0.142)**: a second chain called with letters (`CCC -CH- <tank>`,
+  read from shout, raid and /ooc) shows as a secondary "Letters" section on the CH Chain overlay; the spoken GO is "GO 4" / "GO A"
+  on both chains instead of "oh oh four". Design: `docs/DESIGN-ch-chain.md` ("A second chain, called with letters").
+
+- **🧪 One row for debuffs that share a landing line or cannot stack (2026-12-04, agent 4.0.140 beta)**: the guild lead, on
+  Gintolaken: "malo and malosini don't stack, it's whatever the highest level one is", and "target info logic also has
+  the individuals shown". The raid's rows showed every "Malosini" was a bystander (self_cast false) within a second of the
+  shaman's own Malo / Malos: both print "looks very uncomfortable.", and a bystander is crowned the family's longest
+  spell. Target Info: `_sameLandingLine` (built in `_rebuildBuffMatchers` from lines two or more debuffs share) widens
+  `_slowSameFamily`, so the caster's report replaces a bystander's guess for every family, not only slows. Command Center
+  engaged boss: `engagedUpdate` takes `stackDecide` (the server's overwrite rule via `_stackSigFor`/`_stackDecide`, or
+  'same' for a shared line: later end kept), so a pair is one row. `test/debuff-shared-line.test.js`.
+  **Open (bot, `main`, after the raid freeze):** the bot's per-mob debuff list carries no caster flag, so the Command
+  Center can still NAME the bystander's guess (Malosini) while the caster's Malo is the truth; the bot should drop a
+  bystander landing whose `landing_text` matches a `self_cast` one on the same spawn. Also
+  `test/local-recorder.test.js` on `main` needs the same pinned clock (it fails by date from 2026-12-04).
+
+- **🧪 Player directory in the /who overlay (2026-12-03, agent 4.0.139 beta; web half web 2.2.53 on `main`, DECISIONS §677)**:
+  the agent looks /who names up on `https://raidmimic.com/api/players?names=` (no auth, 80 a call, 5-minute cache, base
+  `WOLFPACK_DIRECTORY_URL`) and adds `dir = {class, race, main}` to listed names only; `who.html` shows a 📇 button that
+  opens `raidmimic.com/players/<name>` (Mimic's open-external allows exactly that page shape). The class filter is now in
+  alphabetical order. `test/who-player-directory.test.js`. Next: a local /who memory for players outside the guild (offered).
+
+- **🧪 Target Info shows the spawn ID (2026-12-03, agent 4.0.138 beta)**: the guild lead: "TARGET info should have spawn ID
+  on it as well." `buildMobInfo` sends `target_id` (Zeal's id for the target; null when the client sends none or 0);
+  `mobinfo.html` `spawnIdHtml` prints `#<id>` beside the name, and the mini view puts it in the name's tooltip.
+  `test/mobinfo-spawn-id.test.js`.
+
+- **🧪 Guild-neutral wording in Mimic and the dashboard (2026-12-03, agent 4.0.137 beta; follows DECISIONS §674)**: the guild
+  lead: "go ahead with the Wolf Pack wording sweep." Text and links name the install's own guild (`_guildForUi` in Mimic
+  `main.js` and the agent; `status.guild`, `/api/state.guild`; dashboard `wpGuild*` helpers): a guild picked in Settings at
+  once, the built-in default only after sign-in or a token, otherwise "your guild" and no link. Quick links, the W key,
+  Promote, the tray "Open <site>" and the Mob Info / PoP links follow the guild's site and hide when there is none.
+  Identifiers (`WOLFPACK_*`, `wolfpack-logsync`), the Wolf Pack Zeal build label and the raid-night schedule text are left
+  as they are. Guarded by `test/wording-guild-neutral.test.js`; `test/_dashboard-guild-setup.js` (a vitest `setupFiles`)
+  gives sliced dashboard functions the helpers. Next: the "Sun, Wed, Thu" raid-night text, and `parts.js` mock names.
+
 - **🧪 Shared mob position (2026-12-03, agent 4.0.132 beta + `map.html` + `mobinfo.html`; no bot change)**: the guild lead: "when anyone in
   the raid has the location of a mob and another person targets it, we should know the mob's location", and the same for Target Info.
   Zeal reports a target's location only within 250 units, so a player farther away gets no distance on their own; if another player is in

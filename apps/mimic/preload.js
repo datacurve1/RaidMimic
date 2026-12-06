@@ -1513,6 +1513,8 @@ contextBridge.exposeInMainWorld('mimic', {
   listSounds:       ()     => ipcRenderer.invoke('sounds:list'),
   resolveSound:     (name) => ipcRenderer.invoke('sounds:resolve', name),
   openSoundsFolder: ()     => ipcRenderer.invoke('sounds:open-folder'),
+  openAgentLog: ()         => ipcRenderer.invoke('files:open-agent-log'),
+  openInstallFolder: ()    => ipcRenderer.invoke('files:open-install-folder'),
   // Downloaded callout voices (neuralVoice.js): what is installed, fetch / delete one, and a phrase as a WAV
   // (null = speak it with the Windows voice instead).
   voiceStatus:      ()                    => ipcRenderer.invoke('voice:status'),
@@ -2128,7 +2130,7 @@ if (location.protocol === 'http:' && !_isAgentServedOverlay) {
     ].join(';'));
     localBtn.onclick = () => { try { ipcRenderer.invoke('set-local-only', true); } catch (e) {} };
     const msg = document.createElement('span');
-    msg.innerHTML = '⚠ <b>Not connected</b> — no Wolf Pack token set, so your parses aren\'t being shared. Paste your <code>/token</code> to fix.';
+    msg.innerHTML = '⚠ <b>Not connected</b> — no guild token set, so your parses aren\'t being shared. Paste your <code>/token</code> to fix.';
     banner.appendChild(msg);
     banner.appendChild(connectBtn);
     banner.appendChild(localBtn);

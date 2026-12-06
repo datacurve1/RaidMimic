@@ -404,12 +404,12 @@
       hintEl.className = 'hint' + (hintCls ? ' ' + hintCls : '');
       if (hintEl.__wpHtml !== hintHtml) { hintEl.innerHTML = hintHtml; hintEl.__wpHtml = hintHtml; }
 
-      // Clock: vs the Wolf Pack server (what relayed timers are stamped
+      // Clock: vs the guild server (what relayed timers are stamped
       // against), and vs internet time when the agent could reach it.
       var chip = clockChip(s.clockOffsetMs);
       var clockHtml = s.clockOffsetMs == null
-        ? '<span class="muted">This PC\'s clock is measured once Mimic reaches the Wolf Pack server.</span>'
-        : 'This PC\'s clock is ' + _secs(s.clockOffsetMs) + ' the Wolf Pack server'
+        ? '<span class="muted">This PC\'s clock is measured once Mimic reaches the guild server.</span>'
+        : 'This PC\'s clock is ' + _secs(s.clockOffsetMs) + ' the guild server'
           + (s.ntpOffsetMs != null ? ', ' + _secs(s.ntpOffsetMs) + ' internet time' : '') + '.'
           + (Math.abs(s.clockOffsetMs) >= 1000 ? ' Other raiders\' relayed timers land that far off here. Fix: run <b>w32tm /resync</b> as administrator.' : '');
       if (clockEl.__wpHtml !== clockHtml) { clockEl.innerHTML = clockHtml; clockEl.__wpHtml = clockHtml; }

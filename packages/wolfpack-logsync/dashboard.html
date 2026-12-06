@@ -203,6 +203,63 @@ button.wp-key:hover { border-color:var(--blue); }
 .wp-btn.pri { background:var(--wp-accent); border-color:var(--wp-accent); color:#fff; }
 .wp-btn.pri.on { background:#196c2e; border-color:#2ea043; }
 .wp-btn.ghost { background:transparent; }
+/* First page: recap card, raid-night timeline, one-time month reveal (the guild lead, 2026-12-03: "A B and C should all be in"). */
+.wp-fp { border-color:var(--wp-accent); }
+.wp-fp-hd { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; border-bottom:1px solid var(--border); padding-bottom:6px; margin:0 0 12px; }
+.wp-fp-hd h2 { border:0; padding:0; margin:0; }
+.wp-fp-hd .wp-fp-sub { color:var(--dim); font-size:12px; }
+.wp-fp-hd .wp-fp-act { margin-left:auto; display:flex; gap:12px; font-size:12px; }
+.wp-fp-link { color:var(--blue); background:none; border:0; padding:0; font:inherit; cursor:pointer; text-decoration:none; }
+.wp-fp-link:hover, .wp-fp-link:focus-visible { text-decoration:underline; }
+.wp-fp-title { color:var(--text); font-size:22px; font-weight:bold; margin:0 0 4px; }
+.wp-fp-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:0 0 14px; }
+.wp-fp-tile { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; min-width:0; }
+.wp-fp-tile.dash { border-style:dashed; }
+.wp-fp-n { font-size:34px; line-height:1.1; font-weight:bold; font-variant-numeric:tabular-nums; }
+.wp-fp-l { font-size:13px; color:var(--text); }
+.wp-fp-s { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wp-fp-h3 { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 4px; }
+.wp-fp-hl { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; border-top:1px solid var(--border); padding:6px 0; font-size:13px; }
+.wp-fp-hl .wp-fp-what { flex:1 1 220px; min-width:0; }
+.wp-fp-tag { display:inline-block; font-size:11px; font-weight:bold; letter-spacing:.04em; padding:1px 6px; border-radius:3px; border:1px solid var(--gold); color:var(--gold); background:color-mix(in srgb, var(--gold) 12%, transparent); white-space:nowrap; }
+.wp-fp-tag.g { border-color:var(--green); color:var(--green); background:color-mix(in srgb, var(--green) 12%, transparent); }
+.wp-fp-bar { height:8px; background:var(--bg); border:1px solid var(--border); border-radius:4px; overflow:hidden; margin:8px 0 12px; }
+.wp-fp-bar > div { height:100%; background:var(--wp-accent); }
+.wp-fp-opts { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
+.wp-fp-opt { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px 12px; display:grid; gap:8px; align-content:start; }
+.wp-fp-opt.rec { border-color:var(--wp-accent); border-width:2px; }
+.wp-fp-opt b { font-size:14px; }
+.wp-fp-night { display:grid; grid-template-columns:150px minmax(0,1fr) 64px minmax(0,170px) 56px; gap:4px 12px; align-items:start; padding:8px 0; border-top:1px solid var(--border); font-size:13px; }
+.wp-fp-night.head { color:var(--dim); font-size:11px; text-transform:uppercase; border-top:0; padding:2px 0; }
+.wp-fp-night .wp-fp-d { font-weight:bold; font-variant-numeric:tabular-nums; }
+.wp-fp-night .wp-fp-t { color:var(--dim); font-size:11px; font-weight:normal; font-variant-numeric:tabular-nums; }
+.wp-fp-night .wp-fp-z { color:var(--dim); font-size:11px; }
+.wp-fp-night .wp-fp-b { margin:0 0 4px; }
+.wp-fp-night .wp-fp-num { font-variant-numeric:tabular-nums; }
+.wp-fp-ok { color:var(--green); }
+.wp-fp-bad { color:var(--red); }
+.wp-fp-sk { opacity:.45; }
+.wp-fp-sk i { display:block; height:10px; border-radius:3px; background:var(--border); margin:4px 0; }
+@media (max-width:760px) { .wp-fp-night { grid-template-columns:100px minmax(0,1fr) 48px; } .wp-fp-night > .wp-fp-lootc, .wp-fp-night > .wp-fp-deathc { display:none; } }
+.wp-fp-rv { position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:56px 16px 120px; overflow:auto;
+            background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--wp-accent) 28%, var(--bg)), var(--bg) 70%); }
+.wp-fp-rv .wp-fp-top { position:absolute; top:14px; left:16px; right:16px; display:flex; align-items:center; gap:10px; color:var(--blue); font-weight:bold; }
+.wp-fp-rv .wp-fp-top .wp-fp-link { margin-left:auto; color:var(--text); font-size:13px; }
+.wp-fp-rv .wp-fp-eye { color:var(--blue); letter-spacing:.2em; font-size:13px; text-transform:uppercase; margin-bottom:12px; }
+.wp-fp-rv .wp-fp-big { font-size:clamp(30px,8vw,76px); font-weight:bold; line-height:1.1; color:var(--text); font-variant-numeric:tabular-nums; }
+.wp-fp-rv .wp-fp-mid { font-size:clamp(16px,3vw,24px); color:var(--text); margin:12px 0 6px; }
+.wp-fp-rv .wp-fp-sm { color:var(--dim); font-size:14px; }
+.wp-fp-rv .wp-fp-tiles { width:min(900px,100%); }
+.wp-fp-rv .wp-fp-tile { text-align:center; background:color-mix(in srgb, var(--panel) 80%, transparent); }
+.wp-fp-bars { display:flex; align-items:flex-end; gap:8px; height:120px; margin:22px auto 6px; }
+.wp-fp-bars i { display:block; width:34px; background:color-mix(in srgb, var(--wp-accent) 45%, var(--bg)); border-radius:3px 3px 0 0; }
+.wp-fp-bars i.best { background:var(--gold); }
+.wp-fp-dots { position:absolute; bottom:78px; left:0; right:0; display:flex; justify-content:center; gap:8px; }
+.wp-fp-dots i { width:9px; height:9px; border-radius:5px; background:var(--border); }
+.wp-fp-dots i.on { width:26px; background:var(--blue); }
+.wp-fp-go { position:absolute; bottom:22px; left:0; right:0; display:flex; justify-content:center; }
+.wp-fp-go .wp-btn { font-size:14px; padding:10px 28px; }
+.wp-fp-rv .wp-fp-lines { display:grid; gap:6px; font-size:16px; }
 .wp-ovbanner { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; justify-content:space-between; border:1px solid var(--gold); color:var(--gold); background:#2a2210; border-radius:5px; padding:4px 10px; font-size:11px; margin:0 0 10px; }
 .wp-lays { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; margin:0 0 10px; }
 .wp-lay { background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:8px; display:grid; gap:4px; align-content:start; font-size:11px; min-width:0; }
@@ -449,7 +506,7 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
 <div id="wpTopBar">
 <h1 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:2px"><img src="data:image/png;base64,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" alt="" style="height:48px;width:48px;flex:none"><span style="white-space:nowrap">{{WP:process.env.WOLFPACK_CLIENT === 'mimic' ? 'Raid Mimic' : 'Raid Mimic — Parser'}}</span><span style="font-size:13px;font-weight:normal;color:#8b949e;vertical-align:middle">{{WP:process.env.WOLFPACK_APP_VERSION ? '(v' + process.env.WOLFPACK_APP_VERSION + ') ' : ''}}(agent {{WP:AGENT_VERSION}})</span><span id="wpUpdSlot"></span>{{WP:(/-/.test(String(process.env.WOLFPACK_APP_VERSION || '')) ? ' ' + (String(process.env.WOLFPACK_APP_VERSION || '').indexOf('-alpha.') >= 0 ? '<span title="Running an alpha build: the Mimic 3.0 overlay builder, tried first" style="font-size:10px;font-weight:600;color:#1a0f2e;background:var(--wp-purple);border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">ALPHA</span>' : '<span title="Running a beta (pre-release) build" style="font-size:10px;font-weight:600;color:#1f1300;background:#f0b429;border-radius:3px;padding:2px 5px;margin-left:6px;vertical-align:middle;letter-spacing:0.5px">BETA</span>') + ' <button id="wpRevertStable" title="Switch back to the stable release — Mimic confirms before doing anything" style="font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">↩ stable</button>' : (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpJoinBeta" title="Get beta builds of Mimic — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">⤴ beta</button>' : '')) + (process.env.WOLFPACK_APP_VERSION ? ' <button id="wpAlpha" title="Try the Mimic 3.0 alpha — Mimic confirms before doing anything" style="display:none;font-size:10px;color:#8b949e;background:none;border:1px solid var(--wp-border);border-radius:3px;padding:1px 6px;margin-left:4px;vertical-align:middle;cursor:pointer;font-family:inherit">α alpha</button>' : '')}}<span id="wpTopRight">
     <button id="wpMailBtn" type="button" style="display:none;background:transparent;border:1px solid var(--border);color:var(--fg);padding:3px 9px;border-radius:5px;cursor:pointer;font:inherit;position:relative"
-       title="Notices from the Wolf Pack team">✉<span id="wpMailDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--red,#f87171)"></span></button>
+       title="Notices from your guild">✉<span id="wpMailDot" style="display:none;position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--red,#f87171)"></span></button>
     <!-- 💬 Feedback sits beside Reload in the title row's top-right (the guild lead, 2026-10-29: "put the feedback
          button on the top right. next to the reload"); it had been at the foot of the rail since 2026-09-23. -->
     <button id="wpFbBtn" class="wp-gear" title="Send a bug report or an idea to the officers — optionally with a slice of your log" onclick="wpFeedbackClick()">💬 Feedback</button>
@@ -458,15 +515,15 @@ body.wp-feedback-mode > *:not(#wpFeedback):not(#wpConnError):not(script):not(sty
 <div id="wpActiveChar"></div>
 <div class="subtle" id="header"></div>
 <div class="wp-quicklinks" id="wpQuickLinks" style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
-  <a id="wolfpackQuestLink" href="https://wolfpack.quest" target="_blank" rel="noreferrer"
+  <a id="wolfpackQuestLink" data-gsite="" hidden href="#" target="_blank" rel="noreferrer"
      style="color:var(--blue);border:1px solid var(--border);border-radius:5px;padding:3px 9px;text-decoration:none;font-weight:600"
-     title="Open wolfpack.quest in a new tab (hotkey: W)">wolfpack.quest ↗</a><span>:</span>
-  <a href="https://wolfpack.quest/me" target="_blank" rel="noreferrer" title="Your /me dashboard — stats, settings, recent">/me</a>
-  <a href="https://wolfpack.quest/parses" target="_blank" rel="noreferrer" title="Recent parses (last 30 days)">parses</a>
-  <a href="https://wolfpack.quest/pvp" target="_blank" rel="noreferrer" title="PvP leaderboard">pvp</a>
-  <a href="https://wolfpack.quest/fun" target="_blank" rel="noreferrer" title="Fun counters (Peopleslayer LD, Longest Dire Charm, etc.)">fun</a>
+     title="Open your guild's site in a new tab (hotkey: W)">your guild's site ↗</a><span id="wpQuickColon" hidden>:</span>
+  <a data-gsite="/me" hidden href="#" target="_blank" rel="noreferrer" title="Your /me dashboard — stats, settings, recent">/me</a>
+  <a data-gsite="/parses" hidden href="#" target="_blank" rel="noreferrer" title="Recent parses (last 30 days)">parses</a>
+  <a data-gsite="/pvp" hidden href="#" target="_blank" rel="noreferrer" title="PvP leaderboard">pvp</a>
+  <a data-gsite="/fun" hidden href="#" target="_blank" rel="noreferrer" title="Fun counters (Peopleslayer LD, Longest Dire Charm, etc.)">fun</a>
   <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">
-    <a id="wpRaidLink" href="https://wolfpack.quest/raid" target="_blank" rel="noreferrer"
+    <a id="wpRaidLink" data-gsite="/raid" hidden href="#" target="_blank" rel="noreferrer"
        style="color:var(--orange);border:1px solid var(--orange);border-radius:5px;padding:3px 9px;text-decoration:none"
        title="Raid hub — live grouped roster, color-tier coverage, click-into-character side panel">⚔ /raid ↗</a>
     <button id="wpUiStudioBtn" type="button"
@@ -1787,12 +1844,12 @@ function renderHeader(s) {
   if (isMimicHosted && !s.mimicSignedIn) {
     if (s.mimicHasToken) {
       h += '<div class="banner" style="background:#10233b;color:#9fc7ff;border:1px solid var(--wp-accent)">'
-         + '⛓ <b>Verifying your Discord sign-in…</b> Your uploads are still landing under your account; the guild view fills in as soon as the check completes. (If this never clears, open Mimic Settings → <b>Wolf Pack account</b>.)'
+         + '⛓ <b>Verifying your Discord sign-in…</b> Your uploads are still landing under your account; the guild view fills in as soon as the check completes. (If this never clears, open Mimic Settings → <b>Guild account</b>.)'
          + '</div>';
     } else if ((s.mimicSignedOutMs || 0) >= SIGNIN_GRACE_MS) {
       h += '<div class="banner" style="background:#3b0a0a;color:#ffb3b3;border:1px solid var(--wp-red)">'
          + '⛓ <b>Not signed in to Discord.</b> Your parses won&rsquo;t upload and the guild can&rsquo;t see your stats. '
-         + 'Open Mimic Settings → <b>Wolf Pack account</b> to sign in with Discord. '
+         + 'Open Mimic Settings → <b>Guild account</b> to sign in with Discord. '
          + '<button id="bannerOpenSettings" style="margin-left:8px;background:#fff;color:#000;border:0;padding:3px 10px;border-radius:4px;cursor:pointer;font-weight:bold;font-size:11px">Open Settings</button>'
          + '</div>';
     }
@@ -1885,10 +1942,10 @@ function renderHeader(s) {
   if (s.mimicIdentity) {
     const display = s.mimicIdentity.display_name || s.mimicIdentity.discord_id || 'Discord account';
     const officer = s.mimicIdentity.is_officer ? ' <span style="color:var(--gold)" title="Officer">👑</span>' : '';
-    identityChip = ' · <span style="background:#0f2a1a;color:var(--wp-green);border:1px solid #1a7f37;border-radius:3px;font-size:11px;padding:2px 6px;margin-left:4px" title="Linked Mimic install — Settings → Wolf Pack account to manage">⛓ ' + esc(display) + officer + '</span>';
+    identityChip = ' · <span style="background:#0f2a1a;color:var(--wp-green);border:1px solid #1a7f37;border-radius:3px;font-size:11px;padding:2px 6px;margin-left:4px" title="Linked Mimic install — Settings → Guild account to manage">⛓ ' + esc(display) + officer + '</span>';
     // Officers: Admin link rides right next to the username chip.
     if (s.mimicIdentity.is_officer) {
-      identityChip += ' <a href="https://wolfpack.quest/admin" target="_blank" rel="noreferrer" style="color:var(--red);border:1px solid var(--red);border-radius:3px;font-size:11px;padding:2px 6px;text-decoration:none" title="Officer admin — links, agents, triggers, audits">🛡 Admin ↗</a>';
+      if (wpGuildSite('/admin')) identityChip += ' <a href="' + esc(wpGuildSite('/admin')) + '" target="_blank" rel="noreferrer" style="color:var(--red);border:1px solid var(--red);border-radius:3px;font-size:11px;padding:2px 6px;text-decoration:none" title="Officer admin — links, agents, triggers, audits">🛡 Admin ↗</a>';
     }
   } else if (s.mimicHasToken) {
     // Token present but the bot hasn't confirmed identity yet. This branch used
@@ -2046,6 +2103,10 @@ function renderHeader(s) {
 function renderDash(s) {
   let h = '';
 
+  // First page (recap, raid nights; the month reveal is its own overlay): its own #wpFirstPage placeholder,
+  // filled by renderFirstPage from the two local routes, so polling it never repaints #dash.
+  h += '<div id="wpFirstPage"></div>';
+
   // 🐺 Me — the member's own snapshot, front and center (this REPLACES the old
   // prominent logsync/status region). Own #wpMeCard placeholder filled by
   // renderMeCard via morphInto so the card is byte-stable between polls and
@@ -2153,7 +2214,7 @@ function wpPartitionChars(list) {
 }
 function wpLowToggleHtml(n) {
   return '<a href="#" class="wp-low-toggle" style="color:var(--blue)" title="Characters known to be under level ' + WP_LOW_LEVEL
-    + ', and any you hid on wolfpack.quest (a mule, a trader), are tucked away so the lists stay about the characters that raid.">'
+    + ', and any you hid on ' + wpGuildSiteWord() + ' (a mule, a trader), are tucked away so the lists stay about the characters that raid.">'
     + (_wpShowLow ? 'hide ' : 'show ') + n + ' low-level or hidden</a>';
 }
 document.addEventListener('click', function (e) {
@@ -2180,9 +2241,9 @@ var _wpModeMsg = null;          // { text, color }: the line under the list. Par
 var _wpModeMsgT = null, _wpModeRestartT = null;
 function wpModeNote(r) {
   if (r.pending) return 'saved on this PC only';
-  if (r.mode === 'hidden' && r.log_read) return 'hidden on wolfpack.quest, log still read here';
+  if (r.mode === 'hidden' && r.log_read) return 'hidden on ' + wpGuildSiteWord() + ', log still read here';
   if (r.mode !== 'hidden' && r.mode !== 'custom' && !r.log_read) return 'log not read on this PC';
-  if (r.mode === 'custom') return 'set differently on wolfpack.quest';
+  if (r.mode === 'custom') return 'set differently on ' + wpGuildSiteWord();
   return '';
 }
 // Guest characters (the guild lead, 2026-11-09: "when a friend is going to take his files and play as a guest on my
@@ -2216,7 +2277,7 @@ function wpModesHtml(modes, guests) {
   var h = '<details ' + wpKeep('me-char-modes') + ' style="margin-top:6px"><summary class="dim" style="cursor:pointer;font-size:11px">'
     + '👁 How each character shows (' + modes.length + ')</summary>'
     + '<div class="dim" style="font-size:10px;margin:4px 0"><b>Inventory only</b>: kept for your account inventory, left out of every list and chart. '
-    + '<b>Hide completely</b>: Mimic stops reading that log and the website hides it. Same switches as My Stats on wolfpack.quest. '
+    + '<b>Hide completely</b>: Mimic stops reading that log and the website hides it. Same switches as My Stats on ' + esc(wpGuildSiteWord()) + '. '
     + '<b>Guest</b>: someone else plays this character on this PC. Overlays work, nothing is uploaded.</div>'
     + '<div style="font-size:12px;line-height:1.9">';
   modes.forEach(function (r) {
@@ -2248,7 +2309,7 @@ function wpSetCharacterMode(name, mode) {
     : fetch('/api/character-mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ character: name, mode: mode }) }).then(function (r) { return r.json(); });
   Promise.resolve(call).then(function (r) {
     if (!r || r.ok === false) { wpModeSay('Could not save that for ' + name + '. Try again.', 'var(--red)'); return; }
-    var msg = name + ': ' + label + (r.note ? '. ' + r.note : r.synced ? '. Synced with wolfpack.quest.' : '.');
+    var msg = name + ': ' + label + (r.note ? '. ' + r.note : r.synced ? '. Synced with ' + wpGuildSiteWord() + '.' : '.');
     if (r.restart_needed && viaMimic) {
       msg += ' Mimic restarts its engine in a moment to ' + (mode === 'hidden' ? 'stop reading' : 'start reading') + ' that log.';
       clearTimeout(_wpModeRestartT);
@@ -2504,7 +2565,7 @@ function renderMeCard(s) {
         ? ' <span class="name" style="font-size:15px">' + esc(meName) + '</span>'
         : ' <span class="dim" style="font-size:12px;font-weight:normal">— log a character in to populate</span>')
     + '<span style="flex:1"></span>'
-    + '<a href="https://wolfpack.quest/me" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--blue);border:1px solid var(--blue);border-radius:5px;padding:2px 10px;text-decoration:none;font-weight:600" title="Your full /me dashboard — stats, settings, characters, tells, buffs">Open /me ↗</a>'
+    + (wpGuildSite('/me') ? '<a href="' + esc(wpGuildSite('/me')) + '" target="_blank" rel="noreferrer" style="font-size:12px;color:var(--blue);border:1px solid var(--blue);border-radius:5px;padding:2px 10px;text-decoration:none;font-weight:600" title="Your full /me dashboard — stats, settings, characters, tells, buffs">Open /me ↗</a>' : '')
     + '</h2>';
 
   // Zone + compact buffs line (own Zeal state).
@@ -2591,7 +2652,7 @@ function renderMeCard(s) {
     .filter(p => p && p.bossName && p.bossName !== '?' && (p.eventCount > 0 || p.totalDamage > 0))
     .slice(0, 4);
   h += '<div style="margin-top:10px"><div class="dim" style="font-size:11px;margin-bottom:3px">⚔️ Last fights'
-     + ' <a href="https://wolfpack.quest/parses" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a></div>';
+     + (wpGuildSite('/parses') ? ' <a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a>' : '') + '</div>';
   if (fights.length === 0) h += '<div class="dim" style="font-size:11px">no uploads yet</div>';
   else {
     h += '<div style="font-size:12px;line-height:1.6">';
@@ -2600,8 +2661,8 @@ function renderMeCard(s) {
       const dur = (dsec && dsec > 0)
         ? ' <span class="dim">· ' + (dsec < 60 ? dsec + 's' : Math.floor(dsec / 60) + 'm' + (dsec % 60 ? ' ' + (dsec % 60) + 's' : '')) + '</span>'
         : '';
-      h += '<a href="https://wolfpack.quest/parses" target="_blank" rel="noreferrer" style="color:var(--text);text-decoration:none" title="Open recent parses on wolfpack.quest">'
-         + '<span style="color:var(--text)">' + esc(p.bossName) + '</span></a>'
+      h += (wpGuildSite('/parses') ? '<a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--text);text-decoration:none" title="Open recent parses on ' + esc(wpGuildSiteWord()) + '">' : '<span>')
+         + '<span style="color:var(--text)">' + esc(p.bossName) + '</span>' + (wpGuildSite('/parses') ? '</a>' : '</span>')
          + dur + ' <span class="dim">· ' + fmtK(p.totalDamage) + '</span><br>';
     }
     h += '</div>';
@@ -3111,7 +3172,7 @@ function renderRecentParsesCard(s) {
   if (!el) return;
   const _validParses = (s.recentParses || []).filter(p => p && (p.eventCount > 0 || p.totalDamage > 0) && p.bossName && p.bossName !== '?');
   let h = '<h2>Recent Parses</h2>';
-  if (_validParses.length === 0) h += '<div class="dim">(no uploads yet)</div>';
+  if (_validParses.length === 0) h += '<div class="dim">' + (_wpFp.recap && _wpFp.recap.hasHistory ? 'Fights from your logs are above' : '(no uploads yet)') + '</div>';
   else {
     h += '<table>';
     for (const p of _validParses.slice(0, 5)) {
@@ -3190,7 +3251,9 @@ function renderRecentTellsCard(s) {
   const _rtRows = _rtVisible.map(function (t) {
     const outgoing = t.direction === 'outgoing';
     // SPEAKER → LISTENER in both directions — the left name is who spoke.
-    const otherLink = '<a href="https://wolfpack.quest/me/tells" target="_blank" rel="noreferrer" class="tell-other" style="color:var(--blue);text-decoration:none">' + esc(t.other) + '</a>';
+    const otherLink = wpGuildSite('/me/tells')
+      ? '<a href="' + esc(wpGuildSite('/me/tells')) + '" target="_blank" rel="noreferrer" class="tell-other" style="color:var(--blue);text-decoration:none">' + esc(t.other) + '</a>'
+      : '<span class="tell-other">' + esc(t.other) + '</span>';
     const who = outgoing
       ? '<span class="dim">' + esc(t.character) + '</span> → ' + otherLink
       : otherLink + ' → <span class="dim">' + esc(t.character) + '</span>';
@@ -4584,7 +4647,7 @@ function renderReplayStatus(s) {
     h += '<span style="color:var(--gold)">⏪ Replaying ' + esc(r.logLabel || 'log') + ' <span class="dim">· ' + esc(r.pace === 'fast' ? 'fast' : 'real-time') + '</span></span>';
     h += '<button type="button" id="replayStopBtn" style="background:#3d1418;color:#ff7b72;border:1px solid #6e2a2f;padding:3px 10px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px">■ Stop</button>';
     h += '</div>';
-    h += '<div style="margin-top:5px">' + (r.played || 0) + ' / ' + (r.total || 0) + ' lines · ' + (r.fired || 0) + ' fired · <a href="' + esc(wpReplayWebHref(r.fromMs, r.toMs)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on wolfpack.quest for this window">🎬 raid replay ↗</a></div>';
+    h += '<div style="margin-top:5px">' + (r.played || 0) + ' / ' + (r.total || 0) + ' lines · ' + (r.fired || 0) + ' fired' + (wpReplayWebHref(r.fromMs, r.toMs) ? ' · <a href="' + esc(wpReplayWebHref(r.fromMs, r.toMs)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on ' + esc(wpGuildSiteWord()) + ' for this window">🎬 raid replay ↗</a>' : '') + '</div>';
     h += '<div style="width:100%;background:var(--bg);border-radius:3px;height:6px;overflow:hidden;margin-top:4px"><div style="background:var(--gold);height:100%;width:' + pct + '%"></div></div>';
   } else {
     var label, color;
@@ -4779,7 +4842,7 @@ function _wpNetPart(label, m) {
 // One short paragraph, written to be pasted into Discord.
 function _wpNetSummary(d) {
   var st = d.stats || {};
-  var out = 'Connection check from my PC (Wolf Pack agent, last 10 min): ' + ((d.verdict && d.verdict.text) || '') + ' '
+  var out = 'Connection check from my PC (Raid Mimic agent, last 10 min): ' + ((d.verdict && d.verdict.text) || '') + ' '
     + (_wpNetPart('Router', st.router && st.router.m10) || 'Router not measured') + '. '
     + (_wpNetPart('Game server', st.game && st.game.m10) || 'Game server not measured') + '.';
   if (d.lastFight) {
@@ -4923,7 +4986,7 @@ function wpRbProgHtml() {
   if (d) {
     h += '<div class="dim" style="font-size:11px;margin-top:6px">' + (d.mode === 'schedule'
       ? '📅 Raid nights: ' + wpRbNum(d.matched) + ' of ' + wpRbNum(d.checked) + ' raids fall in the guild raid window (Sun, Wed, Thu 8 pm to midnight Eastern).'
-      : 'Raid-night matching is off: it needs a linked Wolf Pack account.') + '</div>';
+      : 'Raid-night matching is off: it needs a linked ' + wpGuildAccount() + '.') + '</div>';
   }
   return h;
 }
@@ -5006,6 +5069,310 @@ function wpRebuildOpen() {
   };
   go(0);
 }
+
+// ── 🐺 First page: "Your last 30 days" recap, raid-night timeline, one-time month reveal ────────────────────
+// The guild lead, 2026-12-03 ("A B and C should all be in"). Two local routes feed it (GET /api/local/recap and
+// /api/local/nights, both read only the local stores the Rebuild writes; nothing here uploads). An older agent
+// answers 404: _wpFp.state goes to 'none' and the page shows nothing new. The "Build my history" buttons start the
+// EXISTING rebuild (POST /api/local/backfill/start, From date for 30 days, none for everything).
+// Rendering rule: the recap and the timeline each paint into their own placeholder under #wpFirstPage, and every
+// string below is byte-stable for the same data (no "ago" clocks), so a poll that changes nothing rewrites nothing.
+var _wpFp = { recap: null, nights: null, state: 'unknown', busy: false, at: 0, showAll: false, starting: false, startedAt: 0,
+              wasRunning: false, revealOpen: false, revealStep: 0, seenMem: false, skipMem: false };
+var WP_FP_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+var WP_FP_SEEN = 'wp:fpRevealSeen', WP_FP_SKIP = 'wp:fpSkip';
+function wpFpFlag(key, mem) { try { if (localStorage.getItem(key) === '1') return true; } catch (e) { void e; } return !!mem; }
+function wpFpSeen() { return wpFpFlag(WP_FP_SEEN, _wpFp.seenMem); }
+function wpFpSkipped() { return wpFpFlag(WP_FP_SKIP, _wpFp.skipMem); }
+function wpFpSetFlag(key) { try { localStorage.setItem(key, '1'); } catch (e) { void e; } }
+function wpFpNum(n) { return Number(n || 0).toLocaleString(); }
+function wpFpPlural(n, one, many) { return wpFpNum(n) + ' ' + (Number(n) === 1 ? one : many); }
+// Local date of a ms epoch, "Nov 15"; of a "YYYY-MM-DD" string without going through a time zone.
+function wpFpDay(v) {
+  if (v == null || v === '') return '';
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return WP_FP_MON[Number(v.slice(5, 7)) - 1] + ' ' + Number(v.slice(8, 10));
+  var d = new Date(Number(v));
+  return isNaN(d.getTime()) ? '' : WP_FP_MON[d.getMonth()] + ' ' + d.getDate();
+}
+function wpFpClock(ms) { var d = new Date(ms); var h = d.getHours(), m = d.getMinutes(); return { t: (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m, ap: h < 12 ? 'AM' : 'PM' }; }
+function wpFpRange(a, b) {
+  if (!a || !b) return '';
+  var x = wpFpClock(a), y = wpFpClock(b);
+  return x.t + (x.ap === y.ap ? '' : ' ' + x.ap) + '–' + y.t + ' ' + y.ap;
+}
+function wpFpShort(boss) { return String(boss || '').split(' the ')[0]; }
+function wpFpTag(text, cls) { return '<span class="wp-fp-tag' + (cls ? ' ' + cls : '') + '">' + esc(text) + '</span>'; }
+function wpFpTile(n, label, sub, color, dashed) {
+  return '<div class="wp-fp-tile' + (dashed ? ' dash' : '') + '"><div class="wp-fp-n"' + (color ? ' style="color:var(--' + color + ')"' : '') + '>' + esc(n) + '</div>'
+    + '<div class="wp-fp-l">' + esc(label) + '</div>' + (sub ? '<div class="wp-fp-s">' + esc(sub) + '</div>' : '') + '</div>';
+}
+// The five numbers. `live` = the reading state: counters come from rebuild.found instead of the finished totals.
+function wpFpTiles(r, live) {
+  var f = (r.rebuild && r.rebuild.found) || {};
+  var best = r.best || null;
+  var kills = live ? f.kills : r.kills, nights = live ? f.nights : r.nights;
+  var loot = live ? f.loot : (r.loot && r.loot.count), deaths = live ? f.deaths : (r.deaths && r.deaths.count);
+  var dash = function (v) { return v == null ? '—' : String(v); };
+  var most = r.deaths && r.deaths.most;
+  return '<div class="wp-fp-tiles">'
+    + wpFpTile(dash(kills), live ? 'Fights' : 'Boss kills', live ? '' : (r.bosses != null ? wpFpPlural(r.bosses, 'boss', 'bosses') : '') + (r.zones != null ? ' · ' + wpFpPlural(r.zones, 'zone', 'zones') : ''), 'green')
+    + wpFpTile(dash(nights), 'Raid nights', live || r.nightsWithKill == null ? '' : r.nightsWithKill + ' with a kill', '')
+    + wpFpTile(best && best.dps != null ? wpFpNum(best.dps) : '—', 'Best DPS', best ? wpFpShort(best.boss) + (best.at ? ', ' + wpFpDay(best.at) : '') : '', 'gold')
+    + wpFpTile(dash(loot), 'Loot', live || !r.loot || r.loot.fromBosses == null ? '' : 'from ' + wpFpPlural(r.loot.fromBosses, 'boss', 'bosses'), 'orange')
+    + wpFpTile(dash(deaths), 'Deaths', live || !most ? '' : most.count + ' on ' + most.boss, 'red')
+    + '</div>';
+}
+// A flag arrives as the raw step key ("bastion_of_thunder"); the dashboard has no label map, so title-case it.
+function wpFpFlagName(k) {
+  return String(k || '').replace(/_/g, ' ').trim().replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }).replace(/ (Of|The|A)\b/g, function (w) { return w.toLowerCase(); });
+}
+function wpFpHlRow(h) {
+  var kind = h && h.kind, tag = '', what = '', link = '';
+  if (kind === 'best') {
+    tag = wpFpTag(h.record === true ? 'NEW BEST' : 'BEST THIS MONTH', 'g');   // NEW only when it beat every earlier fight
+    what = wpFpNum(h.dps) + ' DPS on ' + (h.boss || '') + (h.at ? ' · ' + wpFpDay(h.at) : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\'myparses\')">My parses →</button>';
+  } else if (kind === 'first_kill') {
+    tag = wpFpTag('FIRST KILL');
+    what = (h.boss || '') + (h.zone ? ' · ' + h.zone : '') + (h.at ? ' · ' + wpFpDay(h.at) : '') + (h.wipesBefore > 0 ? ', after ' + wpFpPlural(h.wipesBefore, 'wipe', 'wipes') : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\'parses\')">My fights →</button>';
+  } else if (kind === 'flag') {
+    tag = wpFpTag('NEW FLAG');
+    what = wpFpFlagName(h.flag) + (h.at ? ', ' + wpFpDay(h.at) : '');
+    link = '<button type="button" class="wp-fp-link" onclick="wpFpGo(\'flags\')">Flags →</button>';
+  } else return '';
+  return '<div class="wp-fp-hl">' + tag + '<span class="wp-fp-what">' + esc(what) + '</span>' + link + '</div>';
+}
+// Local page / tab hops reuse the existing navigation: the My parses tab, and the on-this-PC pages in the middle pane.
+function wpFpGo(where) {
+  if (where === 'myparses') { var b = document.querySelector('.nav button[data-tab="myparses"]'); if (b) b.click(); return; }
+  wpOpenLocalSite(where);
+}
+function wpFpStartCard() {
+  return '<h2 style="border:0;padding:0;margin:0 0 4px">Build my history from my logs</h2>'
+    + '<div class="dim" style="font-size:13px">Boss kills, raid nights, loot, deaths. Read on this PC. Nothing uploads.</div>'
+    + '<div class="wp-fp-opts">'
+    + '<div class="wp-fp-opt rec"><b>Last 30 days</b><div><button type="button" class="wp-btn pri" onclick="wpFpStart(30)">Build it</button> ' + wpFpTag('RECOMMENDED', 'g') + '</div></div>'
+    + '<div class="wp-fp-opt"><b>Everything</b><div><button type="button" class="wp-btn" onclick="wpFpStart(0)">Build it</button></div></div>'
+    + '<div class="wp-fp-opt"><b>Not now</b><div><button type="button" class="wp-btn" onclick="wpFpNotNow()">Skip</button></div></div>'
+    + '</div>'
+    + '<div class="wp-fp-tiles">' + wpFpTile('—', 'Boss kills', '', '', true) + wpFpTile('—', 'Raid nights', '', '', true) + wpFpTile('—', 'Best DPS', '', '', true)
+    + wpFpTile('—', 'Loot', '', '', true) + wpFpTile('—', 'Deaths', '', '', true) + '</div>';
+}
+// The recap card. r = /api/local/recap, st = { skip, starting }. '' = show nothing.
+function wpFpRecapHtml(r, st) {
+  if (!r || typeof r !== 'object') return '';
+  st = st || {};
+  var rb = r.rebuild || {};
+  var running = !!rb.running || (!!st.starting && !r.hasHistory);
+  if (running) {
+    var pct = Math.max(0, Math.min(100, Math.round(Number(rb.pct) || 0)));
+    var when = wpFpDay(rb.readingDate);
+    return '<div class="card wide wp-fp">'
+      + '<div class="wp-fp-hd"><div class="wp-fp-title">' + (when ? 'Reading ' + esc(when) + '…' : 'Reading your logs…') + '</div>'
+      + '<span class="wp-fp-sub">' + (r.days ? 'Last ' + r.days + ' days · ' : '') + pct + '%</span>'
+      + '<span class="wp-fp-act"><button type="button" class="wp-btn" onclick="wpFpStop()">Stop</button></span></div>'
+      + '<div class="wp-fp-bar"><div style="width:' + pct + '%"></div></div>'
+      + wpFpTiles(r, true) + '</div>';
+  }
+  if (!r.hasHistory) {
+    if (st.skip) return '<div class="card wide"><span class="dim">No history from your logs yet.</span> <button type="button" class="wp-fp-link" onclick="wpFpUnskip()">Build my history</button></div>';
+    return '<div class="card wide wp-fp">' + wpFpStartCard() + '</div>';
+  }
+  var days = r.days || 30;
+  var hl = (Array.isArray(r.highlights) ? r.highlights : []).map(wpFpHlRow).join('');
+  return '<div class="card wide wp-fp">'
+    + '<div class="wp-fp-hd"><h2>Your last ' + esc(days) + ' days</h2>'
+    + '<span class="wp-fp-sub">' + esc(wpFpDay(r.from)) + ' — ' + esc(wpFpDay(r.to)) + ' · built from your logs</span>'
+    + '<span class="wp-fp-act">' + (r.kills >= 1 ? '<button type="button" class="wp-fp-link" onclick="wpFpReplay()">Replay my month</button>' : '')
+    + '<button type="button" class="wp-fp-link" onclick="wpRebuildOpen()">Rebuild ↻</button></span></div>'
+    + wpFpTiles(r, false)
+    + (hl ? '<div class="wp-fp-h3">Highlights</div>' + hl : '')
+    + '</div>';
+}
+function wpFpSkeleton(date, dow) {
+  return '<div class="wp-fp-night wp-fp-sk"><div class="wp-fp-d">' + esc(dow + ' ' + wpFpDay(date)) + '</div><div><i style="width:60%"></i><i style="width:40%"></i></div>'
+    + '<div><i></i></div><div class="wp-fp-lootc"><i></i></div><div class="wp-fp-deathc"><i></i></div></div>';
+}
+// Sun/Wed/Thu dates in the window that the stores have not given a night yet and that are older than the date being read.
+function wpFpPending(nights, reading, days) {
+  var have = {}, out = [];
+  for (var i = 0; i < nights.length; i++) have[nights[i].date] = 1;
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(reading && reading.date || ''));
+  if (!m) return out;
+  var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  for (var k = 0; k < Math.min(days || 30, 40) && out.length < 3; k++) {
+    var dow = d.getDay();
+    var iso = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+    if ((dow === 0 || dow === 3 || dow === 4) && !have[iso]) out.push({ date: iso, dow: names[dow] });
+    d.setDate(d.getDate() - 1);
+  }
+  return out;
+}
+function wpFpNightRow(n) {
+  var bosses = (Array.isArray(n.bosses) ? n.bosses : []).map(function (b) {
+    var tags = (b.firstKill ? ' ' + wpFpTag('FIRST KILL') : '') + (b.best ? ' ' + wpFpTag('BEST', 'g') : '');
+    var meta = [b.zone || '', b.wipes > 0 ? 'wipe ' + b.wipes + '×' : ''].filter(Boolean).join(' · ');
+    return '<div class="wp-fp-b"><span class="' + (b.killed ? 'wp-fp-ok' : 'wp-fp-bad') + '">' + (b.killed ? '✓' : '✗') + '</span> ' + esc(b.name || '') + tags
+      + (meta ? '<div class="wp-fp-z">' + esc(meta) + '</div>' : '') + '</div>';
+  }).join('') || '<span class="dim">no boss fights</span>';
+  var loot = Array.isArray(n.loot) ? n.loot : [];
+  var lootTxt = loot.length ? esc(loot.slice(0, 2).join(', ')) + (loot.length > 2 ? ' <span class="dim">+' + (loot.length - 2) + '</span>' : '') : '<span class="dim">—</span>';
+  var dth = Number(n.deaths) || 0;
+  return '<div class="wp-fp-night"><div class="wp-fp-d">' + esc((n.dow || '') + ' ' + wpFpDay(n.date)) + '<div class="wp-fp-t">' + esc(wpFpRange(n.start, n.end)) + '</div></div>'
+    + '<div>' + bosses + '</div>'
+    + '<div class="wp-fp-num">' + (n.topDps > 0 ? esc(wpFpNum(n.topDps)) : '<span class="dim">—</span>') + '</div>'
+    + '<div class="wp-fp-lootc">' + lootTxt + '</div>'
+    + '<div class="wp-fp-deathc wp-fp-num ' + (dth > 0 ? 'wp-fp-bad' : 'dim') + '">' + dth + '</div></div>';
+}
+// The raid-night timeline. d = /api/local/nights, st = { showAll, days }. '' = show nothing.
+function wpFpNightsHtml(d, st) {
+  if (!d || !Array.isArray(d.nights)) return '';
+  st = st || {};
+  var reading = d.reading && d.reading.running ? d.reading : null;
+  var nights = d.nights;
+  if (!nights.length && !reading) return '';
+  var cap = 12;
+  var shown = st.showAll ? nights : nights.slice(0, cap);
+  var h = '<div class="card wide"><div class="wp-fp-hd"><h2>Raid nights</h2><span class="wp-fp-sub">newest first' + (st.days ? ' · last ' + esc(st.days) + ' days' : '') + '</span></div>'
+    + '<div class="wp-fp-night head"><div>Night</div><div>Bosses</div><div>Top DPS</div><div class="wp-fp-lootc">Loot</div><div class="wp-fp-deathc">Deaths</div></div>';
+  for (var i = 0; i < shown.length; i++) h += wpFpNightRow(shown[i]);
+  if (reading && (st.showAll || nights.length <= cap)) {
+    var pend = wpFpPending(nights, reading, st.days);
+    for (var j = 0; j < pend.length; j++) h += wpFpSkeleton(pend[j].date, pend[j].dow);
+  }
+  if (nights.length > cap) h += '<div style="padding-top:8px"><button type="button" class="wp-fp-link" onclick="wpFpToggleAll()">'
+    + (st.showAll ? 'Show fewer' : 'Show all ' + nights.length + ' nights') + '</button></div>';
+  return h + '</div>';
+}
+// ── The month reveal (B) ──
+function wpFpRevealDue(r, seen) { return !!(r && r.hasHistory && r.kills >= 1 && !seen); }
+function wpFpSteps(r) {
+  var steps = ['head'];
+  if (r.best && r.best.dps != null) steps.push('best');
+  if ((r.highlights || []).some(function (h) { return h && h.kind === 'first_kill'; })) steps.push('first');
+  steps.push('sum');
+  return steps;
+}
+function wpFpBars(r, d) {
+  var fights = [];
+  var ns = d && Array.isArray(d.nights) ? d.nights.slice().reverse() : [];
+  for (var i = 0; i < ns.length; i++) for (var j = 0; j < (ns[i].bosses || []).length; j++) { var b = ns[i].bosses[j]; if (b && b.dps > 0) fights.push(b.dps); }
+  fights = fights.slice(-12);
+  if (fights.length < 2) return '';
+  var max = Math.max.apply(null, fights), top = r.best && r.best.dps != null ? r.best.dps : max;
+  if (top > max) max = top;
+  var bars = fights.map(function (v) { return '<i' + (v === top ? ' class="best"' : '') + ' style="height:' + Math.max(6, Math.round(v / max * 100)) + '%"></i>'; }).join('');
+  return '<div class="wp-fp-bars">' + bars + '</div><div class="wp-fp-sm">Your DPS, ' + fights.length + ' boss fights</div>';
+}
+function wpFpRevealHtml(r, d, step) {
+  var steps = wpFpSteps(r);
+  var i = Math.max(0, Math.min(step | 0, steps.length - 1));
+  var kind = steps[i], last = i === steps.length - 1;
+  var who = r.character ? esc(r.character) + ', you' : 'You';
+  var fks = (r.highlights || []).filter(function (h) { return h && h.kind === 'first_kill'; });
+  var body = '';
+  if (kind === 'head') {
+    body = '<div class="wp-fp-eye">Your last ' + esc(r.days || 30) + ' days</div><div class="wp-fp-big">' + who + ' had a month.</div>'
+      + '<div class="wp-fp-mid">' + esc(wpFpPlural(r.kills, 'boss kill', 'boss kills')) + ' over ' + esc(wpFpPlural(r.nights, 'raid night', 'raid nights')) + '</div>';
+  } else if (kind === 'best') {
+    var first = fks.some(function (h) { return h.boss === r.best.boss; });
+    body = '<div class="wp-fp-eye">Your best fight' + (r.best.at ? ' · ' + esc(wpFpDay(r.best.at)) : '') + '</div>'
+      + '<div class="wp-fp-big"><span style="color:var(--gold)">' + esc(wpFpNum(r.best.dps)) + '</span> DPS</div>'
+      + '<div class="wp-fp-mid">on ' + esc(r.best.boss || '') + '</div>'
+      + (first ? '<div class="wp-fp-sm">first kill</div>' : '') + wpFpBars(r, d);
+  } else if (kind === 'first') {
+    body = '<div class="wp-fp-eye">First kills</div><div class="wp-fp-lines">' + fks.map(function (h) {
+      return '<div>' + esc(h.boss || '') + '<div class="wp-fp-sm">' + esc([h.zone || '', wpFpDay(h.at), h.wipesBefore > 0 ? 'after ' + wpFpPlural(h.wipesBefore, 'wipe', 'wipes') : ''].filter(Boolean).join(' · ')) + '</div></div>';
+    }).join('') + '</div>';
+  } else {
+    var items = (r.loot && r.loot.items) || [];
+    body = '<div class="wp-fp-eye">Your last ' + esc(r.days || 30) + ' days</div><div class="wp-fp-big" style="font-size:clamp(26px,5vw,44px)">' + who + ' had a month.</div>'
+      + '<div style="height:16px"></div>' + wpFpTiles(r, false)
+      + (fks.length ? '<div>' + fks.map(function (h) { return wpFpTag('FIRST KILL ' + wpFpShort(h.boss)); }).join(' ') + '</div>' : '')
+      + (items.length ? '<div class="wp-fp-sm" style="margin-top:12px">' + esc(items.slice(0, 3).join(' · ')) + (items.length > 3 ? ' · +' + (items.length - 3) : '') + '</div>' : '');
+  }
+  var dots = steps.map(function (s, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('');
+  var img = '';
+  try { var src = document.querySelector('#wpTopBar h1 img'); if (src && src.getAttribute('src')) img = '<img src="' + esc(src.getAttribute('src')) + '" alt="" style="height:36px;width:36px">'; } catch (e) { void e; }
+  return '<div class="wp-fp-top">' + img + '<span>Raid Mimic</span><button type="button" class="wp-fp-link" onclick="wpFpRevealClose(false)">Skip</button></div>'
+    + body + '<div class="wp-fp-dots">' + dots + '</div>'
+    + '<div class="wp-fp-go"><button type="button" class="wp-btn pri" onclick="wpFpRevealNext()">' + (last ? 'Go to my dashboard' : 'Next') + '</button></div>';
+}
+function wpFpRevealPaint() {
+  var el = document.getElementById('wpFpReveal');
+  if (!_wpFp.revealOpen || !_wpFp.recap) { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'wpFpReveal'; el.className = 'wp-fp-rv'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Your month'); document.body.appendChild(el); }
+  morphInto(el, wpFpRevealHtml(_wpFp.recap, _wpFp.nights, _wpFp.revealStep));
+}
+function wpFpRevealOpen() { _wpFp.revealOpen = true; _wpFp.revealStep = 0; wpFpRevealPaint(); }
+function wpFpReplay() { wpFpRevealOpen(); }
+function wpFpRevealNext() {
+  var n = wpFpSteps(_wpFp.recap || {}).length;
+  if (_wpFp.revealStep >= n - 1) { wpFpRevealClose(true); return; }
+  _wpFp.revealStep++; wpFpRevealPaint();
+}
+function wpFpRevealClose(toDash) {
+  _wpFp.revealOpen = false; _wpFp.seenMem = true; wpFpSetFlag(WP_FP_SEEN);
+  wpFpRevealPaint();
+  if (toDash) { var b = document.querySelector('.nav button[data-tab="dash"]'); if (b && !b.classList.contains('active')) b.click(); }
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && _wpFp.revealOpen) wpFpRevealClose(false); });
+// ── data + wiring ──
+function wpFpRepaint() {
+  var el = document.getElementById('wpFirstPage');
+  if (!el) return;
+  if (_wpFp.state !== 'ok' || !_wpFp.recap) { morphInto(el, ''); return; }
+  if (!document.getElementById('wpFpRecap')) { el.innerHTML = '<div id="wpFpRecap"></div><div id="wpFpNights"></div>'; el._wpLastHtml = null; }
+  var st = { skip: wpFpSkipped(), starting: _wpFp.starting, showAll: _wpFp.showAll, days: _wpFp.recap.days };
+  morphInto(document.getElementById('wpFpRecap'), wpFpRecapHtml(_wpFp.recap, st));
+  morphInto(document.getElementById('wpFpNights'), wpFpNightsHtml(_wpFp.nights, st));
+}
+// A finished read (running, then not) that found a kill opens the reveal once. A start that no poll has seen yet
+// stays "starting" for up to 20 s so a quick read is not mistaken for one that never began.
+function wpFpApply(r, nights) {
+  _wpFp.recap = r; _wpFp.nights = nights; _wpFp.state = 'ok';
+  var running = !!(r.rebuild && r.rebuild.running);
+  if (_wpFp.starting && !running && Date.now() - _wpFp.startedAt > 20000) _wpFp.starting = false;
+  if (running) { _wpFp.starting = false; _wpFp.wasRunning = true; return; }
+  if (_wpFp.starting) return;
+  var was = _wpFp.wasRunning;
+  _wpFp.wasRunning = false;
+  if (was && wpFpRevealDue(r, wpFpSeen())) wpFpRevealOpen();
+}
+function wpFpPoll(force) {
+  if (_wpFp.busy) return;
+  var sec = document.getElementById('dash');
+  if (!force && !(sec && sec.classList.contains('active'))) return;
+  var running = !!(_wpFp.recap && _wpFp.recap.rebuild && _wpFp.recap.rebuild.running) || _wpFp.starting;
+  if (!force && Date.now() - _wpFp.at < (running ? 3000 : 30000)) return;
+  _wpFp.busy = true; _wpFp.at = Date.now();
+  var json = function (r) { if (r.status === 404) return null; if (!r.ok) throw new Error('http ' + r.status); return r.json(); };
+  return fetch('/api/local/recap?days=30', { cache: 'no-store' }).then(json).then(function (r) {
+    if (!r) { _wpFp.state = 'none'; return; }
+    return fetch('/api/local/nights?days=30', { cache: 'no-store' }).then(json).catch(function () { return null; }).then(function (n) { wpFpApply(r, n); });
+  }).catch(function () { void 0; }).then(function () { _wpFp.busy = false; wpFpRepaint(); });
+}
+function renderFirstPage(s) { void s; wpFpPoll(false); wpFpRepaint(); }
+function wpFpStart(days) {
+  var body = { fresh: false };
+  if (days) {
+    var d = new Date(); d.setDate(d.getDate() - days);
+    body.since = d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+  }
+  _wpFp.starting = true; _wpFp.startedAt = Date.now(); _wpFp.wasRunning = true; wpFpRepaint();
+  return fetch('/api/local/backfill/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function () { return wpFpPoll(true); }, function () { _wpFp.starting = false; _wpFp.wasRunning = false; wpFpRepaint(); });
+}
+function wpFpStop() {
+  return fetch('/api/local/backfill/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(function () { return wpFpPoll(true); }, function () { return wpFpPoll(true); });
+}
+function wpFpNotNow() { _wpFp.skipMem = true; wpFpSetFlag(WP_FP_SKIP); wpFpRepaint(); }
+function wpFpUnskip() { _wpFp.skipMem = false; try { localStorage.removeItem(WP_FP_SKIP); } catch (e) { void e; } wpFpRepaint(); }
+function wpFpToggleAll() { _wpFp.showAll = !_wpFp.showAll; wpFpRepaint(); }
+// ── /First page ──
 
 // ── 📥 Capture latest PoP flags, Seer and Maelin messages (Logsync tab, under Rebuild) ─────────────────────
 // The guild lead, 2026-10-26: "add a button into the logsync for 'capture latest popflags, seer, and maelin
@@ -5143,7 +5510,7 @@ function wpRcHtml(s) {
        + '<span class="dim" style="font-size:12px">running ' + esc(wpRcDur(now - r.since)) + ' · ends in ' + esc(wpRcDur(r.expires - now)) + ' (a pass lasts ' + Math.round(r.ttl_ms / 3600000) + ' hours)</span>'
        + '<button type="button" class="wp-btn" onclick="wpRcLeave()">✕ Leave this raid code</button></div>';
     h += '<div style="font-size:12px;margin-bottom:6px">' + (guest
-      ? '<b>GUEST</b> · this PC is not signed in to Wolf Pack, so everything it records stays here and is marked GUEST.'
+      ? '<b>GUEST</b> · this PC is not signed in to ' + wpGuildName() + ', so everything it records stays here and is marked GUEST.'
       : '<b>Away raid</b> · you are in someone else\'s raid. Your own characters still sync and the live overlays work; the record of the raid (fights, loot, rolls, chat) stays on this PC.')
       + ' <span class="dim">' + (r.held_total > 0 ? r.held_total.toLocaleString() + ' record uploads held back so far.' : 'Parses, kills, loot, rolls, chat and PvP stay on this PC while the code is on; live overlay data still flows.') + '</span></div>';
   } else {
@@ -5163,7 +5530,7 @@ function wpRcRepaint(s) {
   if (!document.getElementById('wpRcBody')) {
     el.innerHTML = '<h2>🎟 Join a raid with a code</h2>'
       + '<div class="subtle">In someone else\'s raid? Enter the code they gave you. While it is on, what this PC records of the raid (fights, kills, loot, rolls, chat) is kept here, tagged with the code, '
-      + 'and none of it is sent to the Wolf Pack record or DKP. Your overlays keep working, target info, buff queue and callouts included. The pass ends by itself after 6 hours. '
+      + 'and none of it is sent to ' + wpGuildRecord() + ' or DKP. Your overlays keep working, target info, buff queue and callouts included. The pass ends by itself after 6 hours. '
       + 'Parses made under a code show a code badge, and GUEST on a PC that is not signed in.</div>'
       + '<div id="wpRcBody"></div><input type="file" id="wpRcFile" accept=".rmpack,application/gzip" style="display:none" onchange="wpRcMerge(this)">';
     el._wpLastHtml = null;
@@ -5194,7 +5561,7 @@ function wpRcJoin() {
   }, function () { _wpRc.note = 'The agent did not answer.'; _wpRc.tone = ''; wpRcRefresh(); });
 }
 function wpRcLeave() {
-  wpRcPost({ clear: true }).then(function () { _wpRc.note = 'Left the raid code. Fights, loot and chat are being recorded to Wolf Pack again.'; _wpRc.tone = 'ok'; wpRcRefresh(); },
+  wpRcPost({ clear: true }).then(function () { _wpRc.note = 'Left the raid code. Fights, loot and chat are being recorded to ' + wpGuildName() + ' again.'; _wpRc.tone = 'ok'; wpRcRefresh(); },
     function () { _wpRc.note = 'The agent did not answer.'; _wpRc.tone = ''; wpRcRefresh(); });
 }
 function wpRcExport() {
@@ -5498,8 +5865,8 @@ function _wpMpVsUsual(dps, usual) {
 // The fight's name, as a link to its card on wolfpack.quest. Only a real-looking id becomes a link.
 function _wpMpFightLink(f) {
   var label = esc(f.name || 'Fight'), eid = String(f.eid || '');
-  if (!/^[0-9a-f][0-9a-f-]{7,39}$/i.test(eid)) return label;
-  return '<a href="https://wolfpack.quest/parses/' + eid + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open this fight on wolfpack.quest">' + label + '</a>';
+  if (!/^[0-9a-f][0-9a-f-]{7,39}$/i.test(eid) || !wpGuildSite('')) return label;
+  return '<a href="' + esc(wpGuildSite('/parses/' + eid)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open this fight on ' + esc(wpGuildSiteWord()) + '">' + label + '</a>';
 }
 // Dots per fight at (when, DPS), the raid-night average as a line, one faint band per raid night.
 // `asOf` is when the answer arrived (stored with it, so the same data always draws the same picture).
@@ -5643,7 +6010,7 @@ function wpMpSplitChars(chars, selected) {
   folded.sort(function (a, b) { return (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0) || cmp(a, b); });
   return { shown: shown, folded: folded };
 }
-var WP_MP_HIDDEN_TIP = 'Hidden on wolfpack.quest/me (Hide from lists)';
+function wpMpHiddenTip() { return wpGuildSite('') ? 'Hidden on ' + wpGuildSiteWord() + '/me (Hide from lists)' : 'Hidden on ' + wpGuildSiteWord() + ' (Hide from lists)'; }
 // The whole tab, from _wpMp alone.
 function wpMpHtml() {
   var m = _wpMp, i, split = wpMpSplitChars(m.chars, m.char), local = m.src === 'local';
@@ -5665,27 +6032,27 @@ function wpMpHtml() {
   if (split.shown.length > 1 || split.folded.length) {
     var cchip = function (c) {
       var on = String(c.name).toLowerCase() === m.char.toLowerCase(), hid = c.hidden === true;
-      return chip('char', c.name, c.name, on, hid ? WP_MP_HIDDEN_TIP : (c.class || ''), hid && !on);
+      return chip('char', c.name, c.name, on, hid ? wpMpHiddenTip() : (c.class || ''), hid && !on);
     };
     chars = chip('char', '', 'All', !m.char);
     for (i = 0; i < split.shown.length; i++) chars += cchip(split.shown[i]);
     if (split.folded.length) {
-      chars += '<button type="button" class="wp-btn ghost" onclick="wpMpMore()" title="Characters with no fights in 30 days' + (local ? '' : ', and ones hidden on wolfpack.quest/me') + '">'
+      chars += '<button type="button" class="wp-btn ghost" onclick="wpMpMore()" title="Characters with no fights in 30 days' + (local ? '' : ', and ones hidden on ' + wpGuildSiteWord() + (wpGuildSite('') ? '/me' : '')) + '">'
         + (m.showAll ? 'fewer' : '+' + split.folded.length + ' more') + '</button>';
       if (m.showAll) for (i = 0; i < split.folded.length; i++) chars += cchip(split.folded[i]);
     }
   }
-  var site = 'https://wolfpack.quest/me/parses?w=' + m.w + '&scope=' + m.scope + (m.char ? '&char=' + encodeURIComponent(m.char) : '');
+  var site = wpGuildSite('/me/parses') + '?w=' + m.w + '&scope=' + m.scope + (m.char ? '&char=' + encodeURIComponent(m.char) : '');
   h += '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:0 0 10px">'
     +  row('Window', wins) + row('Show', scopes) + (chars ? row('Character', chars) : '')
     +  '<span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">'
     +  '<button type="button" class="wp-btn ghost" onclick="wpMpRefresh()" title="' + (local ? 'Read this PC&rsquo;s log again' : 'Ask the guild server again') + '">↻</button>'
-    +  (local ? '' : '<a class="wp-btn ghost" href="' + esc(site) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="text-decoration:none;color:var(--blue)">Open on wolfpack.quest ↗</a>')
+    +  ((local || !wpGuildSite('')) ? '' : '<a class="wp-btn ghost" href="' + esc(site) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="text-decoration:none;color:var(--blue)">Open on ' + esc(wpGuildSiteWord()) + ' ↗</a>')
     +  '</span></div>';
   var dimNote = function (t) { return '<div class="dim" style="font-size:12px;line-height:1.5;margin:6px 0">' + t + '</div>'; };
   if (split.folded.length) {
     h += dimNote(local ? 'Characters with no fights in 30 days are tucked away.' : 'Characters with no fights in 30 days, and ones you hid on '
-      + '<a href="https://wolfpack.quest/me" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none">wolfpack.quest/me</a>, are tucked away.');
+      + (wpGuildSite('/me') ? '<a href="' + esc(wpGuildSite('/me')) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none">' + esc(wpGuildSiteWord()) + '/me</a>' : esc(wpGuildSiteWord())) + ', are tucked away.');
   }
   // Search, Zone, By day, Clear. The pickers come from the last answer (the zones and mobs in the window and
   // scope, before the search and zone narrow them) and wait for one; By day only regroups what is drawn.
@@ -5858,7 +6225,8 @@ function wpMpLink(a) {
 // It wants both ends and a window under 24h (makeWindow); anything else it answers with its session picker,
 // so that is what a missing or unusable window links to. Opens via wpMpLink (Mimic's open-external).
 function wpReplayWebHref(fromMs, toMs) {
-  var base = 'https://wolfpack.quest/raid/session';
+  var base = wpGuildSite('/raid/session');
+  if (!base) return '';   // the guild has no known site: callers leave the link out
   if (!isFinite(fromMs) || !isFinite(toMs) || !(toMs > fromMs) || toMs - fromMs > 24 * 3600 * 1000) return base;
   return base + '?from=' + encodeURIComponent(new Date(fromMs).toISOString()) + '&to=' + encodeURIComponent(new Date(toMs).toISOString());
 }
@@ -5869,7 +6237,7 @@ function wpReplayLinkSync() {
   if (!a) return;
   var f = document.getElementById('replayFrom'), t = document.getElementById('replayTo');
   var href = wpReplayWebHref(f && f.value ? new Date(f.value).getTime() : NaN, t && t.value ? new Date(t.value).getTime() : NaN);
-  if (a.getAttribute('href') !== href) a.setAttribute('href', href);
+  if (href && a.getAttribute('href') !== href) a.setAttribute('href', href);
 }
 function renderReplayCard(s) {
   var h = '<div class="grid">';
@@ -5908,7 +6276,7 @@ function renderReplayCard(s) {
        + '<label style="cursor:pointer"><input type="radio" name="replayPace" value="fast"> fast</label></span></label>';
     h += '<button type="button" id="replayStartBtn" style="background:#1c2733;color:var(--gold);border:1px solid var(--border);padding:5px 14px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px">▶ Start</button>';
     h += '</div>';
-    h += '<div style="font-size:11px;margin-top:6px"><a id="replayWebLink" href="https://wolfpack.quest/raid/session" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on wolfpack.quest for the From/To window above (sign-in required; windows over 24 hours open the session picker)">🎬 Raid replay on wolfpack.quest ↗</a></div>';
+    if (wpReplayWebHref(NaN, NaN)) h += '<div style="font-size:11px;margin-top:6px"><a id="replayWebLink" href="' + esc(wpReplayWebHref(NaN, NaN)) + '" target="_blank" rel="noreferrer" onclick="return wpMpLink(this)" style="color:var(--blue);text-decoration:none" title="Open the raid replay on ' + esc(wpGuildSiteWord()) + ' for the From/To window above (sign-in required; windows over 24 hours open the session picker)">🎬 Raid replay on ' + esc(wpGuildSiteWord()) + ' ↗</a></div>';
     h += '<div id="replayMsg" class="dim" style="font-size:11px;margin-top:6px;min-height:14px"></div>';
     h += '<div id="wpReplayStatus"></div>';
     h += '<div class="dim" style="font-size:11px;margin-top:6px">Replay fires are rehearsals — they speak + flash with a ⏪ tag but never upload, relay, or touch your live cooldowns. One replay at a time; blocked during a live fight. Real-time hears the fight as it happened; fast pauses briefly on each fire for a quick audit.</div>';
@@ -6110,11 +6478,11 @@ function renderGuildTriggersCard(s) {
   var gt = _wpGt.rows || (s && s.guildTriggerCount === 0 ? [] : null);
   // Layout A (the guild lead, 2026-10-21): the whole list starts folded - it is reference, not something to watch. The
   // card (#wpGuildTriggers) carries class wp-fold; wpKeep remembers it open, and each group inside keeps its own fold.
-  var h = '<details ' + wpKeep('trig|guild') + '><summary><h2>🛡️ Guild triggers <span class="dim" style="font-size:11px;font-weight:normal">(' + (gt ? gt.length + ' loaded · ' : '') + 'read-only: click one to see its settings; officers edit on wolfpack.quest/admin/triggers)</span></h2></summary>';
+  var h = '<details ' + wpKeep('trig|guild') + '><summary><h2>🛡️ Guild triggers <span class="dim" style="font-size:11px;font-weight:normal">(' + (gt ? gt.length + ' loaded · ' : '') + 'read-only: click one to see its settings; officers edit on ' + esc(wpGuildSiteWord()) + (wpGuildSite('') ? '/admin/triggers' : '') + ')</span></h2></summary>';
   if (gt === null) {
     h += '<div class="dim" style="font-size:12px">Loading the guild triggers…</div>';
   } else if (gt.length === 0) {
-    h += '<div class="dim" style="font-size:12px">No guild triggers loaded. Officers can add them at <a href="https://wolfpack.quest/admin/triggers" target="_blank" rel="noreferrer" style="color:var(--blue)">/admin/triggers</a>.</div>';
+    h += '<div class="dim" style="font-size:12px">No guild triggers loaded. Officers can add them ' + (wpGuildSite('/admin/triggers') ? 'at <a href="' + esc(wpGuildSite('/admin/triggers')) + '" target="_blank" rel="noreferrer" style="color:var(--blue)">/admin/triggers</a>' : 'on ' + esc(wpGuildSiteWord())) + '.</div>';
   } else {
     h += '<div class="dim" style="font-size:11px;margin-bottom:4px">' + gt.length + ' trigger' + (gt.length === 1 ? '' : 's') + ' loaded</div>';
     // Grouped (see wpGuildGroupOf): one collapsible section per group, each with its own table. The rows
@@ -8080,7 +8448,7 @@ function renderAdmin(s) {
   if (tabBtn && tabBtn.style.display === 'none') tabBtn.style.display = '';
   if (!sec) return;
   function lk(path, label, tip) {
-    return '<a href="https://wolfpack.quest' + path + '" target="_blank" rel="noreferrer" title="' + esc(tip) + '"'
+    return '<a href="' + esc(wpGuildSite(path)) + '" target="_blank" rel="noreferrer" title="' + esc(tip) + '"'
       + ' style="color:var(--text);border:1px solid var(--border);border-radius:5px;padding:5px 11px;text-decoration:none;font-size:12px">' + label + '</a>';
   }
   const who = (s.mimicIdentity && s.mimicIdentity.display_name) || 'officer';
@@ -8096,7 +8464,7 @@ function renderAdmin(s) {
   // toggles + arm-confirm survive #admin repaints; officer-gated on the data).
   h += '<div id="wpKillSwitches" class="card wide" style="display:none"></div>';
   // Quick links to the web admin surfaces.
-  h += '<div class="card wide"><h2>🔗 Web admin <span class="dim" style="font-size:11px;font-weight:normal">— opens on wolfpack.quest (officer-gated there too)</span></h2>'
+  if (wpGuildSite('')) h += '<div class="card wide"><h2>🔗 Web admin <span class="dim" style="font-size:11px;font-weight:normal">— opens on ' + esc(wpGuildSiteWord()) + ' (officer-gated there too)</span></h2>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'
     + lk('/admin/overlays', '🎚 Overlay tuning knobs', 'the free-form numeric knobs (ext/off-heal/CH) — kill switches are now in the card above')
     + lk('/admin/triggers', '⚡ Triggers', 'promote / edit guild triggers')
@@ -9384,7 +9752,7 @@ function renderRaidTab(q) {
   // expand their buffs across the bottom. ─────────────────────────────────
   h += '<div class="card wide"><h2>⚔ Raid '
     + '<span class="dim" style="font-size:11px;font-weight:normal">(your raid only — HP from Zeal group gauges)</span> '
-    + '<a href="https://wolfpack.quest/raid" target="_blank" rel="noreferrer" style="color:var(--orange);font-size:11px;font-weight:normal;float:right">full raid hub ↗</a></h2>';
+    + (wpGuildSite('/raid') ? '<a href="' + esc(wpGuildSite('/raid')) + '" target="_blank" rel="noreferrer" style="color:var(--orange);font-size:11px;font-weight:normal;float:right">full raid hub ↗</a>' : '') + '</h2>';
   var roster = (q && q.roster) || [];
   if (!roster.length) {
     h += '<div class="dim" style="font-size:12px">No raid roster flowing yet — join a raid (or group) with Mimic running and this fills in within seconds.</div>';
@@ -9708,8 +10076,8 @@ function renderOptin(o) {
   h += '<div class="card wide"><h2>🏦 Account list for My account inventory</h2>' +
        '<label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer">' +
        '<input type="checkbox" id="wpUseAccountList"' + (o.useAccountList !== false ? ' checked' : '') + '>' +
-       '<span>Use my account list from wolfpack.quest</span></label>' +
-       '<div class="subtle" style="margin-top:5px">The inventory page on this PC can ask wolfpack.quest which of your characters are on which EverQuest game account (the list you keep on /me/accounts), so each shared bank counts once per real account. Unticked, Mimic never asks and guesses the accounts from the shared-bank files instead. Nothing from this PC is uploaded either way.</div></div>';
+       '<span>Use my account list from ' + esc(wpGuildSiteWord()) + '</span></label>' +
+       '<div class="subtle" style="margin-top:5px">The inventory page on this PC can ask ' + esc(wpGuildSiteWord()) + ' which of your characters are on which EverQuest game account (the list you keep on /me/accounts), so each shared bank counts once per real account. Unticked, Mimic never asks and guesses the accounts from the shared-bank files instead. Nothing from this PC is uploaded either way.</div></div>';
 
   // ── Oversized live log (the guild lead, 2026-09-22) ────────────────────────
   // EverQuest never trims eqlog_<Name>_pq.proj.txt and the client slows down on
@@ -10076,6 +10444,32 @@ async function refreshOptin() {
 
 var _refreshFailures = 0;
 var _refreshInFlight = false;
+// The guild this install is linked to, from /api/state `guild` ({ name, site }). null = local-only, or a guild whose name
+// Mimic did not hand over: the wording then says "your guild" and a link to the guild's website is hidden, never pointed
+// at another guild's site.
+function wpGuild() { var s = window.__wpLastState; return (s && s.guild && typeof s.guild === 'object') ? s.guild : null; }
+function wpGuildName() { var g = wpGuild(); return (g && g.name) ? String(g.name) : 'your guild'; }
+// "Ashen Vow account" / "guild account"; "the Ashen Vow record" / "your guild's record".
+function wpGuildAccount() { var g = wpGuild(); return (g && g.name) ? g.name + ' account' : 'guild account'; }
+function wpGuildRecord() { var g = wpGuild(); return (g && g.name) ? 'the ' + g.name + ' record' : "your guild's record"; }
+// The guild's website address for a path ('/me' -> 'https://guild.example/me'), or '' when the guild has no site.
+function wpGuildSite(path) {
+  var g = wpGuild(); var b = (g && /^https?:\/\/[^\s"'<>]+$/i.test(g.site || '')) ? String(g.site).replace(/\/+$/, '') : '';
+  return b ? b + (path || '') : '';
+}
+// How the site reads in a sentence: its host ('ashenvow.example'), else "your guild's site".
+function wpGuildSiteWord() { var b = wpGuildSite(''); return b ? b.replace(/^https?:\/\//i, '') : "your guild's site"; }
+// Paint the header's quick links: each [data-gsite] anchor shows only when the guild's site is known.
+function wpApplyGuildLinks() {
+  var as = document.querySelectorAll('a[data-gsite]'); var any = false;
+  for (var i = 0; i < as.length; i++) {
+    var u = wpGuildSite(as[i].getAttribute('data-gsite') || '');
+    as[i].hidden = !u; if (u) { any = true; if (as[i].getAttribute('href') !== u) as[i].setAttribute('href', u); }
+  }
+  var main = document.getElementById('wolfpackQuestLink');
+  if (main) { var t = wpGuildSiteWord() + ' ↗'; if (main.textContent !== t) main.textContent = t; }
+  var colon = document.getElementById('wpQuickColon'); if (colon) colon.hidden = !any;
+}
 async function refresh() {
   // One poll at a time, capped at 5s. setInterval kept stacking overlapping
   // fetches against a stalled engine (boot burst over a big log set), so the
@@ -10095,6 +10489,7 @@ async function refresh() {
     const s = await (await fetch('/api/state', _ctl ? { cache: 'no-store', signal: _ctl.signal } : { cache: 'no-store' })).json();
     _refreshFailures = 0;
     window.__wpLastState = s;   // stash for delegated handlers (DKP tick player lists, etc.)
+    try { wpApplyGuildLinks(); } catch (e) {}
     var _eb = document.getElementById('wpConnError'); if (_eb) _eb.remove();
     // Preserve scroll across the render batch. Change-detection means most
     // polls rewrite nothing (no shift); when the ACTIVE section does rewrite
@@ -10106,7 +10501,7 @@ async function refresh() {
     // catch below — leaving the body blank with no error anywhere. Now a
     // failing section shows its own error card (visible on-screen, not just the
     // log) and the other sections still render.
-    var _sections = [['header', renderHeader], ['dash', renderDash],
+    var _sections = [['header', renderHeader], ['dash', renderDash], ['firstpage', renderFirstPage],
                      // 🐺 Me card + ⚙ Engine (must run right after renderDash so the
                      // #wpMeCard / #wpEngine placeholders exist; renderEngine builds the
                      // nested #wpSetupChecks/#wpEngineStats/#wpWatchedLogs children BEFORE
@@ -10715,8 +11110,8 @@ function wpRenderMailBtn(){
   var unread = 0;
   for (var i = 0; i < _wpNotices.length; i++) { if (_wpNotices[i] && _wpNotices[i].id > readId) unread++; }
   btn.style.display = _wpNotices.length ? "inline-flex" : "none";
-  if (unread > 0) { btn.classList.add("wp-mail-unread"); if (dot) dot.style.display = "block"; btn.title = unread + " unread notice" + (unread === 1 ? "" : "s") + " from the Wolf Pack team"; }
-  else { btn.classList.remove("wp-mail-unread"); if (dot) dot.style.display = "none"; btn.title = "Notices from the Wolf Pack team"; }
+  if (unread > 0) { btn.classList.add("wp-mail-unread"); if (dot) dot.style.display = "block"; btn.title = unread + " unread notice" + (unread === 1 ? "" : "s") + " from " + wpGuildName(); }
+  else { btn.classList.remove("wp-mail-unread"); if (dot) dot.style.display = "none"; btn.title = "Notices from " + wpGuildName(); }
 }
 function wpRenderMailPanel(){
   var panel = document.getElementById("wpMailPanel");
@@ -10846,7 +11241,8 @@ document.addEventListener('keydown', (e) => {
   const tag = (e.target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
   e.preventDefault();
-  document.getElementById('wolfpackQuestLink')?.click();
+  var _gl = document.getElementById('wolfpackQuestLink');
+  if (_gl && !_gl.hidden) _gl.click();
 });
 
 async function dismissTopDamage(key) {
@@ -11044,7 +11440,8 @@ async function dismissTopDamage(key) {
     return true;
   }
   function openCharacter(name){
-    var u = "https://wolfpack.quest/character/" + encodeURIComponent(name);
+    var u = wpGuildSite("/character/" + encodeURIComponent(name));
+    if (!u) return;   // no known guild site: nothing to open
     window.open(u, "_blank", "noopener,noreferrer");
   }
   document.addEventListener("click", function(e){
@@ -11291,7 +11688,7 @@ async function dismissTopDamage(key) {
     if (existing) existing.remove();
     var box = document.createElement("div");
     box.className = "wp-server-overlay";
-    var html = "<h5>🌐 wolfpack.quest — " + (data && data.scope || "server view") + "</h5>";
+    var html = "<h5>🌐 " + wpGuildSiteWord() + " — " + (data && data.scope || "server view") + "</h5>";
     if (!data || data.error){
       html += "<div class=meta>" + (data && data.error || "fetch failed") + "</div>";
       box.innerHTML = html;
@@ -11361,7 +11758,7 @@ async function dismissTopDamage(key) {
     var wrap = document.createElement("span");
     wrap.className = "wp-source-toggle";
     var localBtn  = document.createElement("button"); localBtn.textContent  = "🛰 local";   localBtn.title  = "What the agent is observing live (this session)";
-    var serverBtn = document.createElement("button"); serverBtn.textContent = "🌐 server"; serverBtn.title = "wolfpack.quest aggregates (Supabase, last 30d / lifetime)";
+    var serverBtn = document.createElement("button"); serverBtn.textContent = "🌐 server"; serverBtn.title = wpGuildSiteWord() + " aggregates (Supabase, last 30d / lifetime)";
     var mode = modes[key] === "server" ? "server" : "local";
     if (mode === "local")  localBtn.classList.add("active");
     if (mode === "server") serverBtn.classList.add("active");
@@ -13403,7 +13800,7 @@ function wpTrigSettingsHtml(t, scope) {
     if (t.notes) add('Notes', esc(String(t.notes).slice(0, 300)));
   }
   var foot = guild
-    ? '<a href="https://wolfpack.quest/admin/triggers?edit=' + encodeURIComponent(t.id || '') + '" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Edit on wolfpack.quest</a> <span class="dim">&middot; officers only; guild triggers are changed there</span>'
+    ? (wpGuildSite('/admin/triggers') ? '<a href="' + esc(wpGuildSite('/admin/triggers') + '?edit=' + encodeURIComponent(t.id || '')) + '" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">Edit on ' + esc(wpGuildSiteWord()) + '</a> <span class="dim">&middot; officers only; guild triggers are changed there</span>' : '<span class="dim">Officers change guild triggers on ' + esc(wpGuildSiteWord()) + '.</span>')
     : (t.builtin_timer
       ? '<span class="dim">This one is a switch: turn it on or off under Suggested triggers.</span>'
       : '<button type="button" data-trig-edit="' + esc(t.id || '') + '" style="background:var(--wp-accent);color:#fff;border:0;padding:4px 12px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:11px;font-weight:bold">&#9998; Edit these settings</button>'
@@ -13634,7 +14031,7 @@ function wpTrigApplyForm(base, f) {
         + '<td style="color:' + esc(actionColor) + '">' + esc(actionText) + '</td>'
         + '<td style="white-space:nowrap">'
         + '<button type="button" data-trig-fire="' + esc(t.id || '') + '" style="background:#21262d;color:var(--green);border:1px solid var(--border);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:3px;margin-right:4px" title="Test-fire this trigger: run a fake matching log line through the same matching/cooldown logic and speak the real alert out loud — stays on this computer only, nothing saved or sent. See the checkpoint log below for what it checked.">▶ Rehearse</button>'
-        + '<button type="button" data-trig-promote="' + esc(t.id || '') + '" style="background:#21262d;color:var(--blue);border:1px solid var(--border);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:3px;margin-right:4px" title="Open wolfpack.quest/admin/triggers prefilled with this trigger so an officer can promote it to the guild set">↑ Promote</button>'
+        + (wpGuildSite('/admin/triggers') ? '<button type="button" data-trig-promote="' + esc(t.id || '') + '" style="background:#21262d;color:var(--blue);border:1px solid var(--border);cursor:pointer;font-size:11px;padding:2px 8px;border-radius:3px;margin-right:4px" title="Open ' + esc(wpGuildSiteWord()) + '/admin/triggers prefilled with this trigger so an officer can promote it to the guild set">↑ Promote</button>' : '')
         + '<button type="button" data-trig-delete="' + esc(t.id || '') + '" style="background:transparent;border:0;color:var(--red);cursor:pointer;font-size:13px" title="Delete">✕</button>'
         + '</td>'
         + '</tr>';
@@ -13843,7 +14240,9 @@ function wpTrigApplyForm(base, f) {
     if (action.duration_ms) params.set('overlay_ms',    String(action.duration_ms));
     if (t.cooldown_seconds) params.set('cooldown',      String(t.cooldown_seconds));
     params.set('notes', 'Promoted from ' + ((window && window.mimic) ? 'Mimic' : 'the local parser') + ' — review and adjust before saving.');
-    window.open('https://wolfpack.quest/admin/triggers?' + params.toString(), '_blank', 'noopener,noreferrer');
+    var _promoteUrl = wpGuildSite('/admin/triggers');
+    if (!_promoteUrl) return;   // no known guild site to promote on
+    window.open(_promoteUrl + '?' + params.toString(), '_blank', 'noopener,noreferrer');
   }
   async function onFire(id, scope) {
     if (!id) return;
@@ -14789,7 +15188,7 @@ function wpTrigApplyForm(base, f) {
   }
   function render(){
     var h = '<h2>🔄 Sync between your PCs <span class="dim" style="font-size:11px;font-weight:normal">(personal triggers and What you hear)</span></h2>';
-    if (localMode()) return h + '<div class="dim" style="font-size:12px">Sync needs a linked Wolf Pack account.</div>';
+    if (localMode()) return h + '<div class="dim" style="font-size:12px">Sync needs a linked ' + wpGuildAccount() + '.</div>';
     h += '<div class="dim" style="font-size:11px;margin-bottom:6px">Push saves this PC\'s personal triggers and your What you hear settings to your account. On another PC, Pull brings them in. Guild triggers are not part of it. A pull backs up both files here first, and triggers that post to Discord arrive switched off.</div>';
     h += '<button type="button" class="wp-btn pri" data-ts="push"' + (busy ? ' disabled' : '') + '>⬆ Push to my account</button> '
       + '<button type="button" class="wp-btn" data-ts="pull"' + (busy ? ' disabled' : '') + '>⬇ Pull…</button>';
@@ -15180,7 +15579,7 @@ function wpSoundOverrideHtml(t, ov) {
     if (research) h += '<div style="border:2px solid var(--red);border-radius:4px;padding:6px 8px;color:var(--red)"><b>Research only and experimental.</b> This voice is built from data licensed for research use only. Using it for game callouts may fall outside that licence; you take that on yourself by downloading it. It may also sound or behave unexpectedly.</div>';
     h += '<div>Licence: <b>' + esc(v.licence) + '</b> &middot; <a href="' + esc(v.modelCardUrl) + '" target="_blank" rel="noopener noreferrer">Model card</a></div>'
       + '<div class="dim">' + esc(v.credit) + '</div>';
-    if (unchecked) h += '<div style="border:1px solid var(--border);border-radius:4px;padding:6px 8px"><b>Licence not checked by Wolf Pack &mdash; read the model card.</b> It is published by the Piper project; what you may do with the voice depends on the data it was trained on. You take that on yourself by downloading it.</div>';
+    if (unchecked) h += '<div style="border:1px solid var(--border);border-radius:4px;padding:6px 8px"><b>Licence not checked by Raid Mimic &mdash; read the model card.</b> It is published by the Piper project; what you may do with the voice depends on the data it was trained on. You take that on yourself by downloading it.</div>';
     else if (!research) h += '<div>For personal, non-commercial use. Mimic downloads it from its publisher for you; we don\'t share it.</div>';
     h += '<label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-vn-acc="terms"' + (a.terms ? ' checked' : '') + '> ' + (unchecked ? 'I have read the model card and accept its terms' : 'I accept these terms') + '</label>';
     if (research) h += '<label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-vn-acc="research"' + (a.research ? ' checked' : '') + '> I understand this voice is for research use only and is experimental</label>';
@@ -15250,8 +15649,8 @@ function wpSoundOverrideHtml(t, ov) {
       more.forEach(function(c){ (byLang[c.languageName || c.lang] = byLang[c.languageName || c.lang] || []).push(c); });
       var names = Object.keys(byLang).sort();
       if (!byLang[eng.moreLang]) eng.moreLang = names[0];
-      h += '<details ' + wpKeep('vn|piper|more', anyOpen(more)) + ' style="width:100%;padding-left:22px;margin-top:6px"><summary style="font-size:12px;cursor:pointer"><b>More voices</b> <span class="dim">' + more.length + ' in ' + names.length + ' other languages &mdash; licence not checked by Wolf Pack</span></summary>'
-        + '<div class="dim" style="font-size:11px;margin:2px 0">Every other model Piper publishes. Wolf Pack has not read their licences: each one shows its model card and asks for your OK first.</div>'
+      h += '<details ' + wpKeep('vn|piper|more', anyOpen(more)) + ' style="width:100%;padding-left:22px;margin-top:6px"><summary style="font-size:12px;cursor:pointer"><b>More voices</b> <span class="dim">' + more.length + ' in ' + names.length + ' other languages &mdash; licence not checked by Raid Mimic</span></summary>'
+        + '<div class="dim" style="font-size:11px;margin:2px 0">Every other model Piper publishes. Raid Mimic has not read their licences: each one shows its model card and asks for your OK first.</div>'
         + '<select data-vn-morelang style="' + INPUT_STYLE + ';max-width:100%;margin:2px 0">';
       names.forEach(function(n){ h += '<option value="' + esc(n) + '"' + (n === eng.moreLang ? ' selected' : '') + '>' + esc(n) + ' (' + byLang[n].length + ')</option>'; });
       h += '</select>' + piperRows(byLang[eng.moreLang], ch, mi) + '</details>';
@@ -15400,7 +15799,7 @@ function wpSoundOverrideHtml(t, ov) {
       h += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px">'
         + '<input type="text" data-vn-say value="' + esc(d) + '" placeholder="how it sounds, e.g. Ahl-den-mar" maxlength="80" style="flex:1;min-width:160px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 6px;font-family:inherit;font-size:12px">'
         + '<button type="button" data-vn-hear-draft style="background:var(--panel);color:var(--green);border:1px solid var(--border);border-radius:3px;cursor:pointer;font-size:11px;padding:3px 8px" title="Hear what is typed">&#9654;</button>'
-        + '<button type="button" data-vn-save-guild style="background:var(--wp-accent);color:#fff;border:0;border-radius:4px;padding:4px 10px;cursor:pointer;font-family:inherit;font-size:11px"' + (pron.signed_in ? '' : ' disabled title="Needs a linked Wolf Pack account"') + '>Save for the guild</button>'
+        + '<button type="button" data-vn-save-guild style="background:var(--wp-accent);color:#fff;border:0;border-radius:4px;padding:4px 10px;cursor:pointer;font-family:inherit;font-size:11px"' + (pron.signed_in ? '' : ' disabled title="Needs a linked ' + wpGuildAccount() + '"') + '>Save for the guild</button>'
         + '<button type="button" data-vn-save-local style="background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 10px;cursor:pointer;font-family:inherit;font-size:11px">This PC only</button>'
         + '<span class="dim" style="font-size:11px">' + esc(notes[nm] || '') + '</span></div></div>';
     }
@@ -15413,7 +15812,7 @@ function wpSoundOverrideHtml(t, ov) {
     // survives. Taking an element out of the page drops its focus, so the caret is handed back too.
     var ae = document.activeElement, had = ae && phraseEl.contains(ae) ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, top: ae.scrollTop } : null;
     el.innerHTML = '<h2>🗣 Voice &amp; names <span class="dim" style="font-size:11px;font-weight:normal">(how callouts sound, and how your characters are said)</span></h2>'
-      + '<div class="dim" style="font-size:11px;margin-bottom:4px"><a href="https://wolfpack.quest/me/voice" target="_blank" rel="noreferrer" title="Open wolfpack.quest in a new tab">Say your name and pronunciations on wolfpack.quest &#8599;</a></div>'
+      + (wpGuildSite('/me/voice') ? '<div class="dim" style="font-size:11px;margin-bottom:4px"><a href="' + esc(wpGuildSite('/me/voice')) + '" target="_blank" rel="noreferrer" title="Open ' + esc(wpGuildSiteWord()) + ' in a new tab">Say your name and pronunciations on ' + esc(wpGuildSiteWord()) + ' &#8599;</a></div>' : '')
       + engineHtml() + voiceHtml() + namesHtml();
     var slot = el.querySelector('#wpVoicePhraseSlot');
     if (slot) slot.appendChild(phraseEl);

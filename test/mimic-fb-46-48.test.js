@@ -94,7 +94,7 @@ describe('FB-46: a Zeal update notice opens Settings at Zeal', () => {
     expect(pre).toMatch(/openSettings: +\(section\) +=> ipcRenderer\.invoke\('open-settings', section\),/);
     expect(pre).toMatch(/onSettingsGoto: +\(cb\) +=> ipcRenderer\.on\('settings-goto'/);
     const settings = readSource(path.join(ROOT, 'apps', 'mimic', 'settings.html'));
-    expect(settings).toContain('<h2 id="zeal">Zeal</h2>');
+    expect(settings).toContain('<h2 id="zeal" data-group="Game" data-nav="Zeal">Zeal</h2>');
     expect(stripJs(settings)).toMatch(/_gotoSection\(\(location\.hash \|\| ''\)\.slice\(1\)\);/);
     expect(stripJs(readSource(AGENT_INDEX))).toMatch(/created_at: _zealUpdate\.at \|\| new Date\(\)\.toISOString\(\),\n\s+action: 'zeal',/);
     const dash = stripJs(readSource(path.join(ROOT, 'packages', 'wolfpack-logsync', 'dashboard.html')));
