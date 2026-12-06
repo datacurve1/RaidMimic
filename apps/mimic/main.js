@@ -26,7 +26,9 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, dialog, screen, safeStorage, Notification, desktopCapturer } = require('electron');
 // One sender check for every handler below (readiness audit #22): installed BEFORE the first ipcMain.on/handle, so
 // call sites stay as they are. agentPort is a `let` declared further down; the getter reads it at call time.
-require('./ipcGuard').installIpcGuard(ipcMain, { appDir: __dirname, getAgentPort: () => agentPort, log: (m) => console.log(m) });
+// The guard's lines go to agent.log too (2026-12-06): on console alone nobody could ever read them, so the report-mode soak
+// that is meant to decide when the guard starts blocking had no evidence to show. The guard writes each line once (200 max).
+require('./ipcGuard').installIpcGuard(ipcMain, { appDir: __dirname, getAgentPort: () => agentPort, log: (m) => { console.log(m); try { appendAgentLog(m + '\n'); } catch { /* the log file may not be ready yet */ } } });
 const path  = require('path');
 const fs    = require('fs');
 const net   = require('net');

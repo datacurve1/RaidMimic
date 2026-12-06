@@ -171,8 +171,8 @@ const at = (saw, firm, extra = {}) => ({ saw, firm, at_ms: new Date('Wed Oct 21 
 
 describe('the chip', () => {
   it('is the plain claim until a con has been made', () => {
-    expect(sightChips(claims)).toContain('Can see invis');
-    expect(sightChips(claims, null)).toContain('Can see invis');
+    expect(sightChips(claims)).toContain('May see invis');
+    expect(sightChips(claims, null)).toContain('May see invis');
     expect(sightChips(claims)).not.toContain('cancelled');
     expect(sightChips(claims)).not.toMatch(/Sees Invis/);
   });
@@ -192,7 +192,7 @@ describe('the chip', () => {
       const out = sightChips(m, at(true, true));
       expect(out).toContain('Sees invis ✓ · con 14:00');
       expect(out).not.toContain('cancelled');
-      expect(out).not.toContain('Can see invis');
+      expect(out).not.toContain('May see invis');
     }
   });
   it('draws nothing for a "could not see" test on a mob the catalog never flagged', () => {
@@ -200,7 +200,7 @@ describe('the chip', () => {
   });
   it('leaves undead alone: plain invis is not the question there', () => {
     expect(sightChips({ undead: true, see_invis: true, see_invis_undead: false }, at(true, true))).toBe('');
-    expect(sightChips({ undead: true, see_invis: true, see_invis_undead: true }, at(false, true))).toContain('Can see invis vs undead');
+    expect(sightChips({ undead: true, see_invis: true, see_invis_undead: true }, at(false, true))).toContain('May see invis vs undead');
   });
 });
 

@@ -963,7 +963,7 @@
     var out = [];
     function add(txt, tip, cls){ out.push('<span class="chip sight'+(cls ? ' '+cls : '')+'" title="'+esc(tip)+'">'+esc(txt)+'</span>'); }
     if (mob.undead) {
-      if (mob.see_invis_undead) add('Can see invis vs undead', 'Invisibility versus Undead will NOT hide you from this mob, says the catalog. Only 15% of undead see it, so this one is the exception.');
+      if (mob.see_invis_undead) add('May see invis vs undead', 'Invisibility versus Undead will NOT hide you from this mob, says the catalog. Only 15% of undead see it, so this one is the exception.');
     } else if (obs && obs.at_ms) {
       var t = new Date(obs.at_ms), pad = function(n){ return (n < 10 ? '0' : '') + n; };
       var at = pad(t.getHours()) + ':' + pad(t.getMinutes());
@@ -976,7 +976,7 @@
         add("Didn't react to your invis · con " + at, 'The catalog says this mob sees invisible, but ' + who + ' read indifferent when you considered it while invisible at ' + at + '. That also happens when a mob is simply indifferent to you, so it is not proof yet: consider it once while visible to settle it.', 'cancelled');
       }
     } else if (mob.see_invis) {
-      add('Can see invis', 'Invisibility will NOT hide you from this mob, says the catalog. That is a claim, not proof: consider it while invisible and this chip shows whether it really saw you.');
+      add('May see invis', 'Invisibility will NOT hide you from this mob, says the catalog. That is a claim, not proof: consider it while invisible and this chip shows whether it really saw you.');
     }
     if (mob.see_improved_hide) add('Sees Improved Hide', 'Shroud of Stealth will not hide a rogue from this mob.');
     else if (mob.see_hide)     add('Sees Hide', 'Hide will not hide a rogue from this mob.');

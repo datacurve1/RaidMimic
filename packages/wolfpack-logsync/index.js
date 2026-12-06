@@ -13857,7 +13857,7 @@ class EncounterBuilder {
       if (stats.currentEncounterThreat) {
         stats.currentEncounterThreat = { ...stats.currentEncounterThreat, flushedAt: Date.now() };
       }
-      if (this._liveSnap) _recordFightHistory({ ...this._liveSnap, flushedAt: Date.now(), deaths: this.deaths }, this.character);
+      if (this._liveSnap) _recordFightHistory({ ...this._liveSnap, flushedAt: Date.now(), deaths: this.deaths, bossKillConfirmed: this.bossKillConfirmed }, this.character);
       // Mirror to the per-character map so the 2-min stale window applies
       // independently per character (a player's other character can
       // still be mid-fight while this one wraps up).
@@ -20180,6 +20180,8 @@ function _serializeForDashboard() {
   // Looked up as-is (until 2026-09-24) this was always null for a capitalised
   // name, so Blind Mode's auto-show never fired — the callouts still did.
   const _blindActive = _activeCharacter ? (_blindOut[String(_activeCharacter).toLowerCase()] || null) : null;
+  // A PC that slept with no event since: the session ended at the last event, so the clock below must not span the gap.
+  try { rollSessionIfIdle(Date.now(), false); } catch { void 0; }
 
   return {
     version:            AGENT_VERSION,
@@ -23950,7 +23952,7 @@ function renderMeCard(s) {
     return (hot ? '<span style="color:var(--green)">●</span> ' : '<span class="dim">○</span> ')
          + '<span class="name">' + esc(c.character) + '</span> <span class="dim" style="font-size:10px">' + fmtAgo(c.lastSeen) + '</span><br>';
   };
-  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Watched characters (' + listedChars.length + ')</div>';
+  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Characters with logs on this PC (' + chars.length + ')</div>';
   if (chars.length === 0) h += '<div class="dim" style="font-size:11px">none yet</div>';
   else {
     h += '<div style="font-size:12px;line-height:1.6">';
@@ -24001,7 +24003,7 @@ function renderMeCard(s) {
   // (Boss names are NPCs — plain span, never class="name", so the /character
   // click-delegation doesn't 404 on them.)
   const fights = (s.recentParses || [])
-    .filter(p => p && p.bossName && p.bossName !== '?' && (p.eventCount > 0 || p.totalDamage > 0))
+    .filter(p => p && p.bossName && p.bossName !== '?' && p.totalDamage > 0)   // totalDamage is THIS player's: a 0 is a fight they did not fight in
     .slice(0, 4);
   h += '<div style="margin-top:10px"><div class="dim" style="font-size:11px;margin-bottom:3px">⚔️ Last fights'
      + (wpGuildSite('/parses') ? ' <a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a>' : '') + '</div>';
@@ -26750,7 +26752,7 @@ function wpPcCtlHtml() {
   var max = (st && st.maxDays) || 60;
   var h = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">';
   h += '<label class="dim" style="font-size:11px">Character <select id="wpPcChar"' + dis + ' onchange="_wpPc.character=this.value">';
-  h += '<option value="">All my characters (' + chars.length + ')</option>';
+  h += '<option value="">All characters with logs on this PC (' + chars.length + ')</option>';
   for (var i = 0; i < chars.length; i++) {
     var c = chars[i];
     h += '<option value="' + esc(c.name) + '"' + (c.name === _wpPc.character ? ' selected' : '') + (c.excluded ? ' disabled' : '') + '>'
@@ -37120,7 +37122,7 @@ function wpSoundOverrideHtml(t, ov) {
       + (secs > LIVE_LIMIT_S ? ' Try ▶ Test once more: the first run after starting Mimic is slower.' : ''), 'bad');
   }
   function namesHtml(){
-    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name</h3>';
+    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name' + (pron && pron.characters ? ' <span class="dim" style="font-weight:normal">· characters with logs on this PC (' + pron.characters.length + ')</span>' : '') + '</h3>';
     if (!pron) return h + '<div class="dim" style="font-size:12px">loading…</div>';
     if (!pron.characters.length) return h + '<div class="dim" style="font-size:12px">No characters found on this PC yet. Play with logging on and they will appear.</div>';
     h += '<div class="dim" style="font-size:11px;margin-bottom:6px">'
@@ -41709,7 +41711,9 @@ function saveStatsSoon() {
 }
 
 // Classify the ability of a damage event for the dashboard's "top damage" lists.
-// Returns one of: 'Melee Crit', 'Spell Crit' (DoT, proc, nuke), or 'Hit'.
+// Returns one of: 'Melee', 'Spell' (DoT, proc, nuke), or 'Hit'. These said "Melee Crit" / "Spell Crit" until 2026-12-06,
+// but a big hit is not a crit: Top Damage showed a "Spell Crit" for a character whose My Crits panel (which counts the
+// game's own critical lines) had none. Crits are counted in sessionCrits only.
 const MELEE_ABILITIES = new Set([
   // Multi-word class skills (SPECIAL_VERB_RX) — melee for DPS bucketing.
   'flying kick','round kick','dragon punch','eagle strike','tiger claw',
@@ -41722,13 +41726,34 @@ const MELEE_ABILITIES = new Set([
   'tail-slap','tail-swipe','tail-thrash','shoot','fire','throw','fling',
 ]);
 function classifyDamage(event) {
-  if (event.ability && /^(non-melee|dot)$/i.test(event.ability)) return 'Spell Crit';
-  if (event.ability && MELEE_ABILITIES.has(String(event.ability).toLowerCase())) return 'Melee Crit';
-  return event.ability ? 'Spell Crit' : 'Hit';
+  if (event.ability && /^(non-melee|dot)$/i.test(event.ability)) return 'Spell';
+  if (event.ability && MELEE_ABILITIES.has(String(event.ability).toLowerCase())) return 'Melee';
+  return event.ability ? 'Spell' : 'Hit';
+}
+
+// A session ends when nothing was parsed for SESSION_IDLE_MS (a PC that slept, a client left up overnight). The dashboard's
+// "This session" read 23,542 minutes (2026-12-06) because startedAt was set at launch and never moved. The minutes up to the
+// last event are credited to the lifetime total first, so the idle gap is not counted as played time.
+// Three hours, not thirty minutes: a raid waits on spawns, breaks and corpse runs for longer than half an hour, and a roll
+// clears the session's top-damage lists mid-raid. Three hours still ends a session left running overnight.
+const SESSION_IDLE_MS = 3 * 60 * 60 * 1000;
+function rollSessionIfIdle(now = Date.now(), touch = true) {
+  const last = stats._lastEventAt || 0;
+  if (touch) stats._lastEventAt = now;
+  if (!last || now - last <= SESSION_IDLE_MS) return false;
+  const playedMin = Math.round((last - stats.startedAt) / 60000);
+  const delta = playedMin - (stats._accountedSessionMin || 0);
+  if (delta > 0) stats.lifetime.totalMinutes = (stats.lifetime.totalMinutes || 0) + delta;
+  resetSessionStats();
+  stats.startedAt = now;
+  stats._accountedSessionMin = 0;
+  stats._lastEventAt = touch ? now : 0;     // a view-only roll leaves a new session with no event yet, so the next poll cannot roll it again
+  return true;
 }
 
 function recordEventForDashboard(event, character) {
   if (!event || event.type !== 'damage' || !event.amount) return;
+  rollSessionIfIdle();
   stats.sessionEvents++;
 
   const attacker = event.attacker || character || 'You';
@@ -61061,11 +61086,13 @@ function _myFightCredit(perPlayer, character) {
   return dmg;
 }
 // `tag` ({ code, role }, optional) marks a fight made under a raid code; a row without one is byte-for-byte what it was.
-function _myFightRow(startMs, endMs, mob, zone, char, dmg, dur, boss, tag) {
+// `killed` (optional boolean): whether the mob's death was seen. Absent on older rows, which the recap counts as kills.
+function _myFightRow(startMs, endMs, mob, zone, char, dmg, dur, boss, tag, killed) {
   const row = {
     t: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), mob: String(mob), zone: zone || null,
     char: String(char), dmg: Math.round(dmg), dur, dps: Math.round(dmg / dur * 10) / 10, boss: !!boss,
   };
+  if (typeof killed === 'boolean') row.killed = killed;
   if (tag && tag.code) { row.code = tag.code; row.role = tag.role; }
   return row;
 }
@@ -61091,7 +61118,7 @@ function _myFightsNote(et, character) {
     if (r.char.toLowerCase() === cl && r.mob.toLowerCase() === ml && Math.abs(Date.parse(r.t) - startMs) < MYFIGHTS_DEDUPE_MS) return null;
   }
   const z = _myFightZone(character);
-  const row = _myFightRow(startMs, endMs, mob, z.name, character, dmg, dur, _myFightIsBoss(mob, z.id), _raidTag());
+  const row = _myFightRow(startMs, endMs, mob, z.name, character, dmg, dur, _myFightIsBoss(mob, z.id), _raidTag(), typeof et.bossKillConfirmed === 'boolean' ? et.bossKillConfirmed : undefined);
   _myFights.push(row);
   _trimMyFights();
   _saveMyFightsSoon();
@@ -61105,7 +61132,7 @@ function _cleanMyFightRow(r) {
   if (!(t > 0) || !(end > 0) || !mob || !char || !(dmg > 0) || !(Number(r.dur) > 0)) return null;
   const code = _raidCodeNormalize(r.code);
   return _myFightRow(t, end, mob, r.zone ? String(r.zone).slice(0, 64) : null, char, dmg, dur, r.boss === true,
-    code ? { code, role: r.role === 'away' ? 'away' : 'guest' } : null);
+    code ? { code, role: r.role === 'away' ? 'away' : 'guest' } : null, r.killed);
 }
 function _saveMyFights(file = _myFightsFile) {
   try {
@@ -72575,6 +72602,12 @@ function _recapModel(data, o = {}) {
   for (const r of arr(d.fights)) {
     if (!r || !r.boss || !Number.isFinite(r.start) || !r.character || excl(r.character)) continue;
     seen(r.start);
+    // A fight the player dealt no damage in is not one of theirs to count (2026-12-06, "Last fights" listed 0-damage
+    // fights). The stored list holds the top 60 damage dealers, so a full list that lacks the player proves nothing.
+    if (Array.isArray(r.players) && r.players.length < 60) {
+      const me = String(r.character).toLowerCase();
+      if (!r.players.some(p => p && String(p.name || '').toLowerCase() === me && (Number(p.dmg) > 0 || Number(p.dps) > 0))) continue;
+    }
     raw.push({ boss: String(r.boss), zone: r.zone || null, start: r.start, end: Number.isFinite(r.end) ? r.end : r.start, killed: r.killed === true, known: true, dps: _recapOwnDps(r), character: String(r.character) });
   }
   const storeKeys = new Set(raw.map(f => f.character.toLowerCase() + '|' + f.boss.toLowerCase()));
@@ -72585,7 +72618,11 @@ function _recapModel(data, o = {}) {
     seen(start);
     const k = String(r.char).toLowerCase() + '|' + String(r.mob).toLowerCase();
     if (storeKeys.has(k) && raw.some(f => f.known && f.character.toLowerCase() + '|' + f.boss.toLowerCase() === k && Math.abs(f.start - start) < RECAP_DEDUPE_MS)) continue;
-    raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: false, known: false, dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
+    // Root cause of "0 boss kills, 0 raid nights, yet a best DPS" (2026-12-06): this file feeds best-DPS but was kept
+    // out of the kill and night counts, so a PC that had never run the rebuild showed a boss in one tile and zero in the
+    // other two. A boss fight with player damage is a kill unless the row says it was a wipe (rows written since agent
+    // 3.6.x carry `killed`; older rows have none, so they count but cannot claim a first kill: `unsure`).
+    raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: r.killed !== false, known: true, unsure: typeof r.killed !== 'boolean', dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
   }
   // One fight per boss and moment, however many of this account's characters recorded it.
   raw.sort((a, b) => a.start - b.start);
@@ -72597,12 +72634,13 @@ function _recapModel(data, o = {}) {
     if (prev && Math.abs(f.start - prev.start) < RECAP_DEDUPE_MS) {
       prev.killed = prev.killed || f.killed;
       prev.known = prev.known || f.known;
+      prev.unsure = !!prev.unsure && !!f.unsure;
       if (f.dps != null && (prev.dps == null || f.dps > prev.dps)) prev.dps = f.dps;
       if (f.end > prev.end) prev.end = f.end;
       if (!prev.zone && f.zone) prev.zone = f.zone;
       continue;
     }
-    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, dps: f.dps };
+    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, unsure: !!f.unsure, dps: f.dps };
     fights.push(m); lastBy.set(k, m);
   }
 
@@ -72619,7 +72657,7 @@ function _recapModel(data, o = {}) {
   const covers = (at) => coverageFrom != null && coverageFrom <= at - RECAP_COVERAGE_MS;
   const firstKillAt = new Map();                  // boss -> the earliest known kill
   for (const f of fights) if (f.known && f.killed && !firstKillAt.has(f.boss.toLowerCase())) firstKillAt.set(f.boss.toLowerCase(), f);
-  const isFirstKill = (f) => f.known && f.killed && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f;
+  const isFirstKill = (f) => f.known && f.killed && !f.unsure && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f;
   const wipesBefore = (f) => fights.filter(x => x.known && !x.killed && x.start < f.start && x.boss.toLowerCase() === f.boss.toLowerCase()).length;
   // A record: beats every earlier own fight on that boss, and the player had killed it before (a first kill is not a record).
   const isRecord = (boss, dps, at) => {
