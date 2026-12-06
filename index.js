@@ -8721,6 +8721,29 @@ async function _handleAgentServerPanel(req, res) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(out);
     }
+    if (key === 'loot-search') {
+      // "Has anyone looted <item>?" — the Mimic Loot tab's search field (the guild lead, 2026-12-06). Searches ALL
+      // recorded loot (looted_items + the OpenDKP record), not the night-loot window; utils/lootSearch.js validates
+      // and quotes q. ?q= (3-60 chars) &limit= (default 50, max 200). 60 s cache per normalised q + limit; a failed
+      // read throws to the 500 below and is never cached. A bad q is a 400, an expected condition: no error line.
+      if (await _isShedded('loot_search', res, { ok: true, shed: true, results: [], distinct_items: [], truncated: false })) return;
+      if (await _overBudget('loot_search', req, res)) return;
+      const ls = require('./utils/lootSearch');
+      const nq = ls.normalizeLootQuery(url.searchParams.get('q'));
+      if (nq.error) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: nq.error }));
+      }
+      const limit = ls.clampLootLimit(url.searchParams.get('limit'));
+      const ck = 'loot-search:' + guildId + ':' + limit + ':' + nq.q.toLowerCase();
+      const cached = _lootCacheGet(ck);
+      if (cached) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(cached); }
+      const body = await ls.searchLoot(supabase, guildId, nq.q, limit);
+      const out = JSON.stringify({ key, updated_at: new Date().toISOString(), ...body });
+      _lootCacheSet(ck, out, 60_000);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(out);
+    }
     if (key === 'reporters') {
       // #115 officer registry surface — the live reporter fleet + per-service
       // elected sets + active pins/extras. OFFICER-ONLY (the same is_officer gate
@@ -12982,6 +13005,7 @@ const _SHED_KINDS = new Set([
   'local_sync',                                                // the GET that fills a player's local copy of the guild's parses (a re-readable catch-up)
   'my_history',                                                // the GET that fills a player's own tiered guild history (a re-readable catch-up)
   'raid_route',                                                // the GET behind the Map's saved raid route line (a decoration, re-asked at the next zone-in)
+  'loot_search',                                               // the GET behind the Loot tab's item search (a re-askable read of past loot)
   // Raid history (utils/raidHistory.js): not ingest routes but the writer's six streams. `flag_shed_hist_<stream>` stops
   // the SAVING (the live feature each rides on is untouched); the writer reads the flag from the same tuning map. They
   // sit here so _FLAG_OVERRIDE_KEYS lists them for the Mimic Admin tab. Nothing calls _isShedded() with them.
@@ -13116,6 +13140,8 @@ const _BUDGET_DEFAULTS = {
   map_sync:        { perMin: 60,  durable: false, get: true },
   // The Map's saved raid route (2026-10-21): one GET per zone-in, then at most every few minutes, 5 min cached at the bot.
   raid_route:      { perMin: 30,  durable: false, get: true },
+  // Loot tab item search (2026-12-06): one GET per typed query after the agent's 400 ms debounce, 60 s cached at the bot.
+  loot_search:     { perMin: 20,  durable: false, get: true },
   // #106 multiplexed GET poll — one request carries recent_fires + tuning +
   // (at their own cadence) triggers/prefs/backfill/ui_edits. A healthy agent
   // polls ~40/min active, far slower idle/dormant; the generous cap only trips a

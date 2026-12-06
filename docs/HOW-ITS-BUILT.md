@@ -573,6 +573,10 @@ Which raid is whose, when the guild runs more than one. DECISIONS-2026-09-21 §1
 - **Charm-pet gear is not loot (2026-10-09):** the per-looter value totals (`utils/lootValue.js`) and the web `/admin/loot` RPC
   base (`loot_value_rows`) leave out names with any `eqemu_items` row at `mr < 0` or listed in `loot_pet_gear_names`; the list
   keeps showing them. Tests: `test/loot-pet-gear.test.js`. DECISIONS-2026-09-21 §210.
+- **Loot search (bot 4.1.30, 2026-12-06):** server-panel key `loot-search` (`utils/lootSearch.js`) answers "has anyone looted X?" from every
+  `looted_items` line (own-pet left out) plus the OpenDKP record, each row tagged `source: log|dkp`; the Loot tab's search field
+  calls it. NO DROP items add nothing to the per-looter or grand value totals (`buildLootValue`); the web `/admin/loot` SQL totals do not
+  follow yet. Tests: `test/loot-search.test.js`.
 - **Gear looted back off your own pet's corpse is not loot (2026-10-09):** the charmer's agent flags a looted line
   `from_own_pet` (agent `_lootFromOwnPet`, on `beta`); `_handleAgentLooted` stores it (`looted_items.from_own_pet`, written only
   when true, so it is sticky), `_nightLootPanelBody` drops those rows from the Mimic list, the roll attribution and the totals
