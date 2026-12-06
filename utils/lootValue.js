@@ -115,6 +115,7 @@ function isPetGear(itemName, v, petGearNames) {
   return !!petGearNames && petGearNames.has(String(itemName).toLowerCase());
 }
 
+// NO DROP rows are counted in `nodrop_items` but add 0 to value_cp / total_value_cp (2026-12-06).
 // Totals over every looted row in the window (NOT just the displayed newest N). A row counts the same
 // way buildNightLootPanel counts it, except charm-pet gear, which is left out of the totals (`pet_gear_items`
 // says how many rows that was) while the list keeps showing it, and a row flagged `from_own_pet` (looted back off
@@ -134,8 +135,10 @@ function buildLootValue(lootedRows, values, { nowMs = Date.now(), windowMs, petG
     let t = by.get(key);
     if (!t) { t = { looter: String(l.looter_character), items: 0, value_cp: 0, nodrop_items: 0 }; by.set(key, t); }
     t.items++;
-    if (v) { t.value_cp += v.value_cp; total += v.value_cp; priced++; } else unpriced++;
+    // NO DROP does not count toward value (the guild lead, 2026-12-06): it adds nothing to the looter's or the grand
+    // total, only to nodrop_items. The row's own value_cp stays as data for the list.
     if (v && v.nodrop) t.nodrop_items++;
+    if (v) { if (!v.nodrop) { t.value_cp += v.value_cp; total += v.value_cp; } priced++; } else unpriced++;
   }
   const totals = [...by.values()]
     .sort((a, b) => b.value_cp - a.value_cp || b.items - a.items || a.looter.localeCompare(b.looter))

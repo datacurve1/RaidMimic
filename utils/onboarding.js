@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.30': [
+    'Loot tab: search every recorded loot line and OpenDKP award for an item, to see who has looted it and when. NO DROP items no longer count toward the value totals.',
+  ],
   '4.1.29': [
     'Mimic can now pull your own guild history (attendance, loot, PoP flags, confirmed kills, and each fight\'s numbers) into its local store. Every row says how certain it is: records are certain, a fight is solid when you or two or more raiders uploaded it, and partial when one other raider\'s log is all we have.',
   ],
