@@ -30337,12 +30337,12 @@ function wpNightLootTotalsHtml(nl, win) {
   if (!t.length) return '';
   var h = '<div style="margin-bottom:8px"><div style="font-size:12px;margin-bottom:4px"><b>Totals by character</b> <span class="dim">· last ' + win + ' · '
     + wpFmtPP(nl.total_value_cp) + ' pp across ' + (nl.priced_items + nl.unpriced_items) + ' items</span></div>'
-    + '<div style="max-height:200px;overflow:auto"><table><tr><th>Character</th><th>Items</th><th>Vendor value (pp)</th><th>NO DROP</th></tr>';
+    + '<div style="max-height:200px;overflow:auto"><table><tr><th>Character</th><th>Items</th><th>Vendor value (pp)</th><th title="NO DROP items are counted here but not in the value">NO DROP</th></tr>';
   for (var i = 0; i < t.length; i++) {
     h += '<tr><td class="name">' + esc(t[i].looter) + '</td><td class="num">' + t[i].items + '</td>'
        + '<td class="num">' + wpFmtPP(t[i].value_cp) + '</td><td class="num dim">' + t[i].nodrop_items + '</td></tr>';
   }
-  h += '</table></div><div class="dim" style="font-size:11px;margin-top:4px">Value = the item&rsquo;s base merchant value from the item database (what EverQuest prices it at), not bazaar prices. NO DROP items can only be sold to a merchant.'
+  h += '</table></div><div class="dim" style="font-size:11px;margin-top:4px">Value = the item&rsquo;s base merchant value from the item database (what EverQuest prices it at), not bazaar prices. NO DROP items don&rsquo;t count toward value.'
     + (nl.unpriced_items > 0 ? ' ' + nl.unpriced_items + ' item' + (nl.unpriced_items === 1 ? '' : 's') + ' not in the item database count as 0.' : '') + '</div></div>';
   return h;
 }
@@ -30382,8 +30382,8 @@ function wpNightLootHtml(nl) {
     var day = _wpNightDay(ms);
     if (day !== lastDay) { lastDay = day; h += '<tr><td colspan="' + (hasVal ? 5 : 4) + '" class="dim" style="padding-top:8px">' + esc(day) + '</td></tr>'; }
     h += '<tr><td class="dim">' + _wpHHMM(ms) + '</td><td class="name">' + esc(r.looter) + '</td>'
-       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: a merchant is the only buyer">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
-       + (hasVal ? '<td class="num">' + wpFmtPP(r.value_cp) + '</td>' : '') + '</tr>';
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
+       + (hasVal ? (r.nodrop ? '<td class="num dim" title="NO DROP: not counted toward value">ND</td>' : '<td class="num">' + wpFmtPP(r.value_cp) + '</td>') : '') + '</tr>';
   }
   h += '</table></div>';
   if (nl.loot_total > rows.length) h += '<div class="dim" style="font-size:11px;margin-top:6px">Showing the newest ' + rows.length + ' of ' + nl.loot_total + '.</div>';
@@ -30406,7 +30406,7 @@ function wpNightLootHost() {
   }
   return host;
 }
-function wpRenderNightLoot() { morphInto(wpNightLootHost(), wpNightLootHtml(_wpNightLoot)); }
+function wpRenderNightLoot() { wpLootSearchEnsure(); morphInto(wpNightLootHost(), wpNightLootHtml(_wpNightLoot)); }
 // Called by the Loot IIFE with whatever the fetch produced. A blip never wipes a
 // list we already have; a 404 means the bot predates the key.
 function wpNightLootSet(j) {
@@ -30434,6 +30434,85 @@ function wpNightLootOpened() {
   var nl = _wpNightLoot;
   var current = !!(nl && Array.isArray(nl.loot) && (nl.window_hours || 12) === _wpNightHours);
   if (typeof wpNightLootRefetch === 'function') wpNightLootRefetch(!current);
+}
+// ── 🔎 Has anyone looted it? (the guild lead, 2026-12-06: "add a search field for loot to find if anyone has looted
+// a specific item") ─────────────────────────────────────────────────────────────────────────────────────────────
+// Searches ALL recorded loot (the bot's looted_items + the OpenDKP record), not the window chips above, through the
+// agent's /api/server/ passthrough (key loot-search). The input lives in its OWN host above #wpNightLoot and is built
+// ONCE: the night-loot card repaints whenever the list changes, and a repaint would wipe a half-typed query and its
+// focus. Only #wpLootSearchOut repaints, and only when the answer does. Dates are absolute, never fmtAgo, so the
+// string is byte-stable between polls.
+var WP_LOOT_SEARCH_MIN = 3;
+var WP_LOOT_SEARCH_MS = 400;
+var _wpLootQ = '';       // what is in the box
+var _wpLootRes = null;      // null = nothing asked; else { q, loading | missing | bad | failed | body }
+var _wpLootTimer = null;
+function _wpLootQNorm(v) { return String(v == null ? '' : v).replace(/\\s+/g, ' ').trim(); }
+function _wpLootDate(ms, withTime) {
+  var s = new Date(ms).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  return withTime ? s + ' ' + _wpHHMM(ms) : s;
+}
+function wpLootSearchHtml(st) {
+  var hint = '<div class="dim" style="font-size:11px">Type at least ' + WP_LOOT_SEARCH_MIN + ' letters of an item name. Searches every recorded loot line and OpenDKP award, not just the window above.</div>';
+  if (!st) return hint;
+  if (st.loading) return '<div class="dim" style="padding:6px">Searching…</div>';
+  if (st.missing) return '<div class="dim" style="padding:6px">Search needs the latest bot</div>';
+  if (st.bad) return '<div class="dim" style="padding:6px">Use letters, numbers and basic punctuation only.</div>';
+  if (st.failed || !st.body) return '<div class="dim" style="padding:6px">Cannot reach the server for this search right now.</div>';
+  var rows = st.body.results || [];
+  if (!rows.length) return '<div class="dim" style="padding:6px">Nobody has looted an item matching ' + "'" + esc(st.q) + "'" + ' (log and DKP records)</div>';
+  var h = '<div style="max-height:260px;overflow:auto"><table><tr><th>When</th><th>Who</th><th>Item</th><th>Zone</th><th>Record</th></tr>';
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var ms = Date.parse(r.at);
+    var isDkp = r.source === 'dkp';
+    h += '<tr><td class="dim">' + (isFinite(ms) ? _wpLootDate(ms, !isDkp) : '—') + '</td><td class="name">' + esc(r.character) + '</td>'
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td>'
+       + '<td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
+       + '<td class="dim">' + (isDkp ? 'DKP ' + (Number(r.dkp) || 0) : 'Log') + '</td></tr>';
+  }
+  h += '</table></div>';
+  if (st.body.truncated) h += '<div class="dim" style="font-size:11px;margin-top:6px">Showing the newest ' + rows.length + ' — type more of the name to narrow it.</div>';
+  return h;
+}
+function wpLootSearchRender() {
+  var out = document.getElementById('wpLootSearchOut');
+  if (out) morphInto(out, wpLootSearchHtml(_wpLootRes));
+}
+// One host, built once, above the night-loot card. Safe to call every render.
+function wpLootSearchEnsure() {
+  var sec = document.getElementById('loot');
+  if (!sec || document.getElementById('wpLootSearch')) return;
+  var night = wpNightLootHost();
+  if (!night) return;
+  var host = document.createElement('div');
+  host.id = 'wpLootSearch';
+  host.innerHTML = '<div class="card wide"><h2>🔎 Find an item <span class="dim" style="font-size:11px;text-transform:none;letter-spacing:0">· has anyone looted it?</span></h2>'
+    + '<input type="text" id="wpLootSearchIn" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Find an item: has anyone looted it?" oninput="wpLootSearchInput(this.value)" style="width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font:inherit;font-size:12px;margin-bottom:6px">'
+    + '<div id="wpLootSearchOut">' + wpLootSearchHtml(_wpLootRes) + '</div></div>';
+  sec.insertBefore(host, night);
+}
+// Debounced: a keystroke restarts the timer, under 3 characters asks nothing and clears the answer.
+function wpLootSearchInput(v) {
+  _wpLootQ = String(v == null ? '' : v);
+  if (_wpLootTimer) { clearTimeout(_wpLootTimer); _wpLootTimer = null; }
+  var q = _wpLootQNorm(_wpLootQ);
+  if (q.length < WP_LOOT_SEARCH_MIN) { _wpLootRes = null; wpLootSearchRender(); return; }
+  _wpLootTimer = setTimeout(function () { _wpLootTimer = null; wpLootSearchRun(q); }, WP_LOOT_SEARCH_MS);
+}
+function wpLootSearchRun(q) {
+  if (!_wpLootRes || !_wpLootRes.body) { _wpLootRes = { q: q, loading: true }; wpLootSearchRender(); }   // keep the last answer on screen while the next one loads
+  // A reply for a query the viewer has since changed is dropped.
+  var done = function (res) { if (_wpLootQNorm(_wpLootQ) !== q) return; res.q = q; _wpLootRes = res; wpLootSearchRender(); };
+  try {
+    fetch('/api/server/loot-search?q=' + encodeURIComponent(q)).then(function (r) {
+      if (r.status === 404) return { missing: true };
+      if (r.status === 400) return { bad: true };
+      return r.ok ? r.json() : { failed: true };
+    }).then(function (j) {
+      done(j && j.ok && Array.isArray(j.results) ? { body: j } : (j && (j.missing || j.bad) ? j : { failed: true }));
+    }).catch(function () { done({ failed: true }); });
+  } catch (e) { done({ failed: true }); }
 }
 // Who looted a roll set's item when that is NOT someone the card already shows as
 // a winner (a re-roll or a pass hands it on). The bot linked looters to the
