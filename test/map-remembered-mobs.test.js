@@ -247,7 +247,7 @@ describe('wiring in map.html', () => {
   it('records your target and the raiders\' targets, only-when-moved for the latter', () => {
     expect(MAP).toMatch(/function noteGhosts\(/);
     expect(MAP).toMatch(/\(p\.aims \|\| \[\]\)\.forEach\([^\n]*rmNote\([^\n]*, true\)/);
-    expect(MAP).toMatch(/rmNote\(S\.ghosts, tk, [^\n]*, false\)/);
+    expect(MAP).toMatch(/rmNote\(S\.ghosts, tk, [^\n]*, now - rAge, !!T\.raid\)/);   // yours is live (rAge 0, not only-moved); a raid-borrowed one is stamped when read
     expect(MAP).toMatch(/if \(!PART_TIMERS\) noteGhosts\(p, now, dm\)/);
   });
   it('clears on a corpse, 0 health, a kill timer, and a zone change', () => {

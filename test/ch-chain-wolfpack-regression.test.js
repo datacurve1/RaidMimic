@@ -7,6 +7,8 @@
 // a druid gap-fill, a spot heal, an interrupt, a duplicate claimant, chatter that merely
 // mentions CH) is fed line by line through the real tracker, and the whole chain state after
 // every line — slots, order, next, beat, DDR grades, go cue, spot heal, conflict flag — plus
+// (The SPOKEN text alone changed on purpose: the guild lead, 2026-12-04, asked for "GO FOUR" instead of "oh oh four", so the
+// capture's "002 GO" is now "GO 2". Every slot, claimant and chain state in it is as first captured.)
 // every spoken "0N GO" must equal test/fixtures/ch-chain-wolfpack-golden.json, which was
 // captured from the tracker BEFORE the new matchers existed.
 //

@@ -599,7 +599,7 @@ describe('the tab\'s states, captions and links', () => {
 // sends {name, class, active, hidden, fights, recent} per character; an older bot sends only the first three.
 describe('the character chips: who is shown, who is tucked away', () => {
   const pure = sliceBlock(dash, 'var WP_MP_WINDOWS =', '\nfunction wpMpRepaint').replace(/\nfunction wpMpRepaint$/, '\n');
-  const mk = () => new Function('esc', 'localStorage', pure + '\nreturn { _wpMp, wpMpSplitChars, wpMpHtml, WP_MP_HIDDEN_TIP };')(esc, undefined);
+  const mk = () => new Function('esc', 'localStorage', pure + '\nreturn { _wpMp, wpMpSplitChars, wpMpHtml, WP_MP_HIDDEN_TIP: wpMpHiddenTip() };')(esc, undefined);
   const T = mk();
   const split = (chars, sel) => { const r = T.wpMpSplitChars(chars, sel); return { shown: r.shown.map(c => c.name), folded: r.folded.map(c => c.name) }; };
   const CH = (name, over) => ({ name, class: 'Cleric', active: false, hidden: false, fights: 4, recent: 8, ...over });
@@ -1426,8 +1426,9 @@ describe('Mimic: the tray item and showDashboardTab', () => {
     expect(code).toMatch(/\{ label: '📈 My parses', click: \(\) => showDashboardTab\('myparses'\) \},/);
     const at = (s) => code.indexOf(s);
     expect(at("const openSubmenu = [")).toBeLessThan(at("label: '📈 My parses'"));
-    expect(at("label: '📈 My parses'")).toBeLessThan(at("{ label: 'Open wolfpack.quest ↗'"));
-    expect(at("{ label: 'Open wolfpack.quest ↗'")).toBeLessThan(at("const helpSubmenu = ["));
+    // The website item names the linked guild's site (the wording sweep, 2026-12-03); it is still the next one.
+    expect(at("label: '📈 My parses'")).toBeLessThan(at("label: 'Open ' + _guildSiteWord(g)"));
+    expect(at("label: 'Open ' + _guildSiteWord(g)")).toBeLessThan(at("const helpSubmenu = ["));
   });
 
   const showSrc = sliceBlock(MAIN, 'function showDashboardTab(tab) {', '\n}\n');
@@ -1484,9 +1485,11 @@ describe('Mimic: the tray item and showDashboardTab', () => {
     // page, with or without a # payload (test/mimic-open-external-eqmimic.test.js runs it).
     // 2026-11-10: the repo was renamed QuarmBossTracker -> raidmimic; links already in the app may use either name, and the
     // repo name now ends at a path boundary (no longer a bare prefix). Same repo, so not a widening.
-    for (const host of ['wolfpack\\.quest', 'github\\.com\\/davehess\\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)', '(www\\.)?eqprogression\\.com\\/', '(www\\.)?pqdi\\.cc\\/', '(www\\.)?youtube\\.com\\/watch', 'youtu\\.be\\/', 'eqmimic\\.quest\\/feedback(#|$)']) {
+    // 2026-12-03 (decision 677): the /who directory badge opens one player's directory page, raidmimic.com/players/<name>,
+    // exactly that shape (test/mimic-open-external-eqmimic.test.js runs it).
+    for (const host of ['wolfpack\\.quest', 'github\\.com\\/davehess\\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)', '(www\\.)?eqprogression\\.com\\/', '(www\\.)?pqdi\\.cc\\/', '(www\\.)?youtube\\.com\\/watch', 'youtu\\.be\\/', 'eqmimic\\.quest\\/feedback(#|$)', 'raidmimic\\.com\\/players\\/[A-Za-z]{3,24}$']) {
       expect(re).toContain(host);
     }
-    expect(re.match(/\|/g)).toHaveLength(9);                  // six between the seven hosts, one in (#|$), two in the repo's (raidmimic|old) + boundary — none else added
+    expect(re.match(/\|/g)).toHaveLength(10);                 // seven between the eight hosts, one in (#|$), two in the repo's (raidmimic|old) + boundary — none else added
   });
 });

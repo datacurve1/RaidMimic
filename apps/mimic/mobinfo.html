@@ -39,6 +39,13 @@
   .mob .move .mv.orange{color:var(--wp-orange)}
   .mob .move .mv.rooted{background:var(--wp-red);color:var(--wp-bg);border-radius:3px;padding:0 5px;font-weight:700;letter-spacing:.5px;text-shadow:none}
   .mob .cls{font-size:10px;color:#9b8bb5;margin-left:4px}
+  /* The target's spawn id from Zeal: tells two mobs of the same name apart. */
+  .mob .sid{font-size:11px;color:var(--wp-dim);margin-left:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  /* A ring mob's clock position + mez (Rathe Council): green = mezzable, red = not, dim = position only. */
+  .ring{font-size:11px;font-weight:700;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:help;flex:0 0 auto}
+  .ring.mez{color:var(--wp-green)} .ring.nomez{color:var(--wp-red)} .ring.pos{color:var(--wp-dim);font-weight:400}
+  /* The ten-minute hate-wipe countdown: purple (the mezzed colour), amber at 2:00, red at 1:00, "WIPED?" at 0. */
+  .ring.mezt{color:var(--wp-purple)} .ring.mezt.amber{color:var(--wp-orange)} .ring.mezt.red,.ring.mezt.wiped{color:var(--wp-red)}
   /* A Shadow Knight mob's Harm Touch: green while it has it, red once used. */
   .mob .ht{font-size:10px;margin-left:5px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
   .mob .ht.ok{color:var(--wp-green)}
@@ -184,6 +191,23 @@
   .rcrow .rn{display:block;font-size:11px;color:#e9d5ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .rcrow .rz{display:block;font-size:9px;color:#8b949e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
   .rcempty{font-size:11px;color:var(--wp-dim);font-style:italic;padding:18px 0 5px}
+  /* The ☰ List view of the same ring (the guild lead, 2026-12-04): one line per target, newest first. The name takes the
+     slack and ends in an ellipsis; the chips, level, state and lowest HP keep their size. Same rail colours as .rcrow. */
+  .tllist{margin-top:5px;padding-top:18px;display:flex;flex-direction:column;gap:2px;max-height:250px;overflow-y:auto}
+  .tlrow{display:flex;align-items:center;gap:5px;width:100%;box-sizing:border-box;text-align:left;font:inherit;font-size:11px;color:inherit;cursor:pointer;
+    background:rgba(255,255,255,0.03);border:0;border-left:2px solid transparent;border-radius:3px;padding:2px 5px;line-height:1.35;white-space:nowrap}
+  .tlrow:hover{background:rgba(255,255,255,0.08)}
+  .tlrow.k{border-left-color:var(--wp-gold)}
+  .tlrow.a{border-left-color:var(--wp-blue)}
+  .tlrow.on{background:rgba(163,113,247,0.2)}
+  .tlrow .tn{flex:1 1 auto;min-width:0;color:var(--wp-text);overflow:hidden;text-overflow:ellipsis}
+  .tlrow .sid,.tlrow .ring{margin-left:0;flex:0 0 auto}
+  .tlrow .sid{font-size:11px;color:var(--wp-dim);font-variant-numeric:tabular-nums}
+  .tlrow .tl,.tlrow .ts,.tlrow .th{flex:0 0 auto;color:var(--wp-dim);font-variant-numeric:tabular-nums}
+  .tlrow.k .ts{color:var(--wp-gold)}
+  .tlrow.a .ts{color:var(--wp-blue)}
+  .pager.lv #pgPrev,.pager.lv #pgNext,.pager.lv #pgPos{display:none}
+  body.wp-in-canvas .tllist{padding-top:0}
   /* The whole Target Info panel keeps its ◀ ▶ pager and ⟲ tab (the guild lead, 2026-11-19: "the target info in canvas
      is missing the scroll back through previous targets/kills"); a piece cut from the page has neither (the kill
      log is its own piece). The ✕ is not drawn here, so the pager gives its corner gutter back. */
@@ -250,6 +274,7 @@
      coloured by where you stand: green clear of the assist radius, orange inside it, red inside the aggro radius. */
   .rng{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:5px;font-size:12px;color:var(--wp-text);font-variant-numeric:tabular-nums}
   .rng b{color:var(--wp-text);font-weight:700}
+  .rng .rd-raid{color:var(--wp-dim);font-size:11px;margin-left:4px}
   .rng b.rd-clear{color:var(--wp-green)}
   .rng b.rd-assist{color:var(--wp-orange)}
   .rng b.rd-aggro{color:var(--wp-red)}
@@ -262,6 +287,8 @@
   .spec .chip.sight.cancelled{opacity:.55;border-style:dashed}
   /* hit types — observed in the fight, not catalogued: slate, apart from the purple catalogue chips */
   .spec .chip.hits{background:#1f2733;color:var(--wp-text);border-color:var(--wp-border)}
+  /* the Suggested line: plain, so the red warn chips stay the only alarm; "Defensive at pull" adds .warn */
+  .spec .chip.sug:not(.warn){background:transparent;color:var(--wp-text);border-color:var(--wp-border)}
   #empty{color:rgba(255,255,255,0.5);font-size:12px;text-shadow:0 1px 2px #000;padding:4px 0}
   /* drag/lock/setup chrome — same pattern as the other overlays. */
   #drag-controls{display:none;position:fixed;top:4px;left:4px;gap:4px;z-index:60}
@@ -354,6 +381,7 @@
       <button id="pgNext" class="tab" type="button" title="The target after this one; past the newest it is back to your current target">&#9654;</button>
       <span id="pgPos" class="pgpos"></span>
       <button id="pgFilter" class="tab" type="button">All</button>
+      <button id="pgView" class="tab" type="button" title="Show the targets as a list, one line each">&#9776; List</button>
       <button id="pgLive" class="tab" type="button" style="display:none" title="Back to your current target">Live</button>
     </div>
     <div id="body"></div>
@@ -364,6 +392,11 @@
   let PORT = 7779;
   window.mimic && window.mimic.onAgentPort && window.mimic.onAgentPort(p => { PORT = p; });
   window.mimic && window.mimic.getAgentPort && window.mimic.getAgentPort().then(p => { if (p) PORT = p; });
+  // The guild's website (status.guild.site), or '' when Mimic does not know one: links to it are left out, never pointed elsewhere.
+  let GUILD_SITE = '';
+  function _setGuild(s){ const u = s && s.guild && /^https?:\/\//i.test(s.guild.site || '') ? String(s.guild.site).replace(/\/+$/, '') : ''; GUILD_SITE = u; }
+  window.mimic && window.mimic.onStatus && window.mimic.onStatus(_setGuild);
+  window.mimic && window.mimic.getStatus && window.mimic.getStatus().then(_setGuild).catch(() => {});
 
   if (window.mimic && window.mimic.onOverlayLocked) {
     window.mimic.onOverlayLocked(locked => { document.body.classList.toggle('unlocked', !locked); });
@@ -657,6 +690,114 @@
     if (!(n > 0 && n < 100)) return '';
     return '<span class="chip imm" title="This mob resists '+n+'% of any slow: a slow lands at only '+(100-n)+'% of its strength. The game does not tell you.">Slow \u2212'+n+'%</span>';
   }
+  // What the server's script does to this fight that no spell or ability shows (agent: mobInfo.script_mechanics, from
+  // the quest-scripted dataset). The guild lead, raid night 2026-12-02: "Warlord Gintolaken doesn't show that he has a
+  // memory blur, but he did it multiple times." One warning chip each; the tooltip names the script line it was read from.
+  function scriptChips(list){
+    if (!Array.isArray(list)) return '';
+    var out = '';
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i], txt = '';
+      if (!m) continue;
+      if (m.type === 'hate_drop' && m.pct > 0 && m.every_s > 0) txt = "Drops target's hate to " + m.pct + '% · ~' + m.every_s + ' s, random';
+      else if (m.type === 'hate_drop' && m.removes && m.every_s > 0) {
+        // Encounter-script shape: taken off the hate list; within `near.within` of `near.npc` hate is set to `near.pct_to` instead.
+        var nr = m.near && m.near.npc && m.near.pct_to > 0 ? ' (off the list; near ' + String(m.near.npc).split(' ')[0] + ': to ' + m.near.pct_to + ')' : '';
+        txt = "Drops target's hate · ~" + m.every_s + ' s, random' + nr;
+      }
+      else if (m.type === 'hate_wipe' && m.axis && (m.op === '<' || m.op === '>' || m.op === '<=' || m.op === '>=') && isFinite(m.value))
+        txt = 'Wipes hate if pulled ' + (m.op.charAt(0) === '<' ? 'below ' : 'above ') + m.axis + ' ' + String(m.value).replace('-', '−');
+      else if (m.type === 'reset_heal' && m.pct > 0) txt = 'Warps home, heals ' + m.pct + '% if it loses you' + (m.below_hp_pct ? ' · always under ' + m.below_hp_pct + '% HP' : '');
+      if (txt) out += '<span class="chip warn" title="'+esc("From the server's script" + (m.script ? ' (' + m.script + ')' : '') + '. It leaves no log line.')+'">'+esc(txt)+'</span>';
+    }
+    return out;
+  }
+  // ── Attack speed + the Suggested line (the guild lead, 2026-12-02: "mob attack speed into the target info ... suggest
+  // Warrior or knight tank, CH or fast heals ... use our past kills and who tanked"). Every number is the bot's ESTIMATE
+  // from the catalog (utils/mobCombat.js: attack_delay in tenths of a second, max_dps_est = max hit x swings a round / delay).
+  // ALL THE THRESHOLDS ARE HERE, one place to tune. Measured on the mirror 2026-12-03:
+  //   fastS        1.3 s: a quarter of the catalogued raid targets swing this fast or faster (median 1.8 s, 10% at 1.0 s).
+  //   heavyDps     1200/s: the top ~15% of raid targets by max_dps_est (p75 800, p90 1385); "hits hard" -> Warrior, CH chain.
+  //   defensiveDps 2000/s: above the p90, where one stretch of bad luck is a dead tank; "Defensive at pull".
+  //   histMin      3 kills: below it the past-kills line is shown but marked a small sample and never leads.
+  var ATTACK_TUNE = { fastS: 1.3, heavyDps: 1200, defensiveDps: 2000, histMin: 3 };
+  var CLASS_WORD = { WAR:'Warrior', SHD:'Shadow Knight', PAL:'Paladin', MNK:'Monk', RNG:'Ranger', ROG:'Rogue', BRD:'Bard', BST:'Beastlord',
+    CLR:'Cleric', DRU:'Druid', SHM:'Shaman', ENC:'Enchanter', MAG:'Magician', NEC:'Necromancer', WIZ:'Wizard' };
+  function fmtNum(n){ return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function attackChip(mob){
+    var s = mob ? Number(mob.hits_every_s) : NaN;
+    if (!(s > 0)) return '';
+    var dps = Number(mob.max_dps_est);
+    var txt = 'Hits every ' + (Math.round(s * 10) / 10) + ' s' + (dps > 0 ? ' · up to ' + fmtNum(dps) + '/s' : '');
+    var tip = 'Swings once every ' + (Math.round(s * 100) / 100) + ' s (catalog attack delay).' + (dps > 0 ? ' The /s figure is an estimate of its best melee per second on the tank: top hit x swings a round (dual wield, triple, flurry) / delay. It ignores your avoidance, mitigation and slows.' : '');
+    return '<span class="chip' + (s <= ATTACK_TUNE.fastS ? ' warn' : '') + '" title="' + esc(tip) + '">' + esc(txt) + '</span>';
+  }
+  // Tank history as { n, text }: classes by kills, most first (at most three), n = fights a tank could be read from.
+  function tankHist(h){
+    var bc = h && h.by_class, list = [], n = 0;
+    if (!bc) return null;
+    Object.keys(bc).forEach(function(k){
+      var c = bc[k] || {}, kills = Number(c.kills) || 0, wipes = Number(c.wipes) || 0;
+      if (kills + wipes <= 0) return;
+      n += kills + wipes;
+      list.push({ w: CLASS_WORD[k] || k, kills: kills, wipes: wipes });
+    });
+    if (!n) return null;
+    list.sort(function(a, b){ return (b.kills + b.wipes) - (a.kills + a.wipes) || b.kills - a.kills; });
+    return { n: n, text: list.slice(0, 3).map(function(x){ return x.w + ' ' + x.kills + (x.wipes ? ' (' + x.wipes + ' wipe' + (x.wipes > 1 ? 's' : '') + ')' : ''); }).join(', ') };
+  }
+  // [{ t, why, warn }] in the order shown. Nothing when there is no basis.
+  function suggestions(mob, scripts){
+    if (!mob) return [];
+    var T = ATTACK_TUNE, out = [];
+    var sp = Array.isArray(mob.specials) ? mob.specials : [];
+    var scr = Array.isArray(scripts) ? scripts : [];
+    var dps = Number(mob.max_dps_est) || 0;
+    var hateLoss = !!mob.mem_blur || scr.some(function(m){ return m && (m.type === 'hate_drop' || m.type === 'hate_wipe'); });
+    var slows = !!mob.slows, drain = !!mob.drains_mana;
+    var heavy = dps >= T.heavyDps;
+    var knight = [], warrior = [];
+    if (hateLoss) knight.push('hate drops');
+    if (slows) knight.push('slows the tank');
+    if (heavy) warrior.push('hits hard');
+    if (sp.indexOf('Rampage') >= 0 || sp.indexOf('Area Rampage') >= 0) warrior.push('rampage');
+    if (sp.indexOf('Flurry') >= 0) warrior.push('flurry');
+    var rules = [];
+    if (knight.length) rules.push('Knight (' + knight.join(', ') + ')');
+    if (warrior.length) rules.push('Warrior (' + warrior.join(', ') + ')');
+    var hist = tankHist(mob.tank_history);
+    var big = hist && hist.n >= T.histMin;
+    var tankWhy = [];
+    if (knight.length) tankWhy.push('Knight: a spell’s aggro comes back after hate is dropped or wiped, and it does not depend on melee speed, so a slow does not cost it threat.');
+    if (warrior.length) tankWhy.push('Warrior: ' + warrior.join(', ') + ' — the best raw mitigation and avoidance for a mob that hits this hard.');
+    var tank = '';
+    if (big) tank = 'Past kills: ' + hist.text + (rules.length ? ' · ' + rules.join(' · ') : '');
+    else if (rules.length) tank = rules.join(' · ') + (hist ? ' · Past kills: ' + hist.text + ' (small sample)' : '');
+    else if (hist) tank = 'Past kills: ' + hist.text + ' (small sample)';
+    if (tank) {
+      if (hist) tankWhy.unshift('Past kills: the class that took the most damage in ' + hist.n + ' recorded fight' + (hist.n > 1 ? 's' : '') + (big ? '.' : ' — too few to tell classes apart.'));
+      out.push({ t: 'Tank: ' + tank, why: tankWhy.join(' ') });
+    }
+    var heals = [], healWhy = [];
+    if (heavy && !hateLoss) { heals.push('CH chain'); healWhy.push('CH chain: heavy steady melee, so one big heal on a rotation keeps the tank up.'); }
+    if (hateLoss || drain) {
+      heals.push('Fast heals' + (drain ? ', watch healer mana' : ''));
+      if (hateLoss) healWhy.push('Fast heals: when hate drops its hits land on whoever picks it up, so healers need quick heals for anyone.');
+      if (drain) healWhy.push('Watch healer mana: its spells drain mana.');
+    }
+    if (heavy && hateLoss) { heals.unshift('CH chain'); healWhy.unshift('CH chain: heavy melee between the hate drops.'); }
+    if (heals.length) out.push({ t: 'Heals: ' + heals.join(' · '), why: healWhy.join(' ') });
+    if (dps >= T.defensiveDps) out.push({ t: 'Defensive at pull', warn: true, why: 'Estimated best melee is ' + fmtNum(dps) + '/s on the tank (over ' + fmtNum(T.defensiveDps) + '/s). Plan a defensive disc or cooldown for the opening.' });
+    return out;
+  }
+  function suggestHtml(mob, scripts){
+    var list = suggestions(mob, scripts), out = '';
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      out += '<span class="chip sug' + (s.warn ? ' warn' : '') + '" title="' + esc(s.why) + '">' + esc(s.t) + '</span>';
+    }
+    return out ? '<div class="spec">' + out + '</div>' : '';
+  }
   // FB-118 (a raider, 2026-11-04: "Social aggro will call another mob ... Quazlith came from flame mephit"): the
   // kinds in this zone that come to this mob's aid, on the Stats tab beside the other pre-pull chips. The bot's
   // faction_assisted_by (capped at 12, + faction_assisted_by_more) is the same list the F/Q/V Faction tab shows.
@@ -690,6 +831,12 @@
     var dx = Number(ax) - Number(bx), dy = Number(ay) - Number(by), dz = Number(az) - Number(bz);
     var d = Math.sqrt(dx*dx + dy*dy + dz*dz);
     return isFinite(d) ? d : null;
+  }
+  // "· seen by raid 6s" when the target's position is another raider's reading (target_pos.raid), else ''.
+  function raidText(pos){
+    var r = pos && pos.raid;
+    if (!r || r.age_ms == null || !isFinite(Number(r.age_ms))) return '';
+    return '· seen by raid ' + Math.max(0, Math.round(Number(r.age_ms) / 1000)) + 's';
   }
   // { aggro, assist } the way the server loads the NPC, or null when the bot sent neither key (an older bot).
   function mobRadii(mob){
@@ -734,7 +881,7 @@
   function rangeRow(mob){
     var rad = mobRadii(mob);
     // The radii ride on the number as data-* (fixed per target, so the string stays byte-stable); paintRange reads them.
-    var parts = '<span id="wpDistWrap" hidden>Distance <b id="wpDist"'+(rad ? ' data-wp-aggro="'+rad.aggro+'"'+(rad.assist != null ? ' data-wp-assist="'+rad.assist+'"' : '') : '')+'></b></span>';
+    var parts = '<span id="wpDistWrap" hidden>Distance <b id="wpDist"'+(rad ? ' data-wp-aggro="'+rad.aggro+'"'+(rad.assist != null ? ' data-wp-assist="'+rad.assist+'"' : '') : '')+'></b><small id="wpDistRaid" class="rd-raid" hidden></small></span>';
     if (rad) {
       parts += ' <span title="How close you can stand before it aggros: the catalog radius, or 70 when the catalog has none (the server\'s own default).">Aggro <b>'+fmtR(rad.aggro)+'</b></span>';
       if (rad.assist != null) parts += ' <span title="Social radius: another mob in a fight calls this one, and it comes when it stands within this distance of the caller (the aggro radius when the catalog has none).">Assist <b>'+fmtR(rad.assist)+'</b></span>';
@@ -816,7 +963,7 @@
     var out = [];
     function add(txt, tip, cls){ out.push('<span class="chip sight'+(cls ? ' '+cls : '')+'" title="'+esc(tip)+'">'+esc(txt)+'</span>'); }
     if (mob.undead) {
-      if (mob.see_invis_undead) add('Can see invis vs undead', 'Invisibility versus Undead will NOT hide you from this mob, says the catalog. Only 15% of undead see it, so this one is the exception.');
+      if (mob.see_invis_undead) add('May see invis vs undead', 'Invisibility versus Undead will NOT hide you from this mob, says the catalog. Only 15% of undead see it, so this one is the exception.');
     } else if (obs && obs.at_ms) {
       var t = new Date(obs.at_ms), pad = function(n){ return (n < 10 ? '0' : '') + n; };
       var at = pad(t.getHours()) + ':' + pad(t.getMinutes());
@@ -829,7 +976,7 @@
         add("Didn't react to your invis · con " + at, 'The catalog says this mob sees invisible, but ' + who + ' read indifferent when you considered it while invisible at ' + at + '. That also happens when a mob is simply indifferent to you, so it is not proof yet: consider it once while visible to settle it.', 'cancelled');
       }
     } else if (mob.see_invis) {
-      add('Can see invis', 'Invisibility will NOT hide you from this mob, says the catalog. That is a claim, not proof: consider it while invisible and this chip shows whether it really saw you.');
+      add('May see invis', 'Invisibility will NOT hide you from this mob, says the catalog. That is a claim, not proof: consider it while invisible and this chip shows whether it really saw you.');
     }
     if (mob.see_improved_hide) add('Sees Improved Hide', 'Shroud of Stealth will not hide a rogue from this mob.');
     else if (mob.see_hide)     add('Sees Hide', 'Hide will not hide a rogue from this mob.');
@@ -920,6 +1067,27 @@
     if (!rows) return '<div class="rcempty">' + esc(WpTargetInfo.killLogEmpty(list, filter)) + '</div>';
     return '<div class="rclist" data-wp-sect="recent">' + rows + '</div>';
   }
+  // The ☰ List view: the same ring, one line per target that passes the filter, newest first (the agent's order).
+  // name · #id · clock chip · level · "alive · 8m ago" / "killed · 3m ago" / "now" · lowest HP. A row is a button
+  // (the preload arms the hover handshake on buttons); data-rk is the entry's key, as on the Recent tab.
+  function listRowsHtml(list, filter, liveKey, pinKey, now){
+    var rows = '';
+    for (var i = 0; i < (list || []).length; i++) {
+      var e = list[i];
+      if (!e || !e.key || !WpTargetInfo.pgMatches(e, filter)) continue;
+      var killed = !!e.killedMs, live = e.key === liveKey;
+      var st = live ? 'now' : (killed ? 'killed' : 'alive') + ' · ' + WpTargetInfo.pgWhen('', now - (killed ? e.killedMs : e.lastMs)).trim();
+      var pt = { target_id: e.target_id != null ? e.target_id : e.id, target_ring: e.ring, past: true };
+      rows += '<button type="button" class="tlrow ' + (killed ? 'k' : 'a') + (e.key === pinKey ? ' on' : '') + '" data-rk="' + esc(e.key) + '" title="Open ' + esc(e.name) + ' here">'
+            +   '<span class="tn">' + esc(e.name) + '</span>' + spawnIdHtml(pt) + ringChipHtml(pt)
+            +   (Number(e.lvl) > 0 ? '<span class="tl">L' + Number(e.lvl) + '</span>' : '')
+            +   '<span class="ts">' + esc(st) + '</span>'
+            +   (!killed && e.minHp != null ? '<span class="th" title="Lowest HP seen">&#8595;' + Number(e.minHp) + '%</span>' : '')
+            + '</button>';
+    }
+    if (!rows) return '<div class="rcempty">' + esc(WpTargetInfo.killLogEmpty(list, filter)) + '</div>';
+    return '<div class="tllist" data-wp-sect="tlist">' + rows + '</div>';
+  }
   // ── end target history helpers ──────────────────────────────────────────────
 
   // ── DOM handles + tab state ─────────────────────────────────────────────────
@@ -993,15 +1161,31 @@
   // ── Target history: the pager's state and buttons ───────────────────────────
   // key = the past target on screen (null: following the live one); list = the agent's ring, newest first;
   // liveKey = which entry the live target is; mi = the past target as the agent painted it for us.
-  var _pg = { key: null, liveAtPin: null, gap: false, liveKey: null, list: [], rev: null, mi: null, filter: 'all' };
+  var _pg = { key: null, liveAtPin: null, gap: false, liveKey: null, list: [], rev: null, mi: null, filter: 'all', view: 'card' };
   try { var _pgf = window.localStorage.getItem('wpTargetPgFilter'); if (PG_LABEL[_pgf]) _pg.filter = _pgf; } catch (e) {}
+  // card (one target's card, ◀ ▶ through them) or list (every target, one line each). Kept per machine.
+  try { if (window.localStorage.getItem('wpTargetPgView') === 'list') _pg.view = 'list'; } catch (e) {}
   // A piece cut from this page (?wpsect=) shows one part of the live target and has no pager.
   var _pgOff = !!_wpQs.get('wpsect');
   if (_pgOff) document.body.classList.add('wp-piece');
+  // The list shows only in the full view with a pager: never in mini, never in a cut piece.
+  function _pgListOn(){ return _pg.view === 'list' && !_pgOff && !document.body.classList.contains('wp-mini'); }
+  function _pgSetView(v){
+    _pg.view = v === 'list' ? 'list' : 'card';
+    try { window.localStorage.setItem('wpTargetPgView', _pg.view); } catch (e) {}
+    _pgPaint();
+    _renderBody(_lastMi);
+  }
+  // A row of the list opens that target's card here (the live one's row returns to the live target) and leaves list mode.
+  function _pgOpenRow(key){
+    if (!key) return;
+    if (key === _pg.liveKey) _pgLive(); else _pgPin(key);
+    _pgSetView('card');
+  }
   var pagerEl = document.getElementById('pager');
   var pgPrevBtn = document.getElementById('pgPrev'), pgNextBtn = document.getElementById('pgNext');
   var pgFilterBtn = document.getElementById('pgFilter'), pgLiveBtn = document.getElementById('pgLive');
-  var pgPosEl = document.getElementById('pgPos');
+  var pgPosEl = document.getElementById('pgPos'), pgViewBtn = document.getElementById('pgView');
   function _pgPin(key){
     _pg.key = key; _pg.liveAtPin = _pg.liveKey; _pg.gap = false; _pg.mi = null;
     tick().catch(function(){});
@@ -1013,7 +1197,7 @@
   function _pgPaint(){
     if (!pagerEl) return;
     var nb = pgNeighbours(_pg.list, _pg.filter, _pg.liveKey, _pg.key);
-    pagerEl.classList.toggle('on', !_pgOff && (nb.total > 0 || !!_pg.key));
+    pagerEl.classList.toggle('on', !_pgOff && (nb.total > 0 || !!_pg.key || _pgListOn()));
     if (pgPrevBtn) pgPrevBtn.disabled = nb.older === undefined;
     if (pgNextBtn) pgNextBtn.disabled = !_pg.key;
     if (pgPosEl) pgPosEl.textContent = _pg.key ? ((nb.at || '·') + '/' + nb.n) : 'live';
@@ -1021,8 +1205,15 @@
       pgFilterBtn.textContent = PG_LABEL[_pg.filter];
       pgFilterBtn.title = 'Which targets ◀ ▶ and the ⟲ tab show: All, only the ones you saw die, or only the ones left alive. Click to change.';
     }
-    if (pgLiveBtn) pgLiveBtn.style.display = _pg.key ? '' : 'none';
+    var asList = _pgListOn();
+    pagerEl.classList.toggle('lv', asList);
+    if (pgViewBtn) {
+      pgViewBtn.textContent = asList ? '▤ Card' : '☰ List';
+      pgViewBtn.title = asList ? 'Back to one target’s card' : 'Show the targets as a list, one line each';
+    }
+    if (pgLiveBtn) pgLiveBtn.style.display = (_pg.key && !asList) ? '' : 'none';
   }
+  if (pgViewBtn) pgViewBtn.addEventListener('click', function(){ _pgSetView(_pg.view === 'list' ? 'card' : 'list'); });
   if (pgPrevBtn) pgPrevBtn.addEventListener('click', function(){
     var nb = pgNeighbours(_pg.list, _pg.filter, _pg.liveKey, _pg.key);
     if (nb.older !== undefined) _pgPin(nb.older);
@@ -1039,7 +1230,7 @@
     _renderBody(_lastMi);
   });
   // The pager's buttons and the Recent tab's are clickable on a locked (click-through) overlay.
-  [pgPrevBtn, pgNextBtn, pgFilterBtn, pgLiveBtn, tabRecentBtn].forEach(function(btn){
+  [pgPrevBtn, pgNextBtn, pgFilterBtn, pgViewBtn, pgLiveBtn, tabRecentBtn].forEach(function(btn){
     if (!btn) return;
     btn.addEventListener('mouseenter', function(){ try { window.mimic.overlayHoverInteractive(true); } catch (e) {} });
     btn.addEventListener('mouseleave', function(){ try { window.mimic.overlayHoverInteractive(false); } catch (e) {} });
@@ -1087,6 +1278,8 @@
         _setTab('stats');
         return;
       }
+      var tr = t.closest('.tlrow');
+      if (tr) { _pgOpenRow(tr.getAttribute('data-rk')); return; }
       // F/Q/V sub-tabs and the /say + /map copy chips live in the repainted body too.
       var sub = t.closest('.fqvtab');
       if (sub) {
@@ -1220,8 +1413,8 @@
     var head = '';
     if (prim && prim.name) {
       // The id is interpolated into a URL, so only a plain integer makes a link; else the bare name.
-      var link = /^\d+$/.test(String(prim.id))
-        ? '<a class="facl" data-facl="https://wolfpack.quest/db/faction/' + prim.id + '" title="Open this faction on wolfpack.quest (opens your browser)">' + esc(prim.name) + ' ↗</a>'
+      var link = (/^\d+$/.test(String(prim.id)) && GUILD_SITE)
+        ? '<a class="facl" data-facl="' + esc(GUILD_SITE) + '/db/faction/' + prim.id + '" title="Open this faction on ' + esc(GUILD_SITE.replace(/^https?:\/\//i, '')) + ' (opens your browser)">' + esc(prim.name) + ' ↗</a>'
         : esc(prim.name);
       head += '<div class="fmeta"><span class="fk">Faction:</span> ' + link + '</div>';
     }
@@ -1525,13 +1718,13 @@
       var seen = +it.seen || 0;
       var seenTip = unique
         ? 'OpenDKP win-count for this item — drops only from this NPC (unique)'
-        : 'Wolf Pack OpenDKP win-count across ALL ' + cands + ' mobs that drop this item';
+        : 'OpenDKP win-count across ALL ' + cands + ' mobs that drop this item';
       var seenChip = seen > 0
         ? '<span class="seen' + (unique ? ' uniq' : ' shared') + '" title="' + esc(seenTip) + '">' + seen + '× won</span>'
         : '';
       var title = it.name + (it.pct != null ? ' · ' + pctTxt + ' published drop rate' : '')
                 + (unique ? ' · unique to this mob' : (cands > 1 ? ' · also drops from ' + (cands - 1) + ' other NPC(s)' : ''))
-                + (seen > 0 ? ' · won ' + seen + '× by Wolf Pack' : '');
+                + (seen > 0 ? ' · won ' + seen + '× by the guild' : '');
       // FB-73: a row with an item id gets the copy-link name button + a PQDI link; without one it stays plain.
       var pq = itemPqdi(it.id);
       var nameCell = pq
@@ -1576,6 +1769,47 @@
       + (sl && sl.name ? ' (a slow landed: ' + sl.name + (sl.magnitude && !sl.ambiguous ? ', so it is hasted ~' + sl.magnitude + '%' : ', so it is hasted') + ')' : '')
       + '. Do not slow it.';
   }
+  // The target's spawn id (agent target_id, from Zeal), or nothing when the client sends none. Positive integers only:
+  // 0 means no target.
+  function spawnIdHtml(mi){
+    var id = mi && Number(mi.target_id);
+    if (!(id > 0) || Math.floor(id) !== id) return '';
+    return '<span class="sid" title="Spawn ID: tells mobs with the same name apart">#' + id + '</span>';
+  }
+  // A ring mob (the Rathe Council): "6 o'clock · MEZ OK" green (not "MEZ": Extended Target's purple MEZ means mezzed now), "12 o'clock · NO MEZ" red, or "~3 o'clock?" dim when only its
+  // position is known (no mez claim). The agent sends target_ring { clock, mez, src, tip }; nothing for any other target.
+  function ringChipHtml(mi){
+    var r = mi && mi.target_ring;
+    var c = r && Number(r.clock);
+    if (!(c >= 1 && c <= 12) || Math.floor(c) !== c) return '';
+    if (r.mez === true || r.mez === false) {
+      return '<span class="ring ' + (r.mez ? 'mez' : 'nomez') + '" title="' + esc(r.tip || '') + '">' + c + ' o\'clock · ' + (r.mez ? 'MEZ OK' : 'NO MEZ') + '</span>';
+    }
+    return '<span class="ring pos" title="' + esc((mi.past ? 'Where it stood when last seen.' : 'Where it stands now.') + ' Not on its home spot yet, so mez status is unknown. ' + (r.tip || '')) + '">~' + c + ' o\'clock?</span>';
+  }
+  // The ten-minute hate wipe (Rathe Council): "MEZ 7:42", the time left before a continuously mezzed councilman forgets its hate list.
+  // The agent sends target_ring.mez_run { since (ms), wipe_s, left_s, by }. The chip is emitted byte-stable (since + wipe only) and
+  // paintMez() fills in the time, every second, from the page's own clock: purple, amber at 2:00 or less, red at 1:00 or less, "WIPED?" at 0.
+  function mezFmt(s){ s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function mezChip(run, now){
+    var wipe = Number(run.wipe_s), el = Math.max(0, (now - Number(run.since)) / 1000), left = Math.max(0, Math.round(wipe - el));
+    return { text: left <= 0 ? 'WIPED?' : 'MEZ ' + mezFmt(left), cls: left <= 0 ? 'wiped' : left <= 60 ? 'red' : left <= 120 ? 'amber' : '',
+      tip: 'Mezzed for ' + mezFmt(el) + '. At ' + mezFmt(wipe) + ' it wipes its hate list. Refreshing does not reset this; break it (a bit of damage) and re-mez.' };
+  }
+  function ringMezHtml(r){
+    var m = r && r.mez_run;
+    if (!m || !(Number(m.since) > 0) || !(Number(m.wipe_s) > 0)) return '';
+    return '<span class="ring mezt" data-since="' + Number(m.since) + '" data-wipe="' + Number(m.wipe_s) + '">MEZ</span>';
+  }
+  function paintMez(root, now){
+    if (!root || !root.querySelectorAll) return;
+    var els = root.querySelectorAll('.mezt');
+    for (var i = 0; i < els.length; i++) {
+      var s = mezChip({ since: els[i].getAttribute('data-since'), wipe_s: els[i].getAttribute('data-wipe') }, now);
+      els[i].textContent = s.text; els[i].className = 'ring mezt ' + s.cls; els[i].title = s.tip;
+    }
+  }
+  setInterval(function(){ paintMez(document, Date.now()); }, 1000);
   function miniTargetHtml(mi, nm, htChip){
     var hp = (mi.target_hp_pct != null) ? Math.max(0, Math.min(100, Math.round(mi.target_hp_pct))) : null;
     // The 50/25 steps every mini bar shares (preload's _WP_MINI_CSS).
@@ -1583,7 +1817,7 @@
     var h = '<div class="mini-row ' + band + '">'
           +   '<span class="mini-pct wp-mini-num">' + (hp == null ? '—' : hp + '%') + '</span>'
           +   '<span class="mini-bar wp-mini-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
-          +   '<span class="mini-nm wp-mini-name">' + esc(nm) + '</span>' + (htChip || '')
+          +   '<span class="mini-nm wp-mini-name"' + (spawnIdHtml(mi) ? ' title="Spawn ID #' + Number(mi.target_id) + '"' : '') + '>' + esc(nm) + '</span>' + ringChipHtml(mi) + ringMezHtml(mi.target_ring) + (htChip || '')
           + '</div>';
     var sl = mi.target_slow;
     if (isReverseSlow(mi.mob)) {
@@ -1653,8 +1887,21 @@
     if (newList) newList.scrollTop = top;
     _fitHeight();
   }
+  function _renderList(){
+    emptyEl.style.display = 'none';
+    var lvlElTl = document.getElementById('lvlRange'); if (lvlElTl) lvlElTl.textContent = '';
+    var html = listRowsHtml(_pg.list, _pg.filter, _pg.liveKey, _pg.key, Date.now());
+    if (html === bodyEl.__wpHtml) return;
+    var oldList = bodyEl.querySelector('.tllist'), top = oldList ? oldList.scrollTop : 0;
+    bodyEl.innerHTML = html;
+    bodyEl.__wpHtml = html;
+    var newList = bodyEl.querySelector('.tllist');
+    if (newList) newList.scrollTop = top;
+    _fitHeight();
+  }
   function _renderBody(mi){
     if (_tab === 'recent' && !document.body.classList.contains('wp-mini')) { _renderRecent(); return; }
+    if (_pgListOn()) { _renderList(); return; }
     if (!mi || !mi.target_name) {
       bodyEl.innerHTML = '';
       bodyEl.__wpHtml = null;
@@ -1751,6 +1998,7 @@
     // and the buff/cast lists are the full overlay's; the title bar hides by CSS.
     if (document.body.classList.contains('wp-mini')) {
       bodyEl.innerHTML = miniTargetHtml(mi, nm, htChip);
+      paintMez(bodyEl, Date.now());
       bodyEl.__wpHtml = null;
       _fitHeight();
       return;
@@ -1957,8 +2205,11 @@
       }
       chips += slowMitChip(mob);
       chips += socialChip(mob);
+      chips += scriptChips(mi.script_mechanics);
+      chips += attackChip(mob);
       chips += hitsChip(mi.target_hits);   // after the specials: seen in the fight, not catalogued
       if (chips) spec = '<div class="spec">'+chips+'</div>';
+      spec += suggestHtml(mob, mi.script_mechanics);
       // FB-95: "no catalog stats" used to stand for six different situations. The agent now says which
       // (mi.mob_miss.reason/text) and the ↻ asks the bot again; an older agent sends none and keeps the bare line.
       var loadingNote = (!mob && mi.loading) && !(mi.mob_miss && mi.mob_miss.reason !== 'looking_up') ? '<div class="sub" style="color:var(--wp-purple)">looking up stats…</div>'
@@ -2028,7 +2279,7 @@
     // catalog mobs (mob.id present) — corpses / unknown targets get nothing.
     var pqdiChip = (mob && mob.id) ? ' <a class="pqdi" data-pqdi="https://www.pqdi.cc/npc/'+mob.id+'" title="Open this mob on PQDI.cc (opens your browser)">🔗 PQDI</a>' : '';
     var html = '<div class="mob">'
-      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+cls+pqdiChip+'</div>'
+      + '<div data-wp-sect="name"><span class="nm">'+esc(nm)+'</span>'+spawnIdHtml(mi)+ringChipHtml(mi)+(mi.past ? '' : ringMezHtml(mi.target_ring))+cls+pqdiChip+'</div>'
       + pastStampHtml(mi.past, Date.now())
       + (mob && mob.zone ? '<div class="zone">@ '+esc(mob.zone)+'</div>' : '')
       + (sub.length ? '<div class="sub" data-wp-sect="stats">'+sub.join(' · ')+'</div>' : '')
@@ -2052,6 +2303,7 @@
     bodyEl.innerHTML = html;
     bodyEl.__wpHtml = html;
     paintRange(mi);
+    paintMez(bodyEl, Date.now());
     _fitHeight();
   }
   // The live half of the range block: the distance number and the Area Rampage chip's red. Both are filled
@@ -2065,6 +2317,12 @@
         var t = d == null ? '' : String(Math.round(d));
         if (num.textContent !== t) num.textContent = t;
         wrap.hidden = d == null;
+        var rl = document.getElementById('wpDistRaid');   // a borrowed reading says so, with its age
+        if (rl) {
+          var rt = d != null ? raidText(mi && mi.target_pos) : '';
+          if (rl.textContent !== rt) rl.textContent = rt;
+          rl.hidden = !rt;
+        }
         var ag = num.getAttribute('data-wp-aggro'), as = num.getAttribute('data-wp-assist');
         var zone = rangeZone(d, ag == null ? null : Number(ag), as == null ? null : Number(as));
         var cls = zone ? 'rd-' + zone : '';
@@ -2103,6 +2361,7 @@
   window.addEventListener('wp-mini-change', function(){
     // Mini has no pager, so a past target would have no way back: it returns to the live one.
     if (document.body.classList.contains('wp-mini') && _pg.key) { _pg.key = null; _pg.mi = null; }
+    _pgPaint();
     _renderBody(_lastMi);
     _fitHeight();
   });

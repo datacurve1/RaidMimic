@@ -457,7 +457,7 @@ describe('agent dashboard', () => {
       ['renderMeCard', '__setShow', '__html']);
     // A fixed lastSeen ordering (newest first) makes the card's own sort deterministic.
     const log = (character, level, extra = {}) => ({ character, level, lastSeen: Date.now() - (extra.age || 0), ...extra });
-    const column = (html) => html.slice(html.indexOf('Watched characters'), html.indexOf('Recent tells'));
+    const column = (html) => html.slice(html.indexOf('Characters with logs on this PC'), html.indexOf('Recent tells'));
     const rowNames = (html) => [...html.matchAll(/<span class="name">([^<]*)<\/span>/g)].map(m => m[1]);
     function card(watched, show = false) {
       run.__setShow(show);
@@ -481,7 +481,7 @@ describe('agent dashboard', () => {
       expect(c.details).not.toMatch(/ open[ >]/);                       // collapsed until the user opens it
       expect(c.details).toMatch(/<summary[^>]*>1 with no known level<\/summary>/);
       expect(rowNames(c.details)).toEqual(['Rethlan']);                  // a hidden no-level one is tucked, not here
-      expect(c.col).toMatch(/Watched characters \(2\)/);
+      expect(c.col).toMatch(/Characters with logs on this PC \(6\)/);   // every character with a log, not the two left after the tuck (2026-12-06)
     });
 
     it('the toggle brings the low-level and hidden ones inline; the no-level group stays closed up', () => {

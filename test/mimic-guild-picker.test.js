@@ -203,9 +203,9 @@ describe('main.js wires the guild into the link flow, the agent and the session'
     expect(pre).toMatch(/hubSet:\s*\(choice\)\s*=>\s*ipcRenderer\.invoke\('hub-set', choice\)/);
   });
 
-  it('leaves the informational wolfpack.quest links alone in this slice (the tray item still opens it)', () => {
-    expect(src).toMatch(/const WOLFPACK_URL\s*=\s*'https:\/\/wolfpack\.quest'/);
-    expect(src).toMatch(/shell\.openExternal\(WOLFPACK_URL\)/);
+  it('the tray item opens the linked guild\'s own site, and is left out when none is known (the wording sweep, 2026-12-03)', () => {
+    expect(src).not.toMatch(/const WOLFPACK_URL/);
+    expect(src).toMatch(/_guildForUi\(loadConfig\(\)\)[\s\S]{0,120}shell\.openExternal\(g\.site\)/);
   });
 });
 
@@ -234,7 +234,7 @@ describe('welcome.html\'s account step has the Guild choice', () => {
     expect(src).toMatch(/id="wHubAddr" type="text" data-keep-typing/);
   });
   it('names the chosen guild\'s site in the code line instead of a fixed wolfpack.quest', () => {
-    expect(src).toMatch(/\(hub\.site \|\| 'https:\/\/wolfpack\.quest'\) \+ '\/auth\/mimic-link'/);
+    expect(src).toMatch(/\(hub\.site \? hub\.site \+ '\/auth\/mimic-link' : 'the sign-in page'\)/);
     expect(src).not.toMatch(/verification_url \|\| 'wolfpack\.quest\/auth\/mimic-link'/);
   });
 });
@@ -254,7 +254,7 @@ describe('Settings has the Guild choice too', () => {
     expect(src).toMatch(/if \(wasClean\) _markClean\(\)/);
   });
   it('uses the chosen guild\'s site in the code line', () => {
-    expect(src).toMatch(/\(_hub\.site \|\| 'https:\/\/wolfpack\.quest'\) \+ '\/auth\/mimic-link'/);
+    expect(src).toMatch(/\(_hub\.site \? _hub\.site \+ '\/auth\/mimic-link' : 'the sign-in page'\)/);
   });
 });
 

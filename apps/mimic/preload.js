@@ -1481,6 +1481,8 @@ contextBridge.exposeInMainWorld('mimic', {
   onSettingsGoto:      (cb)       => ipcRenderer.on('settings-goto', (_e, section) => cb(section)),
   // ⏻ Quit Mimic from the dashboard — the tray's Quit ('quit-app').
   quitApp:             ()         => ipcRenderer.invoke('quit-app'),
+  // A message in a native "Raid Mimic" dialog (the dashboard's wpAlert).
+  notify:              (message)  => ipcRenderer.invoke('wp-notify', message),
   // Resource use in its own window — the dashboard's "what does Mimic cost?"
   // link calls this, same as the tray entry.
   openResources:       ()         => ipcRenderer.invoke('open-resources'),
@@ -1511,6 +1513,8 @@ contextBridge.exposeInMainWorld('mimic', {
   listSounds:       ()     => ipcRenderer.invoke('sounds:list'),
   resolveSound:     (name) => ipcRenderer.invoke('sounds:resolve', name),
   openSoundsFolder: ()     => ipcRenderer.invoke('sounds:open-folder'),
+  openAgentLog: ()         => ipcRenderer.invoke('files:open-agent-log'),
+  openInstallFolder: ()    => ipcRenderer.invoke('files:open-install-folder'),
   // Downloaded callout voices (neuralVoice.js): what is installed, fetch / delete one, and a phrase as a WAV
   // (null = speak it with the Windows voice instead).
   voiceStatus:      ()                    => ipcRenderer.invoke('voice:status'),
@@ -1522,6 +1526,9 @@ contextBridge.exposeInMainWorld('mimic', {
   agentPost:        (route, body) => ipcRenderer.invoke('agent-post', route, body),
   saveConfig:    (cfg) => ipcRenderer.invoke('save-config', cfg),
   getAgentPort:  () => ipcRenderer.invoke('get-agent-port'),
+  portStatus:    () => ipcRenderer.invoke('port:status'),
+  portCheck:     (port) => ipcRenderer.invoke('port:check', port),
+  portSet:       (port) => ipcRenderer.invoke('port:set', port),
   getRaidRoutes: () => ipcRenderer.invoke('get-raid-routes'),
   eqSetupForMe:  () => ipcRenderer.invoke('eq-setup-for-me'),
   relaunchAgent: () => ipcRenderer.invoke('relaunch-agent'),
@@ -2121,7 +2128,7 @@ if (location.protocol === 'http:' && !_isAgentServedOverlay) {
     ].join(';'));
     localBtn.onclick = () => { try { ipcRenderer.invoke('set-local-only', true); } catch (e) {} };
     const msg = document.createElement('span');
-    msg.innerHTML = '⚠ <b>Not connected</b> — no Wolf Pack token set, so your parses aren\'t being shared. Paste your <code>/token</code> to fix.';
+    msg.innerHTML = '⚠ <b>Not connected</b> — no guild token set, so your parses aren\'t being shared. Paste your <code>/token</code> to fix.';
     banner.appendChild(msg);
     banner.appendChild(connectBtn);
     banner.appendChild(localBtn);

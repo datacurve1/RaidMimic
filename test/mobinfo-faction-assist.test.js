@@ -24,7 +24,8 @@ const src = fs.readFileSync(path.join(ROOT, 'apps', 'mimic', 'mobinfo.html'), 'u
 // The page's own esc (one line), then the real function. The slice ends at the Loot tab
 // marker the sibling faction test uses.
 const { renderFactions } = evalBlock(
-  sliceBlock(src, '  function esc(s){', '\n') + '\n'
+  "const GUILD_SITE = 'https://wolfpack.quest';\n"   // the page reads the linked guild's site from status; this one is Wolf Pack's
+  + sliceBlock(src, '  function esc(s){', '\n') + '\n'
   + sliceBlock(src, '  function renderFactions(mob){', '\n  // ── Loot tab '),
   ['renderFactions'],
 );

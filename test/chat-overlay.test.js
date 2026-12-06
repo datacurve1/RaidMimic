@@ -412,7 +412,7 @@ describe('Mimic: the overlay feature-parity checklist for `chat`', () => {
   });
   it('has a status flag, a tray checkbox, a toggle-overlay case and a ✕ branch', () => {
     expect(code).toContain('showChat: !!cfg.showChat,');
-    expect(code).toMatch(/label: 'Chat \([^']*\) \[beta\]', type: 'checkbox', checked: !!s\.showChat/);
+    expect(code).toMatch(/label: 'Chat \([^']*\)', type: 'checkbox', checked: !!s\.showChat/);
     expect(code).toMatch(/case 'chat':\n\s+cfg\.showChat = !cfg\.showChat; saveConfig\(cfg\);\n\s+if \(cfg\.showChat && !chatWindow\) createChatOverlay\(\); else applyChatVisibility\(\);/);
     expect(code).toMatch(/\} else if \(win === chatWindow\) \{\n\s+cfg\.showChat = false; saveConfig\(cfg\);/);
   });
@@ -421,7 +421,7 @@ describe('Mimic: the overlay feature-parity checklist for `chat`', () => {
   });
   it('is in the dashboard: a row, a blurb, both key-to-flag maps, and no Dock button', () => {
     const rows = stripJs(sliceBlock(DASH, 'var WP_OVERLAY_ROWS = [', '\n];'));
-    expect(rows).toMatch(/\['chat',\s+'Chat \[beta\]',/);
+    expect(rows).toMatch(/\['chat',\s+'Chat',/);
     expect(stripJs(sliceBlock(DASH, 'var WP_OVERLAY_BLURB = {', '\n};'))).toMatch(/^\s+chat:\s+'/m);
     const refresh = stripJs(DASH);
     expect(refresh).toContain('chat: !!st.showChat');
@@ -429,7 +429,7 @@ describe('Mimic: the overlay feature-parity checklist for `chat`', () => {
     expect(refresh).toContain("key === 'maptimers' || key === 'chat')");
   });
   it('the dashboard and the agent\'s embedded copy agree (npm run check:dashboard also enforces this)', () => {
-    expect(AGENT_SRC).toContain("['chat',    'Chat [beta]',");
+    expect(AGENT_SRC).toContain("['chat',    'Chat',");
   });
 });
 

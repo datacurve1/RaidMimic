@@ -463,10 +463,11 @@
         <div class="note" id="clearListNote">Tick a window to keep it clear; untick it to let the map draw over it. Hover a row to outline it on the map. “Size unknown” windows start unticked: the UI file does not say how big they are.</div>
         <div class="note warn" id="clearRes" hidden></div>
         <div class="note" id="clearNote">EverQuest saves its window positions when you camp or zone, so a window you moved since then needs its box adjusted here, or a camp or zone to save it.</div>
-        <div class="foot"><span>Saved on this computer.</span><button id="cfgReset" type="button">Reset to default</button></div>
+        <label class="row" title="On: this character keeps its own settings. Off: every character on your account shares them, on any computer."><input type="checkbox" id="cfgCharOnly"><span class="bl">This character only</span></label>
+        <div class="foot"><span>Saved to your account.</span><button id="cfgReset" type="button">Reset to default</button></div>
       </div>
     <div id="side">
-      <div id="zone">Map <span style="color:var(--wp-dim)">[beta]</span></div>
+      <div id="zone">Map</div>
       <div id="posage" title="Age of the newest position when drawn, and where it came from."></div>
       <div id="wallsrc" title="Where the walls on the map come from."></div>
       <button id="routenote" type="button" hidden></button>
@@ -2499,6 +2500,11 @@
     return best;
   }
   // "12s", "1m05s": how long ago it was last seen.
+  // "seen by raid · 6s": the label on a target whose position is another raider's reading (target.raid.age_ms, from the agent).
+  function raidSeen(t) {
+    var r = t && t.raid;
+    return r && r.age_ms != null && isFinite(Number(r.age_ms)) ? 'seen by raid · ' + rmAgo(Number(r.age_ms)) : '';
+  }
   function rmAgo(ms) {
     var s = Math.max(0, Math.round(ms / 1000));
     return s < 60 ? s + 's' : Math.floor(s / 60) + 'm' + (s % 60 < 10 ? '0' : '') + (s % 60) + 's';
@@ -2556,7 +2562,64 @@
     if (Object.prototype.hasOwnProperty.call(SMOOTH_MS, sm)) S.smooth = sm;
   })();
   S.cfg = (function () { try { return mergeMapCfg(JSON.parse(lsGet('wp-map-cfg') || 'null')); } catch (e) { return mapCfgDefaults(); } })();
+  // Settings follow the account (and, with "This character only", one character) through the agent -> bot. localStorage stays the
+  // instant, offline copy: S.cfg is read from it above with no wait, and the remote answer is layered on when it arrives. Any failure
+  // (older agent, older bot 404, no token) leaves the local copy alone. S.sync = { name (the character asked for), only (the toggle),
+  // applying (a remote answer is being put in: do not send it straight back) }.
+  S.sync = { name: '', only: false, applying: false };
+  function layerCfg(account, character) {   // defaults <- account <- character, each through mergeMapCfg (bad values dropped)
+    var raw = {}, k;
+    [account, character].forEach(function (src) {
+      if (!src || typeof src !== 'object') return;
+      for (k in src) raw[k] = (src[k] && typeof src[k] === 'object' && !Array.isArray(src[k]) && raw[k] && typeof raw[k] === 'object')
+        ? Object.assign({}, raw[k], src[k]) : src[k];
+    });
+    return mergeMapCfg(raw);
+  }
+  function hasKeys(o) { return !!o && typeof o === 'object' && Object.keys(o).length > 0; }
+  function syncBase() { return 'http://127.0.0.1:' + PORT; }
+  function pushCfg(data, character) {   // character '' = the account level; {} clears a character's own copy
+    if (PART_TIMERS || typeof fetch !== 'function') return;
+    var body = { kind: 'map', data: data }; if (character) body.character = character;
+    try { fetch(syncBase() + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(function () {}); } catch (e) {}
+  }
   function saveCfg() { lsSet('wp-map-cfg', JSON.stringify(S.cfg)); }
+  function syncCfg() {   // after a save: the same settings to the account (or the character), unless they just came from there
+    if (S.sync.applying || !S.sync.name) return;
+    pushCfg(S.cfg, S.sync.only ? S.sync.name : '');
+  }
+  // The "This character only" switch. On: this character gets its own copy (the current settings). Off: its copy is cleared and the
+  // current settings become the account's.
+  function setCharOnly(on) {
+    if (!S.sync.name || S.sync.only === !!on) return;
+    S.sync.only = !!on; lsSet('wp-map-cfg-only:' + S.sync.name, on ? '1' : '');
+    if (on) pushCfg(S.cfg, S.sync.name); else { pushCfg({}, S.sync.name); pushCfg(S.cfg, ''); }
+  }
+  function applyRemoteCfg(res, name) {
+    if (!res || typeof res !== 'object' || name !== S.sync.name) return;   // the character changed while it was in flight
+    var acc = hasKeys(res.account) ? res.account : null, chr = hasKeys(res.character) ? res.character : null;
+    if (res.account === null && res.character === null) return;   // nothing stored (or no answer): keep the local copy
+    S.sync.only = !!chr; lsSet('wp-map-cfg-only:' + name, chr ? '1' : '');
+    if (!acc && !chr) return;
+    var next = layerCfg(acc, chr);
+    if (JSON.stringify(next) !== JSON.stringify(S.cfg)) {
+      S.cfg = next; S.sync.applying = true;
+      try { if (cfgBuilt) buildCfg(); cfgCommit(); } finally { S.sync.applying = false; }
+      renderMap();
+    }
+    if (typeof syncCfgOnly === 'function') syncCfgOnly();
+  }
+  function fetchRemoteCfg(name) {   // called when the Map first learns which character it is showing, and when that changes
+    if (PART_TIMERS || typeof fetch !== 'function') return;
+    S.sync.name = name; S.sync.only = lsGet('wp-map-cfg-only:' + name) === '1';
+    if (typeof syncCfgOnly === 'function') syncCfgOnly();
+    try {
+      fetch(syncBase() + '/api/settings?kind=map&character=' + encodeURIComponent(name))
+        .then(function (r) { return r && r.ok ? r.json() : null; })
+        .then(function (j) { applyRemoteCfg(j, name); })
+        .catch(function () {});
+    } catch (e) {}
+  }
   // FB-129: the view settings are remembered PER CHARACTER ("wp-map-char:<name>"), and put back when that character is the one the
   // Map is showing. Zoom, the Fit mode, both height sliders, Labels and the whole ⚙ settings object (S.cfg). NOT Pan / zoom mode
   // (the guild lead, 2026-11-12, Decision Desk "map-pan-persist" A): with Pan on the whole Map catches every click, so a Pan left
@@ -2588,6 +2651,7 @@
       var sv = null; try { sv = JSON.parse(lsGet(key) || 'null'); } catch (e) {}
       if (sv && typeof sv === 'object') applyCharPrefs(sv);
       S.prefsSnap = charPrefsSnap();
+      fetchRemoteCfg(String(S.p.self.name));   // then the account's / character's synced settings, if the bot has any
       return;
     }
     var snap = charPrefsSnap();
@@ -3369,7 +3433,12 @@
     if (T && T.x != null && T.y != null && (T.type == null || T.type === 1)) {
       var pos = (dm && dm[targetKey(T)]) || T, tk = rmKey(T.id, T.name), isPet = !!(p.pet && p.pet.name && p.pet.name === T.name);
       if (CORPSE_RE.test(String(T.name)) || T.hp_pct === 0) { rmClear(S.ghosts, tk, now); rmClear(S.ghosts, rmKey(null, String(T.name).replace(CORPSE_RE, '')), now); }
-      else if (!isPet) { var rc = targetReach(T); rmNote(S.ghosts, tk, { x: pos.x, y: pos.y, z: pos.z, name: T.name, melee: rc ? rc.melee : 0, mx: mx, my: my }, now, false); }
+      else if (!isPet) {
+        var rc = targetReach(T);
+        // A borrowed reading is stamped when it was taken, and only when it moved: it never looks fresher than it is.
+        var rAge = T.raid && T.raid.age_ms != null ? Math.max(0, Number(T.raid.age_ms) || 0) : 0;
+        rmNote(S.ghosts, tk, { x: pos.x, y: pos.y, z: pos.z, name: T.name, melee: rc ? rc.melee : 0, mx: mx, my: my }, now - rAge, !!T.raid);
+      }
     }
     (p.aims || []).forEach(function (a) { if (a && a.x != null) rmNote(S.ghosts, rmKey(a.id, a.name), { x: a.x, y: a.y, z: a.z, name: a.name, mx: mx, my: my }, now, true); });
     (p.engaged || []).forEach(function (e) { if (e && e.hp_pct === 0 && e.spawn_id != null) rmClear(S.ghosts, rmKey(e.spawn_id, null), now); });
@@ -4788,6 +4857,7 @@
       S.aeRing = null; S.rampRing = null;
       if (P.target && P.target.x != null) {
         var td = drawn(targetKey(P.target), P.target, rt), tq = wpt(td.x, td.y);
+        if (P.target.raid) { ctx.save(); ctx.globalAlpha = 0.8; halo(raidSeen(P.target), tq[0] + 9, tq[1] + 15, fontSmall, CO.target); ctx.restore(); }   // a borrowed reading says so
         if (P.self && SH.targetLine) {
           var sd = drawn('self', P.self, rt), sq = wpt(sd.x, sd.y);
           ctx.beginPath(); ctx.setLineDash([2, 4]); ctx.moveTo(sq[0], sq[1]); ctx.lineTo(tq[0], tq[1]);
@@ -4799,9 +4869,12 @@
         // that we observed a mob walking towards?"): its positions since you targeted it, fading with age, and an
         // arrow down its last stretch of movement.
         var tAggro = !!P.target.tot && P.target.type !== 0;   // an NPC with a target of its own: chasing, not walking
-        var tKey = targetKey(P.target), tTrail = trailStep(S.trails[tKey], tKey, P.target.x, P.target.y, rt, tAggro);
-        if (!S.trails[tKey]) { var tKeys = Object.keys(S.trails); if (tKeys.length >= TRAILS_MAX) delete S.trails[tKeys[0]]; }
-        S.trails[tKey] = tTrail;
+        // A reading borrowed from the raid is one dot every few seconds, not a walk: it lays no crumbs and teaches no legs.
+        var tKey = targetKey(P.target), tTrail = P.target.raid ? (S.trails[tKey] || null) : trailStep(S.trails[tKey], tKey, P.target.x, P.target.y, rt, tAggro);
+        if (tTrail) {
+          if (!S.trails[tKey]) { var tKeys = Object.keys(S.trails); if (tKeys.length >= TRAILS_MAX) delete S.trails[tKeys[0]]; }
+          S.trails[tKey] = tTrail;
+        }
         var tGid = routeTarget(P.target, S.points, S.grids, S.byId), tGrid = tGid && S.grids ? S.grids[tGid] : null;
         var hGrid = tGrid, hPt = P.target.point_id != null ? S.byId[String(P.target.point_id)] : null;
         if (!(tGrid && RANDOM_WANDER[Number(tGrid.type)])) tGrid = null;
@@ -5376,7 +5449,7 @@
     var mz = document.getElementById('miniZone'), mzt = (P && (P.long_name || P.zone)) ? (P.long_name || P.zone) : 'Map';
     if (mz && mz.textContent !== mzt) mz.textContent = mzt;   // the mini map's zone name (written only when it changes)
     var tg = document.getElementById('tgt');
-    if (P && P.target) tg.textContent = '◎ ' + P.target.name + (P.target.dist != null ? ' · ' + (rangeText(targetRange(P.self, P.target)) || P.target.dist) : (P.target.x == null ? ' · no position' : '')) + (P.target.point_id != null ? ' → pinned' : '') + (P.target.tot ? ' · on ' + P.target.tot.name : '');
+    if (P && P.target) tg.textContent = '◎ ' + P.target.name + (P.target.dist != null ? ' · ' + (rangeText(targetRange(P.self, P.target)) || P.target.dist) : (P.target.x == null ? ' · no position' : '')) + (P.target.raid ? ' · ' + raidSeen(P.target) : '') + (P.target.point_id != null ? ' → pinned' : '') + (P.target.tot ? ' · on ' + P.target.tot.name : '');
     else tg.textContent = '';
     var box = document.getElementById('lists');
     box.innerHTML = '';
@@ -5772,7 +5845,7 @@
   } catch (e) {}
   // ⚙ Map settings: built from CFG_SHOW / CFG_GLYPHS / CFG_COLS on first open, saved on every change.
   var cfgEl = document.getElementById('cfg'), cfgBtn = document.getElementById('cfgBtn');
-  function cfgCommit() { saveCfg(); applyCfgCss(); syncAggroBtn(); syncDotsBtn(); syncNamesBtn(); syncKiteBtns(); syncOrientBtn(); syncRouteNote(); syncClearCtl(); syncMiniDots(); rebuildClear(); }
+  function cfgCommit() { saveCfg(); syncCfg(); applyCfgCss(); syncAggroBtn(); syncDotsBtn(); syncNamesBtn(); syncKiteBtns(); syncOrientBtn(); syncRouteNote(); syncClearCtl(); syncMiniDots(); rebuildClear(); }
   // ◯ on the toolbar (the guild lead, 2026-10-13: "add aggro rings onto the map, make a circle icon on the main
   // screen"): the same switch as ⚙ → Show → Aggro rings.
   var aggroBtn = document.getElementById('aggroBtn');
@@ -5934,7 +6007,7 @@
   // The fixed controls are wired once; buildCfg only refreshes their values.
   document.getElementById('cfgScheme').addEventListener('change', function (e) {
     if (MAP_SCHEMES[e.target.value]) { applyScheme(S.cfg, e.target.value); buildCfg(); cfgCommit(); }
-    else { S.cfg.scheme = 'custom'; saveCfg(); }
+    else { S.cfg.scheme = 'custom'; saveCfg(); syncCfg(); }
   });
   document.getElementById('cfgFacing').addEventListener('change', function (e) {
     S.cfg.facing = FACING_MODES.indexOf(e.target.value) >= 0 ? e.target.value : FACING_DEFAULT; cfgCommit();
@@ -5986,6 +6059,9 @@
     syncRingA();
     cfgCommit();
   });
+  var cfgCharOnly = document.getElementById('cfgCharOnly');
+  function syncCfgOnly() { cfgCharOnly.checked = !!S.sync.only; cfgCharOnly.disabled = !S.sync.name; }
+  cfgCharOnly.addEventListener('change', function () { setCharOnly(!!cfgCharOnly.checked); });
   document.getElementById('cfgReset').addEventListener('click', function () { S.cfg = mapCfgDefaults(); buildCfg(); cfgCommit(); });
   // ⚙ opens the settings in the side slot, where the Timers list sits (the list steps aside while they are open), so the
   // map stays fully in view while it changes. If the list was slid in, the slot opens the same way the Timers button

@@ -551,7 +551,7 @@ describe('the overlay (apps/mimic/map.html) drawing', () => {
     const pick = () => (payloads ? payloads[Math.min(n++, payloads.length - 1)] : payload);
     // eslint-disable-next-line no-new-func
     const out = new Function('window', 'document', 'location', 'fetch', 'localStorage', 'ResizeObserver', 'setInterval', 'clearInterval',
-      script + '\nreturn { S: S, poll: poll, renderMap: renderMap };')(win, doc, { search: '' }, (u) => { fetched.push(u); return Promise.resolve({ json: () => Promise.resolve(pick()) }); },
+      script + '\nreturn { S: S, poll: poll, renderMap: renderMap };')(win, doc, { search: '' }, (u) => { if (!/api\/settings/.test(u)) fetched.push(u); return Promise.resolve({ json: () => Promise.resolve(pick()) }); },
       ls, undefined, () => 1, () => {});
     await tick();
     const redraw = () => { rec.text.length = 0; rec.strokes.length = 0; out.renderMap(); return rec; };

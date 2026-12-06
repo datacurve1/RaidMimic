@@ -312,12 +312,14 @@ describe('4. the app says Raid Mimic for the product and Wolf Pack for the guild
     expect(loading).toContain('<h1>Raid Mimic</h1>');
   });
 
-  it('"Wolf Pack" is kept where it names the guild', () => {
+  it('the guild is named from what the app knows, and "your guild" when it does not (wording sweep, 2026-12-03)', () => {
     const settings = read('apps', 'mimic', 'settings.html');
-    expect(settings).toContain('<h2>Wolf Pack connection</h2>');
-    expect(settings).toContain('Sign in to Wolf Pack');
-    expect(mainCode).toContain("label: 'Connect to Wolf Pack…'");
-    expect(read('apps', 'mimic', 'welcome.html')).toContain("title: 'Wolf Pack account'");
+    // The two headings went neutral (Connection / Your account, 2026-12-03); the sign-in button names the linked guild.
+    expect(settings).toContain('data-nav="Connection">Connection</h2>');
+    expect(settings).toContain("'Sign in to ' + _guildWord('name')");
+    expect(settings).toContain('<span id="acctSignInLabel">Sign in to your guild</span>');
+    expect(mainCode).toContain("label: 'Connect to ' + ((_guildForUi(loadConfig()) || {}).name || 'your guild') + '…'");
+    expect(read('apps', 'mimic', 'welcome.html')).toContain("title: 'Guild account'");
   });
 
   // Every remaining spelling of the OLD product name in code the user's PC runs. A line is skipped when it is a
