@@ -73,6 +73,23 @@ subagents (Agent tool, `model: sonnet`), in parallel where the items are indepen
 that ships still reviews the diff, runs the gate, routes the branch and writes the docs — an agent's
 report is input, not a verdict (DECISIONS §135).
 
+### Working rule — the Tribunal: big cuts pass the trials before they ship (the guild lead, 2026-12-06)
+The author writes the code, the tests and the review, so the judge also produces the evidence. Before a change ships,
+independent reviewers each run one of the Plane of Justice's six trials. A reviewer gets the diff and the facts (files,
+scripts, data), never the author's summary or conclusion. The trials:
+- **Execution** — does it run (tests, a mutation check, the build);
+- **Flame** — raid night (mid-fight, a slow PC, a busy upload);
+- **Lashing** — bad input and abuse (odd values, injection, a hostile file);
+- **Stoning** — the record (the server's scripts and our data, not a guide);
+- **Torture** — the player (wording, screenshots, phone, colour);
+- **Hanging** — the way back (rollback, database changes, the update channel).
+
+**All six sit on stable Mimic cuts and database changes; Execution and Flame on anything else to `main`.** Beta pushes
+are unchanged. A trial with nothing to judge says so in one line rather than inventing a finding. **Any guilty finding with
+evidence holds the change** until it is answered; evidence is a file and line plus the input that breaks it, and a
+finding without it is not a conviction. The reply to the guild lead carries one line per trial; the pull request carries
+the full ruling. DECISIONS §680.
+
 ### Working rule — UI gets OPTIONS, previewed on beta, never straight to production (guild lead, 2026-09-04)
 The guild lead's standing preference: *"When a request involves UI, don't give me one
 design. Give me two or three genuinely different approaches to choose from."*
