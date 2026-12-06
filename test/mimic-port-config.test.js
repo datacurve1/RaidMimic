@@ -33,7 +33,8 @@ function build(busy, cfgStore) {
     },
   };
   const log = [];
-  const block = sliceBlock(main, '// ── Free-port probe', '// ── end local port ──');
+  const block = sliceBlock(main, '// ── Free-port probe', '// ── end local port ──')
+    .replace('const _FIRST_RUN_RECHECK_MS = 3000;', 'const _FIRST_RUN_RECHECK_MS = 5;');   // the recheck wait, shortened for tests
   // eslint-disable-next-line no-new-func
   const make = new Function('net', 'BASE_PORT', 'appendAgentLog', 'loadConfig', 'saveConfig', 'process',
     block + '\nreturn { _validPort, _choosePort, _firstRunPortCheck, _parseNetstatPid, _parseTasklistName, _portHolder };');
@@ -84,6 +85,15 @@ describe('first-run port check', () => {
     await b.lib._firstRunPortCheck({});
     expect(taken.cfg.agentPort).toBe(7781);
     expect(b.log.join('')).toMatch(/7779.*busy.*7781/);
+  });
+  it('looks at 7779 again before keeping another port (an old engine still exiting after an update)', async () => {
+    const busy = new Set([7779]);
+    const s = { cfg: {} };
+    const { lib } = build(busy, s);
+    setTimeout(() => busy.delete(7779), 1);   // the old engine lets go during the recheck wait
+    await lib._firstRunPortCheck({});
+    expect(s.cfg.agentPort).toBeUndefined();
+    expect(s.cfg.portCheckedAt).toBeTruthy();
   });
   it('tries 7779 upward before the Parser.bat ports', async () => {
     const all = new Set();
@@ -149,7 +159,9 @@ describe('wiring', () => {
     expect(section).toContain('id="portInput"');
     expect(section).toContain('id="portCheckBtn"');
     expect(section).toContain('id="portAutoBtn"');
-    expect(section).toMatch(/placeholder="automatic \(7779\)"/);
+    // type="text" so it takes the page's dark field style (the Trial of Torture, 2026-12-06: a number input rendered white).
+    expect(section).toMatch(/id="portInput" type="text" inputmode="numeric"[^>]*placeholder="automatic"/);
+    expect(section).not.toMatch(/PID|engine/);
     expect(settings).toMatch(/window\.mimic\.portSet\(/);
     expect(settings).toMatch(/window\.mimic\.portCheck\(/);
   });

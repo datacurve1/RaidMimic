@@ -768,6 +768,7 @@ function findFreePort(start, left = 20) {
 // cfg.agentPort = a chosen port (1024-65535) or absent/null = automatic (BASE_PORT, then upward). The first launch after install
 // probes 7777-7799 once and, when BASE_PORT is taken, SAVES the first free one so the port stops drifting from launch to launch.
 let _portNotice = '';   // shown under Settings > Connection > Local port; '' when nothing needs saying
+let _agentRestartPending = false;   // the exit handler's backoff restart is queued (port:set must not launch a second engine)
 function _validPort(p) {
   const n = (typeof p === 'string' && /^\s*\d+\s*$/.test(p)) ? Number(p) : p;
   return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
@@ -794,12 +795,18 @@ async function _choosePort(cfg) {
 }
 // First launch after install: probe 7777-7799 together; if BASE_PORT is busy keep the first free port. 7779 upward first,
 // 7777/7778 last (left for Parser.bat). Saved once (portCheckedAt) so it never moves again by itself.
+const _FIRST_RUN_RECHECK_MS = 3000;
 async function _firstRunPortCheck(cfg) {
   if (!cfg || cfg.portCheckedAt) return cfg;
   try {
     const ports = [];
     for (let p = 7777; p <= 7799; p++) ports.push(p);
     const free = await Promise.all(ports.map(_probePort));
+    // An auto-update's old engine can still hold BASE_PORT for a moment: look again before keeping another port for good.
+    if (!free[ports.indexOf(BASE_PORT)]) {
+      await new Promise((r) => setTimeout(r, _FIRST_RUN_RECHECK_MS));
+      free[ports.indexOf(BASE_PORT)] = await _probePort(BASE_PORT);
+    }
     const isFree = (p) => free[ports.indexOf(p)];
     const patch = { portCheckedAt: new Date().toISOString() };
     if (!isFree(BASE_PORT) && !_validPort(cfg.agentPort)) {
@@ -4717,6 +4724,7 @@ function _node16ShimArgs() {
 }
 
 async function launchAgent() {
+  _agentRestartPending = false;
   if (quitting) return;
   let cfg = loadConfig();
   const agentPath = ensureWritableAgent();
@@ -4919,6 +4927,7 @@ async function launchAgent() {
     // to a raised signal). Raid night 2026-07-15 had five such orphan exits;
     // this line is the instrumentation to name the killer next time.
     appendAgentLog(`[mimic] agent exited (code=${code} signal=${signal || 'none'}); restarting in ${restartBackoff}ms\n`);
+    _agentRestartPending = true;
     setTimeout(launchAgent, restartBackoff);
     restartBackoff = Math.min(restartBackoff * 2, 60000);
   });
@@ -15669,7 +15678,8 @@ ipcMain.handle('port:set', async (_e, port) => {
   if (p) cfg.agentPort = p; else delete cfg.agentPort;
   saveConfig(cfg);
   appendAgentLog(`[mimic] local port set to ${p || 'automatic'} in Settings — restarting agent\n`);
-  if (agentProc) { try { agentProc.kill(); } catch { /* */ } } else { await launchAgent(); }
+  // A restart already waiting (the exit backoff) picks the new port up; launching here too would start two engines.
+  if (agentProc) { try { agentProc.kill(); } catch { /* */ } } else if (!_agentRestartPending) { await launchAgent(); }
   return { ok: true, changed: true };
 });
 // The planned raid routes shipped with Mimic (raidRoutes.json) for the Map's "Planned route" layer: map.html is a file:// page, so main

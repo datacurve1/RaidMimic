@@ -137,13 +137,13 @@
 
   <label for="portInput">Local port</label>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <input id="portInput" type="number" min="1024" max="65535" placeholder="automatic (7779)" aria-label="Local port" style="flex:0 0 160px" />
-    <button id="portCheckBtn" type="button" style="margin:0">Check</button>
+    <input id="portInput" type="text" inputmode="numeric" maxlength="5" placeholder="automatic" aria-label="Local port" style="flex:0 0 160px;width:160px" />
+    <button id="portCheckBtn" type="button" style="margin:0;background:var(--wp-panel);border:1px solid var(--wp-border)">Check</button>
     <button id="portSaveBtn" type="button" style="margin:0">Use this port</button>
-    <button id="portAutoBtn" type="button" style="margin:0;background:none;border:none;color:var(--wp-blue);text-decoration:underline;padding:0">Use automatic</button>
-    <span id="portResult" style="font-size:12px"></span>
+    <button id="portAutoBtn" type="button" style="margin:0;background:var(--wp-panel);border:1px solid var(--wp-border)">Use automatic</button>
   </div>
-  <div class="hint" id="portHint">Where Mimic's engine listens on this PC. Saving restarts the engine.</div>
+  <div class="hint" id="portResult" style="min-height:1em"></div>
+  <div class="hint" id="portHint">Leave blank unless another program uses Mimic's port. Saving restarts Mimic.</div>
 
   <h2 data-group="Account" data-nav="Your account">Your account <span style="background:#5a1d1d;color:#ff9b9b;border:1px solid #a04040;border-radius:3px;font-size:9px;padding:1px 5px;margin-left:6px;vertical-align:middle;letter-spacing:1px">REQUIRED</span></h2>
   <div class="sub">Sign in with Discord to link this Mimic install to your account. Persists across upgrades. <b>Required</b> for charm/melody/pet trackers, suggested triggers, cross-machine sync, and officer tools. <span style="color:#9aa4ad">(If you're running Mimic purely offline — no Discord, no guild uploads — you can skip sign-in, but most overlay features will stay hidden.)</span></div>
@@ -1295,19 +1295,22 @@
   async function _portRefresh() {
     try {
       const s = await window.mimic.portStatus();
-      document.getElementById('portInput').value = s.configured || '';
-      document.getElementById('portHint').textContent =
-        'Using port ' + s.current + (s.configured ? '' : ' (automatic)') + '. ' + (s.notice || 'Saving restarts the engine.');
+      const inp = document.getElementById('portInput');
+      inp.value = s.configured || '';
+      inp.placeholder = 'automatic (now ' + s.current + ')';
+      document.getElementById('portHint').textContent = s.notice
+        ? s.notice + ' Saving restarts Mimic.'
+        : 'Leave blank unless another program uses Mimic\'s port. Saving restarts Mimic.';
     } catch { /* an older shell without the port calls */ }
   }
   function _portSay(text, ok) {
     const el = document.getElementById('portResult');
-    el.textContent = text; el.style.color = ok ? 'var(--wp-green, #3fb950)' : '#f0b429';
+    el.textContent = text; el.style.color = ok ? 'var(--wp-green)' : 'var(--wp-gold)';
   }
   async function _portSave(value) {
     const r = await window.mimic.portSet(value);
     if (!r || !r.ok) { _portSay((r && r.error) || 'Could not save.', false); return; }
-    showToast('success', r.changed ? '✓ Port saved · engine restarting' : '✓ Port unchanged', 3500);
+    showToast('success', r.changed ? '✓ Port saved · Mimic restarting' : '✓ Port unchanged', 3500);
     setTimeout(_portRefresh, r.changed ? 3000 : 0);
     _portSay('', true);
   }
@@ -1316,9 +1319,9 @@
     if (!v) { _portSay('Type a port to check.', false); return; }
     const r = await window.mimic.portCheck(v);
     if (!r || r.error) _portSay((r && r.error) || 'Could not check.', false);
-    else if (r.ours) _portSay('in use by Mimic', true);
-    else if (!r.busy) _portSay('free', true);
-    else _portSay('in use' + (r.name ? ' by ' + r.name : '') + (r.pid ? ' (PID ' + r.pid + ')' : ''), false);
+    else if (r.ours) _portSay('Port ' + r.port + ': Mimic is using it now.', true);
+    else if (!r.busy) _portSay('Port ' + r.port + ' is free.', true);
+    else _portSay('Port ' + r.port + ' is taken' + (r.name ? ' by ' + r.name : ' by another program') + '.', false);
   });
   document.getElementById('portSaveBtn').addEventListener('click', () => {
     const v = document.getElementById('portInput').value.trim();
