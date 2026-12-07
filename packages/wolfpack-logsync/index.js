@@ -37794,6 +37794,10 @@ const COMMAND_HTML = `<!doctype html>
   .cn-card .cn-hp{width:34px;text-align:right;color:rgb(230 237 243)}
   .cn-card .cn-t{min-width:62px;color:rgb(255 166 87)}
   .cn-card .cn-row.dead{color:rgb(154 164 173)}
+  .cn-card .cn-mz{width:92px;white-space:nowrap;font-weight:700}
+  .cn-card .cn-mz.ok{color:rgb(86 211 100)}
+  .cn-card .cn-mz.no{color:rgb(248 113 113)}
+  .cn-card .cn-mz.unk{color:rgb(154 164 173);font-weight:400}
   .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
   .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
   .cn-card .cn-line.bad{color:rgb(248 113 113);font-weight:700}
@@ -38570,7 +38574,13 @@ const COMMAND_HTML = `<!doctype html>
         continue;
       }
       var low = c.low && c.low.id === r.id, hp = r.hp;
-      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span><span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
+      // Mezzable or not (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"): the agent's ring
+      // memory for this spawn id, from its home point. The clock rides along; nothing known yet reads "?".
+      var rg = r.ring || null, mz;
+      if (rg && rg.mez === true) mz = '<span class="cn-mz ok">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'MEZ OK</span>';
+      else if (rg && rg.mez === false) mz = '<span class="cn-mz no">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'NO MEZ</span>';
+      else mz = '<span class="cn-mz unk" title="Not seen on its spawn point yet: target it once">' + (rg && rg.clock ? rg.clock + ':00 · ?' : '?') + '</span>';
+      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span>' + mz + '<span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
         + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
         + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
         + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span></div>';
@@ -66103,7 +66113,24 @@ function _councilSnapshot(character, nowMs) {
     if (e.spawn_id > 0 && _isCouncilName(e.name) && nowMs - e.seen_at < COUNCIL_KEEP_S * 1000) councilNote(_council, { id: e.spawn_id, hp: e.hp_pct, at: e.seen_at, src: 'local' }, nowMs);
   }
   councilSweep(_council, nowMs);
-  return councilCard(_council, nowMs);
+  return _councilWithRing(councilCard(_council, nowMs), nowMs);
+}
+// Mezzable or not, per row (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"). The same
+// answer Target Info and Extended Target give: the spawn id's ring memory (learned when it was seen on its home point), else
+// the raid's shared reading of where that id stands. A row nothing is known about carries no ring and the card says "?".
+function _councilWithRing(card, nowMs) {
+  if (!card || !Array.isArray(card.rows)) return card;
+  try {
+    const zone = 'poearthb';
+    const targets = (typeof _mapSync !== 'undefined' && _mapSync && _mapSync.targets) ? _mapSync.targets[zone] : null;
+    card.rows = card.rows.map(r => {
+      if (!r || r.dead_at != null || !(r.id > 0)) return r;
+      const pos = targets ? _mapRaidPosFor(targets, r.id, 'a rathe councilman', nowMs) : null;
+      const ring = ringInfoFor(zone, 'a rathe councilman', r.id, pos, nowMs);
+      return ring ? { ...r, ring: { clock: ring.clock == null ? null : ring.clock, mez: ring.mez == null ? null : ring.mez } } : r;
+    });
+  } catch { /* a ring lookup never takes the card down */ }
+  return card;
 }
 // The slain line from this machine's own log; only counts while the card is live (a councilman is tracked).
 function _councilNoteSlainLine(line, nowMs) {
