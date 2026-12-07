@@ -155,7 +155,16 @@ describe('what goes up', () => {
 });
 
 describe('what comes down', () => {
-  const row = (o) => ({ spawn_id: 41, name: NAME, at: T0 - 3000, half: 400, n: 4, src: 'dot', updated_at: new Date(T0 - MIN).toISOString(), ...o });
+  // updated_at as the bot sends it: epoch ms (a number). The review trial caught the agent parsing only ISO strings.
+  const row = (o) => ({ spawn_id: 41, name: NAME, at: T0 - 3000, half: 400, n: 4, src: 'dot', updated_at: T0 - MIN, ...o });
+
+  it('a fresh report of an old boundary is taken: freshness is the report time (epoch ms), not the boundary', () => {
+    M._mobTickApplyRemote(ZONE, INST, [row({ at: T0 - 45 * MIN, updated_at: T0 - MIN })], Date.now());
+    expect(M._mobTicksById.size).toBe(1);
+    M._mobTicksById.clear();
+    M._mobTickApplyRemote(ZONE, INST, [row({ at: T0 - 45 * MIN, updated_at: new Date(T0 - MIN).toISOString() })], Date.now());
+    expect(M._mobTicksById.size).toBe(1);   // an ISO string is accepted too
+  });
 
   // Remote ticks fill the spawn-id map only: the name map drives today's display (charm pets, buff fades), and a raid
   // tick for one of twelve same-named mobs must not time all of them (phase 1 collects; decision 685).
