@@ -268,3 +268,14 @@ describe('the council card keeps its councilmen through zoning, death and rez', 
     expect(code).toMatch(/const _council = \{ mobs: new Map\(\), lastSlainAt: 0 \};\s*try \{ if \(Array\.isArray\(_ringPendingCouncil\)\)/);
   });
 });
+
+// The guild lead, 2026-12-06: "mez timers should be on there, i lost some of these for a time. they should stay up the whole
+// time". The raid's per-spawn debuffs (Extended Target rows, the same data that gives "slow 6:16") feed each councilman's
+// ten-minute mez clock, so councilmen mezzed by anyone show one and a refresh someone else saw keeps it going.
+describe('mez clocks fed from the raid\'s per-spawn debuffs', () => {
+  it('a mez on an Extended Target row lands on that spawn id, starting what has already run before the read', () => {
+    const code = agent.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).toMatch(/if \(_isMezSpell\(d\.name\)\) \{[\s\S]{0,400}_durTicksForLevel\(e\.durf, e\.dur, _assumedCasterLevel\(\)\)[\s\S]{0,300}ringMezLand\('a rathe councilman', r\.spawn_id, [^)]*, landed, end\)/);
+    expect(code).toMatch(/const landed = tot > 0 \? cached\.at - Math\.max\(0, tot - d\.remaining_secs\) \* 1000 : cached\.at;/);
+  });
+});
