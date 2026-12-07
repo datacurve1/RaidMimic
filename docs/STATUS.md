@@ -210,9 +210,10 @@ next touch one rather than assuming a missing row means a missing doc.
 - **🧪 Models window: no EPIPE crash (2026-12-07, Mimic beta)**: the model library logged with `console.log`, so a Mimic
   started from a shell that later closed died with "Uncaught Exception: EPIPE" mid-build and the window sat on "Loading …"
   over the previous model (reported from screenshots, 2026-11-27). It now writes to Mimic's log file. The same report's
-  LanternExtractor `log.txt` lock was two overlapping runs; the committed library already runs them one at a time. Open:
-  two other `console.log` calls in `apps/mimic/main.js` (the IPC guard's log, line ~31, and one near ~2024) carry the same
-  hazard. `test/local-replay-figures.test.js`.
+  LanternExtractor `log.txt` lock was two overlapping runs; the committed library already runs them one at a time. Then
+  (the guild lead, the same day: *"fix the other two console writes"*) `main.js` ignores EPIPE on stdout/stderr at boot,
+  so no console write in the main process can raise it; any other stream error still surfaces.
+  `test/local-replay-figures.test.js`.
 - **🧪 Rathe Council mid-raid fixes + "Update agent only" (2026-12-06, agent 4.0.150-4.0.155 beta, Mimic 3.2.3 beta)**: the
   guild lead, live on the council. MEZ OK / NO MEZ chip per row (4.0.150); ring memory saved to `logsync.ring-state.json`
   and restored after a restart, 3 h (4.0.151); the card keeps its councilmen through zoning, death and rez, 900 s, capped at
