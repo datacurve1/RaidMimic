@@ -232,3 +232,14 @@ describe('only the local site gives the board figures (no client art on the webs
     expect(page).toMatch(/`\$\{API\}\/model\/\$\{set\}\/\$\{k\}\.glb`/);
   });
 });
+
+describe('the Models window logs to the file, never stdout (EPIPE crash, 2026-11-27)', () => {
+  it("main.js hands the model library Mimic's log file, not console.log", () => {
+    const main = stripJs(read('apps/mimic/main.js'));
+    const at = main.indexOf("require('./modelLibrary').createModelLibrary(");
+    expect(at).toBeGreaterThan(0);
+    const call = main.slice(at, main.indexOf('});', at));
+    expect(call).toMatch(/log: \(m\) => appendAgentLog\(/);
+    expect(call).not.toMatch(/console\.log/);
+  });
+});

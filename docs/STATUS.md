@@ -206,8 +206,15 @@ next touch one rather than assuming a missing row means a missing doc.
   card on the first page for versions newer than this PC's acknowledged one (cap 10, "Got it" records it in
   `logsync.notes-seen.json` beside the agent's other state files; a fresh install records silently), and a "what's new" link
   by the version lists the last 10. Mimic's "Updating the agent A → B" line adds the new version's first bullet when the
-  bot's manifest carries `notes`. **Still to do on the bot**: parse the block and add `notes: [{ version, items }]` to
-  `latest-version` (Mimic ignores a manifest without it). `test/agent-notes.test.js` fails an agent bump with no entry.
+  bot's manifest carries `notes`. The bot half (bot 4.1.35, `notes` on `latest-version`) is PR #116. `test/agent-notes.test.js`
+  fails an agent bump with no entry.
+
+- **🧪 Models window: no EPIPE crash (2026-12-07, Mimic beta)**: the model library logged with `console.log`, so a Mimic
+  started from a shell that later closed died with "Uncaught Exception: EPIPE" mid-build and the window sat on "Loading …"
+  over the previous model (reported from screenshots, 2026-11-27). It now writes to Mimic's log file. The same report's
+  LanternExtractor `log.txt` lock was two overlapping runs; the committed library already runs them one at a time. Open:
+  two other `console.log` calls in `apps/mimic/main.js` (the IPC guard's log, line ~31, and one near ~2024) carry the same
+  hazard. `test/local-replay-figures.test.js`.
 - **🧪 Rathe Council mid-raid fixes + "Update agent only" (2026-12-06, agent 4.0.150-4.0.155 beta, Mimic 3.2.3 beta)**: the
   guild lead, live on the council. MEZ OK / NO MEZ chip per row (4.0.150); ring memory saved to `logsync.ring-state.json`
   and restored after a restart, 3 h (4.0.151); the card keeps its councilmen through zoning, death and rez, 900 s, capped at
