@@ -27077,24 +27077,26 @@ function wpNotesPending(notes, seen, current, cap) {
 }
 function wpNotesListHtml(notes, versions) {
   return versions.map(function (v) {
-    return '<div style="margin:6px 0 2px"><b>' + esc(v) + '</b></div><ul style="margin:2px 0 6px 18px;padding:0">'
+    return '<div style="margin:6px 0 2px;color:#8b949e"><b>' + esc(v) + '</b></div><ul style="margin:2px 0 6px 18px;padding:0">'
       + notes[v].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
   }).join('');
 }
+// Same look as the header's "Check for update" button.
+var WP_NOTES_BTN = 'margin-left:auto;background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px';
 function wpNotesPanelsHtml(data, hist) {
   if (!data || !data.notes) return '';
   var h = '';
   var pend = wpNotesPending(data.notes, data.seen, data.version, 10);
   if (pend.length) {
-    h += '<div id="wpNotesNew" style="margin:8px 0;border:1px solid var(--blue);border-radius:8px;padding:10px 12px;background:rgba(88,166,255,0.06)">'
+    h += '<div id="wpNotesNew" style="margin:8px 0;border:1px solid var(--blue);border-radius:8px;padding:10px 12px;background:rgba(88,166,255,0.06);font-size:13px">'
       + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>Agent updated to ' + esc(data.version) + ' — what\\'s new</b>'
-      + '<button type="button" style="margin-left:auto" onclick="wpNotesGotIt()">Got it</button></div>'
+      + '<button type="button" style="' + WP_NOTES_BTN + '" onclick="wpNotesGotIt()">Got it</button></div>'
       + wpNotesListHtml(data.notes, pend) + '</div>';
   }
   if (hist) {
-    h += '<div id="wpNotesHist" style="margin:8px 0;border:1px solid var(--border);border-radius:8px;padding:10px 12px">'
+    h += '<div id="wpNotesHist" style="margin:8px 0;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px">'
       + '<div style="display:flex;align-items:center;gap:10px"><b>What\\'s new — the last 10 agent updates</b>'
-      + '<button type="button" style="margin-left:auto" onclick="wpNotesToggle()">Close</button></div>'
+      + '<button type="button" style="' + WP_NOTES_BTN + '" onclick="wpNotesToggle()">Close</button></div>'
       + wpNotesListHtml(data.notes, wpNotesVersions(data.notes).filter(function (v) { return wpNotesCmp(v, data.version) <= 0; }).slice(0, 10)) + '</div>';
   }
   return h;
