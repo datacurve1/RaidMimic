@@ -66122,7 +66122,7 @@ const COUNCIL_KILL_HP_MAX = 25;         // a slain line is credited to the lowes
 // the raid HOLDS councilmen low until all twelve can die together, and a held one nobody targets goes unseen, so the rule
 // killed live councilmen. Deaths now come from a 0 reading or a slain line, and a later live reading undoes either.)
 const COUNCIL_REVIVE_LOCAL_MS = 2_000;  // our own Zeal reading a "dead" id alive this long after its death revives it
-const COUNCIL_REVIVE_EXT_MS = 15_000;   // the raid's reading (lags): this long after, and above COUNCIL_KILL_HP_MAX
+const COUNCIL_REVIVE_EXT_MS = 15_000;   // the raid's rows (a raider's current target; they lag): this long after, any HP
 const COUNCIL_LOCAL_WIN_S = 10;         // a local Zeal sample this fresh is not overwritten by the bot's older aggregate
 const COUNCIL_SLAIN_DEDUP_MS = 800;     // two logins on one machine print the same slain line
 const _councilNameRx = /^(?:an?\s+)?rathe councilman$/i;
@@ -66144,11 +66144,13 @@ function councilNote(state, s, nowMs) {
     // A dead id that is seen alive again was never dead (the guild lead, 2026-12-06, mid-raid: "these are not dead, they show
     // as dead in command center"). A slain line credited to the wrong low councilman, or a 0 read while target info failed,
     // marked a live one dead, and the card then ignored it for seven minutes. A dead mob's id is never seen alive again, so:
-    // our own Zeal reading it alive 2 s after the death, or the raid's reading it above the kill cap 15 s after, revives it.
-    // (The raid's rows lag, so a just-killed mob can still echo its last HP for a few seconds; that is why theirs need longer.)
-    const revive = hpIn != null && hpIn > 0 && (s.src === 'local'
-      ? at > m.dead_at + COUNCIL_REVIVE_LOCAL_MS
-      : at > m.dead_at + COUNCIL_REVIVE_EXT_MS && hpIn > COUNCIL_KILL_HP_MAX);
+    // our own Zeal reading it alive 2 s after the death, or the raid's rows still listing it 15 s after, revives it.
+    // (The raid's rows are raiders' CURRENT targets, so a fresh one is proof of life at any HP: a dead mob is untargetable
+    // and its corpse has another name. They lag a few seconds, so a just-killed mob can still echo; hence the 15 s. No HP cap:
+    // the raid holds councilmen low, and a cap left a wrongly-credited one dead for good — 2026-12-06, "STILL SHOWING DEAD ITS NOT".)
+    // (A raid row with no HP still says someone has it targeted, so it counts; our own reading needs a live HP.)
+    const revive = (s.src === 'local' ? hpIn != null && hpIn > 0 : hpIn == null || hpIn > 0)
+      && at > m.dead_at + (s.src === 'local' ? COUNCIL_REVIVE_LOCAL_MS : COUNCIL_REVIVE_EXT_MS);
     if (!revive) return;
     m.dead_at = null;
   }
