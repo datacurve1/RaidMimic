@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.164": ["Your history no longer counts a wipe as a kill when another of your characters saw the same fight."],
   "4.0.163": ["Agent updates now come with notes: Mimic shows what changed after each update."],
   "4.0.162": ["Background fix to the tick sharing added in the last beta; nothing new on screen."],
   "4.0.161": ["Mimic now shares each mob's tick timing with your raid in the background; nothing new on screen yet."],
@@ -73538,7 +73539,9 @@ function _recapModel(data, o = {}) {
     const k = f.boss.toLowerCase();
     const prev = lastBy.get(k);
     if (prev && Math.abs(f.start - prev.start) < RECAP_DEDUPE_MS) {
-      prev.killed = prev.killed || f.killed;
+      // An unmarked row (`unsure`) only guesses "kill"; it never outvotes a row that says whether the boss died (FB-142:
+      // a marked wipe merged with an unmarked twin read as a kill and claimed "first kill").
+      prev.killed = prev.unsure && !f.unsure ? f.killed : !prev.unsure && f.unsure ? prev.killed : prev.killed || f.killed;
       prev.known = prev.known || f.known;
       prev.unsure = !!prev.unsure && !!f.unsure;
       if (f.dps != null && (prev.dps == null || f.dps > prev.dps)) prev.dps = f.dps;
