@@ -1042,14 +1042,22 @@
     var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
     if (col) return h + '</div>';
     h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
-    if (c.away) h += '<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
+    // The weakening window (84 h from a Warlord Gintolaken kill this machine saw). Absolute ms, shown in local time.
+    if (c.weaken && c.weaken.until) {
+      var wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      var u = new Date(c.weaken.until), uh = u.getHours() % 12 || 12;
+      var when = wd[u.getDay()] + ' ' + uh + ':' + (u.getMinutes() < 10 ? '0' : '') + u.getMinutes() + (u.getHours() < 12 ? ' AM' : ' PM');
+      if (nowMs < c.weaken.until) h += '<div class="cn-line" title="From a Warlord Gintolaken kill this PC saw">Weakening open until ' + when + '</div>';
+      else h += '<div class="cn-line" style="color:rgb(154 164 173)" title="From a Warlord Gintolaken kill this PC saw">Weakening closed since ' + when + '</div>';
+    }
+    if (c.away) h +='<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
     if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
     if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
     for (var i = 0; i < c.rows.length; i++) {
       var r = c.rows[i];
       if (r.dead_at != null) {
         if (r.back_at <= nowMs) continue;
-        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span><span>dead ' + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
+        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span>' + (r.dead_guess ? '<span title="Credited from a slain line to the lowest councilman; not confirmed">dead? ' : '<span>dead ') + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
         continue;
       }
       var low = c.low && c.low.id === r.id, hp = r.hp;
