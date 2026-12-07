@@ -7,9 +7,11 @@
 //                 Every rule is the website's, read from utils/popEngine.js, which scripts/sync-pop-engine.js generates
 //                 from web/lib/pop*.ts. Nothing about progression is written down in this file: the next step per line,
 //                 what blocks it, the Seer's pending memories and the per-plane state all come out of the engine.
-//   create        The service the poll calls: who the caller's own characters are, what each one holds (the same three
-//                 sources the website merges in web/lib/raidPreflags.ts loadHeld: pop_flags rows, the owner's own ticks,
-//                 /who proof), a short per-character cache, and a version so an unchanged answer costs a few bytes.
+//   create        The service the poll calls: who the caller's own characters are, what each one holds (pop_flags rows
+//                 and the owner's own ticks, like web/lib/raidPreflags.ts loadHeld; NOT /who or loot: the guild lead,
+//                 2026-12-04, "/who shouldn't count", because since the 2026-11-23 raid-entry rule, 50% flagged lets a
+//                 raid in, being in a plane proves nothing), a short per-character cache, and a version so an unchanged
+//                 answer costs a few bytes.
 //
 // SCOPE: only the caller's own characters. The caller is the Mimic session's discord_id (requireAgentAuth); its
 // characters are the `characters` rows linked to that id. The agent's watched list (`characters=`) can only NARROW
@@ -47,7 +49,9 @@ const lc = (s) => String(s || '').toLowerCase();
 
 /**
  * One character's status. `flagKeys` is everything the character is known to hold: pop_flags keys (stage keys, catalog
- * flags, 'cl_*' checklist memories), the flags the owner ticked and the flags /who proves.
+ * flags, 'cl_*' checklist memories) and the flags the owner ticked. Never a flag a /who sighting or loot "proves":
+ * being in a plane no longer proves its flag (the guild lead, 2026-12-04: "/who shouldn't count"; a raid gets in
+ * while half of it is flagged, RAID_WILLING_PCT 50, patch notes 2026-11-23).
  * Pure: same keys, same answer, so the poll can hash it.
  */
 function buildStatus(name, flagKeys) {
@@ -155,23 +159,17 @@ function create({ supabase, guildId, now = Date.now, cacheMs = CACHE_MS }) {
   async function load(names) {
     const g = gid();
     const inList = names.map(enc).join(',');
-    const [flagRows, tickRows, sights] = await Promise.all([
+    // No /who read: a sighting in a plane no longer proves its flag (the raid-entry rule; see buildStatus above).
+    const [flagRows, tickRows] = await Promise.all([
       supabase.selectAllPaged('pop_flags',
         `guild_id=eq.${enc(g)}&character=in.(${inList})&flag_key=not.in.(unmapped,hail)&select=character,flag_key`, 'id').catch(() => null),
       supabase.selectAllPaged('pop_guide_ticks',
         `guild_id=eq.${enc(g)}&character_name=in.(${inList})&select=character_name,item_key`, 'character_name,item_key').catch(() => null),
-      Promise.resolve(supabase.rpc('pop_who_sightings', { p_guild_id: g, p_names: names.map(lc), p_zones: engine.WHO_ZONE_NAMES })).catch(() => null),
     ]);
-    if (!Array.isArray(flagRows) || !Array.isArray(tickRows) || !Array.isArray(sights)) return null;
+    if (!Array.isArray(flagRows) || !Array.isArray(tickRows)) return null;
     const out = new Map(names.map(n => [lc(n), new Set()]));
     for (const r of flagRows) { const s = out.get(lc(r.character)); if (s && r.flag_key) s.add(r.flag_key); }
     for (const [k, fs] of engine.selfFlagsFromTicks(tickRows)) { const s = out.get(k); if (s) for (const f of fs) s.add(f); }
-    const by = new Map();
-    for (const r of sights) {
-      if (!by.has(r.character_key)) by.set(r.character_key, []);
-      by.get(r.character_key).push(r);
-    }
-    for (const [k, rows] of by) { const s = out.get(k); if (s) for (const f of engine.flagsFromSightings(rows).keys()) s.add(f); }
     return out;
   }
 

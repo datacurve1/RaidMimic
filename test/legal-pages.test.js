@@ -114,7 +114,7 @@ describe('what the pages must say', () => {
     expect(src).toMatch(/What we keep about you, and for how long/);
     expect(src).toMatch(/Never used to train AI models/);
     expect(src).toMatch(/updated=\{PRIVACY_UPDATED\}/);
-    expect(L.PRIVACY_UPDATED).toBe('November 15, 2026');
+    expect(L.PRIVACY_UPDATED).toBe('December 3, 2026');
   });
   it('privacy: download and delete yourself under Your data (shipped 2026-11-01), with email for the rest', () => {
     const src = code(PAGES.privacy);

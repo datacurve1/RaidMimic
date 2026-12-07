@@ -192,7 +192,8 @@ export default async function AdminLootPage({ searchParams }: { searchParams: Pr
         <p className="text-xs text-dim leading-5 mt-4">
           Values are each item&rsquo;s base merchant value from the item database, not bazaar prices. A dash
           means the item name is not in the database. <span className="border border-border rounded px-1 text-[10px]">ND</span>{' '}
-          marks a NO DROP item. <span className="border border-purple/60 text-purple rounded px-1 text-[10px]">DKP</span>{' '}
+          marks a NO DROP item, which is listed but not counted in any total (it can&rsquo;t be traded).{' '}
+          <span className="border border-purple/60 text-purple rounded px-1 text-[10px]">DKP</span>{' '}
           marks an item that went through a DKP auction or award near the time it was looted (×N when only some of
           the row did); those are listed but not counted in any total.
         </p>

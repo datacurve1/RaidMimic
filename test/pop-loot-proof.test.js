@@ -88,29 +88,19 @@ describe('the database side: pop_loot_sightings', () => {
 });
 
 describe('what a loot proves', () => {
-  it('the same flags a /who sighting in that plane proves, for every plane the chart gates', () => {
+  // The guild lead, 2026-12-04: "/who shouldn't count" and the same holds for loot: a raid gets into a plane while
+  // half of it holds the flag (patch notes 2026-11-23), so having looted there proves nothing about the flag.
+  it('a loot proves no flag, in any plane the chart gates, whichever kind of proof', () => {
     for (const zone of Object.keys(WHO_ZONE).filter(k => !k.includes(' '))) {
-      const viaWho = flagsFromSightings([sight(zone)]);
-      const viaLoot = flagsFromLoot([loot(zone)]);
-      expect([...viaLoot.keys()].sort(), zone).toEqual([...viaWho.keys()].sort());
-      for (const [f, p] of viaWho) expect(viaLoot.get(f), `${zone} ${f}`).toMatchObject({ flag: f, zone: p.zone, at: p.at });
+      for (const source of ['looted', 'inventory']) expect(flagsFromLoot([loot(zone, T1, source)]).size, `${zone} ${source}`).toBe(0);
     }
+    expect(flagsFromLoot([loot('bothunder'), loot('postorms', T2, 'inventory')]).size).toBe(0);
+    expect(flagsFromSightings([sight('bothunder')]).size).toBe(0);
   });
 
-  it('a loot in the Bastion of Thunder proves Thunder’s way in AND Storms’', () => {
-    const m = flagsFromLoot([loot('bothunder')]);
-    expect([...m.keys()].sort()).toEqual(['askr_quest', 'trial_justice']);
-    const flags = new Set(m.keys());
-    expect(zoneAccess(POP_ZONE_BY_KEY.bot, flags)).toBe(true);
-    expect(zoneAccess(POP_ZONE_BY_KEY.storms, flags)).toBe(true);
-    expect(zoneAccess(POP_ZONE_BY_KEY.valor, flags)).toBe(true);
-    // It proves the way in, not a plane the character was never near.
-    expect(zoneAccess(POP_ZONE_BY_KEY.torment, flags)).toBe(false);
-    expect(m.get('trial_justice')).toMatchObject({ zone: 'bot', source: 'looted' });
-  });
-
-  it('a loot in Storms or Valor proves the Justice flag and nothing more', () => {
-    for (const z of ['postorms', 'povalor']) expect([...flagsFromLoot([loot(z)]).keys()]).toEqual(['trial_justice']);
+  it('so a character that only looted in the Bastion of Thunder has no gate in hand', () => {
+    const flags = new Set(flagsFromLoot([loot('bothunder')]).keys());
+    for (const z of ['bot', 'storms', 'valor', 'torment']) expect(zoneAccess(POP_ZONE_BY_KEY[z], flags), z).toBe(false);
   });
 
   it('open planes, planes the table does not know and instanced copies prove nothing', () => {
@@ -118,16 +108,6 @@ describe('what a loot proves', () => {
       expect(flagsFromLoot([loot(z)]).size, z).toBe(0);
     }
     expect(flagsFromLoot([]).size).toBe(0);
-  });
-
-  it('keeps each flag’s earliest row and the kind of proof it came from', () => {
-    const m = flagsFromLoot([
-      loot('bothunder', T2, 'looted'),
-      loot('postorms', T1, 'inventory'),
-    ]);
-    // Justice is proven earliest by the Storms row, an inventory one; the shrine only by Thunder's loot.
-    expect(m.get('trial_justice')).toEqual({ flag: 'trial_justice', zone: 'storms', at: T1, source: 'inventory' });
-    expect(m.get('askr_quest')).toEqual({ flag: 'askr_quest', zone: 'bot', at: T2, source: 'looted' });
   });
 
   it('says where, in the words /who uses, and what kind of proof', () => {
@@ -188,35 +168,24 @@ describe('how a gate cell shows it, and what outranks it', () => {
 });
 
 describe('the checklist fills in from loot', () => {
-  it('a character that looted in Storms has the Justice steps done, labelled as looted there', () => {
-    const ev = guideEvidence({ ...NO_DATA, looted: [loot('postorms')] });
-    for (const k of ['flag_trial_justice', 'justice_mavuin_info', 'justice_tribunal', 'justice_mavuin_hail']) {
-      expect(ev[k]?.source, k).toBe('loot');
-      expect(ev[k].what).toBe('Looted in Plane of Storms.');
-      expect(ev[k].at).toBe(T1);
+  it('a character that only looted in Storms or Thunder ticks nothing (presence is not a flag, 2026-12-04)', () => {
+    for (const row of [loot('postorms'), loot('bothunder', T1, 'inventory')]) {
+      const ev = guideEvidence({ ...NO_DATA, looted: [row] });
+      expect(Object.keys(ev), row.zone).toEqual([]);
     }
-    expect(ev.flag_askr).toBeUndefined();
   });
 
-  it('a NO DROP item held from only that plane says so', () => {
-    const ev = guideEvidence({ ...NO_DATA, looted: [loot('bothunder', T1, 'inventory')] });
-    expect(ev.flag_askr.source).toBe('loot');
-    expect(ev.flag_askr.what).toBe('Holds a NO DROP item that drops only in Bastion of Thunder, reached through Plane of Storms.');
-  });
-
-  it('Mimic’s record wins, then /who, then loot', () => {
+  it('Mimic’s record counts; a /who sighting or loot beside it adds nothing to it', () => {
     const mimic = guideEvidence({ ...NO_DATA, flags: [{ flag_key: 'trial_justice', earned_at: T1 }], looted: [loot('postorms')] });
     // The recorded Justice flag is the Mavuin hail's (2026-10-03) and is mavuin 3, so Mimic's record covers
     // the trial and the Tribunal before it too; the loot fills nothing Mimic already has.
     expect(mimic.justice_mavuin_hail.source).toBe('mimic');
     expect(mimic.flag_trial_justice.source).toBe('mimic');
     expect(mimic.justice_tribunal.source).toBe('mimic');
-    const both = guideEvidence({ ...NO_DATA, seen: [sight('postorms')], looted: [loot('postorms')] });
-    for (const k of ['flag_trial_justice', 'justice_tribunal']) expect(both[k].source, k).toBe('who');
-    // /who covers the Justice steps, loot in Thunder still adds the shrine /who never saw.
-    const split = guideEvidence({ ...NO_DATA, seen: [sight('postorms')], looted: [loot('bothunder')] });
-    expect(split.flag_trial_justice.source).toBe('who');
-    expect(split.flag_askr.source).toBe('loot');
+    const flags = [{ flag_key: 'trial_justice', earned_at: T1 }];
+    const crowded = guideEvidence({ ...NO_DATA, flags, seen: [sight('postorms'), sight('bothunder')], looted: [loot('bothunder')] });
+    expect(crowded).toEqual(guideEvidence({ ...NO_DATA, flags }));
+    expect(crowded.flag_askr).toBeUndefined();
   });
 
   it('no rows, an open plane or an unknown zone fill nothing in', () => {
