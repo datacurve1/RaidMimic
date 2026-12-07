@@ -15185,17 +15185,23 @@ function _extPlaceTags(rows, nameTags, spawnOfRaider) {
   });
   const unwelded = [];
   const sorted = [...nameTags.values()].sort((a, b) => a.spawn_id - b.spawn_id);
+  // Steps 2 and 3 are guesses, so they may only weld a tag onto a row that has no id of its own or already has the tag's
+  // id. A row whose raiders prove a DIFFERENT id is another mob, and the row takes the tag's spawn id for display and for
+  // raid history (the guild lead's raid, 2026-12-06, twelve "a rathe councilman": while the raid targeted the one councilman
+  // being burned there was one row, a leftover tag for another councilman welded onto it by step 3, and a minute of the
+  // burned one's falling HP was recorded under the tagged one's id; the Rathe Council card then called a live one dead).
+  const fits = (i, tg) => rowIds[i].size === 0 || rowIds[i].has(tg.spawn_id);
   for (const tg of sorted) {
     let target = rows.find((c, i) => !c._tag && rowIds[i].size === 1 && rowIds[i].has(tg.spawn_id));
     if (!target) {
       const textLower = String(tg.text || '').toLowerCase();
-      target = rows.find(c => !c._tag && (c.tanks || []).some(t2 =>
+      target = rows.find((c, i) => !c._tag && fits(i, tg) && (c.tanks || []).some(t2 =>
         textLower.includes(String(t2).toLowerCase())));
     }
     if (target) target._tag = tg;
     else unwelded.push(tg);
   }
-  if (unwelded.length === 1 && rows.length === 1 && !rows[0]._tag) {
+  if (unwelded.length === 1 && rows.length === 1 && !rows[0]._tag && fits(0, unwelded[0])) {
     rows[0]._tag = unwelded.pop();
   }
   // A tag with neither text nor shape is only its id — keep those apart.

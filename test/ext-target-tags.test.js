@@ -93,3 +93,30 @@ describe('what already worked still works', () => {
     expect(rows[0]).toEqual({ raiders: ['Aldenmar'] });
   });
 });
+
+// The guild lead's raid, 2026-12-06: twelve "a rathe councilman". While the raid targeted the one councilman being burned
+// there was ONE row, its raiders' Zeal proved its id, and a leftover tag for ANOTHER councilman welded onto it (step 3),
+// so the row took the tag's spawn id and a minute of its falling HP was recorded under the wrong councilman.
+describe('a guessed weld never moves a row onto another mob\'s id', () => {
+  it('one row with a proven id does not take a leftover tag for a different id', () => {
+    const rows = [row(['Aldenmar', 'Brackwyn'])];
+    const ids = new Map([['aldenmar', 124], ['brackwyn', 124]]);
+    const pool = _extPlaceTags(rows, tagMap([tag(126, 0, '44444')]), ids);
+    expect(rows[0]._tag).toBeUndefined();
+    expect(pool.map(p => p.spawn_id)).toEqual([126]);
+  });
+  it('a tag naming the tank does not weld onto that tank\'s row when the row proves another id', () => {
+    const rows = [row(['Aldenmar'], { tanks: ['Aldenmar'] })];
+    const ids = new Map([['aldenmar', 124]]);
+    _extPlaceTags(rows, tagMap([tag(126, 0, 'Aldenmar-Tanking')]), ids);
+    expect(rows[0]._tag).toBeUndefined();
+  });
+  it('the same tag still welds by tank, or as the one leftover, when the row has no id of its own', () => {
+    const a = [row(['Aldenmar'], { tanks: ['Aldenmar'] })];
+    _extPlaceTags(a, tagMap([tag(126, 0, 'Aldenmar-Tanking')]), new Map());
+    expect(a[0]._tag.spawn_id).toBe(126);
+    const b = [row(['Aldenmar'])];
+    _extPlaceTags(b, tagMap([tag(126, 0, '44444')]), new Map());
+    expect(b[0]._tag.spawn_id).toBe(126);
+  });
+});

@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.32': [
+    'Extended Target: a /tag for one mob no longer lands on a different same-named mob, which had filed that mob\'s health under the wrong spawn id and made the Rathe Council card call a live councilman dead.',
+  ],
   '4.1.31': [
     'Rathe Council: the raid now shares which councilman stands where, who can be mezzed and who is mezzed, so one raider learning a spawn id helps everyone, and a restart of Mimic or the bot loses nothing.',
   ],
