@@ -167,3 +167,25 @@ describe('councilName', () => {
     for (const n of ['A Council Protector', 'a Rathe Councilman corpse', '']) expect(_isCouncilName(n)).toBe(false);
   });
 });
+
+// The guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE". Each live row carries the spawn id's ring
+// answer (agent _councilWithRing) and the card shows it next to the id.
+describe('mezzable or not, per row', () => {
+  const T = 1_800_000_000_000;
+  const card = { seen: 3, down: 0, back_at: null, warn: 3, low: null, rows: [
+    { id: 7001, hp: 100, root_end: null, slow_end: null, ring: { clock: 3, mez: true } },
+    { id: 7002, hp: 90, root_end: null, slow_end: null, ring: { clock: 9, mez: false } },
+    { id: 7003, hp: 80, root_end: null, slow_end: null },
+  ] };
+  const html = render(card, T);
+  it('a mezzable spawn point reads MEZ OK with its clock, a tanked one NO MEZ, an unknown one "?"', () => {
+    expect(html).toMatch(/#7001<\/span><span class="cn-mz ok">3:00 · MEZ OK<\/span>/);
+    expect(html).toMatch(/#7002<\/span><span class="cn-mz no">9:00 · NO MEZ<\/span>/);
+    expect(html).toMatch(/#7003<\/span><span class="cn-mz unk"[^>]*>\?<\/span>/);
+  });
+  it('the agent attaches the ring to live rows from the snapshot', () => {
+    const code = agent.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).toMatch(/return _councilWithRing\(councilCard\(_council, nowMs\), nowMs\);/);
+    expect(code).toMatch(/function _councilWithRing\(card, nowMs\)[\s\S]*ringInfoFor\(zone, 'a rathe councilman', r\.id, pos, nowMs\)/);
+  });
+});
