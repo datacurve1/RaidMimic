@@ -66080,8 +66080,11 @@ const COUNCIL_MIN_OTHERS = 3;           // fewest other councilmen with a known 
 // capped at COUNCIL_SIZE, newest seen first, so a reset's new ids push the old ones out instead of doubling the list.
 const COUNCIL_KEEP_S = 900;
 const COUNCIL_KILL_HP_MAX = 25;         // a slain line is credited to the lowest-HP live id, if it was at or under this
-const COUNCIL_GONE_HP_MAX = 8;          // an id last seen at or under this ...
-const COUNCIL_GONE_S = 6;               // ... and unseen this long is dead
+// (Gone-while-low was a death rule here: an id last seen at 8% or under and unseen for 6 s was called dead. Removed 2026-12-06:
+// the raid HOLDS councilmen low until all twelve can die together, and a held one nobody targets goes unseen, so the rule
+// killed live councilmen. Deaths now come from a 0 reading or a slain line, and a later live reading undoes either.)
+const COUNCIL_REVIVE_LOCAL_MS = 2_000;  // our own Zeal reading a "dead" id alive this long after its death revives it
+const COUNCIL_REVIVE_EXT_MS = 15_000;   // the raid's reading (lags): this long after, and above COUNCIL_KILL_HP_MAX
 const COUNCIL_LOCAL_WIN_S = 10;         // a local Zeal sample this fresh is not overwritten by the bot's older aggregate
 const COUNCIL_SLAIN_DEDUP_MS = 800;     // two logins on one machine print the same slain line
 const _councilNameRx = /^(?:an?\s+)?rathe councilman$/i;
@@ -66097,8 +66100,20 @@ function councilNote(state, s, nowMs) {
   if (!(id > 0)) return;
   let m = state.mobs.get(id);
   if (!m) { m = { id, hp: null, hp_at: 0, src: null, seen_at: 0, dead_at: null, root_end: 0, slow_end: 0 }; state.mobs.set(id, m); }
-  if (m.dead_at != null) return;
   const at = Number(s.at) || nowMs;
+  const hpIn = s.hp == null || !Number.isFinite(Number(s.hp)) ? null : Number(s.hp);
+  if (m.dead_at != null) {
+    // A dead id that is seen alive again was never dead (the guild lead, 2026-12-06, mid-raid: "these are not dead, they show
+    // as dead in command center"). A slain line credited to the wrong low councilman, or a 0 read while target info failed,
+    // marked a live one dead, and the card then ignored it for seven minutes. A dead mob's id is never seen alive again, so:
+    // our own Zeal reading it alive 2 s after the death, or the raid's reading it above the kill cap 15 s after, revives it.
+    // (The raid's rows lag, so a just-killed mob can still echo its last HP for a few seconds; that is why theirs need longer.)
+    const revive = hpIn != null && hpIn > 0 && (s.src === 'local'
+      ? at > m.dead_at + COUNCIL_REVIVE_LOCAL_MS
+      : at > m.dead_at + COUNCIL_REVIVE_EXT_MS && hpIn > COUNCIL_KILL_HP_MAX);
+    if (!revive) return;
+    m.dead_at = null;
+  }
   m.seen_at = Math.max(m.seen_at, at);
   const hp = s.hp == null || !Number.isFinite(Number(s.hp)) ? null : Math.max(0, Math.min(100, Number(s.hp)));
   const localFresh = m.src === 'local' && s.src === 'ext' && nowMs - m.hp_at < COUNCIL_LOCAL_WIN_S * 1000;
@@ -66120,10 +66135,7 @@ function councilSlain(state, nowMs) {
 // Gone-while-low ids die, countdowns that ran out remove the corpse (its respawn is a new id), long-unseen ids drop.
 function councilSweep(state, nowMs) {
   for (const [id, m] of state.mobs) {
-    if (m.dead_at == null) {
-      if (m.hp != null && m.hp <= COUNCIL_GONE_HP_MAX && nowMs - m.seen_at > COUNCIL_GONE_S * 1000) m.dead_at = m.seen_at;
-      else if (nowMs - m.seen_at > COUNCIL_KEEP_S * 1000) state.mobs.delete(id);
-    }
+    if (m.dead_at == null && nowMs - m.seen_at > COUNCIL_KEEP_S * 1000) state.mobs.delete(id);
     if (m.dead_at != null && nowMs - m.dead_at >= COUNCIL_RESPAWN_S * 1000) state.mobs.delete(id);
   }
   const live = [...state.mobs.values()].filter(m => m.dead_at == null).sort((a, b) => b.seen_at - a.seen_at);
