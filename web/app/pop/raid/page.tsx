@@ -22,8 +22,10 @@ import { loadWishView, type WishView } from '@/lib/wishlistLoad';
 import { loadWalls } from './walls';
 import { loadSavedRoute } from './savedRoute';
 import { chooseRoute } from '@/lib/popRaidMap';
+import { RING_ZONE, ringFixture } from '@/lib/ringMarks';
 import { type Drop } from './PlanSectionView';
-import TierPage from './TierPage';
+import { loadRingRows } from './ringMarksLoad';
+import TierPage, { type RingBoard } from './TierPage';
 
 export const metadata: Metadata = {
   title: '[beta] Raid night plan',
@@ -90,15 +92,22 @@ async function loadRaidWish(userId: string, itemIds: number[]): Promise<WishView
   }
 }
 
-export default async function RaidPlanPage() {
+// The Rathe Council panel's first paint: the bot's marks, or with ?ringfixture=1 a fixed sample (for a screenshot).
+async function loadRing(sample: boolean): Promise<RingBoard> {
+  if (sample) { const now = Date.now(); return { rows: ringFixture(now), ok: true, now, sample: true }; }
+  return { ...(await loadRingRows(RING_ZONE).catch(() => ({ rows: [], ok: false, now: Date.now() }))), sample: false };
+}
+
+export default async function RaidPlanPage({ searchParams }: { searchParams?: { ringfixture?: string } }) {
   const { data: { user } } = await supabaseServer().auth.getUser();
   if (!user) redirect('/auth/signin?next=' + encodeURIComponent('/pop/raid'));
   await requireMember(user.id);
 
-  const [data, walls, saved, loot] = await Promise.all([
+  const [data, walls, saved, loot, ring] = await Promise.all([
     load(), Promise.all(PLAN.map(s => loadWalls(s.zone))),
     Promise.all(PLAN.map(s => loadSavedRoute(s.zone))),
     loadLoot().catch(() => ({ drops: new Map<number, Drop[]>(), cards: {} as Record<number, ItemCard> })),
+    loadRing(searchParams?.ringfixture === '1'),
   ]);
   // The wishlist control on each loot line: the viewer's own characters, starting on the one their sign-up brings.
   const wish = await loadRaidWish(user.id, [...loot.drops.values()].flat().map(d => d.item_id));
@@ -112,6 +121,6 @@ export default async function RaidPlanPage() {
 
   return (
     <TierPage raiders={raiders} held={held} fullRead={fullRead} note={note} error={error}
-      walls={walls} routes={routes} loot={loot} wish={wish} missing={missing} />
+      walls={walls} routes={routes} loot={loot} wish={wish} missing={missing} ring={ring} />
   );
 }

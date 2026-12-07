@@ -11,7 +11,9 @@ import { POP_ZONE_BY_KEY } from '@/lib/popFlags';
 import { WHO_ZONE } from '@/lib/popWho';
 import type { WishView } from '@/lib/wishlistLoad';
 import type { DrawnRoute } from '@/lib/popRaidMap';
+import type { RingRow } from '@/lib/ringMarks';
 import PlanSectionView, { type Loot } from './PlanSectionView';
+import RatheCouncilPanel from './RatheCouncilPanel';
 import TierBlocks, { TIER_FOOTNOTE } from './TierBlocks';
 import type { Walls } from './walls';
 
@@ -22,10 +24,13 @@ function chartKey(zone: string): string | null {
 }
 export const tierOfPlan = (s: PlanSection): number => POP_ZONE_BY_KEY[chartKey(s.zone) ?? '']?.tier ?? 1;
 
+/** The Rathe Council panel's first paint (page.tsx): rows, whether the read worked, the server's clock, and whether it is the sample. */
+export type RingBoard = { rows: RingRow[]; ok: boolean; now: number; sample: boolean };
+
 type Props = {
   raiders: Raider[]; held: Map<string, Set<string>>; fullRead: Set<string>; note: string; error: string | null;
   walls: (Walls | null)[]; routes: DrawnRoute[]; loot: Loot; wish: WishView | null;
-  missing: (key: string) => string[];
+  missing: (key: string) => string[]; ring: RingBoard;
 };
 
 export default function TierPage(p: Props) {
@@ -43,7 +48,8 @@ export default function TierPage(p: Props) {
       <NewPageTag note="New page: raid-night plan, split into tiers." />
       <h1 className="text-2xl text-gold">Raid night plan</h1>
       <p className="mt-1 text-sm text-dim">{RAID_DATE_LINE}</p>
-      <p className="mt-1 text-xs">
+      <RatheCouncilPanel initialRows={p.ring.rows} initialOk={p.ring.ok} serverNow={p.ring.now} sample={p.ring.sample} />
+      <p className="mt-3 text-xs">
         <Link href="/pop/raid/me" className="text-blue hover:underline">Your flags →</Link>
         <span className="text-dim"> · </span>
         <Link href="/raid/sr" className="text-blue hover:underline">Soft Reserve →</Link>
