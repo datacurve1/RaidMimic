@@ -89,7 +89,7 @@ describe('deaths and the rolling window', () => {
     see(st, 4401, 70, T0);
     councilSweep(st, T0 + 60_000);
     expect(st.mobs.get(4401).dead_at).toBeNull();
-    councilSweep(st, T0 + 130_000);
+    councilSweep(st, T0 + 901_000);   // COUNCIL_KEEP_S is 900 s since 2026-12-06 (zoning, a death and a rez)
     expect(st.mobs.has(4401)).toBe(false);
   });
   it('the window is 420 s from the OLDEST death and a corpse leaves when its time is up', () => {
@@ -185,7 +185,7 @@ describe('mezzable or not, per row', () => {
   });
   it('the agent attaches the ring to live rows from the snapshot', () => {
     const code = agent.replace(/^\s*\/\/.*$/gm, '');
-    expect(code).toMatch(/return _councilWithRing\(councilCard\(_council, nowMs\), nowMs, character\);/);
+    expect(code).toMatch(/const card = _councilWithRing\(councilCard\(_council, nowMs\), nowMs, character\);/);
     expect(code).toMatch(/function _councilWithRing\(card, nowMs, character\)[\s\S]*ringInfoFor\(zone, 'a rathe councilman', r\.id, pos, nowMs\)/);
   });
 });
@@ -208,7 +208,7 @@ describe('the ten-minute mez clock on the card', () => {
 // and that can't happen". The ring memory is saved to disk and read back at start, same zone, within three hours.
 describe('ring memory survives an engine restart', () => {
   const ttlSrc = sliceBlock(agent, 'const RING_STATE_TTL_MS = ', ';');
-  const pureSrc = sliceBlock(agent, 'function _ringStateRestorable(raw, nowMs) {', '\n  return { zone: raw.zone, mem, runs };\n}');
+  const pureSrc = sliceBlock(agent, 'function _ringStateRestorable(raw, nowMs) {', '\n  return { zone: raw.zone, mem, runs, council };\n}');
   const ring = evalBlock('const RING_MEM_MAX = 200;\n' + ttlSrc + '\n' + pureSrc, ['_ringStateRestorable', 'RING_STATE_TTL_MS']);
   const now = 1_800_000_000_000;
   const file = (o) => ({ v: 1, zone: 'poearthb', savedAt: now - 60_000, mem: [[4401, { clock: 3, mez: true }], [4402, { clock: 9, mez: false }]], runs: [[4401, { since: now - 120_000, until: now + 60_000, endedAt: 0 }]], ...o });
@@ -230,5 +230,41 @@ describe('ring memory survives an engine restart', () => {
     expect(code).toMatch(/_ringMezRuns\.set\(id, fresh\);[\s\S]{0,200}_ringSaveSoon\(\);/);
     expect(code).toMatch(/run\.endedAt = atMs; _ringSaveSoon\(\);/);
     expect(code).toMatch(/_ringLoadState\(\);\nfunction ringZoneTick/);
+  });
+});
+
+// The guild lead, 2026-12-06, mid-raid: "RATHE Council section of command center can't lose its targets while we're zoning
+// or retargetting after rez".
+describe('the council card keeps its councilmen through zoning, death and rez', () => {
+  it('a live id stays for 15 minutes unseen (a death, a rez and a rebuff), not 2', () => {
+    const s = fresh();
+    see(s, 4501, 80, T0);
+    councilSweep(s, T0 + 10 * 60_000);
+    expect(s.mobs.has(4501)).toBe(true);
+    councilSweep(s, T0 + 16 * 60_000);
+    expect(s.mobs.has(4501)).toBe(false);
+  });
+  it('a reset that brings new ids keeps the 12 newest, not 24', () => {
+    const s = fresh();
+    for (let i = 0; i < 12; i++) see(s, 4600 + i, 100, T0);
+    for (let i = 0; i < 12; i++) see(s, 4700 + i, 100, T0 + 60_000);
+    councilSweep(s, T0 + 61_000);
+    const ids = [...s.mobs.keys()].sort();
+    expect(ids.length).toBe(12);
+    expect(ids[0]).toBe(4700);
+  });
+  it('leaving the zone no longer clears the card; the raid keeps feeding it and it says last-known', () => {
+    const code = agent.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).not.toMatch(/Number\(st\.zone\) !== COUNCIL_ZONE_ID\) \{ if \(_council\.mobs\.size\) _council\.mobs\.clear\(\); return null; \}/);
+    expect(code).toMatch(/if \(inZone\) for \(const m of _selfTargets\.values\(\)\)/);
+    expect(code).toMatch(/if \(inZone\) councilSweep\(_council, nowMs\);/);
+    expect(code).toMatch(/if \(card && !inZone\) card\.away = true;/);
+    const away = render({ seen: 1, down: 0, back_at: null, warn: 1, low: null, away: true, rows: [{ id: 1, hp: 50, root_end: null, slow_end: null }] }, T0);
+    expect(away).toContain('You are out of the zone: last known');
+  });
+  it('the rows ride the saved ring state across an engine restart', () => {
+    const code = agent.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).toMatch(/mem: \[\.\.\._ringMem\.m\], runs: \[\.\.\._ringMezRuns\], council \}/);
+    expect(code).toMatch(/const _council = \{ mobs: new Map\(\), lastSlainAt: 0 \};\s*try \{ if \(Array\.isArray\(_ringPendingCouncil\)\)/);
   });
 });
