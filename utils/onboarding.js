@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.33': [
+    'Rathe Council: the shared record clears councilmen it has not heard about for three hours, and a respawned councilman never inherits the old one\'s clock point.',
+  ],
   '4.1.32': [
     'Extended Target: a /tag for one mob no longer lands on a different same-named mob, which had filed that mob\'s health under the wrong spawn id and made the Rathe Council card call a live councilman dead.',
   ],
