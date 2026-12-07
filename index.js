@@ -104,7 +104,8 @@ function _bundledAgentSha256() {
   } catch { return null; }
 }
 
-let _agentManifestCache = null;      // { version, url, sha256, at } — last good fetch
+const { parseAgentNotes, notesNewerThan, haveFromUrl } = require('./utils/agentNotes');
+let _agentManifestCache = null;      // { version, url, sha256, notes, at } — last good fetch
 let _agentManifestFetching = false;
 
 // #58 zero-downtime deploy signals. `_botReady` flips true once the Discord
@@ -150,7 +151,7 @@ async function _refreshAgentManifest() {
     // fetch or a GitHub error page — that would advertise a bad sha and abort
     // every client's swap.
     if (version && sha256 && idxBuf.length > 100_000) {
-      _agentManifestCache = { version, url: _AGENT_INDEX_URL, sha256, at: Date.now() };
+      _agentManifestCache = { version, url: _AGENT_INDEX_URL, sha256, notes: parseAgentNotes(idxBuf.toString('utf8')), at: Date.now() };
     } else {
       console.warn(`[agent-manifest] fetch looked wrong (ver=${version} bytes=${idxBuf.length}); keeping last-good`);
     }
@@ -167,6 +168,7 @@ function _agentManifest() {
       latest_agent_version: _agentManifestCache.version,
       url:                  _agentManifestCache.url,
       sha256:               _agentManifestCache.sha256,
+      notes:                _agentManifestCache.notes || [],
     };
   }
   // Cold start / GitHub unreachable — bundled image so updates still work.
@@ -174,6 +176,7 @@ function _agentManifest() {
     latest_agent_version: _bundledAgentVersion(),
     url:                  _AGENT_INDEX_URL,
     sha256:               _bundledAgentSha256(),
+    notes:                [],
   };
 }
 function _currentAgentVersion() {
@@ -226,7 +229,7 @@ async function _refreshAgentManifestBeta() {
     const version = JSON.parse(pkgBuf.toString('utf8')).version || null;
     const sha256  = require('crypto').createHash('sha256').update(idxBuf).digest('hex');
     if (version && sha256 && idxBuf.length > 100_000) {
-      _agentManifestCacheBeta = { version, url: idxUrl, sha256, ref, at: Date.now() };
+      _agentManifestCacheBeta = { version, url: idxUrl, sha256, ref, notes: parseAgentNotes(idxBuf.toString('utf8')), at: Date.now() };
     } else {
       console.warn(`[agent-manifest:beta] fetch looked wrong (ver=${version} bytes=${idxBuf.length}); keeping last-good`);
     }
@@ -242,6 +245,7 @@ function _agentManifestBeta() {
       latest_agent_version: _agentManifestCacheBeta.version,
       url:                  _agentManifestCacheBeta.url,
       sha256:               _agentManifestCacheBeta.sha256,
+      notes:                _agentManifestCacheBeta.notes || [],
       channel:              'beta',
     };
   }
@@ -25977,6 +25981,8 @@ const httpServer = http.createServer(async (req, res) => {
     let session = null;
     try { session = await mimicLink.resolveMimicSession(req); } catch (e) { void e; }
     if (session) manifest.mimic_session = session;
+    // Release notes ride the manifest; `have=<version>` trims them to versions newer than the caller's.
+    manifest.notes = notesNewerThan(manifest.notes, haveFromUrl(req.url));
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(manifest));
   }

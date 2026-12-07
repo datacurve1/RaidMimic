@@ -5831,6 +5831,10 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
 - **Control plane (#74)** — `flag_shed_<kind>` for every ingest kind
   (`_SHED_KINDS`/`_SHED_NEVER`), `flag_agent_kill`, `min_agent_ver_num`,
   per-channel manifest (`?channel=beta`); officer `flag-override` write path.
+- **Agent update manifest + release notes (`/api/agent/latest-version`, bot 4.1.35)** — `_refreshAgentManifest[Beta]` in
+  `index.js` hashes the agent's index.js; `utils/agentNotes.js` also reads its `AGENT_NOTES` block (between the two marker
+  comments) so the manifest carries `notes: [{version, items}]`, newest 10, trimmed by `?have=<version>`. Test:
+  `test/agent-notes-manifest.test.js`.
 - **Public OpenDKP counter (`/opendkp`, web 1.1.98 + bot 3.1.73)** — the only
   member-facing page with NO auth check, deliberately: it exists so OpenDKP's
   owner (not in our Discord) can verify our volume himself after the 2026-08-25
