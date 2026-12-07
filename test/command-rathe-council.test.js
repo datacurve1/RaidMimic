@@ -93,12 +93,24 @@ describe('deaths and the rolling window', () => {
     expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000);
     councilNote(st, { id: 4401, hp: 9, at: T0 + 1500, src: 'local' }, T0 + 1500);
     expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000); // inside 2 s: could be the death's own last frame
-    see(st, 4401, 9, T0 + 20_000);                     // the raid's row: low HP could be a stale echo of the kill
+    see(st, 4401, 9, T0 + 10_000);                     // the raid's row inside 15 s: could be a lagging echo of the kill
     expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000);
     councilNote(st, { id: 4401, hp: 9, at: T0 + 4000, src: 'local' }, T0 + 4000);
     expect(st.mobs.get(4401).dead_at).toBeNull();
     expect(st.mobs.get(4401).hp).toBe(9);
     expect(councilCard(st, T0 + 4000).down).toBe(0);
+  });
+  // The guild lead, 2026-12-06: "STILL SHOWING DEAD ITS NOT" — a held-low councilman (under the 25% kill cap) wrongly
+  // credited with a slain line; the raid's rows kept listing it, but an HP cap on revival left it dead.
+  it('the raid still listing a held-low "dead" id 15 s later revives it, at any HP', () => {
+    const st = fresh();
+    see(st, 4401, 6, T0); see(st, 4402, 8, T0);
+    councilSlain(st, T0 + 1000);                        // credited to 4401
+    see(st, 4401, 6, T0 + 8000);
+    expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000);
+    see(st, 4401, 6, T0 + 17_000);
+    expect(st.mobs.get(4401).dead_at).toBeNull();
+    expect(councilCard(st, T0 + 17_000).down).toBe(0);
   });
   it('the raid reading a "dead" id well above the kill cap 15 s later revives it', () => {
     const st = fresh();
