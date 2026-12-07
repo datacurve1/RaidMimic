@@ -112,7 +112,9 @@ next touch one rather than assuming a missing row means a missing doc.
   tag, last position, newest mez run. Merge: a home reading is kept; newer `seen_at` moves the position; mez follows the newest
   landing (same run: the later report wins, which is how a run's end propagates); 3 h after a mark's last report it is gone.
   Held in bot memory (one replica) and written through, batched every 5 s, to `bot_kv` `ring_marks:<zone>` (no migration; a
-  zone is read once per process and a flush never overwrites a row it has not read). Shed kind + budget `ring_marks` (60/min,
+  zone is read once per process and a flush never overwrites a row it has not read; since bot 4.1.33 expired marks leave memory
+  on every read and write and the stored row is rewritten without them, and a spawn id silent over 5 minutes and reported at
+  another home point starts fresh, so a reused id never keeps a dead councilman's clock). Shed kind + budget `ring_marks` (60/min,
   shared by both verbs; the bot accepts only ring zones, today `poearthb`). Web: the panel sits at the top of `https://b.wolfpack.quest/pop/raid` (there is no Plane of Earth B
   page; PoEB has no route of its own): one row per id (clock, MEZ OK / NO MEZ, tag, mezzed countdown, last seen), members
   only through `GET /api/raid/ring-marks`, refreshed every 10 s; `?ringfixture=1` shows a sample. Tests
