@@ -23127,6 +23127,43 @@ function renderActiveChar(s) {
     : '<span class="dim" style="font-size:12px">No character playing right now. Log in to EverQuest and it shows up here.</span>';
   if (n.innerHTML !== html) n.innerHTML = html;
 }
+// "Update agent" beside "Check for update" (the guild lead, 2026-12-06, mid-raid: "give me an update agent only button in the
+// top of the dashboard and the taskbar menu under check for updates"). The agent alone, now, past its update gate: the raid
+// hold held every agent update for the whole raid, and Shift+U only exists in the standalone console. In Mimic it asks the
+// shell (the tray's "Update agent only" drives the same function); standalone it is the forced restart-and-pull. Hidden in
+// a Mimic too old to have it, where a forced restart would only relaunch the same version.
+function _agentNowBtn() {
+  const inMimic = !!window.mimic;
+  if (inMimic && typeof window.mimic.updateAgentNow !== 'function') return '';
+  return '<button id="agentNowBtn" style="margin-left:6px;background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px" title="Update only the agent, now, even during a raid or a fight">↑ Update agent</button>';
+}
+function _wireAgentNowBtn() {
+  if (window._wpAgentNowWired) return;
+  window._wpAgentNowWired = true;
+  document.addEventListener('click', async (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('#agentNowBtn') : null;
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    b.disabled = true; b.textContent = 'Updating…';
+    let line = '';
+    try {
+      if (window.mimic && typeof window.mimic.updateAgentNow === 'function') {
+        line = String(await window.mimic.updateAgentNow() || '');
+      } else {
+        const r = await fetch('/api/update?force=1', { method: 'POST' });
+        line = r.ok ? 'Restarting the agent to pull the latest version…' : 'The update did not start (' + r.status + ').';
+        if (r.ok) {
+          document.body.insertAdjacentHTML('afterbegin', '<div id="restartBanner" class="banner update" style="position:fixed;top:0;left:0;right:0;z-index:9999;text-align:center">Restarting agent… this page reloads once it is back.</div>');
+          const t = setInterval(async () => { try { const s = await fetch('/api/state'); if (s.ok) { clearInterval(t); location.reload(); } } catch { /* still restarting */ } }, 1000);
+        }
+      }
+    } catch (err) { line = 'The update failed: ' + (err && err.message ? err.message : err); }
+    b.textContent = '↑ Update agent'; b.disabled = false;
+    b.title = line || 'Update only the agent, now, even during a raid or a fight';
+    // The answer goes BESIDE the slot, never in it: the slot is compared byte for byte each poll.
+    try { const n = document.getElementById('agentNowMsg') || (() => { const x = document.createElement('span'); x.id = 'agentNowMsg'; x.style.cssText = 'margin-left:8px;font-size:11px;color:var(--dim)'; b.parentNode.after(x); return x; })(); n.textContent = line; setTimeout(() => { if (n.textContent === line) n.textContent = ''; }, 15000); } catch { /* the title has it */ }
+  });
+}
 function renderHeader(s) {
   try { renderActiveChar(s); } catch (eAc) { void eAc; }
   const sessionMin = Math.max(1, Math.round((Date.now() - s.startedAt) / 60000));
@@ -23254,7 +23291,7 @@ function renderHeader(s) {
   const alwaysBtn = '<button id="manualUpdateBtn" style="margin-left:12px;background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px" title="' +
                   (s.updateBlocked ? 'Update blocked: ' + esc(s.updateBlocked) : 'Save session, restart agent, pull the latest version') +
                   '"' + (s.updateBlocked ? ' data-blocked="' + esc(s.updateBlocked) + '"' : '') + '>' +
-                  (hasNewer ? '↻ Restart now' : '↻ Check for update') + '</button>';
+                  (hasNewer ? '↻ Restart now' : '↻ Check for update') + '</button>' + _agentNowBtn();
   // Click-to-reset for officers who want a clean board between raid nights
   // or after testing. Wipes session counters and Recent Parses; lifetime
   // totals and persisted resume state for opt-in backfills are preserved.
@@ -23325,6 +23362,7 @@ function renderHeader(s) {
     const tabBtn = document.querySelector('.nav button[data-tab="optin"]');
     if (tabBtn) tabBtn.click();
   });
+  _wireAgentNowBtn();
   // Always-visible 'Restart now / Check for update' button mirrors the install flow
   const manual = document.getElementById('manualUpdateBtn');
   function _startRestartPoll(bannerId) {

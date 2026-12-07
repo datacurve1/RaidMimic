@@ -38,7 +38,9 @@ const NEW_ITEMS = [/^ {2}↳ Span all screens/, /^✨ Setup walkthrough$/, /^�
   // ... and the Models window beside Resource use (old and new race models, built from the player's EQ folder).
   /^🧍 Models — every race, old and new looks$/,
   // ... and the install folder, right under "Show agent log…" (the guild lead, 2026-12-04).
-  /^Open Raid Mimic folder$/];
+  /^Open Raid Mimic folder$/,
+  // ... and the agent alone, now, past the raid hold, right under the update item (the guild lead, 2026-12-06).
+  /^Update agent only \(now\)$/];
 // Items still in the menu, same label, whose handler or state was changed on purpose after the snapshot was taken (the
 // snapshot is left as it was). They are compared by label only, so each must still exist; every other item is compared whole.
 //   Arrange the canvas: enabled follows hideOverlays, and it asks first when the Canvas is off;
@@ -168,11 +170,12 @@ describe('the groups behind the submenus', () => {
       { header: null, items: ['Settings…'] },
     ]);
   });
-  it('Updates › the update item, a separator, then the pop-up toggle, beta, alpha (Revert to stable only on the beta track)', () => {
+  it('Updates › the update item, the agent-only item, a separator, then the pop-up toggle, beta, alpha (Revert to stable only on the beta track)', () => {
     const t = top('win32 full, stable, flags on');
     const u = sub(t, 'Updates').filter((i) => i.visible !== false);
     expect(u.map((i) => (i.type === 'separator' ? '---' : i.label))).toEqual([
       'Check for updates…',
+      'Update agent only (now)',
       '---',
       'Pop up when an update is ready',
       'Receive beta updates',
@@ -189,6 +192,7 @@ describe('the groups behind the submenus', () => {
     const u = sub(t, 'Updates').filter((i) => i.visible !== false);
     expect(u.map((i) => (i.type === 'separator' ? '---' : i.label))).toEqual([
       'Restart to install update v9.9.9',
+      'Update agent only (now)',
       '---',
       'Pop up when an update is ready',
       'Receive beta updates',
