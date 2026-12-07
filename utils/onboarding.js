@@ -30,7 +30,7 @@ let _supabaseEnabled    = false;
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
   '4.1.34': [
-    'Mimic now shares each mob\'s 6-second tick between raiders in the same zone, the start of predicting DoT landings and charm-break rolls.',
+    'Mimic beta now collects each mob\'s 6-second tick and shares it between raiders in the same zone. Nothing changes on screen yet; it is groundwork for predicting DoT landings and charm-break rolls.',
   ],
   '4.1.33': [
     'Rathe Council: the shared record clears councilmen it has not heard about for three hours, and a respawned councilman never inherits the old one\'s clock point.',

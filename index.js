@@ -18848,7 +18848,7 @@ async function _handleAgentMobTicksGet(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
   const mobTicks = require('./utils/mobTicks');
-  const q = new URL(req.url, 'http://x').searchParams;
+  let q; try { q = new URL(req.url, 'http://x').searchParams; } catch { return _ptsJson(res, 400, { error: 'bad request' }); }
   const zone = q.get('zone') || '';
   if (!/^[a-z0-9_]{2,32}$/.test(zone)) return _ptsJson(res, 400, { error: 'invalid zone' });
   const inst = mobTicks.instKey(q.get('inst') || '');

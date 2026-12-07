@@ -21,7 +21,7 @@ function fakeSupabase() {
   const tables = { mob_ticks: [], mob_tick_copies: [] };
   const log = { selects: [], upserts: [], dels: [] };
   const sb = {
-    log, tables, fail: { select: false, upsert: false }, enabled: true,
+    log, tables, fail: { select: false, upsert: false, del: false }, selectErr: null, enabled: true,
     isEnabled: () => sb.enabled,
     guildId: () => 'wolfpack',
     match(row, qs) {
@@ -38,9 +38,9 @@ function fakeSupabase() {
       }
       return true;
     },
-    async select(table, qs) {
-      log.selects.push({ table, qs });
-      if (sb.fail.select) return null;
+    async select(table, qs, opts) {
+      log.selects.push({ table, qs, opts });
+      if (sb.fail.select) { if (opts && opts.errorOut && sb.selectErr) Object.assign(opts.errorOut, sb.selectErr); return null; }
       return sb.tables[table].filter(r => sb.match(r, qs)).map(r => ({ ...r }));
     },
     async upsert(table, rows, onConflict, opts) {
@@ -53,10 +53,11 @@ function fakeSupabase() {
       }
       return true;
     },
-    async del(table, qs) {
-      log.dels.push({ table, qs });
+    async del(table, qs, opts) {
+      log.dels.push({ table, qs, opts });
+      if (sb.fail.del) return null;
       sb.tables[table] = sb.tables[table].filter(r => !sb.match(r, qs));
-      return null;
+      return opts && opts.confirm ? true : null;
     },
   };
   return sb;
@@ -116,7 +117,7 @@ describe('merge rule', () => {
 
   it('the more precise observation (smaller half) wins; a less precise one only adds to n', () => {
     const a = base();
-    const worse = m(a, { half: 600, at: T0 - 1000, n: 9 });
+    const worse = m(a, { half: 600, at: T0 + 1000, n: 9 });   // 6000 ms on from the stored boundary: the same phase
     expect(worse).toMatchObject({ at: T0 - 5000, half: 300, n: 9 });
     const better = m(a, { half: 150, at: T0 - 2000, n: 2 });
     expect(better).toMatchObject({ at: T0 - 2000, half: 150, n: 4 });
@@ -451,5 +452,277 @@ describe('shed + budget registration (real index.js)', () => {
     const util = stripJs(readSource(require_.resolve('../utils/mobTicks.js')));
     expect(util).not.toMatch(/state\.json|require\('\.\/state'\)|\.\.\/data\//);
     expect(util.match(/console\.\w+\([^)]*\)/g).join('\n')).not.toMatch(/inst/);
+  });
+});
+
+// ── The review round (2026-12-07): load backoff, bounded deletes, copy cap, half floor, honest prune ───────────────────────
+describe('review round', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  const logs = () => vi.spyOn(console, 'log').mockImplementation(() => {});
+  const errLines = () => ({ warn: vi.spyOn(console, 'warn').mockImplementation(() => {}), error: vi.spyOn(console, 'error').mockImplementation(() => {}) });
+  const mobSelects = () => sb.log.selects.filter(s => s.table === 'mob_ticks');
+  const store_ = (clock) => mt.create({ supabase: sb, flushMs: 5, now: () => clock.t });
+
+  describe('a failed load backs off per copy', () => {
+    it('a failed read is not retried on every request: 60 s per copy, answers from memory meanwhile, no error lines', async () => {
+      const { warn, error } = errLines(); const log = logs();
+      sb.fail.select = true;
+      const clock = { t: T0 }; const s = store_(clock);
+      const r1 = await s.post(ZONE, IK, null, [norm(tick())], 'u1', T0);
+      expect(r1.stored).toBe(1);
+      for (let i = 1; i <= 5; i++) { await s.get(ZONE, IK, T0 + i * 1000); await s.post(ZONE, IK, null, [norm(tick({ half: 200 }))], 'u1', T0 + i * 1000); }
+      expect(mobSelects()).toHaveLength(1);
+      expect((await s.get(ZONE, IK, T0 + 6000)).ticks).toHaveLength(1);   // from memory
+      const other = mt.instKey('10.9.8.7:6000');
+      await s.get(ZONE, other, T0 + 7000);
+      expect(mobSelects()).toHaveLength(2);                                // another copy has its own clock
+      await s.get(ZONE, IK, T0 + 61 * 1000);
+      expect(mobSelects()).toHaveLength(3);                                // after the minute, one more try
+      await s.get(ZONE, IK, T0 + 62 * 1000);
+      expect(mobSelects()).toHaveLength(3);
+      expect(warn).not.toHaveBeenCalled(); expect(error).not.toHaveBeenCalled();
+      expect(log.mock.calls.length).toBeLessThanOrEqual(1);                // an outage is one stdout line per 10 minutes
+      s.reset();
+    });
+
+    it('recovers: once the database answers again the copy loads and stored rows come back under memory', async () => {
+      logs();
+      await post(store, [tick({ half: 150 })]); await store.flushAll(); store.reset();
+      sb.fail.select = true;
+      const s = store_({ t: T0 });
+      await s.post(ZONE, IK, null, [norm(tick({ half: 800 }))], 'u2', T0 + MIN);
+      sb.fail.select = false;
+      expect((await s.get(ZONE, IK, T0 + 2 * MIN)).ticks[0]).toMatchObject({ half: 150 });
+      s.reset();
+    });
+
+    it('a missing table backs off 10 minutes, logs ONE stdout line per process, and every database call is quiet', async () => {
+      const { warn, error } = errLines(); const log = logs();
+      sb.fail.select = true; sb.selectErr = { status: 404, body: { code: 'PGRST205' } };
+      const s = store_({ t: T0 });
+      for (const z of ['poearthb', 'poairb', 'powaterb']) { await s.post(z, IK, null, [norm(tick())], 'u1', T0); await s.get(z, IK, T0 + 5 * MIN); }
+      expect(mobSelects()).toHaveLength(3);                                // one per copy, none inside the 10 minutes
+      await s.get(ZONE, IK, T0 + 9 * MIN); expect(mobSelects()).toHaveLength(3);
+      await s.get(ZONE, IK, T0 + 11 * MIN); expect(mobSelects()).toHaveLength(4);
+      expect(log.mock.calls.map(c => String(c[0])).filter(l => /not there yet/.test(l))).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalled(); expect(error).not.toHaveBeenCalled();
+      expect(sb.log.selects.every(x => x.opts && x.opts.quiet === true)).toBe(true);
+      await s.flushAll();
+      expect(sb.log.upserts).toHaveLength(0);                              // never writes a copy it could not read
+      s.reset();
+    });
+
+    it('every write the module makes asks the client to stay quiet', async () => {
+      logs();
+      await post(store, [tick(), tick({ spawn_id: 9, name: 'Corvale' })]); await store.flushAll();
+      await post(store, [{ name: 'Corvale', spawn_id: 9, dead: true }]); await store.flushAll(); await store.prune(T0 + 8 * DAY);
+      expect(sb.log.upserts.length).toBeGreaterThan(0); expect(sb.log.dels.length).toBeGreaterThan(0);
+      expect([...sb.log.upserts, ...sb.log.dels].every(x => x.opts && x.opts.quiet === true)).toBe(true);
+      expect(sb.log.dels.every(x => x.opts.confirm === true)).toBe(true);
+    });
+
+    it('utils/supabase.js: quiet suppresses the warn line, errorOut carries the status, and a default call still warns', async () => {
+      const sup = require_('../utils/supabase.js');
+      const was = [process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY];
+      process.env.SUPABASE_URL = 'https://test.invalid.supabase.co'; process.env.SUPABASE_SERVICE_ROLE_KEY = 'k';
+      const realFetch = global.fetch;
+      global.fetch = vi.fn(async () => ({ ok: false, status: 404, text: async () => JSON.stringify({ code: 'PGRST205' }) }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const e = {};
+        expect(await sup.select('mob_ticks', 'a=eq.1', { quiet: true, errorOut: e })).toBeNull();
+        expect(await sup.upsert('mob_ticks', [{}], 'k', { minimal: true, confirm: true, quiet: true })).toBeNull();
+        expect(await sup.del('mob_ticks', 'a=eq.1', { quiet: true, confirm: true })).toBeNull();
+        expect(warn).not.toHaveBeenCalled();
+        expect(e).toMatchObject({ status: 404, body: { code: 'PGRST205' } });
+        await sup.select('mob_ticks', 'a=eq.1');
+        expect(warn).toHaveBeenCalledTimes(1);
+        global.fetch = vi.fn(async () => ({ ok: true, status: 204, text: async () => '' }));
+        expect(await sup.del('mob_ticks', 'a=eq.1', { confirm: true })).toBe(true);
+        expect(await sup.del('mob_ticks', 'a=eq.1')).toBeNull();           // other callers: unchanged
+      } finally {
+        global.fetch = realFetch; sup._resetBreaker();
+        if (was[0] === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = was[0];
+        if (was[1] === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = was[1];
+      }
+    });
+  });
+
+  describe('dead keys', () => {
+    const dead = (i) => ({ name: 'Mob ' + i, spawn_id: i, dead: true });
+    const postDead = async (s, from, to, now = T0) => {
+      for (let i = from; i <= to; i += 100) await s.post(ZONE, IK, null, Array.from({ length: Math.min(100, to - i + 1) }, (_, j) => norm(dead(i + j))), 'u1', now);
+    };
+
+    it('holds at most 1000 per copy, dropping the oldest', async () => {
+      logs();
+      sb.fail.del = true;
+      await postDead(store, 1, 1300);
+      const c = [...store._copies.values()][0];
+      expect(c.dead.size).toBe(1000);
+      expect(c.dead.has('id:1')).toBe(false); expect(c.dead.has('id:300')).toBe(false);
+      expect(c.dead.has('id:301')).toBe(true); expect(c.dead.has('id:1300')).toBe(true);
+    });
+
+    it('deletes in requests of at most 50 keys', async () => {
+      await postDead(store, 1, 230);
+      await store.flushAll();
+      const d = sb.log.dels.filter(x => x.table === 'mob_ticks');
+      expect(d).toHaveLength(5);
+      for (const x of d) expect(decodeURIComponent(x.qs).match(/"id:\d+"/g).length).toBeLessThanOrEqual(50);
+      expect(d.reduce((n, x) => n + decodeURIComponent(x.qs).match(/"id:\d+"/g).length, 0)).toBe(230);
+    });
+
+    it('a failed flush re-queues the dead keys that did not go (and only those); the next flush sends them', async () => {
+      logs();
+      await postDead(store, 1, 120);
+      let calls = 0; const realDel = sb.del;
+      sb.del = async (t, q, o) => { calls++; if (calls === 2) { sb.log.dels.push({ table: t, qs: q, opts: o }); return null; } return realDel(t, q, o); };
+      await store.flushAll();
+      const c = [...store._copies.values()][0];
+      expect(c.dead.size).toBe(70);                                        // chunk 1 went; chunks 2 and 3 wait
+      expect(c.dead.has('id:1')).toBe(false); expect(c.dead.has('id:51')).toBe(true); expect(c.dead.has('id:120')).toBe(true);
+      sb.del = realDel;
+      await store.flushAll();
+      expect(c.dead.size).toBe(0);
+    });
+
+    it('a failed delete re-queues the key, unless the mob came back to life while the request was in flight', async () => {
+      logs();
+      await post(store, [tick()]); await store.flushAll();
+      await post(store, [{ name: 'A Shik`nar Forager', spawn_id: 412, dead: true }]);
+      sb.fail.del = true; await store.flushAll();
+      const c = [...store._copies.values()][0];
+      expect(c.dead.has('id:412')).toBe(true);
+      sb.fail.del = false;
+      await post(store, [tick({ at: T0 - 100 })]);
+      expect(c.dead.has('id:412')).toBe(false);
+      await post(store, [{ name: 'A Shik`nar Forager', spawn_id: 412, dead: true }]);
+      const realDel = sb.del;
+      sb.del = async () => { await post(store, [tick({ at: T0 - 50 })]); return null; };   // the mob respawns mid-request, then the delete fails
+      await store.flushAll();
+      sb.del = realDel;
+      expect(c.dead.has('id:412')).toBe(false);
+      expect(c.rows.has('id:412')).toBe(true);
+    });
+  });
+
+  describe('database growth', () => {
+    const copy = (i) => `10.0.${Math.floor(i / 250)}.${i % 250}:5998`;
+    const postTo = (s, inst, now) => { const v = mt.validatePost({ zone: ZONE, inst, ticks: [tick()] }, now); return s.post(v.zone, v.inst, v.copySeenAt, v.ticks, 'u1', now); };
+
+    it('accepts 200 new zone copies a day; the 201st answers stored 0, writes nothing, and logs once on stdout', async () => {
+      const log = logs();
+      const s = store_({ t: T0 });
+      for (let i = 0; i < 200; i++) { expect((await postTo(s, copy(i), T0 + i)).stored).toBe(1); await s.flushAll(); }
+      const writes = sb.log.upserts.length;
+      const a = await postTo(s, copy(200), T0 + 500); const b = await postTo(s, copy(201), T0 + 501);
+      expect(a).toEqual({ stored: 0, live: 0 }); expect(b).toEqual({ stored: 0, live: 0 });
+      await s.flushAll();
+      expect(sb.log.upserts.length).toBe(writes);
+      expect([...s._copies.values()].some(c => c.inst === mt.instKey(copy(200)))).toBe(false);
+      expect(log.mock.calls.filter(c => /capped at 200/.test(String(c[0])))).toHaveLength(1);
+      expect(String(log.mock.calls.map(c => c[0]).join())).not.toContain('10.0.');
+      expect((await postTo(s, copy(5), T0 + 600)).stored).toBe(1);        // a copy already counted today still works
+      const reads = mobSelects().length;
+      expect((await s.get(ZONE, mt.instKey(copy(300)), T0 + 700)).ticks).toEqual([]);   // and a GET of an unseen one reads nothing
+      expect(mobSelects().length).toBe(reads);
+      expect((await postTo(s, copy(200), T0 + DAY + 1000)).stored).toBe(1);   // a day later the window has moved on
+      s.reset();
+    });
+
+    it('a GET cannot use up the cap', async () => {
+      const s = store_({ t: T0 });
+      for (let i = 0; i < 250; i++) await s.get(ZONE, mt.instKey(copy(i)), T0 + i);
+      expect((await postTo(s, copy(900), T0 + 999)).stored).toBe(1);
+      s.reset();
+    });
+
+    it('inst must look like host:port: letters, digits, dots, dashes, ":" and 2-5 digits, at most 64', () => {
+      for (const ok of ['10.9.8.7:5998', 'zone-1.example.com:7001', 'a:12345']) expect(mt.instKey(ok)).toMatch(/^[0-9a-f]{24}$/);
+      for (const bad of ['10.9.8.7', 'host:1', 'host:123456', 'a b:1234', 'host:abcd', ':5998', 'x:5998;drop', '/etc/passwd:99', 'h'.repeat(60) + ':5998', 'é.com:5998', 5998]) expect(mt.instKey(bad)).toBeNull();
+      expect(mt.instKey('h'.repeat(58) + ':5998')).toMatch(/^[0-9a-f]{24}$/);   // 64 exactly
+      expect(mt.validatePost({ zone: ZONE, inst: 'not an address', ticks: [] }, T0).error).toBe('invalid inst');
+      expect(mt.instKey(INST)).toBe(IK);                                    // the hash is unchanged
+    });
+  });
+
+  describe('poisoning', () => {
+    it('an incoming half is floored at 150 ms (the agent\'s own floor)', () => {
+      expect(norm(tick({ half: 0 })).half).toBe(150);
+      expect(norm(tick({ half: 149 })).half).toBe(150);
+      expect(norm(tick({ half: 151 })).half).toBe(151);
+      const honest = mt.mergeTick(undefined, norm(tick({ half: 150, at: T0 - 5000 })), T0, 'u1');
+      const forged = mt.mergeTick(honest, norm(tick({ half: 0, at: T0 - 9000 })), T0, 'bad');
+      expect(forged).toMatchObject({ half: 150, at: T0 - 5000 });          // a forged 0 ties, it does not outrank
+    });
+
+    it('a report that only raises n refreshes updated_at only when its boundary is on the stored phase, within the stored half', () => {
+      const a = mt.mergeTick(undefined, norm(tick({ half: 300, at: T0 - 5000, n: 4 })), T0, 'u1');
+      const later = T0 + 10 * MIN;
+      const on = mt.mergeTick(a, norm(tick({ half: 900, at: T0 - 5000 + 6000 * 3 + 250, n: 9 }), later), later, 'u2');
+      expect(on).toMatchObject({ n: 9, updated_at: later, at: T0 - 5000, half: 300, by: 'u1' });
+      const off = mt.mergeTick(a, norm(tick({ half: 900, at: T0 - 5000 + 6000 * 3 + 2500, n: 9 }), later), later, 'u2');
+      expect(off).toBe(a);                                                  // another phase: ignored, not kept alive
+      const edge = mt.mergeTick(a, norm(tick({ half: 900, at: T0 - 5000 - 300, n: 9 }), later), later, 'u2');
+      expect(edge.n).toBe(9);                                               // exactly one half off still agrees
+      const wrap = mt.mergeTick(a, norm(tick({ half: 900, at: T0 - 5000 + 5900, n: 9 }), later), later, 'u2');
+      expect(wrap.n).toBe(9);                                               // 5900 ms on is 100 ms back, within 300: the same phase
+    });
+  });
+
+  describe('handlers and bookkeeping', () => {
+    const src = readSource(BOT_INDEX);
+    const block = sliceBlock(src, 'async function _handleAgentMobTicksPost(', '// GET /api/agent/replay-window');
+    const h = () => new Function('mimicLink', '_ptsJson', '_ptsReadBody', 'require', 'URL', block + '\nreturn { get: _handleAgentMobTicksGet };')(
+      { requireAgentAuth: async () => ({ discord_id: 'u1' }) }, (res, code, obj) => { res.code = code; res.json = obj; }, async () => ({ text: '{}' }),
+      (p) => (p === './utils/mobTicks' ? { ...mt, instance: () => store } : null), URL);
+
+    it('a malformed request URL answers 400 and logs nothing at error level', async () => {
+      const { warn, error } = errLines();
+      for (const url of ['http://[', '//', 'http://x:99999999/a?zone=poearthb']) {
+        const r = {}; await h().get({ url }, r);
+        expect(r.code).toBe(400);
+      }
+      expect(warn).not.toHaveBeenCalled(); expect(error).not.toHaveBeenCalled();
+    });
+
+    it('mob_tick_copies is written when first-seen changes or last-seen is over a minute old, not on every POST', async () => {
+      const clock = { t: T0 }; const s = store_(clock);
+      const cps = () => sb.log.upserts.filter(u => u.table === 'mob_tick_copies');
+      const at = async (dt, extra) => { clock.t = T0 + dt; await s.post(ZONE, IK, extra === undefined ? null : extra, [norm(tick({ at: T0 + dt - 1000 }), T0 + dt)], 'u1', T0 + dt); await s.flushAll(); };
+      await at(0, T0 - MIN); expect(cps()).toHaveLength(1);
+      for (const dt of [10e3, 20e3, 30e3, 59e3]) await at(dt, T0 - MIN);
+      expect(cps()).toHaveLength(1);
+      await at(61e3, T0 - MIN); expect(cps()).toHaveLength(2);
+      await at(70e3, T0 - 5 * MIN); expect(cps()).toHaveLength(3);          // an earlier first-seen is news
+      expect(cps()[2].rows[0].first_seen_at).toBe(new Date(T0 - 5 * MIN).toISOString());
+      await at(80e3, T0 - 2 * MIN); expect(cps()).toHaveLength(3);
+      s.reset();
+    });
+
+    it('a restart does not rewrite a copy whose first-seen the database already has', async () => {
+      await post(store, [tick()], T0, { copy_seen_at: T0 - MIN }); await store.flushAll(); store.reset();
+      const clock = { t: T0 + 5 * MIN }; const s = store_(clock);
+      sb.log.upserts.length = 0;
+      await s.post(ZONE, IK, T0 - MIN, [norm(tick({ at: T0 + 5 * MIN - 1000 }), clock.t)], 'u1', clock.t);
+      await s.flushAll();
+      expect(sb.log.upserts.filter(u => u.table === 'mob_tick_copies')).toHaveLength(1);   // last-seen is old, so once
+      clock.t += 20e3; await s.post(ZONE, IK, T0 - MIN, [norm(tick({ at: clock.t - 500, half: 160 }), clock.t)], 'u1', clock.t); await s.flushAll();
+      expect(sb.log.upserts.filter(u => u.table === 'mob_tick_copies')).toHaveLength(1);
+      s.reset();
+    });
+
+    it('prune says it swept only when both deletes went through; a failure is one stdout line, not an error', async () => {
+      const { warn, error } = errLines(); const log = logs();
+      await post(store, [tick()]);
+      sb.fail.del = true;
+      expect(await store.prune(T0 + 8 * DAY)).toBe(false);
+      expect(await store.prune(T0 + 8 * DAY + 1000)).toBe(false);
+      expect(log.mock.calls.filter(c => /sweep did not go through/.test(String(c[0])))).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalled(); expect(error).not.toHaveBeenCalled();
+      sb.fail.del = false;
+      expect(await store.prune(T0 + 8 * DAY + 2000)).toBe(true);
+    });
   });
 });

@@ -38,5 +38,5 @@ create index if not exists mob_tick_copies_last_seen_idx on public.mob_tick_copi
 alter table public.mob_ticks enable row level security;
 alter table public.mob_tick_copies enable row level security;
 
-comment on table public.mob_ticks is 'One observed 6-second tick boundary per mob (key id:<spawn id> or n:<name>) in one zone copy (inst is a hash of the copy''s server address; the address itself is never stored or logged). Written by the bot only (service role, no policies); rows kept 7 days by the midnight sweep, served live for 30 minutes.';
+comment on table public.mob_ticks is 'One observed 6-second tick boundary per mob (key id:<spawn id> or n:<name>) in one zone copy (inst is a hash of the copy''s server address; the address itself is stored only as a hash and never logged). Written by the bot only (service role, no policies); rows kept 7 days by the midnight sweep, served live for 30 minutes.';
 comment on table public.mob_tick_copies is 'When the raid first and last saw a zone copy (guild, zone, inst) for mob_ticks. Service role only; rows kept 7 days after last_seen_at.';

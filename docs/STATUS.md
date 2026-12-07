@@ -110,7 +110,7 @@ next touch one rather than assuming a missing row means a missing doc.
   spawn id and name per zone copy, merge = more precise wins / stale past 30 min loses / `dead` deletes. Memory written through every
   10 s to the new tables `mob_ticks` + `mob_tick_copies` (migration `20261207070000_mob_ticks.sql`, **not yet applied**, RLS on, no
   policies); served 30 min, kept 7 days, swept in the midnight chain. Shed kind + budget `mob_ticks` (30/min, both verbs). The zone
-  copy token is hashed before it is stored. Open: apply the migration (nothing in it deletes), then the agent half; inert until both.
+  copy token is stored only as a hash. The 30-minute window is a heuristic (a zone idles 10 minutes after its last player leaves and re-phases at the next zone-in; rule values are the server source defaults, Quarm's own overrides not checked), so a wake can serve a pre-idle phase for up to ~20 minutes until the agent's learner replaces it. Review round: load failures back off (60 s; 10 min for a missing table, one stdout line), deletes go 50 keys a request, new zone copies capped 200/day, `half` floored at 150 ms. Open: apply the migration (nothing in it deletes), then the agent half; inert until both.
 
 - **📝 2026-12-07 — The Rathe Council's attributions are the raid's, not one Mimic's (bot 4.1.31 by PR to `main`; web
   2.2.59 panel to `beta` first, it changes an existing page; agent half to `beta`).** The guild lead, 2026-12-06, mid-raid: *"I had target
