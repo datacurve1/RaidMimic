@@ -207,6 +207,19 @@ next touch one rather than assuming a missing row means a missing doc.
   bot's manifest carries `notes`. The bot half (bot 4.1.35, `notes` on `latest-version`) is PR #116. `test/agent-notes.test.js`
   fails an agent bump with no entry.
 
+- **🧪 FB-140: Models window lighting + an "Arms down" switch (2026-12-07, Mimic beta)**: the guild lead asked for light
+  from chosen directions ("full bright, backlit, frontlit, sides, toggle for each around a compass rose"). Eight compass
+  toggles (N = the model's front), a Bright centre (flat, no shading), Front / Back / Sides presets, remembered per PC; a
+  soft fill keeps a model from going black. The thumbs coming off the new human's hands are NOT fixed: the likely causes
+  are our own T-pose fix (`poseArmsDown`, then `dropStretched` dropping long triangles), unconfirmed without the model
+  files. "Arms down" off shows the export untouched; if the thumbs are whole there, the fix goes in the pose.
+  `test/models-lighting.test.js`.
+
+- **🧪 FB-142 agent half: a wipe is not made a kill by a twin row (2026-12-07, agent 4.0.164 beta)**: in the dashboard
+  recap, merging the same fight from two characters let an unmarked row outvote one marked as a wipe, so a wipe could
+  claim "first kill". The cause of the report itself was the bot's cleanup (bot 4.1.36, PR to `main`).
+  `test/qol-trust-numbers.test.js`.
+
 - **🧪 Models window: no EPIPE crash (2026-12-07, Mimic beta)**: the model library logged with `console.log`, so a Mimic
   started from a shell that later closed died with "Uncaught Exception: EPIPE" mid-build and the window sat on "Loading …"
   over the previous model (reported from screenshots, 2026-11-27). It now writes to Mimic's log file. The same report's
