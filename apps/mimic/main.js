@@ -7034,7 +7034,9 @@ function _models() {
         const paths = Array.isArray(cfg && cfg.eqPaths) ? cfg.eqPaths : (cfg && cfg.eqPath ? [cfg.eqPath] : []);
         return paths.concat([detectEqDir()]);
       },
-      log: (m) => console.log(m),
+      // Mimic's log file, not stdout: when Mimic was started from a shell that has since closed, console.log threw
+      // EPIPE as an uncaught exception and the Models window never got its answer (the guild lead, 2026-11-27).
+      log: (m) => appendAgentLog(String(m) + '\n'),
     });
   }
   return _modelLib;
