@@ -96,6 +96,26 @@ describe('reconcileEngagedEncounters leaves a wipe unstamped', () => {
     expect(reads.filter(([t]) => t === 'bosses_local')).toHaveLength(1);
   });
 
+  // FB-142 (2026-12-07): two Rathe Council wipes read as a first kill. Twelve Councilmen share two npc ids and the
+  // encounter sums damage across them, so a wipe cleared one body's catalog HP; the council only dies all together.
+  it('never stamps a Rathe Councilman for going quiet, whatever the damage (FB-142)', async () => {
+    const r = await run([
+      row('mez', { npc_id: 222003, total_damage: 1_866_627, eqemu_npc_types: { hp: 300_000 } }),
+      row('unmez', { npc_id: 222039, total_damage: 354_396, eqemu_npc_types: { hp: 300_000 } }),
+      row('kill'),
+    ]);
+    expect(stamped()).toEqual(['kill']);
+    expect(r).toMatchObject({ promoted: 1 });
+  });
+
+  it('a Councilman row is stamped only on loot with no same-npc sibling, at any age (FB-142)', async () => {
+    await run([row('old-loot', { npc_id: 222003, total_damage: 400_000, eqemu_npc_types: { hp: 300_000 } })], { loot: [{ id: 1 }] });
+    expect(stamped()).toEqual(['old-loot']);
+    updates = [];
+    await run([row('old-noloot', { npc_id: 222003, total_damage: 400_000, eqemu_npc_types: { hp: 300_000 } })]);
+    expect(updates).toEqual([]);
+  });
+
   it('the predicates read the embedded catalog row as an object or a one-element array', () => {
     expect(fellShortOfBossHp({ total_damage: 10, eqemu_npc_types: [{ hp: 100 }] })).toBe(true);
     expect(fellShortOfBossHp({ total_damage: 95, eqemu_npc_types: { hp: 100 } })).toBe(false);
