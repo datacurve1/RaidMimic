@@ -272,9 +272,9 @@
   .cn-card .cn-t{min-width:62px;color:rgb(255 166 87)}
   .cn-card .cn-row.dead{color:rgb(154 164 173)}
   .cn-card .cn-mz{width:92px;white-space:nowrap;font-weight:700}
-  .cn-card .cn-mz.ok{color:rgb(86 211 100)}
-  .cn-card .cn-mz.no{color:rgb(248 113 113)}
-  .cn-card .cn-mz.unk{color:rgb(154 164 173);font-weight:400}
+  .cn-card .cn-mz.mezok{color:rgb(86 211 100)}
+  .cn-card .cn-mz.mezno{color:rgb(248 113 113)}
+  .cn-card .cn-mz.mezunk{color:rgb(154 164 173);font-weight:400}
   .cn-card .cn-t.cn-wipe{color:rgb(248 113 113);font-weight:700}
   .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
   .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
@@ -1056,9 +1056,9 @@
       // Mezzable or not (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"): the agent's ring
       // memory for this spawn id, from its home point. The clock rides along; nothing known yet reads "?".
       var rg = r.ring || null, mz;
-      if (rg && rg.mez === true) mz = '<span class="cn-mz ok">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'MEZ OK</span>';
-      else if (rg && rg.mez === false) mz = '<span class="cn-mz no">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'NO MEZ</span>';
-      else mz = '<span class="cn-mz unk" title="Not seen on its spawn point yet: target it once">' + (rg && rg.clock ? rg.clock + ':00 · ?' : '?') + '</span>';
+      if (rg && rg.mez === true) mz = '<span class="cn-mz mezok">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'MEZ OK</span>';
+      else if (rg && rg.mez === false) mz = '<span class="cn-mz mezno">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'NO MEZ</span>';
+      else mz = '<span class="cn-mz mezunk" title="Not seen on its spawn point yet: target it once">' + (rg && rg.clock ? rg.clock + ':00 · ?' : '?') + '</span>';
       h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span>' + mz + '<span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
         + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
         + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
