@@ -104,6 +104,17 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-07 — Mob ticks shared with the raid, agent half (agent 4.0.161, beta; DECISIONS §685).** The guild lead: *"start
+  collecting them now ... key it to both [spawn id and name] ... it gives us a common pulse on mobs as well to work together."*
+  The mob tick learner (`_noteMobTick`) keeps its name map and now also keeps a tick under `zone|inst|spawn id` when the mob is
+  the Zeal target of one of this machine's characters (a charm break passes its pet's id; never guessed). New or sharper ticks
+  post to `POST /api/agent/mob-ticks` (a 2 s gather, never closer than 10 s, 100 per body, one zone copy per body, with
+  `copy_seen_at`); a death of the name's last instance posts `dead: true`. While a Zeal character is engaged in a zone, every
+  30 s the agent pulls `GET /api/agent/mob-ticks?zone=&inst=` and folds it UNDER its own ticks (local wins at equal or better
+  precision; a remote tick over 30 min old is ignored). 404 backs off 10 min, 429 60 s, no answer 15 s doubling to 5 min.
+  Collection only: no overlay changes. Needs the bot half (not yet shipped) to do anything. Not done: a single death among
+  same-name mobs posts nothing (only the last instance's death clears). `test/mob-ticks-sync.test.js`.
+
 - **🧪 2026-12-07 — Rathe Council attributions shared with the raid (agent 4.0.152, beta; `ringboard-agent`, not pushed).** The guild
   lead, 2026-12-06: *"I had target info fail on me and i lost the positions on the mobs from the spawn ids and that can't
   happen"* · *"we can't lose the attributions of the position, mez or no mez, tags, etc with spawn ids"*. The agent posts what it

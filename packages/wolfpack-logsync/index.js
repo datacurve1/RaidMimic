@@ -1859,14 +1859,7 @@ function _tickWindowMeet(a, b) {             // two {at, half} windows on the 6s
   if (lo > hi) return null;
   return { at: (lo + hi) / 2, half: Math.max(MOB_TICK_MIN_HALF_MS, (hi - lo) / 2) };
 }
-function _noteMobTick(name, secMs, readMs, src) {
-  if (!name || !Number.isFinite(secMs)) return null;
-  const read = Number.isFinite(readMs) ? readMs : secMs + 1000;
-  if (read - secMs > 60_000) return null;    // a backfilled line says nothing about a live mob
-  const hi = Math.max(secMs + 2 * MOB_TICK_MIN_HALF_MS, Math.min(secMs + 1000, read));
-  const obs = { at: (secMs + hi) / 2, half: (hi - secMs) / 2 };
-  const k = String(name).toLowerCase().trim();
-  const prev = _mobTicks.get(k);
+function _tickMerge(prev, obs, secMs, src) {   // one more observation folded into an entry (or a fresh entry)
   let next;
   if (!prev || secMs - prev.seen_at > MOB_TICK_MAX_AGE_MS) {
     next = { ...obs, n: 1, cand: null };
@@ -1881,8 +1874,21 @@ function _noteMobTick(name, secMs, readMs, src) {
   }
   next.seen_at = secMs;
   next.src = (next.cand && prev) ? prev.src : src;
+  return next;
+}
+// idHint: the spawn id when the caller knows it (a charm break knows its pet's). Otherwise the id is attached only when this
+// mob is the Zeal target of one of this machine's characters (_mobTickCtx); the name map is keyed as it always was.
+function _noteMobTick(name, secMs, readMs, src, idHint) {
+  if (!name || !Number.isFinite(secMs)) return null;
+  const read = Number.isFinite(readMs) ? readMs : secMs + 1000;
+  if (read - secMs > 60_000) return null;    // a backfilled line says nothing about a live mob
+  const hi = Math.max(secMs + 2 * MOB_TICK_MIN_HALF_MS, Math.min(secMs + 1000, read));
+  const obs = { at: (secMs + hi) / 2, half: (hi - secMs) / 2 };
+  const k = String(name).toLowerCase().trim();
+  const next = _tickMerge(_mobTicks.get(k), obs, secMs, src);
   _mobTicks.set(k, next);
   if (_mobTicks.size > 300) _mobTicks.delete(_mobTicks.keys().next().value);
+  try { _mobTickShare(k, next, obs, secMs, src, idHint); } catch { /* sharing is a nicety; the learner stands alone */ }
   return next;
 }
 function _mobTickFor(name, now) {
@@ -1924,6 +1930,218 @@ function _noteDotTickLine(line, secMs, readMs) {
   if (off > 1000 && off < MOB_TICK_MS - 1000) return null;   // not a whole number of ticks apart
   return _noteMobTick(mob, secMs, readMs, 'dot');
 }
+// ── Mob ticks, shared with the raid (bot POST/GET /api/agent/mob-ticks; DECISIONS §685) ──────────────────────────────────
+// The guild lead, 2026-12-07: "start collecting them now ... key it to both [spawn id and name] ... it gives us a common pulse
+// on mobs as well to work together." Every NPC ticks on its own 6 s timer from its spawn, and a zone copy idle for ten minutes
+// re-phases every mob, so a phase is good for one mob while it lives and only inside one zone copy.
+//   • Keyed to BOTH. The name map above is unchanged. When the mob a tick was seen on is the Zeal target of one of this
+//     machine's characters (same name, id > 0), the tick is ALSO kept under `zone|inst|id` in `_mobTicksById`; a charm break
+//     passes its pet's id. No id is ever guessed: a tick on a mob nobody targets is name-only.
+//   • Up: a tick that is new or better (smaller half, or more observations) than the last one posted, debounced, never closer
+//     than 10 s apart, at most 100 per body, one zone copy per body, with the copy's first-seen time. A death (the name's last
+//     instance died) posts `dead: true` for what this machine held under that name.
+//   • Down: every 30 s while a Zeal character is in a zone where it is engaged (a target, or a tick learned in the last 10 min).
+//     Remote ticks go in under this machine's own: local wins unless it is missing, older than 30 min, or less precise.
+//     A remote tick older than 30 min is ignored. Collection only: nothing on screen reads these but `_mobTickFor`.
+//   • Quiet: 404 = an older bot, left alone for 10 min; 429 = 60 s; other 4xx dropped; no answer = 15 s doubling to 5 min.
+//     Nothing in local mode, for a guest, or without a token. No log lines.
+const MOB_TICK_POST_MS = 10000, MOB_TICK_PULL_MS = 30000, MOB_TICK_BATCH = 100, MOB_TICK_ENGAGED_MS = 10 * 60 * 1000;
+const MOB_TICK_BACKOFF_MS = 10 * 60 * 1000, MOB_TICK_429_MS = 60000, MOB_TICK_RETRY_MIN_MS = 15000, MOB_TICK_RETRY_MAX_MS = 5 * 60 * 1000;
+const MOB_TICK_MAP_MAX = 600, MOB_TICK_GATHER_MS = 2000;
+const _mobTicksById = new Map();             // 'zone|inst|id' → { at, half, n, seen_at, src, cand, name, spawn_id, zone, inst }
+const _mobTickSync = { out: new Map(), posted: new Map(), copies: new Map(), zoneAt: new Map(), timer: null, lastPostAt: 0,
+  flying: false, pulling: false, pullAt: 0, backoffUntil: 0, retryAt: 0, fails: 0 };
+function _mobTickSyncOn() {
+  try { return typeof _mapFetchAllowed === 'function' && !!_mapFetchAllowed(); } catch { return false; }
+}
+function _mobTickGuest(now) {
+  try { const ch = _mapActiveCharacter(now); return !!(ch && _isGuestChar(ch)); } catch { return false; }
+}
+// Where this tick was seen: the zone and copy of the Zeal character targeting this mob, else of the active Zeal character.
+function _mobTickCtx(k, idHint, now) {
+  let id = Math.trunc(Number(idHint)) > 0 ? Math.trunc(Number(idHint)) : 0, zone = null;
+  const want = _normMobName(k);
+  for (const ch of Object.keys(_zealState || {})) {
+    const st = _zealState[ch];
+    if (!st || !(now - (st.updatedAt || 0) < 60000)) continue;
+    if (Number.isInteger(st.target_id) && st.target_id > 0 && _normMobName(st.target_name) === want) {
+      if (!id) id = st.target_id;
+      zone = _mapZoneShort(st.zone);
+      break;
+    }
+  }
+  if (!zone) { const ch = _mapActiveCharacter(now); const st = ch ? _zealState[ch] : null; zone = st ? _mapZoneShort(st.zone) : null; }
+  if (!zone) return null;
+  const copy = _mapCurrentCopy(zone, now);
+  return { id, zone, inst: copy && copy.token ? String(copy.token).slice(0, 64) : null };
+}
+function _mobTickSchedule(ms) {
+  const S = _mobTickSync;
+  if (S.timer) return;
+  S.timer = setTimeout(() => { S.timer = null; try { _mobTickFlush(Date.now()); } catch { /* a nicety */ } }, Math.max(0, ms));
+  if (S.timer.unref) S.timer.unref();
+}
+function _mobTickQueue(key, t) {
+  const S = _mobTickSync;
+  if (S.out.size >= MOB_TICK_MAP_MAX) S.out.delete(S.out.keys().next().value);
+  S.out.delete(key);
+  S.out.set(key, { key, ...t });
+  _mobTickSchedule(Math.max(MOB_TICK_GATHER_MS, S.lastPostAt + MOB_TICK_POST_MS - Date.now()));   // a short gather, then at most one post per 10 s
+}
+function _mobTickShare(k, nameEntry, obs, secMs, src, idHint) {
+  if (!_mobTickSyncOn() || _mobTickGuest(Date.now())) return;
+  const now = Date.now();
+  const ctx = _mobTickCtx(k, idHint, now);
+  if (!ctx) return;
+  const S = _mobTickSync, inst = ctx.inst || '';
+  S.zoneAt.set(ctx.zone, now);
+  if (!S.copies.has(ctx.zone + '|' + inst)) S.copies.set(ctx.zone + '|' + inst, now);   // this run's first sight of the copy
+  let e = nameEntry, key = ctx.zone + '|' + inst + '|n:' + k;
+  if (ctx.id) {
+    const ik = ctx.zone + '|' + inst + '|' + ctx.id;
+    e = { ..._tickMerge(_mobTicksById.get(ik), obs, secMs, src), name: k, spawn_id: ctx.id, zone: ctx.zone, inst: ctx.inst };
+    _mobTicksById.delete(ik);
+    _mobTicksById.set(ik, e);
+    if (_mobTicksById.size > MOB_TICK_MAP_MAX) _mobTicksById.delete(_mobTicksById.keys().next().value);
+    key = ik.replace(/\|(\d+)$/, '|id:$1');
+  }
+  const p = S.posted.get(key);
+  if (p && !(e.half < p.half || e.n > p.n)) return;   // nothing new or better than what the raid already has from us
+  _mobTickQueue(key, { zone: ctx.zone, inst: ctx.inst, spawn_id: ctx.id || 0, name: k, at: e.at, half: e.half, n: e.n, src: e.src === 'remote' ? 'dot' : e.src });
+}
+// The name's last instance died: what this machine held under it is the raid's to forget too.
+function _mobTickDead(k) {
+  const S = _mobTickSync;
+  if (!_mobTickSyncOn() || _mobTickGuest(Date.now())) return;
+  let any = false;
+  for (const [ik, e] of [..._mobTicksById]) {
+    if (e.name !== k) continue;
+    any = true;
+    _mobTicksById.delete(ik);
+    const key = ik.replace(/\|(\d+)$/, '|id:$1');
+    S.posted.delete(key);
+    _mobTickQueue(key, { zone: e.zone, inst: e.inst, spawn_id: e.spawn_id, name: k, dead: true });
+  }
+  if (!any && !_mobTicks.has(k)) return;
+  const ctx = _mobTickCtx(k, 0, Date.now());
+  if (!ctx) return;
+  const key = ctx.zone + '|' + (ctx.inst || '') + '|n:' + k;
+  S.posted.delete(key);
+  _mobTickQueue(key, { zone: ctx.zone, inst: ctx.inst, spawn_id: 0, name: k, dead: true });
+}
+// Sends the oldest zone copy's batch. Returns true when a POST went out.
+function _mobTickFlush(now) {
+  const S = _mobTickSync;
+  if (S.flying || !S.out.size) return false;
+  if (!_mobTickSyncOn() || _mobTickGuest(now)) { S.out.clear(); return false; }
+  const wait = Math.max(S.backoffUntil, S.retryAt, S.lastPostAt + MOB_TICK_POST_MS);
+  if (now < wait) { _mobTickSchedule(wait - now); return false; }
+  const first = S.out.values().next().value;
+  const batch = [];
+  for (const t of S.out.values()) { if (t.zone === first.zone && t.inst === first.inst && batch.length < MOB_TICK_BATCH) batch.push(t); }
+  for (const t of batch) S.out.delete(t.key);
+  const ticks = batch.map(t => {
+    const o = { name: t.name };
+    if (t.spawn_id > 0) o.spawn_id = t.spawn_id;
+    if (t.dead) o.dead = true;
+    else { o.at = Math.round(t.at); o.half = Math.round(t.half); o.n = t.n; o.src = t.src; }
+    return o;
+  });
+  const body = { zone: first.zone, inst: first.inst, ticks };
+  const seen = _mobTickSync.copies.get(first.zone + '|' + (first.inst || ''));
+  if (seen) body.copy_seen_at = seen;
+  if (S.out.size) _mobTickSchedule(MOB_TICK_POST_MS);
+  S.flying = true; S.lastPostAt = now;
+  _mapSyncRequest('POST', '', body, (err, status) => {
+    S.flying = false;
+    const at = Date.now();
+    if (!err && status >= 200 && status < 300) {
+      S.fails = 0; S.retryAt = 0;
+      for (const t of batch) if (!t.dead) S.posted.set(t.key, { half: t.half, n: t.n });
+      if (S.posted.size > MOB_TICK_MAP_MAX * 2) S.posted.delete(S.posted.keys().next().value);
+    } else if (!err && status >= 400 && status < 500 && status !== 404 && status !== 429) {
+      /* a bad request or token: sending it again would fail the same way */
+    } else {
+      for (const t of batch) if (!S.out.has(t.key)) S.out.set(t.key, t);   // sent again after the wait, unless a newer one is queued
+      if (!err && status === 404) S.backoffUntil = at + MOB_TICK_BACKOFF_MS;
+      else if (!err && status === 429) S.backoffUntil = at + MOB_TICK_429_MS;
+      else { S.fails++; S.retryAt = at + Math.min(MOB_TICK_RETRY_MIN_MS * 2 ** (S.fails - 1), MOB_TICK_RETRY_MAX_MS); }
+    }
+    if (S.out.size) _mobTickSchedule(Math.max(S.backoffUntil, S.retryAt, S.lastPostAt + MOB_TICK_POST_MS) - at);
+  }, '/mob-ticks');
+  return true;
+}
+// The raid's ticks for one zone copy, under this machine's own. Returns how many it took in.
+function _mobTickApplyRemote(zone, inst, rows, now) {
+  if (!Array.isArray(rows)) return 0;
+  const S = _mobTickSync;
+  let took = 0;
+  for (const r of rows) {
+    if (!r) continue;
+    const name = String(r.name || '').toLowerCase().trim();
+    const at = Number(r.at), half = Number(r.half);
+    if (!name || !Number.isFinite(at) || !Number.isFinite(half)) continue;
+    const upd = Date.parse(r.updated_at);
+    const seen = Number.isFinite(upd) ? upd : at;
+    if (now - seen > MOB_TICK_MAX_AGE_MS) continue;   // the copy may have idled and re-phased since
+    const e = { at, half: Math.min(3000, Math.max(MOB_TICK_MIN_HALF_MS, half)), n: Math.max(1, Math.trunc(Number(r.n)) || 1), seen_at: seen, src: 'remote', cand: null };
+    const id = Math.trunc(Number(r.spawn_id)) > 0 ? Math.trunc(Number(r.spawn_id)) : 0;
+    let used = false;
+    if (id) {
+      const ik = zone + '|' + (inst || '') + '|' + id, cur = _mobTicksById.get(ik);
+      if (!cur || now - cur.seen_at > MOB_TICK_MAX_AGE_MS || e.half < cur.half) {
+        _mobTicksById.delete(ik);
+        _mobTicksById.set(ik, { ...e, name, spawn_id: id, zone, inst: inst || null });
+        if (_mobTicksById.size > MOB_TICK_MAP_MAX) _mobTicksById.delete(_mobTicksById.keys().next().value);
+        S.posted.set(zone + '|' + (inst || '') + '|id:' + id, { half: e.half, n: e.n });   // the raid has it: not ours to echo back
+        used = true;
+      }
+    }
+    // Remote ticks go into the spawn-id map ONLY, never the name map: the name map drives what is on screen today (charm
+    // pets, buff fade times), and with same-named mobs (twelve "a rathe councilman") another raider's tick for ONE of them
+    // would time every one. Phase 1 collects; showing shared ticks is phase 2 (decision 685). A name-only remote row is
+    // ambiguous by construction and is not taken.
+    if (used) took++;
+  }
+  return took;
+}
+function _mobTickPull(zone, inst, now) {
+  const S = _mobTickSync;
+  if (!_mobTickSyncOn() || S.pulling || now < S.backoffUntil || now < S.retryAt || now - S.pullAt < MOB_TICK_PULL_MS) return false;
+  S.pulling = true; S.pullAt = now;
+  _mapSyncRequest('GET', '?zone=' + encodeURIComponent(zone) + '&inst=' + encodeURIComponent(inst || ''), null, (err, status, buf) => {
+    S.pulling = false;
+    const at = Date.now();
+    if (err) { S.fails++; S.retryAt = at + Math.min(MOB_TICK_RETRY_MIN_MS * 2 ** (S.fails - 1), MOB_TICK_RETRY_MAX_MS); return; }
+    if (status === 404) { S.backoffUntil = at + MOB_TICK_BACKOFF_MS; return; }
+    if (status === 429) { S.backoffUntil = at + MOB_TICK_429_MS; return; }
+    if (status !== 200) return;
+    S.fails = 0; S.retryAt = 0;
+    try {
+      const j = JSON.parse(buf.toString('utf8'));
+      if (j && !j.shed && Array.isArray(j.ticks)) _mobTickApplyRemote(zone, inst, j.ticks, Date.now());
+    } catch { /* an unreadable answer is ignored; the next pull asks again */ }
+  }, '/mob-ticks');
+  return true;
+}
+// Every few seconds: pull for the zone a recently-heard Zeal character is engaged in, and send what is waiting.
+function mobTickSyncTick(now) {
+  if (!_mobTickSyncOn() || _mobTickGuest(now)) return null;
+  const S = _mobTickSync;
+  let zone = null;
+  for (const ch of Object.keys(_zealState || {})) {
+    const st = _zealState[ch];
+    if (!st || !(now - (st.updatedAt || 0) < 60000)) continue;
+    const z = _mapZoneShort(st.zone);
+    if (z && (st.target_name || now - (S.zoneAt.get(z) || 0) < MOB_TICK_ENGAGED_MS)) { zone = z; break; }
+  }
+  if (!zone) return null;
+  const copy = _mapCurrentCopy(zone, now);
+  _mobTickPull(zone, copy && copy.token ? String(copy.token).slice(0, 64) : null, now);
+  if (S.out.size) _mobTickSchedule(0);
+  return zone;
+}
+// ── end mob tick sharing ──
 // The owner's server tick as an absolute time of a tick boundary, from their
 // Zeal gauge 24 — null when that character is not streaming Zeal.
 function _serverTickAtFor(owner, now) {
@@ -11934,7 +12152,10 @@ class EncounterBuilder {
       // (self-only '__SELF__' form resolved above), else the lowercase key.
       _bumpCharmTick(petDisplay || _charmTickTracker.get(petKey)?.pet || petKey, ownerWas, 'break', this.lastEvent || Date.now());
       // The same line is a mob-tick observation for that mob (_noteMobTick).
-      try { _noteMobTick(petDisplay || _charmTickTracker.get(petKey)?.pet || petKey, Date.parse(event.ts), Date.now(), 'break'); } catch { /* never block the break */ }
+      try {
+        const breakPet = petDisplay || _charmTickTracker.get(petKey)?.pet || petKey;
+        _noteMobTick(breakPet, Date.parse(event.ts), Date.now(), 'break', _charmMobId(ownerWas, breakPet));
+      } catch { /* never block the break */ }
       // The instant call, straight down the /api/fires/wait long-poll (see
       // _pushCharmBreakInstant). Own charms only.
       try {
@@ -55718,6 +55939,8 @@ setInterval(_tickSlowCallouts, 1000).unref();
 setInterval(() => { try { ringMezSpeak(Date.now()); } catch { void 0; } }, 1000).unref();
 // The Rathe Council's shared attributions: pull the raid's while a Zeal character is in a ring zone, send what is waiting.
 setInterval(() => { try { ringSyncTick(Date.now()); } catch { void 0; } }, 5000).unref();
+// Mob tick phases, shared with the raid (collection only): pull while engaged in a zone, send what is waiting.
+setInterval(() => { try { mobTickSyncTick(Date.now()); } catch { void 0; } }, 5000).unref();
 
 // ── Multiplexed poll (#106) ─────────────────────────────────────────────────
 // One loop that replaces the six per-client GET loops (recent-fires 1.5s,
@@ -61640,6 +61863,7 @@ function _clearNameObservations(nameLower) {
   try { _buffLandingsByTarget.delete(nameLower); } catch { /* */ }
   try { _slowsByTarget.delete(nameLower); _slowCalloutState.delete(nameLower); _remoteSlowsByTarget.delete(nameLower); } catch { /* */ }
   try { _extMobHpHist.delete(nameLower); _extMobResetAt.delete(nameLower); } catch { /* */ }
+  try { _mobTickDead(nameLower); } catch { /* */ }       // the raid forgets it too (must read _mobTicks before the delete)
   try { _mobTicks.delete(nameLower); } catch { /* */ }   // the next spawn has its own tick
 }
 // Tail-loop death hook. Closes the slain name's oldest open track; on K→0 (the
@@ -75465,6 +75689,7 @@ module.exports = {
   _resetOwnRestoreForTest: () => { _ownRestoreTried.clear(); _ownRestoreInflight.clear(); },
   _mobTicks, _dotLastHit, _noteMobTick, _noteDotTickLine, _mobTickFor, _serverTickAtFor,
   _clearNameObservations,
+  _mobTicksById, _mobTickSync, _mobTickApplyRemote, _mobTickFlush, mobTickSyncTick,   // test/mob-ticks-sync.test.js
   _waitForFires, _pushOverlay, _tailDelayMs,
   _pushCharmBreakInstant,   // FB-21: the instant charm break, driven by test/charm-break-once.test.js
   // FB-51 tail watchdog — exported so the tests drive the shipped decision + loop.
