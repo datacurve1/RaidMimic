@@ -164,6 +164,15 @@ next touch one rather than assuming a missing row means a missing doc.
   (`cfg.eqScanIgnore`; guesses only). Every agent.log line starts with the local time (`_stampAgentLog`). Tray → Open →
   "Open Raid Mimic folder" (the exe's folder) under "Show agent log…", with both in Settings → This PC → Files.
   `test/eq-scan-quiet.test.js`.
+- **🧪 Rathe Council mid-raid fixes + "Update agent only" (2026-12-06, agent 4.0.150-4.0.155 beta, Mimic 3.2.3 beta)**: the
+  guild lead, live on the council. MEZ OK / NO MEZ chip per row (4.0.150); ring memory saved to `logsync.ring-state.json`
+  and restored after a restart, 3 h (4.0.151); the card keeps its councilmen through zoning, death and rez, 900 s, capped at
+  12 (4.0.152); every mezzed councilman's ten-minute clock fed from the raid's per-spawn debuffs (4.0.153); no more
+  "gone while low = dead" (the raid holds them low) and a dead id read alive is revived (own Zeal after 2 s, the raid's rows
+  after 15 s above 25%) (4.0.154). The raid hold held every agent update all raid and Shift+U exists only in the standalone
+  console, so tray → Updates › "Update agent only (now)" and the dashboard header's "↑ Update agent" (both
+  `_updateAgentNow` → `checkAgentUpdate({ force })`, IPC `agent:update-now`) update the agent alone past the gate
+  (4.0.155 + Mimic). `test/command-rathe-council.test.js`, `test/tray-menu-layout.test.js`.
 
 - **🧪 Rathe Council: 10-minute mez countdown (2026-12-04, agent 4.0.144 beta; bot 4.1.27 `per_spawn`, PR #99)**: the guild
   lead: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then remez."

@@ -11850,6 +11850,8 @@ function buildTrayMenu() {
         // check-for-updates IPC; the tray item was shell-only.
         click: () => { safeCheckForUpdates(true); checkAgentUpdate({ manual: true }); },
         enabled: !!autoUpdater };
+  // Right under it: the agent alone, now, raid or no raid (the dashboard header's "Update agent" drives the same function).
+  const updateAgentItem = { label: 'Update agent only (now)', click: () => { _updateAgentNow('tray'); } };
   // When unchecked (default), a ready update shows only as a dashboard banner +
   // the tray item above and applies on next quit — no pop-up. Check it to get
   // the "Restart now?" dialog back.
@@ -11990,6 +11992,7 @@ function buildTrayMenu() {
   // own label says when an update is waiting, so it shows without opening anything.
   const updatesSubmenu = [
     updateItem,
+    updateAgentItem,
     { type: 'separator' },
     updatePopupItem,
     betaChannelItem,
@@ -12227,9 +12230,26 @@ function _notifyAgentCrashLoop() {
   } catch { /* best-effort */ }
 }
 
+// The agent alone, now, past its update gate (the raid hold included): the tray's "Update agent only" and the dashboard's
+// "Update agent". The tray has no page to answer on, so it shows the result as a quiet notification. Resolves to the line.
+async function _updateAgentNow(from) {
+  let line = null;
+  await checkAgentUpdate({ manual: true, force: true, report: (m) => { if (line == null) line = m; } });
+  line = line || 'Agent update check finished; the agent log has the details.';
+  if (from === 'tray') {
+    try { if (Notification.isSupported()) new Notification({ title: 'Raid Mimic — agent update', body: line, silent: true }).show(); } catch { /* no notifications */ }
+  }
+  return line;
+}
+
 async function checkAgentUpdate(opts) {
   const manual = !!(opts && opts.manual);
-  if (_agentUpdateInFlight) return;
+  // "Update agent only" (the guild lead, 2026-12-06, mid-raid: "give me an update agent only button in the top of the dashboard
+  // and the taskbar menu under check for updates"): force skips the agent's own update gate (the raid hold, a live fight, a
+  // queue), which held every agent update for the whole raid with no way past it inside Mimic. `report` hears one plain line.
+  const force = !!(opts && opts.force);
+  const say = (m) => { if (opts && typeof opts.report === 'function') { try { opts.report(m); } catch { /* the caller's */ } } };
+  if (_agentUpdateInFlight) { say('An agent update is already running.'); return; }
   // #74 Part 4 — per-channel hot-swap. Beta builds (prerelease `-` in the build
   // version) now hot-swap along the BETA agent line via `?channel=beta` instead
   // of waiting for a full electron-updater beta installer; stable builds keep the
@@ -12241,6 +12261,7 @@ async function checkAgentUpdate(opts) {
   // which asks the guild server, is skipped and a local Mimic contacts the guild server not at all.
   if (!resolveUploadToken(loadConfig())) {
     if (manual) appendAgentLog('[mimic] manual agent check: local mode — the agent updates with Mimic itself\n');
+    say('Local mode: the agent updates with Mimic itself (Check for updates).');
     return;
   }
   _agentUpdateInFlight = true;
@@ -12253,11 +12274,11 @@ async function checkAgentUpdate(opts) {
     try {
       manifest = await _httpsJson(manifestUrl,
         _authToken ? { headers: { 'Authorization': 'Bearer ' + _authToken } } : {});
-    } catch (e) { return; }  // bot unreachable — try again next cycle
+    } catch (e) { say('Could not reach the guild server; try again in a minute.'); return; }  // bot unreachable — try again next cycle
     const latest = manifest && manifest.latest_agent_version;
     const url    = manifest && manifest.url;
     const sha    = manifest && manifest.sha256;
-    if (!latest || !url) return;
+    if (!latest || !url) { say('The guild server did not name an agent version; try again in a minute.'); return; }
 
     // #74 Part 3 — don't re-offer a version that just crash-looped and was
     // reverted, until a strictly NEWER build appears (which clears the block).
@@ -12267,6 +12288,7 @@ async function checkAgentUpdate(opts) {
         _blacklistedAgentVersion = null;
       } else {
         if (manual) appendAgentLog(`[mimic] manual agent check: v${latest} is blacklisted (crash-looped) — not re-offering until a newer build ships\n`);
+        say(`Agent ${latest} crashed on this PC and was rolled back; waiting for a newer one.`);
         return;
       }
     }
@@ -12274,6 +12296,7 @@ async function checkAgentUpdate(opts) {
     const current = _readAgentVersion();
     if (!_agentVersionNewer(latest, current)) {
       if (manual) appendAgentLog(`[mimic] manual agent check: current (installed ${current}, latest ${latest})\n`);
+      say(`The agent is up to date (${current}).`);
       return;  // already current/ahead
     }
 
@@ -12282,10 +12305,12 @@ async function checkAgentUpdate(opts) {
     // updateBlocked: <reason> | null when those conditions hold.
     try {
       const st = await _httpsJson(`http://127.0.0.1:${agentPort}/api/state`);
-      if (st && st.updateBlocked) {
+      if (st && st.updateBlocked && !force) {
         appendAgentLog(`[mimic] agent ${current}→${latest} deferred: ${st.updateBlocked}\n`);
+        say(`Agent ${latest} is waiting: ${st.updateBlocked}.`);
         return;
       }
+      if (st && st.updateBlocked) appendAgentLog(`[mimic] agent ${current}→${latest}: updating anyway (asked for), past: ${st.updateBlocked}\n`);
     } catch {}
 
     appendAgentLog(`[mimic] agent update ${current} → ${latest} available; downloading…\n`);
@@ -12315,7 +12340,7 @@ async function checkAgentUpdate(opts) {
     }
     const decision = _agentSig.decideUpdate({ mode: _agentSig.SIG_MODE, hashOk, sig: sigResult });
     if (decision.log && hashOk) appendAgentLog(`[mimic] agent ${latest} ${decision.log}\n`);   // a hash miss already logged its own line above
-    if (!decision.accept) return;
+    if (!decision.accept) { say(hashOk ? `Agent ${latest} did not pass its signature check; kept ${current}.` : `Agent ${latest} is still being published; try again in a minute.`); return; }
     // #74 Part 3 — snapshot the CURRENT working agent as last-known-good BEFORE
     // we overwrite it, so a crash-loop on the new version can auto-revert.
     _saveAgentLkg();
@@ -12342,6 +12367,7 @@ async function checkAgentUpdate(opts) {
     _agentSwapToVersion = latest;
     _recentExits = [];
     appendAgentLog(`[mimic] agent updated to ${latest}; restarting child (window stays up) — on trial, auto-reverts to LKG if it crash-loops\n`);
+    say(`Updating the agent ${current} → ${latest}; it restarts now (overlays stay up).`);
     // Restart ONLY the agent child. The exit handler relaunches via
     // launchAgent(), which re-reads the freshly-written AGENT_DIR/index.js.
     restartBackoff = 1000;
@@ -12349,6 +12375,7 @@ async function checkAgentUpdate(opts) {
     else { launchAgent(); }
   } catch (err) {
     appendAgentLog(`[mimic] agent update check failed: ${err && err.message ? err.message : err}\n`);
+    say('The agent update failed; the agent log has the reason.');
   } finally {
     _agentUpdateInFlight = false;
   }
@@ -17056,6 +17083,8 @@ ipcMain.handle('mimic-link-signout', async () => { await signOutMimic(); return 
 ipcMain.handle('hub-list', async () => ({ hubs: await getHubDirectory(false), current: hubs.hubOf(loadConfig()) }));
 ipcMain.handle('hub-set', async (_e, choice) => await setHub(choice));
 ipcMain.handle('check-for-updates', () => { safeCheckForUpdates(true); checkAgentUpdate({ manual: true }); checkZealUpdate({ manual: true }); return true; });
+// "Update agent only": the dashboard header button and the tray item. Answers the one plain line checkAgentUpdate reports.
+ipcMain.handle('agent:update-now', () => _updateAgentNow('dashboard'));
 // Revert to stable from the dashboard header's link (next to the BETA badge).
 // The native confirm lives HERE so the page-side control is a plain link and
 // every entry point shares one confirmation.
