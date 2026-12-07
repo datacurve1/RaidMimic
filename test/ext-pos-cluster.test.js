@@ -391,12 +391,13 @@ describe('Zeal /tag integration (spawn ids through chat)', () => {
   // Since 2026-09-24 a tag also welds by SPAWN ID — proven, not guessed — and
   // that path is exercised by running _extPlaceTags in ext-target-tags.test.js.
   it('a tag welds by spawn id or when its text names the row tank — no guessed pinning', () => {
-    expect(src).toMatch(/target = rows\.find\(c => !c\._tag && \(c\.tanks \|\| \[\]\)\.some\(t2 =>/);
+    // 2026-12-06: the tank weld only onto a row with no id of its own or the tag's id (fits); behaviour in ext-target-tags
+    expect(src).toMatch(/target = rows\.find\(\(c, i\) => !c\._tag && fits\(i, tg\) && \(c\.tanks \|\| \[\]\)\.some\(t2 =>/);
     expect(src).toMatch(/textLower\.includes\(String\(t2\)\.toLowerCase\(\)\)/);
   });
 
   it('the single-tag-single-row case welds without a text match', () => {
-    expect(src).toMatch(/if \(unwelded\.length === 1 && rows\.length === 1 && !rows\[0\]\._tag\)/);
+    expect(src).toMatch(/if \(unwelded\.length === 1 && rows\.length === 1 && !rows\[0\]\._tag && fits\(0, unwelded\[0\]\)\)/);
   });
 
   it('unwelded tags pool on the FIRST row only — never duplicated per row', () => {
