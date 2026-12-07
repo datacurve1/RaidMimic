@@ -242,4 +242,18 @@ describe('the Models window logs to the file, never stdout (EPIPE crash, 2026-11
     expect(call).toMatch(/log: \(m\) => appendAgentLog\(/);
     expect(call).not.toMatch(/console\.log/);
   });
+  it('main.js ignores a closed stdout/stderr pipe before anything writes to the console', () => {
+    const main = stripJs(read('apps/mimic/main.js'));
+    const guard = main.indexOf('for (const s of [process.stdout, process.stderr])');
+    expect(guard).toBeGreaterThan(0);
+    expect(guard).toBeLessThan(main.indexOf('console.log('));
+    expect(main.slice(guard, guard + 200)).toMatch(/s\.on\('error', \(e\) => \{ if \(!e \|\| e\.code !== 'EPIPE'\) throw e; \}\)/);
+  });
+  it('the guard swallows EPIPE and rethrows anything else', () => {
+    const main = stripJs(read('apps/mimic/main.js'));
+    const src = /s\.on\('error', (\(e\) => \{[^}]*\})\)/.exec(main)[1];
+    const handler = eval(src); // eslint-disable-line no-eval
+    expect(() => handler(Object.assign(new Error('x'), { code: 'EPIPE' }))).not.toThrow();
+    expect(() => handler(Object.assign(new Error('x'), { code: 'EACCES' }))).toThrow();
+  });
 });
