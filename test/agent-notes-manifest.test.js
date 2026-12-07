@@ -110,3 +110,10 @@ describe('manifest wiring in index.js', () => {
     expect(readSource(path.join(ROOT, 'utils', 'agentNotes.js'))).not.toMatch(/console\./);
   });
 });
+
+describe('the end marker is matched exactly', () => {
+  it('a note mentioning END inside the block does not close it early', () => {
+    const out = parseAgentNotes(wrap({ '4.0.2': ['Raid END screen fixed'], '4.0.1': ['a'] }));
+    expect(out.map(n => n.version)).toEqual(['4.0.2', '4.0.1']);
+  });
+});
