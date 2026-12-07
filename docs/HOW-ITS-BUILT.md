@@ -421,6 +421,9 @@ boundaries, `#if 0` C++ — the index above stays the map of intent. The
 ### Rathe Council spawn-id board: ring marks the raid shares (bot 4.1.31 · web 2.2.59, 2026-12-07)
 Every Mimic in `poearthb` posts which clock point a councilman spawned on, mez or no mez, its tag, its last position and its ten-minute mez run to `POST /api/agent/ring-marks` and reads the raid's back with `GET ?zone=` (`utils/ringMarks.js`: merge rules, 3 h keep, bot memory written through to `bot_kv` `ring_marks:<zone>`). Agent side: `ringNote` / `_ringMem` / `_ringMezRuns` in `packages/wolfpack-logsync/index.js` (beta). Web (on beta first): the panel at the top of `https://b.wolfpack.quest/pop/raid` (`web/app/pop/raid/RatheCouncilPanel.tsx`, route `web/app/api/raid/ring-marks/route.ts`, pure half `web/lib/ringMarks.ts`). Tests `test/ring-marks.test.js`, `test/ring-marks-web.test.js`.
 
+### Mob ticks: the raid's shared 6-second pulse per mob (bot 4.1.34, 2026-12-07)
+Every NPC ticks on its own 6000 ms timer; an agent that has measured a mob's phase posts it to `POST /api/agent/mob-ticks` and reads the zone copy's back with `GET ?zone=&inst=` (`utils/mobTicks.js`: more precise tick wins, a row stale past 30 min loses, `dead` deletes). Keyed by spawn id and name; the zone-copy token is hashed on arrival and never logged. Bot memory written through, batched every 10 s, to `mob_ticks` / `mob_tick_copies` (migration `20261207070000_mob_ticks.sql`, service role only); served for 30 min, kept 7 days, swept by the midnight chain. Agent half (learner `_noteMobTick`) is in `packages/wolfpack-logsync/index.js` on beta. Test `test/mob-ticks.test.js`.
+
 ### OpenDKP levels from /who (bot 4.0.70, 2026-11-10)
 `/opendkplevels` (`commands/opendkplevels.js`, officers): preview then Apply. Planner `utils/opendkpLevels.js`, write `updateCharacter` in `utils/opendkp.js`, level read `who_directory_lookup`. Raise-only; audit rows `opendkp_level_update`.
 

@@ -3612,6 +3612,14 @@ function scheduleMidnightSummary(readyClient) {
         console.warn('[midnight] buff_casts retention skipped:', err?.message);
       }
 
+      // Retention sweep: mob_ticks + mob_tick_copies (utils/mobTicks.js). The raid's shared mob tick phases are served for 30
+      // minutes and kept 7 days for analysis (the guild lead, 2026-12-07: "a week at most"); updated_at / last_seen_at are indexed.
+      try {
+        if (await require('./utils/mobTicks').prune()) console.log('[midnight] swept mob_ticks older than 7 days');
+      } catch (err) {
+        console.log('[midnight] mob_ticks retention skipped:', err?.message);
+      }
+
       // Invite-code guess log (hub_invite_attempts, web invite limiter): only the last 10 minutes are ever read, so
       // anything older than a day is dropped, address hash included.
       try {
@@ -13007,6 +13015,7 @@ const _SHED_KINDS = new Set([
   'raid_route',                                                // the GET behind the Map's saved raid route line (a decoration, re-asked at the next zone-in)
   'loot_search',                                               // the GET behind the Loot tab's item search (a re-askable read of past loot)
   'ring_marks',                                                // the Rathe Council's shared spawn-id attributions (agents keep their own memory and refill from the raid)
+  'mob_ticks',                                                 // the raid's shared 6-second mob tick phases (each agent keeps its own learner and refills from the raid)
   // Raid history (utils/raidHistory.js): not ingest routes but the writer's six streams. `flag_shed_hist_<stream>` stops
   // the SAVING (the live feature each rides on is untouched); the writer reads the flag from the same tuning map. They
   // sit here so _FLAG_OVERRIDE_KEYS lists them for the Mimic Admin tab. Nothing calls _isShedded() with them.
@@ -13146,6 +13155,9 @@ const _BUDGET_DEFAULTS = {
   // Ring marks (2026-12-06): a POST at most every 2 s per agent (30/min) plus a GET every 15 s (4/min), both sharing this bucket;
   // over budget is a 429 the agent backs off on (get:true applies to both verbs).
   ring_marks:      { perMin: 60,  durable: false, get: true },
+  // Mob ticks (2026-12-07): a POST at most every 10 s per agent (6/min) plus a GET every 30 s (2/min), both sharing this bucket;
+  // 30/min leaves room for several zone copies and a restarting agent. Over budget is a 429 the agent backs off on.
+  mob_ticks:       { perMin: 30,  durable: false, get: true },
   // #106 multiplexed GET poll — one request carries recent_fires + tuning +
   // (at their own cadence) triggers/prefs/backfill/ui_edits. A healthy agent
   // polls ~40/min active, far slower idle/dormant; the generous cap only trips a
@@ -18812,6 +18824,38 @@ async function _handleAgentRingMarksGet(req, res) {
   const now = Date.now();
   const marks = await ringMarks.instance().get(zone, now);
   return _ptsJson(res, 200, { ok: true, zone, now, marks });
+}
+
+// POST/GET /api/agent/mob-ticks — the raid's shared 6-second tick phase per mob (the guild lead, 2026-12-07: "it gives us a
+// common pulse on mobs as well to work together"). utils/mobTicks.js holds the merge rule, memory and the database write-through
+// (mob_ticks, mob_tick_copies). POST { zone, inst, copy_seen_at?, ticks:[...] } → { ok, stored, live }; GET ?zone=&inst= →
+// { ok, now, copy_first_seen, ticks }. `inst` is a server address: the store hashes it, and nothing here logs it.
+async function _handleAgentMobTicksPost(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const mobTicks = require('./utils/mobTicks');
+  const got = await _ptsReadBody(req, 32 * 1024);
+  if (got.tooBig) return _ptsJson(res, 413, { error: 'payload too large' });
+  if (got.error) return _ptsJson(res, 400, { error: 'read failed' });
+  let body; try { body = JSON.parse(got.text); } catch { return _ptsJson(res, 400, { error: 'invalid json' }); }
+  const v = mobTicks.validatePost(body, Date.now());
+  if (v.error) return _ptsJson(res, 400, { error: v.error });
+  const r = await mobTicks.instance().post(v.zone, v.inst, v.copySeenAt, v.ticks, identity.discord_id || null, Date.now());
+  if (!r) return _ptsJson(res, 503, { error: 'try again shortly' });
+  return _ptsJson(res, 200, { ok: true, stored: r.stored, live: r.live });
+}
+async function _handleAgentMobTicksGet(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const mobTicks = require('./utils/mobTicks');
+  const q = new URL(req.url, 'http://x').searchParams;
+  const zone = q.get('zone') || '';
+  if (!/^[a-z0-9_]{2,32}$/.test(zone)) return _ptsJson(res, 400, { error: 'invalid zone' });
+  const inst = mobTicks.instKey(q.get('inst') || '');
+  if (inst === null) return _ptsJson(res, 400, { error: 'invalid inst' });
+  const now = Date.now();
+  const r = await mobTicks.instance().get(zone, inst, now);
+  return _ptsJson(res, 200, { ok: true, now, copy_first_seen: r.copy_first_seen, ticks: r.ticks });
 }
 
 // GET /api/agent/replay-window?from=<iso>&to=<iso>[&index=1] — up to 15 minutes of the recorded raid (or, with
@@ -26096,6 +26140,17 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  if ((req.method === 'GET' || req.method === 'POST') && req.url.split('?')[0] === '/api/agent/mob-ticks') {
+    if (await _isShedded('mob_ticks', res, req.method === 'POST' ? { ok: true, shed: true, stored: 0, live: 0 } : { ok: true, shed: true, copy_first_seen: null, ticks: [] })) return;
+    if (await _overBudget('mob_ticks', req, res)) return;
+    try { return await (req.method === 'POST' ? _handleAgentMobTicksPost : _handleAgentMobTicksGet)(req, res); }
+    catch (err) {
+      console.error('[mob-ticks] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
   if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/replay-window') {
     if (await _isShedded('replay_window', res, { ok: true, shed: true, rows: [], kills: [], callouts: [] })) return;
     if (await _overBudget('replay_window', req, res)) return;
@@ -27251,6 +27306,7 @@ function _gracefulShutdown(signal) {
   try { require('./utils/liveMemory').flushAll().catch(() => {}); } catch (e) { void e; }
   try { _raidHistory().flush().catch(() => {}); } catch (e) { void e; }   // raid history rows still buffered
   try { require('./utils/ringMarks').flushAll().catch(() => {}); } catch (e) { void e; }   // ring marks not yet in bot_kv (a restart keeps them)
+  try { require('./utils/mobTicks').flushAll().catch(() => {}); } catch (e) { void e; }   // mob ticks not yet in mob_ticks (a restart keeps them)
   // Fights still in memory are written to Storage now (utils/fightFiles.js), one try each.
   try { require('./utils/fightFiles').getStore().flushAll().catch(() => {}); } catch (e) { void e; }
   const done = () => {
