@@ -120,3 +120,12 @@ describe('a guessed weld never moves a row onto another mob\'s id', () => {
     expect(b[0]._tag.spawn_id).toBe(126);
   });
 });
+
+describe('a guessed weld still lands on a mixed row that includes the tag\'s own id', () => {
+  it('raiders report two ids, one of them the tag\'s, and the tag names the tank: it welds', () => {
+    const rows = [row(['Aldenmar', 'Brackwyn'], { tanks: ['Aldenmar'] })];
+    const ids = new Map([['aldenmar', 126], ['brackwyn', 124]]);
+    _extPlaceTags(rows, tagMap([tag(126, 0, 'Aldenmar-Tanking')]), ids);
+    expect(rows[0]._tag.spawn_id).toBe(126);
+  });
+});
