@@ -1070,8 +1070,13 @@
     }
     return h + '</div>';
   }
+  // MUTED by default (the guild lead, 2026-12-06, mid-raid: "MUTE THAT COUNCIL HOLD LOW DPS TTS"): the raid holds councilmen
+  // low on purpose, so "hold dps" fired over and over. The red line on the card stays; speech only if wpCouncilSpeak is 1.
   var _councilSaid = 0;
   function councilSpeak(c){
+    var on = false;
+    try { on = window.localStorage && window.localStorage.getItem('wpCouncilSpeak') === '1'; } catch (e) { on = false; }
+    if (!on) return;
     var id = c && c.low ? c.low.id : 0;
     if (id === _councilSaid) return;
     _councilSaid = id;
