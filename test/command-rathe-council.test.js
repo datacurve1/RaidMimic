@@ -76,13 +76,37 @@ describe('deaths and the rolling window', () => {
     expect(councilSlain(st, T0 + 1300)).toBe(false);
     expect([...st.mobs.values()].filter(m => m.dead_at != null).length).toBe(1);
   });
-  it('an id last seen nearly dead and then gone for a few seconds is dead, at its last sighting', () => {
+  // The guild lead, 2026-12-06, mid-raid: "these are not dead, they show as dead in command center". The raid holds councilmen
+  // low until all twelve can die together, so an id last seen nearly dead and then unseen is NOT a death.
+  it('an id last seen nearly dead and then gone is not called dead (the raid holds them low)', () => {
     const st = fresh();
     see(st, 4401, 4, T0);
-    councilSweep(st, T0 + 3000);
-    expect(st.mobs.get(4401).dead_at).toBeNull();
     councilSweep(st, T0 + 8000);
+    councilSweep(st, T0 + 120_000);
+    expect(st.mobs.get(4401).dead_at).toBeNull();
+    expect(councilCard(st, T0 + 120_000).down).toBe(0);
+  });
+  it('a "dead" id our own Zeal reads alive again is revived; a lagging raid echo is not enough', () => {
+    const st = fresh();
+    see(st, 4401, 10, T0); see(st, 4402, 12, T0);
+    councilSlain(st, T0 + 1000);                       // credited to 4401, but it was 4402 (or nobody) that died
+    expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000);
+    councilNote(st, { id: 4401, hp: 9, at: T0 + 1500, src: 'local' }, T0 + 1500);
+    expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000); // inside 2 s: could be the death's own last frame
+    see(st, 4401, 9, T0 + 20_000);                     // the raid's row: low HP could be a stale echo of the kill
+    expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000);
+    councilNote(st, { id: 4401, hp: 9, at: T0 + 4000, src: 'local' }, T0 + 4000);
+    expect(st.mobs.get(4401).dead_at).toBeNull();
+    expect(st.mobs.get(4401).hp).toBe(9);
+    expect(councilCard(st, T0 + 4000).down).toBe(0);
+  });
+  it('the raid reading a "dead" id well above the kill cap 15 s later revives it', () => {
+    const st = fresh();
+    see(st, 4401, 0, T0);                               // a 0 read while target info failed
+    see(st, 4401, 60, T0 + 5000);
     expect(st.mobs.get(4401).dead_at).toBe(T0);
+    see(st, 4401, 60, T0 + 16_000);
+    expect(st.mobs.get(4401).dead_at).toBeNull();
   });
   it('an id gone while healthy is not called dead; it just ages out', () => {
     const st = fresh();
