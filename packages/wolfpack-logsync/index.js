@@ -66126,6 +66126,7 @@ const COUNCIL_KILL_HP_MAX = 25;         // a slain line is credited to the lowes
 // (Gone-while-low was a death rule here: an id last seen at 8% or under and unseen for 6 s was called dead. Removed 2026-12-06:
 // the raid HOLDS councilmen low until all twelve can die together, and a held one nobody targets goes unseen, so the rule
 // killed live councilmen. Deaths now come from a 0 reading or a slain line, and a later live reading undoes either.)
+const COUNCIL_ZERO_WIN_MS = 10_000;     // a 0 reading this recent makes that id the slain line's first suspect
 const COUNCIL_REVIVE_LOCAL_MS = 2_000;  // our own Zeal reading a "dead" id alive this long after its death revives it
 const COUNCIL_REVIVE_EXT_MS = 15_000;   // the raid's rows (a raider's current target; they lag): this long after, any HP
 const COUNCIL_LOCAL_WIN_S = 10;         // a local Zeal sample this fresh is not overwritten by the bot's older aggregate
@@ -66165,13 +66166,18 @@ function councilNote(state, s, nowMs) {
   if (hp != null && at >= m.hp_at && !localFresh) { m.hp = hp; m.hp_at = at; m.src = s.src || 'ext'; }
   if (s.root_end > m.root_end) m.root_end = s.root_end;
   if (s.slow_end > m.slow_end) m.slow_end = s.slow_end;
-  if (hp === 0) m.dead_at = at;
+  // A 0 reading is NOT a death on its own (the guild lead, 2026-12-06, mid-raid, of a councilman held at 7%: "its not"
+  // [dead]). The councilmen share one name, so a retarget or a target-info drop can pin a 0 on the wrong spawn id for a
+  // frame. It only marks the id as the first suspect for the next slain line (councilSlain), which is the death itself.
+  if (hp === 0) m.zero_at = at;
 }
 // The slain line: credit it to the live id with the lowest known HP, when that was low enough to be a kill.
 function councilSlain(state, nowMs) {
   if (nowMs - state.lastSlainAt < COUNCIL_SLAIN_DEDUP_MS) return false;
   let best = null;
-  for (const m of state.mobs.values()) if (m.dead_at == null && m.hp != null && m.hp <= COUNCIL_KILL_HP_MAX && (!best || m.hp < best.hp)) best = m;
+  // First choice: an id read at 0 in the last COUNCIL_ZERO_WIN_MS (newest first); else the lowest live id under the cap.
+  for (const m of state.mobs.values()) if (m.dead_at == null && m.hp === 0 && m.zero_at && nowMs - m.zero_at <= COUNCIL_ZERO_WIN_MS && (!best || m.zero_at > best.zero_at)) best = m;
+  if (!best) for (const m of state.mobs.values()) if (m.dead_at == null && m.hp != null && m.hp <= COUNCIL_KILL_HP_MAX && (!best || m.hp < best.hp)) best = m;
   if (!best) return false;
   state.lastSlainAt = nowMs;
   best.dead_at = nowMs;
