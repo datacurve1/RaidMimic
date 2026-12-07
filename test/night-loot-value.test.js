@@ -121,11 +121,11 @@ describe('buildLootValue', () => {
   it('sums per looter (case-insensitive), sorts by value, counts NO DROP and unpriced', () => {
     const out = buildLootValue(rows, values, { nowMs: NOW, windowMs: 12 * HOUR });
     expect(out.totals).toEqual([
-      { looter: 'Aldenmar', items: 3, value_cp: 54250, nodrop_items: 1 },
-      { looter: 'Brackwyn', items: 1, value_cp: 54000, nodrop_items: 1 },
-      { looter: 'Corvale', items: 1, value_cp: 54000, nodrop_items: 1 },
+      { looter: 'Aldenmar', items: 3, value_cp: 250, nodrop_items: 1 },
+      { looter: 'Brackwyn', items: 1, value_cp: 0, nodrop_items: 1 },
+      { looter: 'Corvale', items: 1, value_cp: 0, nodrop_items: 1 },
     ]);
-    expect(out.total_value_cp).toBe(54250 + 54000 + 54000);
+    expect(out.total_value_cp).toBe(250);
     expect(out.priced_items).toBe(4);
     expect(out.unpriced_items).toBe(1);
   });
@@ -167,7 +167,7 @@ describe('_nightLootPanelBody — window', () => {
     expect(out.loot_total).toBe(1);
     expect(out.loot).toEqual([{ looter: 'Aldenmar', item: 'Cloak of Flames', zone: 'The Overthere', at: iso(10 * MIN), value_cp: 54000, nodrop: true }]);
     expect(out.sessions).toEqual([]);
-    expect(out.total_value_cp).toBe(54000);
+    expect(out.total_value_cp).toBe(0);   // the Cloak is NO DROP: not counted
   });
 });
 
@@ -192,11 +192,12 @@ describe('_nightLootPanelBody — 30 days of loot', () => {
     expect(out.totals.reduce((a, t) => a + t.items, 0)).toBe(2501);
     // 500 items each at (i+1) pp: Nyssara (i=4) 500 x 5pp = 2,500pp, Aldenmar 500 x 1pp = 500pp
     const by = Object.fromEntries(out.totals.map(t => [t.looter, t]));
-    expect(by.Nyssara).toEqual({ looter: 'Nyssara', items: 500, value_cp: 2_500_000, nodrop_items: 500 });
-    expect(by.Brackwyn.nodrop_items).toBe(0);
-    expect(by.Aldenmar).toEqual({ looter: 'Aldenmar', items: 500, value_cp: 500_000, nodrop_items: 500 });
-    expect(out.totals.map(t => t.looter).slice(0, 5)).toEqual(['Nyssara', 'Rethlan', 'Corvale', 'Brackwyn', 'Aldenmar']);
-    expect(out.total_value_cp).toBe(500_000 * (1 + 2 + 3 + 4 + 5));
+    // NO DROP items (i = 0, 2, 4) are counted but worth nothing (2026-12-06); only Brackwyn (i=1) and Rethlan (i=3) are valued
+    expect(by.Nyssara).toEqual({ looter: 'Nyssara', items: 500, value_cp: 0, nodrop_items: 500 });
+    expect(by.Brackwyn).toEqual({ looter: 'Brackwyn', items: 500, value_cp: 1_000_000, nodrop_items: 0 });
+    expect(by.Aldenmar).toEqual({ looter: 'Aldenmar', items: 500, value_cp: 0, nodrop_items: 500 });
+    expect(out.totals.map(t => t.looter).slice(0, 5)).toEqual(['Rethlan', 'Brackwyn', 'Aldenmar', 'Corvale', 'Nyssara']);
+    expect(out.total_value_cp).toBe(500_000 * (2 + 4));
     // the list rows are the newest, each carrying its own value
     expect(out.loot[0].looter).toBe('Zarrin');
     expect(out.loot[0].value_cp).toBeNull();
@@ -283,5 +284,18 @@ describe('night-loot handler — ?hours=', () => {
 
   it('longer windows are cached for longer than the 12h one', () => {
     expect(stripJs(branchBlock)).toMatch(/_lootCacheSet\(ck, out, hours > 12 \? 300_000 : 60_000\)/);
+  });
+});
+
+describe('NO DROP does not count toward value (the guild lead, 2026-12-06)', () => {
+  it('a NO DROP item adds 0 to the looter total and the grand total, and 1 to nodrop_items; the row keeps its value as data', async () => {
+    const values = new Map([['Cloak of Flames', { value_cp: 54000, nodrop: true }]]);
+    const out = buildLootValue([lootRow('Aldenmar', 'Cloak of Flames', MIN)], values, { nowMs: NOW, windowMs: 12 * HOUR });
+    expect(out.totals).toEqual([{ looter: 'Aldenmar', items: 1, value_cp: 0, nodrop_items: 1 }]);
+    expect(out.total_value_cp).toBe(0);
+    const sb = makeCapFake({ tables: { roll_sets: [], looted_items: [lootRow('Aldenmar', 'Cloak of Flames', MIN)], eqemu_items: [itemRow(11621, 'Cloak of Flames', 54000, true)] } });
+    const body = await _nightLootPanelBody(sb, GUILD, NOW);
+    expect(body.loot[0]).toMatchObject({ item: 'Cloak of Flames', value_cp: 54000, nodrop: true });
+    expect(body.total_value_cp).toBe(0);
   });
 });

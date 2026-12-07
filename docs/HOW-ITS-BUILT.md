@@ -594,6 +594,10 @@ Which raid is whose, when the guild runs more than one. DECISIONS-2026-09-21 §1
 - **Charm-pet gear is not loot (2026-10-09):** the per-looter value totals (`utils/lootValue.js`) and the web `/admin/loot` RPC
   base (`loot_value_rows`) leave out names with any `eqemu_items` row at `mr < 0` or listed in `loot_pet_gear_names`; the list
   keeps showing them. Tests: `test/loot-pet-gear.test.js`. DECISIONS-2026-09-21 §210.
+- **Loot search (bot 4.1.30, 2026-12-06):** server-panel key `loot-search` (`utils/lootSearch.js`) answers "has anyone looted X?" from every
+  `looted_items` line (own-pet left out) plus the OpenDKP record, each row tagged `source: log|dkp`; the Loot tab's search field
+  calls it. NO DROP items add nothing to the per-looter or grand value totals (`buildLootValue`); the web `/admin/loot` SQL totals do not
+  follow yet. Tests: `test/loot-search.test.js`.
 - **Gear looted back off your own pet's corpse is not loot (2026-10-09):** the charmer's agent flags a looted line
   `from_own_pet` (agent `_lootFromOwnPet`, on `beta`); `_handleAgentLooted` stores it (`looted_items.from_own_pet`, written only
   when true, so it is sticky), `_nightLootPanelBody` drops those rows from the Mimic list, the roll attribution and the totals
@@ -3591,6 +3595,12 @@ Personal data lives on each player's PC; the hub keeps the shared raid record. N
   `encounter_tombstones`, two indexes), which is committed but NOT applied by the cut: apply it (SQL Editor, off a raid
   night) before or right after the push; until then the route cannot read the new column and the difference stays
   unavailable. Tests: `test/local-sync.test.js`, `test/encounters-change-cursor-migration.test.js`.
+- **My history: your own guild history, each fact tagged (bot 4.1.29, 2026-12-06).** `GET /api/agent/my-history?since=<cursor>`
+  (`utils/myHistory.js`, one route in `index.js`, budget/shed kind `my_history`, 20 a minute) returns the caller's own fights,
+  confirmed kills, OpenDKP attendance ticks and loot, and PoP flags, each with a `tier`: certain (records), solid (the player
+  uploaded the fight, or 2+ distinct uploaders did), partial (one other raider's upload). `exclude_from_stats` characters are
+  left out and nothing predates `character_data_floor.member_since`. One cursor, gzip, no migration. The agent stores the rows
+  as kind `guild_history` and labels them on the dashboard. Test: `test/my-history.test.js`.
 - **Raid Mimic (the rename, Mimic 3.0.0, DECISIONS §404).** `productName` "Raid Mimic", artifacts `Raid-Mimic-*` and
   `Raid-Mimic-Setup-*`; `appId` (`quest.wolfpack.mimic`) and the package `name` (`wolfpack-mimic`, which names the userData
   folder `%APPDATA%\wolfpack-mimic`) are unchanged, so an existing install updates in place and keeps its settings.
@@ -4805,6 +4815,14 @@ Tests: `test/mob-combat.test.js`, `test/mobinfo-attack-suggest.test.js`. DECISIO
 
 ## Web features
 
+- **Public player directory (web 2.2.53, [beta], DECISIONS §677).** Opt-in per character on
+  https://raidmimic.com/characters (`DirectoryBlock.tsx`, `directoryActions.ts`): listed, show class, show race, list all,
+  remove all, and "show together" with a confirmed main. Tables `player_directory` + `player_directory_groups`
+  (migration `20261203200000`, service role only; a composite FK keeps a group to one player). Public pages
+  https://raidmimic.com/players and `/players/<name>` (noindex; unlisted and unknown are the same 404). Bot API:
+  `GET /api/players?names=`, `/api/players/<name>`, `/api/players/group/<id>` (CORS *, 60/min per IP, cached ~1 min).
+  One serialiser whitelists the public fields (`web/lib/playerDirectory.ts`). Mimic's /who overlay shows a 📇 badge for
+  listed names (agent, beta). Test: `test/player-directory.test.js`.
 - **The admin sidebar, `?v=b` (beta preview, 2026-10-31; DECISIONS §493 pick A, §497).** `web/app/admin/AdminShell.tsx` wraps every admin
   page when the `?v=b` cookie is set (`?v=a` clears it; the grid at `/admin` is the default). One list, `web/lib/adminNav.ts` (pure; groups
   Raid night → Between raids → Data & site, rarely-used pages sharing a line, a red Danger zone last, every link checked to resolve to a page

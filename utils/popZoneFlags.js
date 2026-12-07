@@ -3,7 +3,8 @@
 // the raid roster and the zone but only its own player's flags, so it asks here, with the names, for ONE gate.
 //
 // Every rule is the website's /pop/raid tiers (web/lib/popRaidTiers.ts zoneView): the engine's gateReport over what
-// each name holds (pop_flags rows, the owner's ticks, /who proof, merged by utils/popStatus.js load) and whether they
+// each name holds (pop_flags rows and the owner's ticks, merged by utils/popStatus.js load; never /who or loot: the
+// guild lead, 2026-12-04, "it should be 1 flagged and 1 unknown", since a raid gets in on 50% flagged) and whether they
 // have had a FULL read lately (the Seer's recital or a #popflags read), because only then is an absent flag a real no.
 //   'missing'  a piece of the gate is known to be owed (or the Seer holds it pending)
 //   'unknown'  nothing is owed that we can prove, but some piece has no record either way, or the character opted out

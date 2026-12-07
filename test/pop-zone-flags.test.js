@@ -85,3 +85,42 @@ describe('pop-zone-flags answer', () => {
     expect(calls.load).toBe(2);
   });
 });
+
+// The Command Center in Plane of Valor (the guild lead, 2026-12-04): one member holds the flag, the other was only
+// seen in the plane, and the raid got in on 50% flagged. "It should be 1 flagged and 1 unknown." Runs the REAL
+// utils/popStatus.js load under the zone-flags service, over a fake database that also carries /who sightings.
+describe('presence is not a flag: the zone answer over the real popStatus', () => {
+  const popStatus = require('../utils/popStatus');
+  function world({ sightings, flags, reads }) {
+    const calls = { rpc: [] };
+    const supabase = {
+      isEnabled: () => true,
+      select: async () => [],
+      selectAllPaged: async (table, qs) => {
+        if (table === 'pop_guide_ticks') return [];
+        if (qs.includes('source=in.')) return reads.map(character => ({ character }));
+        return flags;
+      },
+      rpc: async (fn, p) => { calls.rpc.push({ fn, p }); return sightings; },
+    };
+    const status = popStatus.create({ supabase, guildId: 'g' });
+    return { calls, svc: create({ supabase, guildId: 'g', status }) };
+  }
+  const seen = (key) => ({ character_key: key, zone: 'plane of valor', first_seen: '2026-12-03T01:00:00Z', last_seen: '2026-12-03T03:00:00Z' });
+
+  it('a character with a pop_flags row is flagged; one only seen in the plane is unknown, not flagged', async () => {
+    const { svc, calls } = world({
+      flags: [{ character: 'Aldenmar', flag_key: 'trial_justice' }],
+      sightings: [seen('aldenmar'), seen('rethlan')],
+      reads: ['Aldenmar'],
+    });
+    const r = await ask(svc, 'valor', ['Aldenmar', 'Rethlan']);
+    expect(r).toEqual({ zone: 'valor', members: { aldenmar: 'flagged', rethlan: 'unknown' } });
+    expect(calls.rpc).toEqual([]);   // the sighting is not even read
+  });
+
+  it('even with a full read a sighting settles nothing: they are missing, never flagged', async () => {
+    const { svc } = world({ flags: [], sightings: [seen('rethlan')], reads: ['Rethlan'] });
+    expect((await ask(svc, 'valor', ['Rethlan'])).members.rethlan).toBe('missing');
+  });
+});

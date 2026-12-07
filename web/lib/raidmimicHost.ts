@@ -73,8 +73,14 @@ export const RAIDMIMIC_RAIDS_PATH = '/raids';
 // "What Raid Mimic costs to run" (2026-11-15, DECISIONS §588): public, no sign-in.
 export const RAIDMIMIC_COSTS_PATH = '/costs';
 
+// The public player directory (2026-12-03): /players, /players/<name> and the /api/players routes bots call. Public, no sign-in.
+export const RAIDMIMIC_PLAYERS_PATH = '/players';
+export const RAIDMIMIC_PLAYERS_API_PATH = '/api/players';
+
 export function isRaidmimicOpenPath(pathname: string): boolean {
   return pathname.startsWith('/auth/') || pathname.startsWith('/api/auth/') || pathname === RAIDMIMIC_HUBS_PATH
+    || pathname === RAIDMIMIC_PLAYERS_PATH || pathname.startsWith(`${RAIDMIMIC_PLAYERS_PATH}/`)
+    || pathname === RAIDMIMIC_PLAYERS_API_PATH || pathname.startsWith(`${RAIDMIMIC_PLAYERS_API_PATH}/`)
     || pathname === RAIDMIMIC_CHARACTERS_PATH || pathname.startsWith(`${RAIDMIMIC_CHARACTERS_PATH}/`) || pathname === RAIDMIMIC_RAIDS_PATH || pathname === RAIDMIMIC_COSTS_PATH
     || pathname === RAIDMIMIC_GUILDS_PATH || pathname.startsWith(`${RAIDMIMIC_GUILDS_PATH}/`);
 }

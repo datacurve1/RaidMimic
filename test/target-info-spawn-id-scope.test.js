@@ -120,7 +120,7 @@ describe('wiring', () => {
 
   it('reads the requester id off the query, fail-open when absent', () => {
     expect(fn).toContain("sp.get('target_id')");
-    expect(fn).toMatch(/let name = '', selfChar = '', targetId = null;/);
+    expect(fn).toMatch(/let name = '', selfChar = '', targetId = null(, perSpawn = false)?;/);   // perSpawn: target-buffs' Rathe mez read
   });
 
   it('selects the column it filters on', () => {
@@ -157,7 +157,7 @@ describe('target-casts is spawn-scoped too', () => {
 
   it('reads the requester id and fails open when absent', () => {
     expect(fn).toContain("sp.get('target_id')");
-    expect(fn).toMatch(/let name = '', selfChar = '', targetId = null;/);
+    expect(fn).toMatch(/let name = '', selfChar = '', targetId = null(, perSpawn = false)?;/);   // perSpawn: target-buffs' Rathe mez read
   });
 
   it('applies the id filter after the zone filter, not instead of it', () => {

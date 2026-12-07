@@ -5993,7 +5993,9 @@ async function _askAboutDisplays() {
   if (choice === 0) {
     for (const [key, win] of _overlayEntries()) {
       const bk = _boundsKeyForEntry(key, win);
-      if (bk && plan.moves[bk] && !_holdForMove(win, 'screen-change move')) { try { win.setBounds(plan.moves[bk]); } catch { /* mid-close */ } }
+      // FB-141: "put them back" restores the remembered size as it was; a ring HUD remembered tiny gets the same floor as at start.
+      const to = bk === 'meBounds' ? _ringFloorBounds(plan.moves[bk]) : plan.moves[bk];
+      if (bk && to && !_holdForMove(win, 'screen-change move')) { try { win.setBounds(to); } catch { /* mid-close */ } }
     }
     if (plan.kind === 'bring') { const c = loadConfig(); c.canvasDisplayId = target.id; saveConfig(c); }
     _applyCanvasMoves(plan.moves);
@@ -6200,6 +6202,22 @@ function _resolveBounds(boundsKey, sigKey, def, legacySigKey) {
   const r = mem && mem.rects && mem.rects[boundsKey];
   if (r && _boundsOnScreen(r)) return { x: r.x, y: r.y, width: r.width, height: r.height };
   return def;
+}
+
+// FB-141 (a beta tester, 3.2.3-beta.2: "Hud is extremely tiny for no reason", three monitors): the HUD ring is a square
+// SVG that fills its window, so a window restored small (a saved size, or a remembered layout from a screen with another
+// scaling) IS a tiny ring. Below ~240 px the ring's text and gauges cannot be read, so a ring-shaped window that is under
+// that on both sides grows to 240 x 240 with its top-left kept (same screen, never moved). Main cannot see the page's
+// style pick (wpMeStyle lives in the page's localStorage), so "ring" is read from the shape: a ring window is square, a
+// Box window is wide and short and is left alone. Applied once, where the window is built (createMeOverlay, which reads
+// both the saved bounds and the per-screen layout memory through _resolveBounds); a hand resize afterwards is respected.
+const _ME_RING_MIN = 240;
+function _ringFloorBounds(b) {
+  if (!b || !(b.width > 0) || !(b.height > 0)) return b;
+  if (b.width >= _ME_RING_MIN || b.height >= _ME_RING_MIN) return b;           // big enough on one side: not a stranded ring
+  const roughlySquare = Math.abs(b.width - b.height) <= 0.2 * Math.max(b.width, b.height);
+  if (!roughlySquare) return b;                                                // Box style: wide and short, legitimately small
+  return { x: b.x, y: b.y, width: _ME_RING_MIN, height: _ME_RING_MIN };
 }
 
 // Debounced bounds persistence — writes overlay x/y/w/h + the screen
@@ -9465,7 +9483,13 @@ function applyPopRaidVisibility() {
 // /api/me. Opt-in, and forced open while blind (_BLIND_FORCED_KEYS).
 function createMeOverlay() {
   if (_agentOnly()) return;
-  const b = _resolveBounds('meBounds', 'meBoundsSig', { x: 40, y: 620, width: 330, height: 300 });
+  const b0 = _resolveBounds('meBounds', 'meBoundsSig', { x: 40, y: 620, width: 330, height: 300 });
+  const b = _ringFloorBounds(b0);
+  if (b !== b0) {
+    let sf = '?';
+    try { sf = screen.getDisplayMatching(b0).scaleFactor; } catch { /* no display answer */ }
+    appendAgentLog(`[hud] ring window ${b0.width}x${b0.height} grown to ${b.width}x${b.height} (display scaleFactor ${sf})\n`);
+  }
   meWindow = new BrowserWindow({
     title: 'Raid Mimic — HUD overlay',
     width: b.width, height: b.height, x: b.x, y: b.y,

@@ -1,9 +1,10 @@
 // What each character does NEXT on each PoP progression line (the guild lead, 2026-10-10: "are we taking
 // piecemeal flags? if so we should put at the top of the guide next steps for flags in a consolidated place").
 //
-// Yes, piecemeal: a flag reaches a character from four places, none of which sees the others — Mimic's own
-// flag messages (pop_flags), a /who sighting inside a plane (pop_who_sightings), loot from a plane
-// (pop_loot_sightings), and the owner's own ticks (pop_guide_ticks). web/lib/popGuideAuto.ts folds them into
+// Yes, piecemeal: a flag reaches a character from places that do not see each other — Mimic's own
+// flag messages (pop_flags) and the owner's own ticks (pop_guide_ticks). A /who sighting inside a plane
+// (pop_who_sightings) and loot from a plane (pop_loot_sightings) no longer prove a flag (the guild lead,
+// 2026-12-04: "/who shouldn't count"; a raid gets in on 50% flagged). web/lib/popGuideAuto.ts folds them into
 // one set of ticked STEPS for the checklist; this file reads that same set (plus the flags themselves) and
 // says what is left to do.
 //
@@ -139,7 +140,7 @@ export type NextInput = {
   /** Guide step keys that are done: hand ticks plus everything evidence proved (the checklist's own `done`).
    *  A `flag:<key>` tick (a flag no step names) counts as that flag. */
   done: Iterable<string>;
-  /** Catalog flags known without a step: pop_flags rows, and what /who and loot prove. */
+  /** Catalog flags known without a step: pop_flags rows (never what /who or loot "prove": presence is not a flag). */
   flags?: Iterable<string>;
 };
 
@@ -185,7 +186,8 @@ for (const line of NEXT_LINES) {
 }
 
 // A flag held proves every flag behind it: what GATE_IMPLIES says it implies, and everything the plane it
-// was earned in needed to get into (whoProves, the same walk /who sightings use).
+// was earned in needed to get into (whoProves, the walk /who sightings used to prove flags with; a sighting no longer
+// proves a flag, 2026-12-04, but a flag earned INSIDE a plane still stands for the way in, which is a different claim).
 function closeFlags(seed: Iterable<string>): Set<string> {
   const out = new Set<string>();
   const add = (f: string) => {
