@@ -37798,6 +37798,7 @@ const COMMAND_HTML = `<!doctype html>
   .cn-card .cn-mz.ok{color:rgb(86 211 100)}
   .cn-card .cn-mz.no{color:rgb(248 113 113)}
   .cn-card .cn-mz.unk{color:rgb(154 164 173);font-weight:400}
+  .cn-card .cn-t.cn-wipe{color:rgb(248 113 113);font-weight:700}
   .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
   .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
   .cn-card .cn-line.bad{color:rgb(248 113 113);font-weight:700}
@@ -38583,7 +38584,11 @@ const COMMAND_HTML = `<!doctype html>
       h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span>' + mz + '<span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
         + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
         + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
-        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span></div>';
+        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span>'
+        // The ten-minute mez clock (the guild lead, 2026-12-06: "we also need those 10 minute timers for when they're staying
+        // mezzed"): from the first moment of the continuous mez; red in the last minute (break, a little damage, re-mez).
+        + (rg && rg.wipe_at ? '<span class="cn-t' + (rg.wipe_at - nowMs <= 60000 ? ' cn-wipe' : '') + '" title="Ten minutes of continuous mez wipes his hate list: break, damage, re-mez before this runs out">10m ' + mm(rg.wipe_at - nowMs) + '</span>' : '')
+        + '</div>';
     }
     return h + '</div>';
   }
@@ -62586,8 +62591,54 @@ function ringClockNow(enc, pos) {
 const _ringMem = { zone: null, m: new Map() };
 const _ringMezRuns = new Map();   // spawn id -> { since, lastLandAt, until, by, wipe, endedAt, warned } (see "Mez runs" below)
 const RING_MEM_MAX = 200;
+// Kept on disk too (the guild lead, 2026-12-06, mid-raid: "I had target info fail on me and i lost the positions on the mobs
+// from the spawn ids and that can't happen"). The memory lived only in this process, so an engine restart (a crash, a
+// hot-swap, a port change) emptied it mid-fight. Now every change is written (debounced) to RING_STATE_FILE and read back at
+// start: same zone, saved within RING_STATE_TTL_MS. Spawn ids are good for one zone run, so an old file is ignored and a new
+// zone still clears everything.
+// Null where there is no file system (a test that evaluates this block alone): then nothing is saved or read.
+const RING_STATE_FILE = (typeof path !== 'undefined' && typeof __dirname !== 'undefined') ? path.join(__dirname, 'logsync.ring-state.json') : null;
+const RING_STATE_TTL_MS = 3 * 60 * 60 * 1000;
+let _ringSaveTimer = null;
+function _ringSaveSoon() {
+  if (_ringSaveTimer || !RING_STATE_FILE) return;
+  _ringSaveTimer = setTimeout(() => {
+    _ringSaveTimer = null;
+    try {
+      const data = { v: 1, zone: _ringMem.zone, savedAt: Date.now(), mem: [..._ringMem.m], runs: [..._ringMezRuns] };
+      fs.writeFileSync(RING_STATE_FILE + '.tmp', JSON.stringify(data));
+      fs.renameSync(RING_STATE_FILE + '.tmp', RING_STATE_FILE);
+    } catch { /* a failed save leaves the in-memory copy; the next change tries again */ }
+  }, 2000);
+  if (_ringSaveTimer && _ringSaveTimer.unref) _ringSaveTimer.unref();
+}
+// Pure: the saved state worth restoring, or null. `raw` is the parsed file.
+function _ringStateRestorable(raw, nowMs) {
+  if (!raw || raw.v !== 1 || typeof raw.zone !== 'string' || !raw.zone) return null;
+  if (!(Number(raw.savedAt) > 0) || nowMs - Number(raw.savedAt) > RING_STATE_TTL_MS || nowMs < Number(raw.savedAt) - 60000) return null;
+  const mem = (Array.isArray(raw.mem) ? raw.mem : [])
+    .filter(e => Array.isArray(e) && Number(e[0]) > 0 && e[1] && typeof e[1] === 'object')
+    .slice(-RING_MEM_MAX)
+    .map(([id, v]) => [Math.trunc(Number(id)), { clock: Number.isFinite(Number(v.clock)) ? Number(v.clock) : null, mez: v.mez === true ? true : v.mez === false ? false : null }]);
+  const runs = (Array.isArray(raw.runs) ? raw.runs : [])
+    .filter(e => Array.isArray(e) && Number(e[0]) > 0 && e[1] && typeof e[1] === 'object' && Number.isFinite(Number(e[1].since)))
+    .slice(-RING_MEM_MAX)
+    .map(([id, r]) => [Math.trunc(Number(id)), { ...r }]);
+  return { zone: raw.zone, mem, runs };
+}
+function _ringLoadState() {
+  try {
+    if (!RING_STATE_FILE || !fs.existsSync(RING_STATE_FILE)) return;
+    const ok = _ringStateRestorable(JSON.parse(fs.readFileSync(RING_STATE_FILE, 'utf8')), Date.now());
+    if (!ok) return;
+    _ringMem.zone = ok.zone;
+    for (const [id, v] of ok.mem) _ringMem.m.set(id, v);
+    for (const [id, r] of ok.runs) _ringMezRuns.set(id, r);
+  } catch { /* an unreadable file is ignored */ }
+}
+_ringLoadState();
 function ringZoneTick(zone) {
-  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); }
+  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); _ringSaveSoon(); }
 }
 function ringNote(zone, name, id, pos) {
   ringZoneTick(zone);
@@ -62599,6 +62650,7 @@ function ringNote(zone, name, id, pos) {
   _ringMem.m.delete(id);
   _ringMem.m.set(id, { clock: home.clock, mez: home.mez });
   while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
+  _ringSaveSoon();
 }
 // What the overlays draw for one mob: { clock, mez, src, tip } or null (not a ring mob, or nothing known).
 //   src 'id'   — this spawn id was seen on its home point earlier;  src 'home' — it stands on its home point now
@@ -62651,6 +62703,7 @@ function ringMezLand(name, id, by, landedAt, untilAt) {
   _ringMezRuns.delete(id);
   _ringMezRuns.set(id, fresh);
   while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
+  _ringSaveSoon();
   return fresh;
 }
 // The caster's "Your <spell> spell has worn off." for a landing of theirs: the run ends, unless a newer landing (another caster's
@@ -62662,7 +62715,7 @@ function ringMezWornOff(landing, atMs) {
 }
 function ringMezEnd(id, atMs) {
   const run = _ringMezRuns.get(Math.trunc(Number(id)));
-  if (run && !run.endedAt) { run.endedAt = atMs; return true; }
+  if (run && !run.endedAt) { run.endedAt = atMs; _ringSaveSoon(); return true; }
   return false;
 }
 // → { since, wipe_s, left_s, by } while the id is mezzed, else null. left_s counts down from wipe_s and stops at 0 (still mezzed
@@ -66113,21 +66166,31 @@ function _councilSnapshot(character, nowMs) {
     if (e.spawn_id > 0 && _isCouncilName(e.name) && nowMs - e.seen_at < COUNCIL_KEEP_S * 1000) councilNote(_council, { id: e.spawn_id, hp: e.hp_pct, at: e.seen_at, src: 'local' }, nowMs);
   }
   councilSweep(_council, nowMs);
-  return _councilWithRing(councilCard(_council, nowMs), nowMs);
+  return _councilWithRing(councilCard(_council, nowMs), nowMs, character);
 }
 // Mezzable or not, per row (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"). The same
 // answer Target Info and Extended Target give: the spawn id's ring memory (learned when it was seen on its home point), else
 // the raid's shared reading of where that id stands. A row nothing is known about carries no ring and the card says "?".
-function _councilWithRing(card, nowMs) {
+// The ten-minute mez clock rides along as `wipe_at` (absolute ms: the run's first mez + the encounter's wipe), the guild lead,
+// 2026-12-06: "we also need those 10 minute timers for when they're staying mezzed".
+function _councilWithRing(card, nowMs, character) {
   if (!card || !Array.isArray(card.rows)) return card;
   try {
     const zone = 'poearthb';
+    const enc = ringEncounterFor(zone, 'a rathe councilman');
+    if (enc && character) { try { _ringMezPullRemote(enc, character, nowMs); } catch { /* the raid's landings are a bonus */ } }
     const targets = (typeof _mapSync !== 'undefined' && _mapSync && _mapSync.targets) ? _mapSync.targets[zone] : null;
     card.rows = card.rows.map(r => {
       if (!r || r.dead_at != null || !(r.id > 0)) return r;
       const pos = targets ? _mapRaidPosFor(targets, r.id, 'a rathe councilman', nowMs) : null;
       const ring = ringInfoFor(zone, 'a rathe councilman', r.id, pos, nowMs);
-      return ring ? { ...r, ring: { clock: ring.clock == null ? null : ring.clock, mez: ring.mez == null ? null : ring.mez } } : r;
+      if (!ring) return r;
+      const run = ring.mez_run;
+      return { ...r, ring: {
+        clock: ring.clock == null ? null : ring.clock,
+        mez: ring.mez == null ? null : ring.mez,
+        wipe_at: run && Number.isFinite(run.since) && run.wipe_s > 0 ? run.since + run.wipe_s * 1000 : null,
+      } };
     });
   } catch { /* a ring lookup never takes the card down */ }
   return card;

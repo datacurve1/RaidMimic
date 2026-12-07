@@ -275,6 +275,7 @@
   .cn-card .cn-mz.ok{color:rgb(86 211 100)}
   .cn-card .cn-mz.no{color:rgb(248 113 113)}
   .cn-card .cn-mz.unk{color:rgb(154 164 173);font-weight:400}
+  .cn-card .cn-t.cn-wipe{color:rgb(248 113 113);font-weight:700}
   .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
   .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
   .cn-card .cn-line.bad{color:rgb(248 113 113);font-weight:700}
@@ -1060,7 +1061,11 @@
       h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span>' + mz + '<span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
         + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
         + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
-        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span></div>';
+        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span>'
+        // The ten-minute mez clock (the guild lead, 2026-12-06: "we also need those 10 minute timers for when they're staying
+        // mezzed"): from the first moment of the continuous mez; red in the last minute (break, a little damage, re-mez).
+        + (rg && rg.wipe_at ? '<span class="cn-t' + (rg.wipe_at - nowMs <= 60000 ? ' cn-wipe' : '') + '" title="Ten minutes of continuous mez wipes his hate list: break, damage, re-mez before this runs out">10m ' + mm(rg.wipe_at - nowMs) + '</span>' : '')
+        + '</div>';
     }
     return h + '</div>';
   }

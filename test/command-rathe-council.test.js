@@ -185,7 +185,50 @@ describe('mezzable or not, per row', () => {
   });
   it('the agent attaches the ring to live rows from the snapshot', () => {
     const code = agent.replace(/^\s*\/\/.*$/gm, '');
-    expect(code).toMatch(/return _councilWithRing\(councilCard\(_council, nowMs\), nowMs\);/);
-    expect(code).toMatch(/function _councilWithRing\(card, nowMs\)[\s\S]*ringInfoFor\(zone, 'a rathe councilman', r\.id, pos, nowMs\)/);
+    expect(code).toMatch(/return _councilWithRing\(councilCard\(_council, nowMs\), nowMs, character\);/);
+    expect(code).toMatch(/function _councilWithRing\(card, nowMs, character\)[\s\S]*ringInfoFor\(zone, 'a rathe councilman', r\.id, pos, nowMs\)/);
+  });
+});
+
+describe('the ten-minute mez clock on the card', () => {
+  const T = 1_800_000_000_000;
+  const row = (left) => ({ seen: 1, down: 0, back_at: null, warn: 1, low: null,
+    rows: [{ id: 7101, hp: 100, root_end: null, slow_end: null, ring: { clock: 3, mez: true, wipe_at: T + left } }] });
+  it('counts down from the first moment of the mez, red in the last minute', () => {
+    expect(render(row(372_000), T)).toMatch(/<span class="cn-t" title="Ten minutes[^"]*">10m 6:12<\/span>/);
+    expect(render(row(45_000), T)).toMatch(/<span class="cn-t cn-wipe" title="[^"]*">10m 0:45<\/span>/);
+  });
+  it('no mez run, no countdown', () => {
+    const c = row(0); c.rows[0].ring.wipe_at = null;
+    expect(render(c, T)).not.toContain('10m ');
+  });
+});
+
+// The guild lead, 2026-12-06, mid-raid: "I had target info fail on me and i lost the positions on the mobs from the spawn ids
+// and that can't happen". The ring memory is saved to disk and read back at start, same zone, within three hours.
+describe('ring memory survives an engine restart', () => {
+  const ttlSrc = sliceBlock(agent, 'const RING_STATE_TTL_MS = ', ';');
+  const pureSrc = sliceBlock(agent, 'function _ringStateRestorable(raw, nowMs) {', '\n  return { zone: raw.zone, mem, runs };\n}');
+  const ring = evalBlock('const RING_MEM_MAX = 200;\n' + ttlSrc + '\n' + pureSrc, ['_ringStateRestorable', 'RING_STATE_TTL_MS']);
+  const now = 1_800_000_000_000;
+  const file = (o) => ({ v: 1, zone: 'poearthb', savedAt: now - 60_000, mem: [[4401, { clock: 3, mez: true }], [4402, { clock: 9, mez: false }]], runs: [[4401, { since: now - 120_000, until: now + 60_000, endedAt: 0 }]], ...o });
+  it('a fresh file for the zone comes back whole', () => {
+    const r = ring._ringStateRestorable(file({}), now);
+    expect(r.zone).toBe('poearthb');
+    expect(r.mem).toEqual([[4401, { clock: 3, mez: true }], [4402, { clock: 9, mez: false }]]);
+    expect(r.runs[0][0]).toBe(4401);
+  });
+  it('an old file, a future-dated one, a wrong version or junk rows are not restored', () => {
+    expect(ring._ringStateRestorable(file({ savedAt: now - ring.RING_STATE_TTL_MS - 1 }), now)).toBeNull();
+    expect(ring._ringStateRestorable(file({ savedAt: now + 3_600_000 }), now)).toBeNull();
+    expect(ring._ringStateRestorable(file({ v: 2 }), now)).toBeNull();
+    expect(ring._ringStateRestorable(file({ mem: [[0, {}], ['x', null], [4403, { clock: 'a', mez: 'yes' }]] }), now).mem).toEqual([[4403, { clock: null, mez: null }]]);
+  });
+  it('every change is saved: a home point learned, a mez landed or ended, a new zone', () => {
+    const code = agent.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).toMatch(/_ringMem\.m\.set\(id, \{ clock: home\.clock, mez: home\.mez \}\);[\s\S]{0,200}_ringSaveSoon\(\);/);
+    expect(code).toMatch(/_ringMezRuns\.set\(id, fresh\);[\s\S]{0,200}_ringSaveSoon\(\);/);
+    expect(code).toMatch(/run\.endedAt = atMs; _ringSaveSoon\(\);/);
+    expect(code).toMatch(/_ringLoadState\(\);\nfunction ringZoneTick/);
   });
 });
