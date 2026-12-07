@@ -203,9 +203,10 @@ describe('mezzable or not, per row', () => {
   ] };
   const html = render(card, T);
   it('a mezzable spawn point reads MEZ OK with its clock, a tanked one NO MEZ, an unknown one "?"', () => {
-    expect(html).toMatch(/#7001<\/span><span class="cn-mz ok">3:00 · MEZ OK<\/span>/);
-    expect(html).toMatch(/#7002<\/span><span class="cn-mz no">9:00 · NO MEZ<\/span>/);
-    expect(html).toMatch(/#7003<\/span><span class="cn-mz unk"[^>]*>\?<\/span>/);
+    // mezok, not ok: `ok` is a pointer class elsewhere in command.html (.hail-chip.ok.undo), which canvas-clicks flags
+    expect(html).toMatch(/#7001<\/span><span class="cn-mz mezok">3:00 · MEZ OK<\/span>/);
+    expect(html).toMatch(/#7002<\/span><span class="cn-mz mezno">9:00 · NO MEZ<\/span>/);
+    expect(html).toMatch(/#7003<\/span><span class="cn-mz mezunk"[^>]*>\?<\/span>/);
   });
   it('the agent attaches the ring to live rows from the snapshot', () => {
     const code = agent.replace(/^\s*\/\/.*$/gm, '');
