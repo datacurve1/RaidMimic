@@ -19,6 +19,8 @@ type ListFight = {
   guild: null | { damage: number; seen_pct: number | null; others: number; classification: string | null; mine_delta_pct: number | null };
   /** Set when the fight was made under a raid code: the code, and whose side this PC was on ('guest' = not signed in to Wolf Pack). */
   code?: string; role?: 'guest' | 'away'; imported?: boolean;
+  /** From the guild's record of your own fights: how sure the numbers are. Partial rows are listed but never counted in a total. */
+  history?: { tier: 'certain' | 'solid' | 'partial'; label: string; guild_only: boolean };
 };
 type ListResponse = { ok: boolean; total: number; truncated: boolean; hub: Hub; fights: ListFight[] };
 
@@ -82,6 +84,18 @@ function CodeBadge({ code, role, imported }: { code?: string; role?: 'guest' | '
         <span data-away="1" className="text-[9px] uppercase tracking-wide px-1 py-px rounded border border-border text-dim"
           title="A Wolf Pack member in someone else’s raid. It was not sent to the guild.">away raid</span>
       )}
+    </span>
+  );
+}
+
+/** How sure a row from the guild's record is: you uploaded it, 2+ raiders saw it, or one raider's log may be partial. */
+function TierTag({ history }: { history?: ListFight['history'] }) {
+  if (!history) return null;
+  const tone = history.tier === 'partial' ? 'border-orange/60 text-orange' : 'border-green/50 text-green';
+  return (
+    <span data-tier={history.tier} className={`ml-2 text-xs px-1 py-px rounded border ${tone}`}
+      title={history.tier === 'partial' ? 'Another raider’s log is all the guild has of this fight, so the numbers may be incomplete. Not counted in your totals.' : 'Counted in your totals'}>
+      {history.label}
     </span>
   );
 }
@@ -195,7 +209,8 @@ function FightList() {
                     <a href={`/local/parses/?id=${encodeURIComponent(f.id)}`} className="text-blue">{f.name}</a>
                     {f.boss && <span className="ml-2 text-[9px] uppercase tracking-wide px-1 py-px rounded border border-gold/40 text-gold">boss</span>}
                     <CodeBadge code={f.code} role={f.role} imported={f.imported} />
-                    {f.zone && <div className="text-[11px] text-dim">{f.zone}</div>}
+                    <TierTag history={f.history} />
+                    {f.zone &&<div className="text-[11px] text-dim">{f.zone}</div>}
                   </td>
                   <td className="py-2 px-2 text-right whitespace-nowrap">
                     {f.mine.length ? (

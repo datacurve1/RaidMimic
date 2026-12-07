@@ -4712,6 +4712,8 @@ function recordTargetBuffLanding(bcEvt) {
   // (typeof-guarded: the source-slice tests lift this function out without its neighbours.)
   if (typeof _applyStackToMap === 'function' && !_applyStackToMap(mp, newKey, entry)) { if (mp.size === 0) _buffLandingsByTarget.delete(k); return; }
   mp.set(newKey, entry);
+  // A mez on a ring mob (the Rathe Council) opens or refreshes its ten-minute run (ringMezLand).
+  try { if (entry.target_id > 0 && _isMezSpell(entry.name)) ringMezLand(entry.target_name, entry.target_id, entry.cast_by, entry.landed_at, entry.landed_at + (Number(entry.dur_ticks) || 0) * 6000); } catch { /* a nicety */ }
   // Bound memory: keep the 400 most-recently-touched targets.
   if (_buffLandingsByTarget.size > 400) {
     const oldest = _buffLandingsByTarget.keys().next().value;
@@ -7765,7 +7767,11 @@ function _chExtraText(text, speaker, line, character) {
   if (_chSetChainLine(text, speaker, line, character)) return;
   const hit = chTranslateExtra(text);
   const ts = parseEqTimestamp(line);
-  if (!hit) { _chNoteUnread(text, ts ? ts.getTime() : Date.now()); return; }
+  if (!hit) {
+    if (_chLettersLine(text, speaker, line, character)) return;   // a second chain, called with letters
+    _chNoteUnread(text, ts ? ts.getTime() : Date.now());
+    return;
+  }
   // A go-cue steers an EXISTING chain only (as the original does), and loose shapes like "go 3" must name a slot it has.
   if (hit.kind === 'go' && !(_chChain && _chChain.slots && _chChain.slots[hit.num])) return;
   const stamp = String(line).match(/^\[[^\]]+\]/);
@@ -7773,6 +7779,70 @@ function _chExtraText(text, speaker, line, character) {
   _chExtraBusy = true;
   try { trackChChainLine(stamp[0] + ' ' + speaker + " shouts, '" + hit.text + "'", character); }
   finally { _chExtraBusy = false; }
+}
+// ── A second, LETTERS chain (the guild lead, 2026-12-04) ──────────────────────────────────────────
+// Mid-raid the raid ran two CH chains at once on two tanks: the numbers chain above ("003 - CH - <tank> - Mana: 61%")
+// and a letters chain on the same shout / OOC channels:
+//   "CCC -CH- Brackwyn - Mana 100%"            (slot letter repeated like the digit is: CCC = slot C)
+//   "DDD CH ~~~{ Brackwyn }~~~, druid mana 56%"  (decorated target, a druid gap-filling)
+//   "DDD GO GO GO!"
+// Same seam as the other guilds' shapes: a letters line is TRANSLATED (A=1 … Z=26) into the canonical numbers text and run
+// through trackChChainLine, so slots, claimants, beat and DDR grades all come from the one code path, but with the LETTERS
+// chain swapped into `_chChain` for the call (and swapped back in a finally). The numbers chain is never touched by a letters
+// line, and a letters line is only tried on a line the numbers readers did not claim. Uppercase A to Z only; like every
+// reader here a line needs CH / Complete Heal (or GO GO) AND a slot AND, for a call, a name-shaped target, so a lone
+// "C" in ordinary chat is never a call. Mana reading is shared (_chManaFromRest).
+let _chChainLetters = null;
+let _lastChGoLetterNum = null;
+const _CH_LET_SLOT = '#?([A-Z])\\1{0,5}(?![A-Za-z])';
+const _CH_LET_SEP = '[\\s:\\-—–>→|<\\[\\](){}=,.~*_#]*';
+const _CH_LET_CALL = new RegExp('^' + _CH_LET_SLOT + _CH_LET_SEP + '(?:[Dd][Rr][Uu][Ii][Dd]\\s+)?' + _CHW + _CH_LET_SEP + _CH_TGT);
+const _CH_LET_GO = new RegExp('^' + _CH_LET_SLOT + '[\\s\\-—–:.>]*[Gg][Oo](?![A-Za-z])(?:[\\s!.,\\-]*(?:[Gg][Oo]|[Nn][Oo][Ww]|[Nn][Ee][Xx][Tt]))+[\\s!.]*$');
+const _chLetterNum = (ch) => ch.charCodeAt(0) - 64;
+const chLetterLabel = (n) => String.fromCharCode(64 + n);
+// Pure: text in, canonical call/go for the LETTERS chain (or null) out.
+function chParseLetters(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 200) return null;
+  let m = t.match(_CH_LET_CALL);
+  if (m && _chLooksLikeName(m[2])) return _chCanon('call', _chLetterNum(m[1]), m[2], _chManaFromRest(m[3]));
+  m = t.match(_CH_LET_GO);
+  return m ? _chCanon('go', _chLetterNum(m[1])) : null;
+}
+function _chRunAsLetters(fn) {
+  const sChain = _chChain, sGo = _lastChGoNum;
+  _chChain = _chChainLetters; _lastChGoNum = _lastChGoLetterNum;
+  try { return fn(); }
+  finally {
+    _chChainLetters = _chChain; _lastChGoLetterNum = _lastChGoNum;
+    _chChain = sChain; _lastChGoNum = sGo;
+  }
+}
+function _chLettersLine(text, speaker, line, character) {
+  const hit = chParseLetters(text);
+  if (!hit) return false;
+  // A go-cue steers an EXISTING letters chain only, and the slot must be one it has.
+  if (hit.kind === 'go' && !(_chChainLetters && _chChainLetters.slots && _chChainLetters.slots[hit.num])) return true;
+  const stamp = String(line).match(/^\[[^\]]+\]/);
+  if (!stamp) return true;
+  _chExtraBusy = true;
+  try {
+    _chRunAsLetters(() => {
+      trackChChainLine(stamp[0] + ' ' + speaker + " shouts, '" + hit.text + "'", character);
+      if (_chChain) _chChain.letters = true;   // speech and labels say the letter, not the number
+    });
+  } finally { _chExtraBusy = false; }
+  return true;
+}
+// The overlay's second block: the same snapshot the numbers chain gets, each slot carrying its letter `label`.
+// null with no letters chain (or one idle past CH_CHAIN_IDLE_RESET_MS).
+function chChainLettersSnapshot() {
+  if (!_chChainLetters) return null;
+  const snap = _chRunAsLetters(() => chChainSnapshot());
+  if (!snap) return null;
+  const slots = {};
+  for (const k of Object.keys(snap.slots)) slots[k] = Object.assign({}, snap.slots[k], { label: chLetterLabel(Number(k)) });
+  return Object.assign({}, snap, { slots, letters: true });
 }
 // ── CH cast interrupted → freeze that slot's bar and put a ✕ on it ───────────
 // Bystander-visible interrupt lines, grounded in the server source Quarm runs
@@ -7789,6 +7859,10 @@ function _chExtraText(text, speaker, line, character) {
 const _CH_INTERRUPT_OTHER_RX = /\]\s+([A-Za-z][A-Za-z'`]*)'s (?:casting|spell) is interrupted[.!]\s*$/i;
 const _CH_INTERRUPT_SELF_RX  = /\]\s+Your spell is interrupted[.!]\s*$/i;
 function trackChChainInterrupt(line, character) {
+  _trackChChainInterruptOne(line, character);
+  if (_chChainLetters) _chRunAsLetters(() => _trackChChainInterruptOne(line, character));   // the letters chain's own ✕
+}
+function _trackChChainInterruptOne(line, character) {
   if (!line || !_chChain) return;                      // never conjures a chain
   if (line.indexOf('interrupted') === -1) return;      // cheap gate (tail hot path)
   let who = null;
@@ -8165,13 +8239,18 @@ function _maybeAnnounceChGo(c, atMs) {
   if (!_chGoTtsEnabled) return;
   const slot = c.slots && c.slots[num];
   if (!slot || !_isOwnCharacterName(slot.name)) return;
-  const label = String(num).padStart(3, '0') + ' GO';
+  // The guild lead asked for this on 2026-12-04: "Instead of 'OH OH FOUR' as the callout it should say GO FOUR ... if someone is
+  // AAA or BBB or 555 it should just say one of them." Was String(num).padStart(3, '0') + ' GO' ("004 GO", which TTS read as "oh oh
+  // four"). Now "GO 4" (one plain number) on the numbers chain and "GO A" (one letter) on the letters chain.
+  const label = 'GO ' + (c.letters ? chLetterLabel(num) : String(num));
+  // Spoken: a lone "A" or "I" reads as a word ("uh", "I"), so those two letters are spelled the way they sound.
+  const said = c.letters ? 'GO ' + ({ A: 'ay', I: 'eye' }[chLetterLabel(num)] || chLetterLabel(num)) : label;
   // A text_overlay-shaped fire on the trigger overlay's ring buffer: the
   // trigger overlay window flashes `text` and speaks `tts` (gated on
   // enableTriggerTts). No new SpeechSynthesis path — this IS the trigger TTS.
   _pushOverlay({
     text:        label,
-    tts:         label,
+    tts:         said,
     color:       'green',
     duration_ms: 4000,
     shownAt:     atMs || Date.now(),
@@ -8989,6 +9068,9 @@ function _slowSameFamily(casterName, row) {
   if (!c || !r) return false;
   if (c === r) return true;
   if (row && Array.isArray(row.family) && row.family.some(f => norm(f) === c)) return true;
+  // Any debuff family sharing a landing line, not only slows (the guild lead, 2026-12-04: Malo and Malosini both listed;
+  // every "Malosini" was a bystander's guess at the shaman's own Malo). typeof: test slices lift this function alone.
+  if (typeof _sameLandingLine === 'function' && _sameLandingLine(c, r)) return true;
   return SLOW_AMBIG_FAMILIES.some(f => f.family.has(c) && f.family.has(r));
 }
 // The debuffer's landing takes precedence: while a live, named, caster-reported slow is in the pool, every
@@ -10321,6 +10403,90 @@ function fetchWhoLookup(names) {
     req.end();
   } catch { for (const n of need) _whoLookupInflight.delete(n.toLowerCase()); }
 }
+// ── player directory (raidmimic.com) ──────────────────────────────────────────────────────────────────
+// The public Raid Mimic player directory: GET <base>/api/players?names=a,b,c → { players: [ { name, server, class?,
+// race?, group?: { id, main, members } } ] }. NO auth and no guild token — the request carries only character names
+// that a /who result already showed on this screen, which is public game data. Nothing else (no logs, no identity,
+// no Discord id) goes with it. Names the directory does not list are absent from the answer.
+// This is SEPARATE from _whoLookupCache above: that one is the guild's private alt knowledge (member-only), this one
+// is public. Never copy one into the other.
+// Cache: lower → { at, data|null }; misses and absences are cached too, so a /who of strangers asks once per 5 min.
+const _playerDirCache = new Map();
+const _playerDirInflight = new Set();
+const PLAYER_DIR_TTL_MS = 5 * 60 * 1000;
+const PLAYER_DIR_BATCH = 80;
+const PLAYER_DIR_TIMEOUT_MS = 8000;
+function _playerDirBase() { return String(process.env.WOLFPACK_DIRECTORY_URL || 'https://raidmimic.com').replace(/\/+$/, ''); }
+function fetchPlayerDirectory(names) {
+  if (!Array.isArray(names) || !names.length) return;
+  const now = Date.now();
+  const need = [];
+  const seen = new Set();
+  for (const n of names) {
+    const s = String(n || '').trim();
+    const k = s.toLowerCase();
+    if (!s || seen.has(k) || _playerDirInflight.has(k)) continue;
+    seen.add(k);
+    const c = _playerDirCache.get(k);
+    if (c && (now - c.at) < PLAYER_DIR_TTL_MS) continue;
+    need.push(s);
+  }
+  if (!need.length) return;
+  for (let i = 0; i < need.length; i += PLAYER_DIR_BATCH) {
+    const batch = need.slice(i, i + PLAYER_DIR_BATCH);
+    for (const n of batch) _playerDirInflight.add(n.toLowerCase());
+    let done = false, req = null;
+    // Overall cap: the socket timeout below only covers idle time, a trickling answer must not hold the names forever.
+    const hard = setTimeout(() => { try { if (req) req.destroy(); } catch { /* gone */ } settle(null); }, PLAYER_DIR_TIMEOUT_MS * 2);
+    if (hard.unref) hard.unref();
+    // Settle once: cache what came back (absent = null, so a miss is not re-asked for 5 minutes), or on any failure
+    // release the names with no cache entry so the next /who tries again.
+    const settle = (listed) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hard);
+      for (const n of batch) _playerDirInflight.delete(n.toLowerCase());
+      if (listed) {
+        const t = Date.now();
+        for (const n of batch) { const k = n.toLowerCase(); _playerDirCache.set(k, { at: t, data: listed[k] || null }); }
+      }
+    };
+    try {
+      const u = new URL(_playerDirBase() + '/api/players?names=' + encodeURIComponent(batch.join(',')));
+      const mod = u.protocol === 'https:' ? https : http;
+      req = mod.request({
+        method: 'GET', hostname: u.hostname, port: u.port, path: u.pathname + u.search,
+        headers: { 'Accept': 'application/json', 'User-Agent': `wolfpack-logsync/${AGENT_VERSION}` },
+        timeout: PLAYER_DIR_TIMEOUT_MS,
+      }, (res) => {
+        let body = '';
+        res.on('data', c => { body += c; if (body.length > 2e6) { req.destroy(); settle(null); } });
+        res.on('end', () => {
+          if (res.statusCode !== 200) return settle(null);
+          const listed = {};
+          try {
+            const j = JSON.parse(body);
+            for (const p of ((j && Array.isArray(j.players)) ? j.players : [])) {
+              if (!p || typeof p.name !== 'string') continue;
+              const g = p.group && typeof p.group === 'object' ? p.group : null;
+              listed[p.name.toLowerCase()] = {
+                name: p.name,
+                class: typeof p.class === 'string' ? p.class : null,
+                race: typeof p.race === 'string' ? p.race : null,
+                main: g && typeof g.main === 'string' ? g.main : null,
+              };
+            }
+          } catch { return settle(null); }
+          settle(listed);
+        });
+      });
+      req.on('error', () => settle(null));
+      req.on('timeout', () => { req.destroy(); settle(null); });
+      req.end();
+    } catch { settle(null); }
+  }
+}
+// ── end player directory ──
 // PVP threat-priority ordering for the /who overlay. CC/burst casters go top
 // (neutralize them first), then heal denial, then DPS, then tanks; unknown
 // classes sink to the middle so they don't crowd the actionable rows. Anonymous
@@ -10379,7 +10545,7 @@ function buildWhoSnapshot() {
   const target = _whoTargetPlayer();
   if ((!currentNames || !currentNames.size) && !target) return null;
   const RECENT_GONE_MS = 30 * 60 * 1000;
-  const current = [], gone = [], lookupNeeded = [];
+  const current = [], gone = [], lookupNeeded = [], dirNeeded = [];
   // Enrich a row from the bot's who-lookup cache. Anon rows get de-anon'd
   // (class/level/guild/Zek → entry.known); the gone list is included too, so a
   // raider who just /anon'd and walked off still shows the class we had
@@ -10412,6 +10578,12 @@ function buildWhoSnapshot() {
       if (data.is_zek) entry.zek = true;              // Zek by history (their guild, or the bot's inference)
     }
     if (!fresh) lookupNeeded.push(v.name);            // resolve enrichment for every row
+    // Public player directory (raidmimic.com), a SEPARATE field from the guild's `main` above: dir.main is the
+    // directory's own group main, never who-lookup's, and neither is copied into the other. Only listed names.
+    const dc = _playerDirCache.get(k);
+    if (dc && (now - dc.at) < PLAYER_DIR_TTL_MS) {
+      if (dc.data) entry.dir = { class: dc.data.class || null, race: dc.data.race || null, main: dc.data.main || null };
+    } else dirNeeded.push(v.name);
   };
   for (const [k, v] of whoData) {
     if (target && k === target.key) continue;   // Shown on top instead.
@@ -10432,6 +10604,7 @@ function buildWhoSnapshot() {
     }
   }
   if (lookupNeeded.length) fetchWhoLookup(lookupNeeded);
+  if (dirNeeded.length) { try { fetchPlayerDirectory(dirNeeded); } catch { /* the directory is optional */ } }
   current.sort(_threatSort);
   gone.sort((a, b) => (Date.parse(b.observedAt || 0) || 0) - (Date.parse(a.observedAt || 0) || 0));
   return {
@@ -13684,7 +13857,7 @@ class EncounterBuilder {
       if (stats.currentEncounterThreat) {
         stats.currentEncounterThreat = { ...stats.currentEncounterThreat, flushedAt: Date.now() };
       }
-      if (this._liveSnap) _recordFightHistory({ ...this._liveSnap, flushedAt: Date.now(), deaths: this.deaths }, this.character);
+      if (this._liveSnap) _recordFightHistory({ ...this._liveSnap, flushedAt: Date.now(), deaths: this.deaths, bossKillConfirmed: this.bossKillConfirmed }, this.character);
       // Mirror to the per-character map so the 2-min stale window applies
       // independently per character (a player's other character can
       // still be mid-fight while this one wraps up).
@@ -20007,6 +20180,8 @@ function _serializeForDashboard() {
   // Looked up as-is (until 2026-09-24) this was always null for a capitalised
   // name, so Blind Mode's auto-show never fired — the callouts still did.
   const _blindActive = _activeCharacter ? (_blindOut[String(_activeCharacter).toLowerCase()] || null) : null;
+  // A PC that slept with no event since: the session ended at the last event, so the clock below must not span the gap.
+  try { rollSessionIfIdle(Date.now(), false); } catch { void 0; }
 
   return {
     version:            AGENT_VERSION,
@@ -20180,6 +20355,9 @@ function _serializeForDashboard() {
     // CH chain rotation snapshot (cleric Complete Heal callouts) — null when
     // no chain has called in the last 5 minutes. Drives chchain.html.
     chChain: chChainSnapshot(),
+    // The second, LETTERS chain ("CCC -CH- <tank>"), same shape plus a `label` per slot; null when none is running.
+    // Its own field so the numbers snapshot (and the tank / DI readers of it) stay exactly as they were.
+    chChainLetters: chChainLettersSnapshot(),
     // What each watched client actually has LOADED, from `/zeal version`.
     // Empty until someone runs it — we never inject commands into the game.
     clientVersions: clientVersionsSnapshot(),
@@ -21395,6 +21573,7 @@ button.wp-key:hover { border-color:var(--blue); }
 .wp-fp-l { font-size:13px; color:var(--text); }
 .wp-fp-s { font-size:11px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wp-fp-h3 { color:var(--dim); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin:0 0 4px; }
+.wp-fp-note { color:var(--dim); font-size:12px; margin:6px 0 2px; }
 .wp-fp-hl { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; border-top:1px solid var(--border); padding:6px 0; font-size:13px; }
 .wp-fp-hl .wp-fp-what { flex:1 1 220px; min-width:0; }
 .wp-fp-tag { display:inline-block; font-size:11px; font-weight:bold; letter-spacing:.04em; padding:1px 6px; border-radius:3px; border:1px solid var(--gold); color:var(--gold); background:color-mix(in srgb, var(--gold) 12%, transparent); white-space:nowrap; }
@@ -22948,6 +23127,43 @@ function renderActiveChar(s) {
     : '<span class="dim" style="font-size:12px">No character playing right now. Log in to EverQuest and it shows up here.</span>';
   if (n.innerHTML !== html) n.innerHTML = html;
 }
+// "Update agent" beside "Check for update" (the guild lead, 2026-12-06, mid-raid: "give me an update agent only button in the
+// top of the dashboard and the taskbar menu under check for updates"). The agent alone, now, past its update gate: the raid
+// hold held every agent update for the whole raid, and Shift+U only exists in the standalone console. In Mimic it asks the
+// shell (the tray's "Update agent only" drives the same function); standalone it is the forced restart-and-pull. Hidden in
+// a Mimic too old to have it, where a forced restart would only relaunch the same version.
+function _agentNowBtn() {
+  const inMimic = !!window.mimic;
+  if (inMimic && typeof window.mimic.updateAgentNow !== 'function') return '';
+  return '<button id="agentNowBtn" style="margin-left:6px;background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px" title="Update only the agent, now, even during a raid or a fight">↑ Update agent</button>';
+}
+function _wireAgentNowBtn() {
+  if (window._wpAgentNowWired) return;
+  window._wpAgentNowWired = true;
+  document.addEventListener('click', async (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('#agentNowBtn') : null;
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    b.disabled = true; b.textContent = 'Updating…';
+    let line = '';
+    try {
+      if (window.mimic && typeof window.mimic.updateAgentNow === 'function') {
+        line = String(await window.mimic.updateAgentNow() || '');
+      } else {
+        const r = await fetch('/api/update?force=1', { method: 'POST' });
+        line = r.ok ? 'Restarting the agent to pull the latest version…' : 'The update did not start (' + r.status + ').';
+        if (r.ok) {
+          document.body.insertAdjacentHTML('afterbegin', '<div id="restartBanner" class="banner update" style="position:fixed;top:0;left:0;right:0;z-index:9999;text-align:center">Restarting agent… this page reloads once it is back.</div>');
+          const t = setInterval(async () => { try { const s = await fetch('/api/state'); if (s.ok) { clearInterval(t); location.reload(); } } catch { /* still restarting */ } }, 1000);
+        }
+      }
+    } catch (err) { line = 'The update failed: ' + (err && err.message ? err.message : err); }
+    b.textContent = '↑ Update agent'; b.disabled = false;
+    b.title = line || 'Update only the agent, now, even during a raid or a fight';
+    // The answer goes BESIDE the slot, never in it: the slot is compared byte for byte each poll.
+    try { const n = document.getElementById('agentNowMsg') || (() => { const x = document.createElement('span'); x.id = 'agentNowMsg'; x.style.cssText = 'margin-left:8px;font-size:11px;color:var(--dim)'; b.parentNode.after(x); return x; })(); n.textContent = line; setTimeout(() => { if (n.textContent === line) n.textContent = ''; }, 15000); } catch { /* the title has it */ }
+  });
+}
 function renderHeader(s) {
   try { renderActiveChar(s); } catch (eAc) { void eAc; }
   const sessionMin = Math.max(1, Math.round((Date.now() - s.startedAt) / 60000));
@@ -23075,7 +23291,7 @@ function renderHeader(s) {
   const alwaysBtn = '<button id="manualUpdateBtn" style="margin-left:12px;background:#21262d;color:var(--text);border:1px solid var(--border);padding:3px 10px;border-radius:5px;cursor:pointer;font-family:inherit;font-size:11px" title="' +
                   (s.updateBlocked ? 'Update blocked: ' + esc(s.updateBlocked) : 'Save session, restart agent, pull the latest version') +
                   '"' + (s.updateBlocked ? ' data-blocked="' + esc(s.updateBlocked) + '"' : '') + '>' +
-                  (hasNewer ? '↻ Restart now' : '↻ Check for update') + '</button>';
+                  (hasNewer ? '↻ Restart now' : '↻ Check for update') + '</button>' + _agentNowBtn();
   // Click-to-reset for officers who want a clean board between raid nights
   // or after testing. Wipes session counters and Recent Parses; lifetime
   // totals and persisted resume state for opt-in backfills are preserved.
@@ -23146,6 +23362,7 @@ function renderHeader(s) {
     const tabBtn = document.querySelector('.nav button[data-tab="optin"]');
     if (tabBtn) tabBtn.click();
   });
+  _wireAgentNowBtn();
   // Always-visible 'Restart now / Check for update' button mirrors the install flow
   const manual = document.getElementById('manualUpdateBtn');
   function _startRestartPoll(bannerId) {
@@ -23774,7 +23991,7 @@ function renderMeCard(s) {
     return (hot ? '<span style="color:var(--green)">●</span> ' : '<span class="dim">○</span> ')
          + '<span class="name">' + esc(c.character) + '</span> <span class="dim" style="font-size:10px">' + fmtAgo(c.lastSeen) + '</span><br>';
   };
-  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Watched characters (' + listedChars.length + ')</div>';
+  h += '<div><div class="dim" style="font-size:11px;margin-bottom:3px">👥 Characters with logs on this PC (' + chars.length + ')</div>';
   if (chars.length === 0) h += '<div class="dim" style="font-size:11px">none yet</div>';
   else {
     h += '<div style="font-size:12px;line-height:1.6">';
@@ -23825,7 +24042,7 @@ function renderMeCard(s) {
   // (Boss names are NPCs — plain span, never class="name", so the /character
   // click-delegation doesn't 404 on them.)
   const fights = (s.recentParses || [])
-    .filter(p => p && p.bossName && p.bossName !== '?' && (p.eventCount > 0 || p.totalDamage > 0))
+    .filter(p => p && p.bossName && p.bossName !== '?' && p.totalDamage > 0)   // totalDamage is THIS player's: a 0 is a fight they did not fight in
     .slice(0, 4);
   h += '<div style="margin-top:10px"><div class="dim" style="font-size:11px;margin-bottom:3px">⚔️ Last fights'
      + (wpGuildSite('/parses') ? ' <a href="' + esc(wpGuildSite('/parses')) + '" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:10px;margin-left:4px">all parses ↗</a>' : '') + '</div>';
@@ -26335,6 +26552,15 @@ function wpFpStartCard() {
     + '<div class="wp-fp-tiles">' + wpFpTile('—', 'Boss kills', '', '', true) + wpFpTile('—', 'Raid nights', '', '', true) + wpFpTile('—', 'Best DPS', '', '', true)
     + wpFpTile('—', 'Loot', '', '', true) + wpFpTile('—', 'Deaths', '', '', true) + '</div>';
 }
+// What the guild's record added to the numbers, and what it only shows. r.guild = { counted, partial: { fights, kills } } or null.
+// Counted = rows the player uploaded or 2+ raiders saw; partial = one other raider's log, never part of a total. Byte-stable.
+function wpFpGuildNote(g) {
+  if (!g || typeof g !== 'object') return '';
+  var p = g.partial || {}, parts = [];
+  if (g.counted > 0) parts.push(wpFpPlural(g.counted, 'fight', 'fights') + ' from the guild’s record counted (you uploaded them, or 2+ raiders saw them)');
+  if (p.fights > 0) parts.push(wpFpPlural(p.fights, 'fight', 'fights') + ' from one raider’s log not counted, may be partial (see My fights)');
+  return parts.length ? '<div class="wp-fp-note">' + esc(parts.join(' · ')) + '</div>' : '';
+}
 // The recap card. r = /api/local/recap, st = { skip, starting }. '' = show nothing.
 function wpFpRecapHtml(r, st) {
   if (!r || typeof r !== 'object') return '';
@@ -26363,6 +26589,7 @@ function wpFpRecapHtml(r, st) {
     + '<span class="wp-fp-act">' + (r.kills >= 1 ? '<button type="button" class="wp-fp-link" onclick="wpFpReplay()">Replay my month</button>' : '')
     + '<button type="button" class="wp-fp-link" onclick="wpRebuildOpen()">Rebuild ↻</button></span></div>'
     + wpFpTiles(r, false)
+    + wpFpGuildNote(r.guild)
     + (hl ? '<div class="wp-fp-h3">Highlights</div>' + hl : '')
     + '</div>';
 }
@@ -26574,7 +26801,7 @@ function wpPcCtlHtml() {
   var max = (st && st.maxDays) || 60;
   var h = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">';
   h += '<label class="dim" style="font-size:11px">Character <select id="wpPcChar"' + dis + ' onchange="_wpPc.character=this.value">';
-  h += '<option value="">All my characters (' + chars.length + ')</option>';
+  h += '<option value="">All characters with logs on this PC (' + chars.length + ')</option>';
   for (var i = 0; i < chars.length; i++) {
     var c = chars[i];
     h += '<option value="' + esc(c.name) + '"' + (c.name === _wpPc.character ? ' selected' : '') + (c.excluded ? ' disabled' : '') + '>'
@@ -30148,12 +30375,12 @@ function wpNightLootTotalsHtml(nl, win) {
   if (!t.length) return '';
   var h = '<div style="margin-bottom:8px"><div style="font-size:12px;margin-bottom:4px"><b>Totals by character</b> <span class="dim">· last ' + win + ' · '
     + wpFmtPP(nl.total_value_cp) + ' pp across ' + (nl.priced_items + nl.unpriced_items) + ' items</span></div>'
-    + '<div style="max-height:200px;overflow:auto"><table><tr><th>Character</th><th>Items</th><th>Vendor value (pp)</th><th>NO DROP</th></tr>';
+    + '<div style="max-height:200px;overflow:auto"><table><tr><th>Character</th><th>Items</th><th>Vendor value (pp)</th><th title="NO DROP items are counted here but not in the value">NO DROP</th></tr>';
   for (var i = 0; i < t.length; i++) {
     h += '<tr><td class="name">' + esc(t[i].looter) + '</td><td class="num">' + t[i].items + '</td>'
        + '<td class="num">' + wpFmtPP(t[i].value_cp) + '</td><td class="num dim">' + t[i].nodrop_items + '</td></tr>';
   }
-  h += '</table></div><div class="dim" style="font-size:11px;margin-top:4px">Value = the item&rsquo;s base merchant value from the item database (what EverQuest prices it at), not bazaar prices. NO DROP items can only be sold to a merchant.'
+  h += '</table></div><div class="dim" style="font-size:11px;margin-top:4px">Value = the item&rsquo;s base merchant value from the item database (what EverQuest prices it at), not bazaar prices. NO DROP items don&rsquo;t count toward value.'
     + (nl.unpriced_items > 0 ? ' ' + nl.unpriced_items + ' item' + (nl.unpriced_items === 1 ? '' : 's') + ' not in the item database count as 0.' : '') + '</div></div>';
   return h;
 }
@@ -30193,8 +30420,8 @@ function wpNightLootHtml(nl) {
     var day = _wpNightDay(ms);
     if (day !== lastDay) { lastDay = day; h += '<tr><td colspan="' + (hasVal ? 5 : 4) + '" class="dim" style="padding-top:8px">' + esc(day) + '</td></tr>'; }
     h += '<tr><td class="dim">' + _wpHHMM(ms) + '</td><td class="name">' + esc(r.looter) + '</td>'
-       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: a merchant is the only buyer">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
-       + (hasVal ? '<td class="num">' + wpFmtPP(r.value_cp) + '</td>' : '') + '</tr>';
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
+       + (hasVal ? (r.nodrop ? '<td class="num dim" title="NO DROP: not counted toward value">ND</td>' : '<td class="num">' + wpFmtPP(r.value_cp) + '</td>') : '') + '</tr>';
   }
   h += '</table></div>';
   if (nl.loot_total > rows.length) h += '<div class="dim" style="font-size:11px;margin-top:6px">Showing the newest ' + rows.length + ' of ' + nl.loot_total + '.</div>';
@@ -30217,7 +30444,7 @@ function wpNightLootHost() {
   }
   return host;
 }
-function wpRenderNightLoot() { morphInto(wpNightLootHost(), wpNightLootHtml(_wpNightLoot)); }
+function wpRenderNightLoot() { wpLootSearchEnsure(); morphInto(wpNightLootHost(), wpNightLootHtml(_wpNightLoot)); }
 // Called by the Loot IIFE with whatever the fetch produced. A blip never wipes a
 // list we already have; a 404 means the bot predates the key.
 function wpNightLootSet(j) {
@@ -30245,6 +30472,85 @@ function wpNightLootOpened() {
   var nl = _wpNightLoot;
   var current = !!(nl && Array.isArray(nl.loot) && (nl.window_hours || 12) === _wpNightHours);
   if (typeof wpNightLootRefetch === 'function') wpNightLootRefetch(!current);
+}
+// ── 🔎 Has anyone looted it? (the guild lead, 2026-12-06: "add a search field for loot to find if anyone has looted
+// a specific item") ─────────────────────────────────────────────────────────────────────────────────────────────
+// Searches ALL recorded loot (the bot's looted_items + the OpenDKP record), not the window chips above, through the
+// agent's /api/server/ passthrough (key loot-search). The input lives in its OWN host above #wpNightLoot and is built
+// ONCE: the night-loot card repaints whenever the list changes, and a repaint would wipe a half-typed query and its
+// focus. Only #wpLootSearchOut repaints, and only when the answer does. Dates are absolute, never fmtAgo, so the
+// string is byte-stable between polls.
+var WP_LOOT_SEARCH_MIN = 3;
+var WP_LOOT_SEARCH_MS = 400;
+var _wpLootQ = '';       // what is in the box
+var _wpLootRes = null;      // null = nothing asked; else { q, loading | missing | bad | failed | body }
+var _wpLootTimer = null;
+function _wpLootQNorm(v) { return String(v == null ? '' : v).replace(/\\s+/g, ' ').trim(); }
+function _wpLootDate(ms, withTime) {
+  var s = new Date(ms).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  return withTime ? s + ' ' + _wpHHMM(ms) : s;
+}
+function wpLootSearchHtml(st) {
+  var hint = '<div class="dim" style="font-size:11px">Type at least ' + WP_LOOT_SEARCH_MIN + ' letters of an item name. Searches every recorded loot line and OpenDKP award, not just the window above.</div>';
+  if (!st) return hint;
+  if (st.loading) return '<div class="dim" style="padding:6px">Searching…</div>';
+  if (st.missing) return '<div class="dim" style="padding:6px">Search needs the latest bot</div>';
+  if (st.bad) return '<div class="dim" style="padding:6px">Use letters, numbers and basic punctuation only.</div>';
+  if (st.failed || !st.body) return '<div class="dim" style="padding:6px">Cannot reach the server for this search right now.</div>';
+  var rows = st.body.results || [];
+  if (!rows.length) return '<div class="dim" style="padding:6px">Nobody has looted an item matching ' + "'" + esc(st.q) + "'" + ' (log and DKP records)</div>';
+  var h = '<div style="max-height:260px;overflow:auto"><table><tr><th>When</th><th>Who</th><th>Item</th><th>Zone</th><th>Record</th></tr>';
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var ms = Date.parse(r.at);
+    var isDkp = r.source === 'dkp';
+    h += '<tr><td class="dim">' + (isFinite(ms) ? _wpLootDate(ms, !isDkp) : '—') + '</td><td class="name">' + esc(r.character) + '</td>'
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td>'
+       + '<td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
+       + '<td class="dim">' + (isDkp ? 'DKP ' + (Number(r.dkp) || 0) : 'Log') + '</td></tr>';
+  }
+  h += '</table></div>';
+  if (st.body.truncated) h += '<div class="dim" style="font-size:11px;margin-top:6px">Showing the newest ' + rows.length + ' — type more of the name to narrow it.</div>';
+  return h;
+}
+function wpLootSearchRender() {
+  var out = document.getElementById('wpLootSearchOut');
+  if (out) morphInto(out, wpLootSearchHtml(_wpLootRes));
+}
+// One host, built once, above the night-loot card. Safe to call every render.
+function wpLootSearchEnsure() {
+  var sec = document.getElementById('loot');
+  if (!sec || document.getElementById('wpLootSearch')) return;
+  var night = wpNightLootHost();
+  if (!night) return;
+  var host = document.createElement('div');
+  host.id = 'wpLootSearch';
+  host.innerHTML = '<div class="card wide"><h2>🔎 Find an item <span class="dim" style="font-size:11px;text-transform:none;letter-spacing:0">· has anyone looted it?</span></h2>'
+    + '<input type="text" id="wpLootSearchIn" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Find an item: has anyone looted it?" oninput="wpLootSearchInput(this.value)" style="width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font:inherit;font-size:12px;margin-bottom:6px">'
+    + '<div id="wpLootSearchOut">' + wpLootSearchHtml(_wpLootRes) + '</div></div>';
+  sec.insertBefore(host, night);
+}
+// Debounced: a keystroke restarts the timer, under 3 characters asks nothing and clears the answer.
+function wpLootSearchInput(v) {
+  _wpLootQ = String(v == null ? '' : v);
+  if (_wpLootTimer) { clearTimeout(_wpLootTimer); _wpLootTimer = null; }
+  var q = _wpLootQNorm(_wpLootQ);
+  if (q.length < WP_LOOT_SEARCH_MIN) { _wpLootRes = null; wpLootSearchRender(); return; }
+  _wpLootTimer = setTimeout(function () { _wpLootTimer = null; wpLootSearchRun(q); }, WP_LOOT_SEARCH_MS);
+}
+function wpLootSearchRun(q) {
+  if (!_wpLootRes || !_wpLootRes.body) { _wpLootRes = { q: q, loading: true }; wpLootSearchRender(); }   // keep the last answer on screen while the next one loads
+  // A reply for a query the viewer has since changed is dropped.
+  var done = function (res) { if (_wpLootQNorm(_wpLootQ) !== q) return; res.q = q; _wpLootRes = res; wpLootSearchRender(); };
+  try {
+    fetch('/api/server/loot-search?q=' + encodeURIComponent(q)).then(function (r) {
+      if (r.status === 404) return { missing: true };
+      if (r.status === 400) return { bad: true };
+      return r.ok ? r.json() : { failed: true };
+    }).then(function (j) {
+      done(j && j.ok && Array.isArray(j.results) ? { body: j } : (j && (j.missing || j.bad) ? j : { failed: true }));
+    }).catch(function () { done({ failed: true }); });
+  } catch (e) { done({ failed: true }); }
 }
 // Who looted a roll set's item when that is NOT someone the card already shows as
 // a winner (a re-roll or a pass hands it on). The bot linked looters to the
@@ -36944,7 +37250,7 @@ function wpSoundOverrideHtml(t, ov) {
       + (secs > LIVE_LIMIT_S ? ' Try ▶ Test once more: the first run after starting Mimic is slower.' : ''), 'bad');
   }
   function namesHtml(){
-    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name</h3>';
+    var h = '<h3 style="font-size:13px;margin:14px 0 4px">Say your name' + (pron && pron.characters ? ' <span class="dim" style="font-weight:normal">· characters with logs on this PC (' + pron.characters.length + ')</span>' : '') + '</h3>';
     if (!pron) return h + '<div class="dim" style="font-size:12px">loading…</div>';
     if (!pron.characters.length) return h + '<div class="dim" style="font-size:12px">No characters found on this PC yet. Play with logging on and they will appear.</div>';
     h += '<div class="dim" style="font-size:11px;margin-bottom:6px">'
@@ -37526,6 +37832,11 @@ const COMMAND_HTML = `<!doctype html>
   .cn-card .cn-hp{width:34px;text-align:right;color:rgb(230 237 243)}
   .cn-card .cn-t{min-width:62px;color:rgb(255 166 87)}
   .cn-card .cn-row.dead{color:rgb(154 164 173)}
+  .cn-card .cn-mz{width:92px;white-space:nowrap;font-weight:700}
+  .cn-card .cn-mz.mezok{color:rgb(86 211 100)}
+  .cn-card .cn-mz.mezno{color:rgb(248 113 113)}
+  .cn-card .cn-mz.mezunk{color:rgb(154 164 173);font-weight:400}
+  .cn-card .cn-t.cn-wipe{color:rgb(248 113 113);font-weight:700}
   .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
   .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
   .cn-card .cn-line.bad{color:rgb(248 113 113);font-weight:700}
@@ -38292,25 +38603,49 @@ const COMMAND_HTML = `<!doctype html>
     var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
     if (col) return h + '</div>';
     h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
+    // The weakening window (84 h from a Warlord Gintolaken kill this machine saw). Absolute ms, shown in local time.
+    if (c.weaken && c.weaken.until) {
+      var wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      var u = new Date(c.weaken.until), uh = u.getHours() % 12 || 12;
+      var when = wd[u.getDay()] + ' ' + uh + ':' + (u.getMinutes() < 10 ? '0' : '') + u.getMinutes() + (u.getHours() < 12 ? ' AM' : ' PM');
+      if (nowMs < c.weaken.until) h += '<div class="cn-line" title="From a Warlord Gintolaken kill this PC saw">Weakening open until ' + when + '</div>';
+      else h += '<div class="cn-line" style="color:rgb(154 164 173)" title="From a Warlord Gintolaken kill this PC saw">Weakening closed since ' + when + '</div>';
+    }
+    if (c.away) h +='<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
     if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
     if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
     for (var i = 0; i < c.rows.length; i++) {
       var r = c.rows[i];
       if (r.dead_at != null) {
         if (r.back_at <= nowMs) continue;
-        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span><span>dead ' + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
+        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span>' + (r.dead_guess ? '<span title="Credited from a slain line to the lowest councilman; not confirmed">dead? ' : '<span>dead ') + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
         continue;
       }
       var low = c.low && c.low.id === r.id, hp = r.hp;
-      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span><span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
+      // Mezzable or not (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"): the agent's ring
+      // memory for this spawn id, from its home point. The clock rides along; nothing known yet reads "?".
+      var rg = r.ring || null, mz;
+      if (rg && rg.mez === true) mz = '<span class="cn-mz mezok">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'MEZ OK</span>';
+      else if (rg && rg.mez === false) mz = '<span class="cn-mz mezno">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'NO MEZ</span>';
+      else mz = '<span class="cn-mz mezunk" title="Not seen on its spawn point yet: target it once">' + (rg && rg.clock ? rg.clock + ':00 · ?' : '?') + '</span>';
+      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span>' + mz + '<span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
         + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
         + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
-        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span></div>';
+        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span>'
+        // The ten-minute mez clock (the guild lead, 2026-12-06: "we also need those 10 minute timers for when they're staying
+        // mezzed"): from the first moment of the continuous mez; red in the last minute (break, a little damage, re-mez).
+        + (rg && rg.wipe_at ? '<span class="cn-t' + (rg.wipe_at - nowMs <= 60000 ? ' cn-wipe' : '') + '" title="Ten minutes of continuous mez wipes his hate list: break, damage, re-mez before this runs out">10m ' + mm(rg.wipe_at - nowMs) + '</span>' : '')
+        + '</div>';
     }
     return h + '</div>';
   }
+  // MUTED by default (the guild lead, 2026-12-06, mid-raid: "MUTE THAT COUNCIL HOLD LOW DPS TTS"): the raid holds councilmen
+  // low on purpose, so "hold dps" fired over and over. The red line on the card stays; speech only if wpCouncilSpeak is 1.
   var _councilSaid = 0;
   function councilSpeak(c){
+    var on = false;
+    try { on = window.localStorage && window.localStorage.getItem('wpCouncilSpeak') === '1'; } catch (e) { on = false; }
+    if (!on) return;
     var id = c && c.low ? c.low.id : 0;
     if (id === _councilSaid) return;
     _councilSaid = id;
@@ -39499,6 +39834,7 @@ function startWebDashboard(port) {
           // A targeted player's timers ride their row (the overlay asks with timers=1).
           try { if (/[?&]timers=1(?:&|$)/.test(req.url)) selfPayload = _attachExtRowTimers(selfPayload, Date.now(), fetchCharacterLiveState); }
           catch { /* the chips are extra: never break the list */ }
+          selfPayload = { ...selfPayload, targets: _attachRingToExtRows(selfPayload.targets, selfCharacter, Date.now()) };
           return res.end(JSON.stringify(selfPayload));
         }
         fetchExtendedTarget(selfCharacter);
@@ -39545,6 +39881,8 @@ function startWebDashboard(port) {
         try {
           if (Array.isArray(outPayload.targets)) outPayload = { ...outPayload, targets: _attachPipeTotToExtRows(outPayload.targets, selfSt, Date.now()) };
         } catch { /* the pipe must never break the proxy */ }
+        // Ring mobs (the Rathe Council): clock + mez on each row of that name. No-op in any other zone.
+        if (Array.isArray(outPayload.targets)) outPayload = { ...outPayload, targets: _attachRingToExtRows(outPayload.targets, selfCharacter, Date.now()) };
         // #56 — serial-track engine observes each NPC row's HP (K computation +
         // simultaneous same-name detection) and, when the display flag is on,
         // adds the local K≥2 ambiguity marker. Runs after V2 so it sees the same
@@ -40445,6 +40783,7 @@ function startWebDashboard(port) {
           const prevState = _zealState[character] || {};
           const prevCasting = (prevState.casting || '').trim();
           const newCasting  = (st.casting || '').trim();
+          try { _holdRetargetHp(character, prevState, st, Date.now()); } catch (e) { void e; }   // same-named retarget: no stale HP on the new id
           _zealState[character] = { ...st, updatedAt: Date.now() };
           try { _meRegenFrame(character, _zealState[character], Date.now()); } catch (e) { void e; }   // FB-90: observed regen per tick
           // First sight of this character on this PC: fetch any stored pet timers (once per run; no-op when the
@@ -41530,7 +41869,9 @@ function saveStatsSoon() {
 }
 
 // Classify the ability of a damage event for the dashboard's "top damage" lists.
-// Returns one of: 'Melee Crit', 'Spell Crit' (DoT, proc, nuke), or 'Hit'.
+// Returns one of: 'Melee', 'Spell' (DoT, proc, nuke), or 'Hit'. These said "Melee Crit" / "Spell Crit" until 2026-12-06,
+// but a big hit is not a crit: Top Damage showed a "Spell Crit" for a character whose My Crits panel (which counts the
+// game's own critical lines) had none. Crits are counted in sessionCrits only.
 const MELEE_ABILITIES = new Set([
   // Multi-word class skills (SPECIAL_VERB_RX) — melee for DPS bucketing.
   'flying kick','round kick','dragon punch','eagle strike','tiger claw',
@@ -41543,13 +41884,34 @@ const MELEE_ABILITIES = new Set([
   'tail-slap','tail-swipe','tail-thrash','shoot','fire','throw','fling',
 ]);
 function classifyDamage(event) {
-  if (event.ability && /^(non-melee|dot)$/i.test(event.ability)) return 'Spell Crit';
-  if (event.ability && MELEE_ABILITIES.has(String(event.ability).toLowerCase())) return 'Melee Crit';
-  return event.ability ? 'Spell Crit' : 'Hit';
+  if (event.ability && /^(non-melee|dot)$/i.test(event.ability)) return 'Spell';
+  if (event.ability && MELEE_ABILITIES.has(String(event.ability).toLowerCase())) return 'Melee';
+  return event.ability ? 'Spell' : 'Hit';
+}
+
+// A session ends when nothing was parsed for SESSION_IDLE_MS (a PC that slept, a client left up overnight). The dashboard's
+// "This session" read 23,542 minutes (2026-12-06) because startedAt was set at launch and never moved. The minutes up to the
+// last event are credited to the lifetime total first, so the idle gap is not counted as played time.
+// Three hours, not thirty minutes: a raid waits on spawns, breaks and corpse runs for longer than half an hour, and a roll
+// clears the session's top-damage lists mid-raid. Three hours still ends a session left running overnight.
+const SESSION_IDLE_MS = 3 * 60 * 60 * 1000;
+function rollSessionIfIdle(now = Date.now(), touch = true) {
+  const last = stats._lastEventAt || 0;
+  if (touch) stats._lastEventAt = now;
+  if (!last || now - last <= SESSION_IDLE_MS) return false;
+  const playedMin = Math.round((last - stats.startedAt) / 60000);
+  const delta = playedMin - (stats._accountedSessionMin || 0);
+  if (delta > 0) stats.lifetime.totalMinutes = (stats.lifetime.totalMinutes || 0) + delta;
+  resetSessionStats();
+  stats.startedAt = now;
+  stats._accountedSessionMin = 0;
+  stats._lastEventAt = touch ? now : 0;     // a view-only roll leaves a new session with no event yet, so the next poll cannot roll it again
+  return true;
 }
 
 function recordEventForDashboard(event, character) {
   if (!event || event.type !== 'damage' || !event.amount) return;
+  rollSessionIfIdle();
   stats.sessionEvents++;
 
   const attacker = event.attacker || character || 'You';
@@ -48258,6 +48620,22 @@ function _tgtMarkKilled(e, now, how) {
   e.killedHow = how;
   return true;
 }
+// The ring info (clock, mez, src) for an entry that is a ring-encounter mob, at the moment it was last seen. A better
+// reading (on its home point, or identified by spawn id) replaces a position-only guess; a guess never replaces one.
+// → true when the entry changed. Never the live mez countdown: a past card is history.
+function _tgtNoteRing(e, st, zone, now) {
+  try {
+    const short = _mapZoneShort(zone);
+    if (!short || !ringEncounterFor(short, e.name)) return false;
+    const r = ringInfoFor(short, e.name, e.id || 0, _ringPosOfTarget(st, short, now), now);
+    if (!r || !(Number(r.clock) >= 1)) return false;
+    if (e.ring && r.src === 'pos' && e.ring.src !== 'pos') return false;
+    const next = { clock: r.clock, mez: r.mez, src: r.src, tip: r.tip };
+    if (e.ring && e.ring.clock === next.clock && e.ring.mez === next.mez && e.ring.src === next.src) return false;
+    e.ring = next;
+    return true;
+  } catch { return false; }
+}
 // Every Zeal frame for a character (prev = the one before it). Cheap: one list walk of at most 50.
 function _tgtHistNoteFromState(character, prev, next, now = Date.now()) {
   if (!character) return;
@@ -48287,6 +48665,11 @@ function _tgtHistNoteFromState(character, prev, next, now = Date.now()) {
         e.hp = hp;
         if (e.minHp == null || hp < e.minHp) { e.minHp = hp; changed = true; }
       }
+      // A ring mob (the Rathe Council) keeps where it stood on its ring, so paging back and the list can say "6 o'clock · MEZ OK".
+      if (_tgtNoteRing(e, next, zone, now)) changed = true;
+      // Its level, when Zeal sends one (1.4.8+), for the list view.
+      const lv = Math.trunc(Number(next.target_level));
+      if (lv > 0 && e.lvl !== lv) { e.lvl = lv; changed = true; }
       // Its bar went from above zero to 0 under the same name (and id, when both frames carry one): it died in the target window.
       if (hp === 0 && !e.killedMs && prev && typeof prev.target_hp_pct === 'number' && prev.target_hp_pct > 0
           && String(prev.target_name || '').replace(/^#/, '').trim().toLowerCase() === raw.toLowerCase()
@@ -48372,6 +48755,8 @@ function _pastMobInfo(e, now = Date.now()) {
     target_hits: mobHitTypesFor(e.name),
     target_invis: seeInvisObsFor(e.name, null),
     target_hist_key: e.key,
+    target_id: e.id > 0 ? e.id : null,       // the same field names as a live card, so the overlay's #id and clock chips draw
+    target_ring: e.ring || null,
     past: { key: e.key, firstMs: e.firstMs, lastMs: e.lastMs, minHp: e.minHp, killedMs: e.killedMs || null, killedHow: e.killedHow || null, restored: !!e.restored },
   };
 }
@@ -48381,7 +48766,7 @@ function _targetHistoryPayload(haveRev, key, now = Date.now()) {
   const rev = _tgtRevision();
   const out = { rev, max: TGT_HIST_MAX };
   if (haveRev && haveRev === rev) out.unchanged = true;
-  else out.targets = _tgtHist.map(e => { const { ch, ...rest } = e; void ch; return rest; });
+  else out.targets = _tgtHist.map(e => { const { ch, ...rest } = e; void ch; return { ...rest, target_id: e.id > 0 ? e.id : null, ring: e.ring || null }; });
   if (key) out.mi = _pastMobInfo(_tgtHist.find(x => x.key === key), now);
   return out;
 }
@@ -49532,6 +49917,14 @@ let _buffLandingBySuffix = new Map();
 // Powers (a) Target Info showing debuffs ON the mob and (b) the bot's cure queue
 // for raiders not running Mimic (player-target debuffs upload to buff_casts).
 let _debuffLandingBySuffix = new Map();
+let _debuffLineByName = new Map();   // debuff name(lower) → its landing line, only for lines two or more debuffs share
+// Do these two debuffs print the same landing line? Then a bystander cannot tell them apart (Malo and Malosini both
+// print "looks very uncomfortable."), and a guess of one beside the caster's own report of the other is one landing.
+function _sameLandingLine(a, b) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/`/g, "'").trim();
+  const la = _debuffLineByName.get(norm(a));
+  return !!la && la === _debuffLineByName.get(norm(b));
+}
 // A mob's OWN timed beneficial spells (FB-111): suffix(lower) → [{ id, name, dur, durf }]. Neither index above can
 // hold these: the buff index wants a player-shaped name and a tracked keyword, the debuff index wants good === 0.
 let _npcSelfBuffBySuffix = new Map();
@@ -49613,6 +50006,14 @@ function _rebuildBuffMatchers() {
   }
   _buffLandingBySuffix = m;
   _debuffLandingBySuffix = dm;
+  // Debuffs whose landing line is shared with another spell: name(lower) → that line. A bystander sees only the line
+  // and is crowned one of them (parseDebuffLanding), so two of these on one mob may be ONE landing (_sameLandingLine).
+  const lines = new Map();
+  for (const [suffix, arr] of dm) {
+    const names = new Set(arr.map(h => String(h.name).toLowerCase().replace(/`/g, "'")));
+    if (names.size > 1) for (const n of names) lines.set(n, suffix);
+  }
+  _debuffLineByName = lines;
   _npcSelfBuffBySuffix = nm;
   if (m.size || dm.size) console.log(`[buff-landing] indexed ${m.size} buff + ${dm.size} debuff landing messages (${junked} unattributable shared texts dropped)`);
 }
@@ -55313,6 +55714,11 @@ setInterval(_pollRelayFires, 1500).unref();
 // harnesses can exit cleanly (same rationale as the relay poll above).
 setInterval(_tickSlowCallouts, 1000).unref();
 
+// The Rathe Council's ten-minute mez clock: one spoken warning per run at 1:00 left, on the caster's own Mimic (ringMezSpeak).
+setInterval(() => { try { ringMezSpeak(Date.now()); } catch { void 0; } }, 1000).unref();
+// The Rathe Council's shared attributions: pull the raid's while a Zeal character is in a ring zone, send what is waiting.
+setInterval(() => { try { ringSyncTick(Date.now()); } catch { void 0; } }, 5000).unref();
+
 // ── Multiplexed poll (#106) ─────────────────────────────────────────────────
 // One loop that replaces the six per-client GET loops (recent-fires 1.5s,
 // overlay-tuning 90s, guild-triggers 2min, backfill 5min, ui-edits 5min,
@@ -58354,6 +58760,7 @@ function _mapApplyShared(zone, j, now) {
         n: Math.max(1, Math.trunc(Number(t.n)) || 1), age: Math.max(0, botNow - at), by });   // age on the bot's clock, when the pull came back
     }
     _mapSync.targets[zone] = { rows, pulledAt: now };
+    try { for (const r of rows) ringNote(zone, r.name, r.id, r); } catch { /* a nicety: never break the pull */ }   // another raider's reading of a ring mob on its home point
     // Another raider's target is a sighting here too (the guild lead, 2026-11-17: "if another raider has targetted a mob
     // and knows that mob has died" it should come off everyone's map). The FIRST place we hear of a spawn id is kept, as a
     // first tab of our own is; a later death of that id (Zeal's death message, a slain line) is then placed on its spawn
@@ -58733,8 +59140,12 @@ function _mapConsFor(character, now) {
 // tick when that is known, exactly as the timer bars are.
 // radiusFactor is null: the catalog ships no SPA 30 base value, so the overlay uses its own stand-in (a guess).
 // byBard: the caster's class when we know who cast it (your own casts), else the two bard lull songs by name.
-// ⚠ Nothing says when damage breaks a mez or when a pacify fails against a too-high-level mob, so a row can outlive
-// the real effect until its own `until`.
+// ⚠ A damage break is announced in Quarm logs as "<mob> is no longer mezzed. (<attacker> - <melee or spell>)" (no spawn
+// id). Source status (the Tribunal's Trial of Stoning, 2026-12-06): NOT found in public EQMacEmu source (attack.cpp only
+// fades the mez there, with a debug log), so the text is Quarm's own and unverified against server code; other Quarm log
+// tools key on the same " is no longer mezzed. (" text. If it never prints, a run lasts to its own `until`, as before. Only the Rathe Council's ten-minute run reads it so far (ringMezBreakLine);
+// these rows do not, so one can still outlive a damage break until its own `until`. Nothing says when a pacify fails
+// against a too-high-level mob either.
 const MAP_BARD_LULLS = new Set(["kelin's lugubrious lament", 'silent song of quellious']);
 const MAP_CC_MAX = 60;
 function _mapCcStates(now) {
@@ -59416,6 +59827,7 @@ function _mapNoteState(character, prev, next, now) {
   } catch { /* health memory is a nicety: never break the frame */ }
   if (isNpc && tl && next.target_id > 0 && next.target_name && !MAP_CORPSE_RE.test(String(next.target_name))) {
     _mapNoteSighting(zone, next.target_id, next.target_name, tl, now);
+    try { ringNote(zone, next.target_name, next.target_id, tl); } catch { /* a nicety */ }   // a ring mob on its home point: its spawn id remembers the clock + mez
     if (Number(next.target_hp_pct) > 0) _mapPosNote(zone, next.target_id, tl, now);
     _mapNotePath(zone, next.target_name, tl, now);   // a tracked NPC (Thelin): one more point on his trail
     // A LIVE, UNPULLED mob standing at exactly one point is pinned there (and synced as "seen"); see "Pins".
@@ -60044,7 +60456,10 @@ function fetchTargetBuffs(name, selfChar, targetId) {
   if (selfChar && !_isGuestChar(selfChar)) url += '&character=' + encodeURIComponent(selfChar);   // #141 zone scope
   // Lets the bot drop rows proven to belong to a different same-name spawn.
   // Omitted when unknown → the bot serves unfiltered, exactly as before.
-  if (targetId != null) url += '&target_id=' + encodeURIComponent(targetId);
+  // 'per_spawn' (the Rathe mez countdown): every spawn's newest landing of each spell, not one row per spell name, so six
+  // Mesmerizes on six Councilmen are six rows (bot 4.1.27+; an older bot ignores it and dedups by name as before).
+  if (targetId === 'per_spawn') url += '&per_spawn=1';
+  else if (targetId != null) url += '&target_id=' + encodeURIComponent(targetId);
   try {
     const u = new URL(url);
     const mod = u.protocol === 'https:' ? https : http;
@@ -60645,6 +61060,34 @@ function fetchExtendedTarget(character) {
   } catch { _extTargetInflight.delete(key); }
 }
 
+// A same-named retarget must not file one mob's health under another's spawn id (the guild lead's raid, 2026-12-06,
+// twelve "a rathe councilman": one council mob's 61..32% descent was recorded under a neighbour's id for a minute).
+// Mimic builds the target from two pipe messages: the id rides the player message, the name and HP ride the gauge
+// message, so for a moment after a tab the new id sits beside the OLD target's HP. When the name is unchanged the
+// name cannot tell the two apart, so the HP is held (nulled, slot-6 gauge dropped) while it still equals the old
+// target's reading, for at most RETARGET_HP_HOLD_MS. A different HP means the gauge caught up. A 0 id is no target.
+const RETARGET_HP_HOLD_MS = 1500;
+const _retargetHold = new Map();   // charLower → { id, hp, at }
+function _holdRetargetHp(character, prev, st, nowMs) {
+  const cl = String(character || '').trim().toLowerCase();
+  const nm = (s) => (s && s.target_name ? String(s.target_name).replace(/^#/, '').replace(/_/g, ' ').trim().toLowerCase() : '');
+  const id = st && st.target_id > 0 ? st.target_id : 0;
+  if (!cl || !id || !nm(st)) { _retargetHold.delete(cl); return; }
+  let h = _retargetHold.get(cl);
+  const pid = prev && prev.target_id > 0 ? prev.target_id : 0;
+  if (pid && pid !== id && nm(prev) === nm(st)) {
+    const was = typeof prev.target_hp_pct === 'number' ? prev.target_hp_pct : (h ? h.hp : null);
+    h = was == null ? null : { id, hp: was, at: nowMs };
+    if (h) _retargetHold.set(cl, h); else _retargetHold.delete(cl);
+  }
+  if (h && h.id === id && st.target_hp_pct === h.hp && nowMs - h.at < RETARGET_HP_HOLD_MS) {
+    st.target_hp_pct = null;
+    if (Array.isArray(st.gauges)) st.gauges = st.gauges.filter(g => !(g && g.slot === 6));
+    return;
+  }
+  _retargetHold.delete(cl);
+}
+
 // Extended Target "Self" scope (FB-88, the guild lead's option A, "Local roster"): the mobs YOU tabbed
 // through, kept by this agent and answered locally, so it works with no bot and no raid. charLower →
 // Map(key → { name, spawn_id, hp_pct, seen_at }). Fed from every Zeal report of the character's target
@@ -60833,11 +61276,13 @@ function _myFightCredit(perPlayer, character) {
   return dmg;
 }
 // `tag` ({ code, role }, optional) marks a fight made under a raid code; a row without one is byte-for-byte what it was.
-function _myFightRow(startMs, endMs, mob, zone, char, dmg, dur, boss, tag) {
+// `killed` (optional boolean): whether the mob's death was seen. Absent on older rows, which the recap counts as kills.
+function _myFightRow(startMs, endMs, mob, zone, char, dmg, dur, boss, tag, killed) {
   const row = {
     t: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), mob: String(mob), zone: zone || null,
     char: String(char), dmg: Math.round(dmg), dur, dps: Math.round(dmg / dur * 10) / 10, boss: !!boss,
   };
+  if (typeof killed === 'boolean') row.killed = killed;
   if (tag && tag.code) { row.code = tag.code; row.role = tag.role; }
   return row;
 }
@@ -60863,7 +61308,7 @@ function _myFightsNote(et, character) {
     if (r.char.toLowerCase() === cl && r.mob.toLowerCase() === ml && Math.abs(Date.parse(r.t) - startMs) < MYFIGHTS_DEDUPE_MS) return null;
   }
   const z = _myFightZone(character);
-  const row = _myFightRow(startMs, endMs, mob, z.name, character, dmg, dur, _myFightIsBoss(mob, z.id), _raidTag());
+  const row = _myFightRow(startMs, endMs, mob, z.name, character, dmg, dur, _myFightIsBoss(mob, z.id), _raidTag(), typeof et.bossKillConfirmed === 'boolean' ? et.bossKillConfirmed : undefined);
   _myFights.push(row);
   _trimMyFights();
   _saveMyFightsSoon();
@@ -60877,7 +61322,7 @@ function _cleanMyFightRow(r) {
   if (!(t > 0) || !(end > 0) || !mob || !char || !(dmg > 0) || !(Number(r.dur) > 0)) return null;
   const code = _raidCodeNormalize(r.code);
   return _myFightRow(t, end, mob, r.zone ? String(r.zone).slice(0, 64) : null, char, dmg, dur, r.boss === true,
-    code ? { code, role: r.role === 'away' ? 'away' : 'guest' } : null);
+    code ? { code, role: r.role === 'away' ? 'away' : 'guest' } : null, r.killed);
 }
 function _saveMyFights(file = _myFightsFile) {
   try {
@@ -62120,6 +62565,8 @@ function buildMobInfo() {
     target_hist_key: _tgtLiveKey(st),
     // Where you and the target stand (Zeal loc / target_loc), for Target Info's live distance. Local only.
     target_pos: _mobInfoPosOrRaid(st),
+    // A ring mob (the Rathe Council): { clock, mez, src, tip } or null for every other target (ringInfoFor).
+    target_ring: _ringForTarget(st, selfChar),
   };
 }
 // { self: {x,y,z}, target: {x,y,z} } in the server's axes, or null unless BOTH positions arrived with a real z (the
@@ -62157,6 +62604,490 @@ function _mobInfoPosOrRaid(st) {
   const now = Date.now();
   try { _mapSyncPull(zone, now); } catch { /* a nicety */ }
   return _mobInfoRaidPos(st, _mapSync.targets[zone], now);
+}
+
+// ── Ring encounters: a clock position, and mez or no mez, for mobs that look the same ───────────────────────────────
+// The guild lead, 2026-12-04, for the Rathe Council: "we need the spawn id mixed with mob position to denote which are
+// mezzable and which are not ... which position they're in based on a 'clock' with North heading. 12 North, 1, 2, 3
+// clockwise". Twelve mobs named "A Rathe Councilman" stand on a ring; two NPC types share the name and the look, and which
+// type spawns is fixed BY SPAWN POINT (SecretsOTheP/quests poearthb/encounters/RatheCouncil.lua, POINTS: the first six are
+// the mezzable type, 222003; the rest are 222039, special ability 13, unmezzable). So a mob standing on its home point
+// tells you what it is, and its spawn id (Zeal's entity id) keeps telling you after it has been pulled and walked off.
+// Coordinates are the server frame (+Y north, +X WEST), the frame _mapServerXY and the zone-spawn table use. The clock is
+// the HOME point: where the raid assigns the mob. Standing off every point, a mob gets only "~N o'clock?", from where it is
+// now, and never a mez claim. One more ring is one more entry here.
+const RING_ENCOUNTERS = [
+  {
+    zone: 'poearthb', name: 'a rathe councilman',
+    center: { x: 2051.2, y: 407.7 }, snap: 15,
+    // The ten-minute mez clock: poearthb/A_Rathe_Councilman.lua (SecretsOTheP/quests 572bc06, lines 136-165). When a mezzable
+    // councilman becomes mezzed a "ten_min" timer starts (600 s, from the FIRST moment of the continuous mez: rathe_mez_since).
+    // A check runs every 1 s; the moment it is NOT mezzed the timer is stopped and the clock resets. Still mezzed when the 10
+    // minutes run out, it wipes its hate list. So refreshing a mez before it breaks does NOT reset the clock: the mez has to
+    // actually end (expire, or be broken by damage) for at least a moment, and a re-mez then starts a fresh 10 minutes.
+    // An entry without mezWipeSec has no countdown.
+    mezWipeSec: 600,
+    tip: 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and above 11% health teleports a raider on its hate list away. Mezzed 10 minutes straight, it forgets its hate list. The unmezzable ones hit softer at 75/50/25/11%. A dead one is back in 7 minutes, unless all 12 are dead.',
+    points: [
+      { clock: 12, x: 2051, y: 475, mez: false, spawn2: 369381 },
+      { clock: 1,  x: 2019, y: 464, mez: true,  spawn2: 369382 },
+      { clock: 2,  x: 1996, y: 437, mez: false, spawn2: 369383 },
+      { clock: 3,  x: 1984, y: 408, mez: true,  spawn2: 369384 },
+      { clock: 4,  x: 1996, y: 377, mez: false, spawn2: 369385 },
+      { clock: 5,  x: 2018, y: 352, mez: true,  spawn2: 369386 },
+      { clock: 6,  x: 2051, y: 340, mez: true,  spawn2: 369387 },
+      { clock: 7,  x: 2084, y: 353, mez: false, spawn2: 369376 },
+      { clock: 8,  x: 2107, y: 376, mez: true,  spawn2: 369377 },
+      { clock: 9,  x: 2119, y: 408, mez: false, spawn2: 369378 },
+      { clock: 10, x: 2106, y: 439, mez: false, spawn2: 369379 },
+      { clock: 11, x: 2083, y: 463, mez: true,  spawn2: 369380 },
+    ],
+  },
+];
+function _ringName(n) { return String(n == null ? '' : n).replace(/^#/, '').replace(/_/g, ' ').trim().toLowerCase(); }
+function ringEncounterFor(zone, name) {
+  const nm = _ringName(name);
+  return RING_ENCOUNTERS.find(e => e.zone === zone && e.name === nm) || null;
+}
+// The home point a position stands on (within enc.snap units), else null. Pure.
+function ringHomeFor(enc, pos) {
+  if (!enc || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  let best = null, bd = Infinity;
+  for (const p of enc.points) {
+    const d = Math.hypot(pos.x - p.x, pos.y - p.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best && bd <= enc.snap ? best : null;
+}
+// The clock hour (1..12) of a position around the ring's centre; north = 12, clockwise as seen on a north-up map. +X is
+// west, so east is the centre's x minus the mob's. Null at the centre, where the direction means nothing. Pure.
+function ringClockNow(enc, pos) {
+  if (!enc || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return null;
+  const east = enc.center.x - pos.x, north = pos.y - enc.center.y;
+  if (Math.hypot(east, north) < 20) return null;
+  const deg = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+  const h = Math.round(deg / 30) % 12;
+  return h === 0 ? 12 : h;
+}
+// spawn id -> { clock, mez }, learned the moment a councilman with a known id is seen standing on a home point. One zone
+// at a time: a new zone drops everything (spawn ids are only good within one zone's run).
+const _ringMem = { zone: null, m: new Map() };
+const _ringMezRuns = new Map();   // spawn id -> { since, lastLandAt, until, by, wipe, endedAt, warned } (see "Mez runs" below)
+const RING_MEM_MAX = 200;
+// Kept on disk too (the guild lead, 2026-12-06, mid-raid: "I had target info fail on me and i lost the positions on the mobs
+// from the spawn ids and that can't happen"). The memory lived only in this process, so an engine restart (a crash, a
+// hot-swap, a port change) emptied it mid-fight. Now every change is written (debounced) to RING_STATE_FILE and read back at
+// start: same zone, saved within RING_STATE_TTL_MS. Spawn ids are good for one zone run, so an old file is ignored and a new
+// zone still clears everything.
+// Null where there is no file system (a test that evaluates this block alone): then nothing is saved or read.
+const RING_STATE_FILE = (typeof path !== 'undefined' && typeof __dirname !== 'undefined') ? path.join(__dirname, 'logsync.ring-state.json') : null;
+const RING_STATE_TTL_MS = 3 * 60 * 60 * 1000;
+let _ringSaveTimer = null;
+let _ringPendingCouncil = null;   // council rows read back at start, handed to _council where it is declared
+function _ringSaveSoon() {
+  if (_ringSaveTimer || !RING_STATE_FILE) return;
+  _ringSaveTimer = setTimeout(() => {
+    _ringSaveTimer = null;
+    try {
+      const council = (typeof _council !== 'undefined' && _council && _council.mobs) ? [..._council.mobs.values()] : [];
+      const data = { v: 1, zone: _ringMem.zone, savedAt: Date.now(), mem: [..._ringMem.m], runs: [..._ringMezRuns], council };
+      fs.writeFileSync(RING_STATE_FILE + '.tmp', JSON.stringify(data));
+      fs.renameSync(RING_STATE_FILE + '.tmp', RING_STATE_FILE);
+    } catch { /* a failed save leaves the in-memory copy; the next change tries again */ }
+  }, 2000);
+  if (_ringSaveTimer && _ringSaveTimer.unref) _ringSaveTimer.unref();
+}
+// Pure: the saved state worth restoring, or null. `raw` is the parsed file.
+function _ringStateRestorable(raw, nowMs) {
+  if (!raw || raw.v !== 1 || typeof raw.zone !== 'string' || !raw.zone) return null;
+  if (!(Number(raw.savedAt) > 0) || nowMs - Number(raw.savedAt) > RING_STATE_TTL_MS || nowMs < Number(raw.savedAt) - 60000) return null;
+  const mem = (Array.isArray(raw.mem) ? raw.mem : [])
+    .filter(e => Array.isArray(e) && Number(e[0]) > 0 && e[1] && typeof e[1] === 'object')
+    .slice(-RING_MEM_MAX)
+    .map(([id, v]) => [Math.trunc(Number(id)), { clock: Number.isFinite(Number(v.clock)) ? Number(v.clock) : null, mez: v.mez === true ? true : v.mez === false ? false : null }]);
+  const runs = (Array.isArray(raw.runs) ? raw.runs : [])
+    .filter(e => Array.isArray(e) && Number(e[0]) > 0 && e[1] && typeof e[1] === 'object' && Number.isFinite(Number(e[1].since)))
+    .slice(-RING_MEM_MAX)
+    .map(([id, r]) => [Math.trunc(Number(id)), { ...r }]);
+  const council = (Array.isArray(raw.council) ? raw.council : [])
+    .filter(m => m && Number(m.id) > 0 && Number.isFinite(Number(m.seen_at)))
+    .slice(-50)
+    .map(m => ({ ...m, id: Math.trunc(Number(m.id)) }));
+  return { zone: raw.zone, mem, runs, council };
+}
+function _ringLoadState() {
+  try {
+    if (!RING_STATE_FILE || !fs.existsSync(RING_STATE_FILE)) return;
+    const ok = _ringStateRestorable(JSON.parse(fs.readFileSync(RING_STATE_FILE, 'utf8')), Date.now());
+    if (!ok) return;
+    _ringMem.zone = ok.zone;
+    for (const [id, v] of ok.mem) _ringMem.m.set(id, v);
+    for (const [id, r] of ok.runs) _ringMezRuns.set(id, r);
+    _ringPendingCouncil = ok.council;   // _council is declared further down; it takes these rows there
+  } catch { /* an unreadable file is ignored */ }
+}
+_ringLoadState();
+function ringZoneTick(zone) {
+  if (_ringMem.zone !== zone) {
+    _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); _ringSaveSoon();
+    _ringSync.dirty.clear(); _ringSync.sig.clear(); _ringSync.pos.clear(); _ringSync.pullAt = 0;
+  }
+}
+function ringNote(zone, name, id, pos) {
+  ringZoneTick(zone);
+  const enc = ringEncounterFor(zone, name);
+  id = Math.trunc(Number(id));
+  if (!enc || !(id > 0)) return;
+  const home = ringHomeFor(enc, pos);
+  if (!home) return;
+  const prev = _ringMem.m.get(id);
+  _ringMem.m.delete(id);
+  _ringMem.m.set(id, { clock: home.clock, mez: home.mez });
+  while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
+  _ringSaveSoon();
+  _ringSyncTouch(id, Date.now(), !prev || prev.clock !== home.clock || prev.mez !== home.mez);
+}
+// ── Ring marks: the raid's shared memory (bot POST/GET /api/agent/ring-marks, bot 4.1.31) ───────────────────────────
+// The guild lead, 2026-12-06: "we can't lose the attributions of the position, mez or no mez, tags, etc with spawn ids". The
+// memory above is this machine's only; one raider who learns a councilman now tells the raid, and a restarted agent gets the
+// raid's back in one poll. What goes up: a mark per spawn id = { id, clock, mez, tag?, x?, y?, seen_at, mez_since?, mez_until?,
+// by? }. When: a home point is learned (or its reading changed), an own mez lands (starts or extends a run), a run ends, and a
+// refresh while the mob is still seen at home (so its "last seen" and the bot's 3 h keep stay current). Posts are debounced
+// 2 s and never closer than 2 s apart; what is not sent yet waits. Only in a ring zone, never in local mode, never for a guest.
+// What comes down (every 15 s while a Zeal character is in a ring zone, and only then): merged under THIS machine's own
+// knowledge, which always wins: a spawn id with a home point or a mez run of its own is left alone (one exception: an own run
+// that has ended gives way to a newer remote run). An older bot (404) is left alone for 10 minutes; a bot that did not answer
+// is retried with a doubling wait. Nothing here is on disk of its own: what a pull adds goes into `_ringMem` / `_ringMezRuns`,
+// which RING_STATE_FILE already keeps.
+const RING_SYNC_FLUSH_MS = 2000, RING_SYNC_PULL_MS = 15000, RING_SYNC_REFRESH_MS = 60000, RING_SYNC_BACKOFF_MS = 10 * 60 * 1000;
+const RING_SYNC_RETRY_MIN_MS = 15000, RING_SYNC_RETRY_MAX_MS = 5 * 60 * 1000, RING_SYNC_BATCH = 24, RING_SYNC_POS_FRESH_MS = 15000;
+const _ringSync = { dirty: new Set(), timer: null, lastPostAt: 0, flying: false, sig: new Map(), pos: new Map(),
+  pulling: false, pullAt: 0, backoffUntil: 0, retryAt: 0, fails: 0 };
+function _ringSyncOn() {
+  try { return typeof _mapFetchAllowed === 'function' && !!_mapFetchAllowed(); } catch { return false; }
+}
+// What the bot holds for an id as far as this machine can tell; a change is a reason to post.
+function _ringSyncSigOf(id) {
+  const mem = _ringMem.m.get(id), run = _ringMezRuns.get(id);
+  return (mem ? mem.clock + '|' + mem.mez : '-') + '|' + (run ? run.since + '|' + run.until + '|' + run.endedAt : '-');
+}
+function _ringSyncSchedule(ms) {
+  if (_ringSync.timer) return;
+  _ringSync.timer = setTimeout(() => { _ringSync.timer = null; try { _ringSyncFlush(Date.now()); } catch { /* a nicety */ } }, Math.max(0, ms));
+  if (_ringSync.timer.unref) _ringSync.timer.unref();
+}
+// `changed` = this machine just learned something; otherwise it is the refresh of a mob still seen at home.
+function _ringSyncTouch(id, now, changed) {
+  const S = _ringSync;
+  if (!changed) { const last = S.sig.get(id); if (last && last.s === _ringSyncSigOf(id) && now - last.at < RING_SYNC_REFRESH_MS) return; }
+  if (S.dirty.size >= RING_MEM_MAX || !_ringSyncOn()) return;
+  S.dirty.add(id);
+  _ringSyncSchedule(RING_SYNC_FLUSH_MS);
+}
+// An own mez landing starts or extends a run: it is this machine's to tell (the caster's agent saw the landing first-hand).
+function _ringSyncMezOwn(id, by, now) {
+  try { if (by && typeof _isOwnCharacterName === 'function' && _isOwnCharacterName(by)) _ringSyncTouch(id, now, true); } catch { /* a nicety */ }
+}
+function _ringSyncMark(id, now) {
+  const mem = _ringMem.m.get(id), run = _ringMezRuns.get(id);
+  if (!mem && !run) return null;
+  const m = { id, clock: mem ? mem.clock : null, mez: mem ? mem.mez : null, seen_at: now };
+  try {
+    const t = typeof _zealTags !== 'undefined' ? _zealTags.get(id) : null;
+    if (t && t.text && now - t.tsMs <= (typeof _TAG_FRESH_MS !== 'undefined' ? _TAG_FRESH_MS : 600000) && ringEncounterFor(_ringMem.zone, t.mobDisplay || t.mob)) m.tag = String(t.text).slice(0, 32);
+  } catch { /* no tag */ }
+  const p = _ringSync.pos.get(id);
+  if (p && now - p.at <= RING_SYNC_POS_FRESH_MS) { m.x = Math.round(p.x * 10) / 10; m.y = Math.round(p.y * 10) / 10; }
+  if (run) { m.mez_since = run.since; m.mez_until = run.endedAt ? Math.min(run.endedAt, run.until) : run.until; }
+  try { const ch = typeof _mapActiveCharacter === 'function' ? _mapActiveCharacter(now) : null; if (ch) m.by = String(ch); } catch { /* unnamed */ }
+  return m;
+}
+// Sends the oldest batch. Returns true when a POST went out.
+function _ringSyncFlush(now) {
+  const S = _ringSync;
+  if (S.flying || !S.dirty.size) return false;
+  const zone = _ringMem.zone;
+  if (!_ringSyncOn() || !zone || !RING_ENCOUNTERS.some(e => e.zone === zone)) { S.dirty.clear(); return false; }
+  const wait = Math.max(S.backoffUntil, S.retryAt, S.lastPostAt + RING_SYNC_FLUSH_MS);
+  if (now < wait) { _ringSyncSchedule(wait - now); return false; }
+  try { const ch = typeof _mapActiveCharacter === 'function' ? _mapActiveCharacter(now) : null; if (ch && typeof _isGuestChar === 'function' && _isGuestChar(ch)) { S.dirty.clear(); return false; } } catch { /* not a guest */ }
+  const ids = [...S.dirty].slice(0, RING_SYNC_BATCH);
+  const marks = [];
+  for (const id of ids) { S.dirty.delete(id); const m = _ringSyncMark(id, now); if (m) marks.push(m); }
+  if (S.dirty.size) _ringSyncSchedule(RING_SYNC_FLUSH_MS);
+  if (!marks.length) return false;
+  S.flying = true; S.lastPostAt = now;
+  _mapSyncRequest('POST', '', { zone, marks }, (err, status) => {
+    S.flying = false;
+    const at = Date.now();
+    if (!err && status >= 200 && status < 300) {
+      S.fails = 0; S.retryAt = 0;
+      for (const m of marks) S.sig.set(m.id, { s: _ringSyncSigOf(m.id), at });
+    } else if (!err && status >= 400 && status < 500 && status !== 404 && status !== 429) {
+      /* a bad request or token: sending it again would fail the same way */
+    } else {
+      for (const m of marks) S.dirty.add(m.id);   // sent again after the wait
+      if (!err && status === 404) S.backoffUntil = at + RING_SYNC_BACKOFF_MS;
+      else { S.fails++; S.retryAt = at + Math.min(RING_SYNC_RETRY_MIN_MS * 2 ** (S.fails - 1), RING_SYNC_RETRY_MAX_MS); }
+    }
+    if (S.dirty.size) _ringSyncSchedule(Math.max(S.backoffUntil, S.retryAt, S.lastPostAt + RING_SYNC_FLUSH_MS) - at);
+  }, '/ring-marks');
+  return true;
+}
+// The raid's marks, under this machine's own: a spawn id this machine has a home point for keeps it, one it has a live mez run
+// for keeps that. Pure apart from the two memories. Returns how many ids it added something for.
+function ringSyncApply(zone, marks, now) {
+  ringZoneTick(zone);
+  if (_ringMem.zone !== zone || !Array.isArray(marks)) return 0;
+  const enc = RING_ENCOUNTERS.find(e => e.zone === zone && e.mezWipeSec) || RING_ENCOUNTERS.find(e => e.zone === zone);
+  let n = 0;
+  for (const m of marks) {
+    const id = Math.trunc(Number(m && m.id));
+    if (!(id > 0)) continue;
+    let added = false;
+    if (!_ringMem.m.has(id) && Number.isInteger(m.clock) && m.clock >= 1 && m.clock <= 12) {
+      _ringMem.m.set(id, { clock: m.clock, mez: m.mez === true ? true : m.mez === false ? false : null });
+      while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
+      added = true;
+    }
+    const since = Number(m.mez_since), until = Number(m.mez_until);
+    const mine = _ringMezRuns.get(id);
+    if (enc && enc.mezWipeSec && Number.isFinite(since) && Number.isFinite(until) && until > now && until > since && since <= now + 60000
+        && (!mine || (mine.endedAt && since > mine.endedAt))) {
+      _ringMezRuns.delete(id);
+      _ringMezRuns.set(id, { since, lastLandAt: since, until, by: m.by ? String(m.by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false });
+      while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
+      added = true;
+    }
+    if (added) { n++; _ringSync.sig.set(id, { s: _ringSyncSigOf(id), at: now }); }   // the raid already has it: not ours to echo back
+  }
+  if (n) _ringSaveSoon();
+  return n;
+}
+// One pull, at most every 15 s. Only for a ring zone; the caller says which zone a Zeal character is in.
+function ringSyncPull(zone, now) {
+  const S = _ringSync;
+  if (!RING_ENCOUNTERS.some(e => e.zone === zone) || !_ringSyncOn() || S.pulling || now < S.backoffUntil || now - S.pullAt < RING_SYNC_PULL_MS) return false;
+  S.pulling = true; S.pullAt = now;
+  _mapSyncRequest('GET', '?zone=' + encodeURIComponent(zone), null, (err, status, buf) => {
+    S.pulling = false;
+    if (err) return;
+    if (status === 404) { S.backoffUntil = now + RING_SYNC_BACKOFF_MS; return; }
+    if (status === 429) { S.pullAt = Date.now() + 45000; return; }
+    if (status !== 200) return;
+    try {
+      const j = JSON.parse(buf.toString('utf8'));
+      if (j && !j.shed && Array.isArray(j.marks)) ringSyncApply(zone, j.marks, Date.now());
+    } catch { /* an unreadable answer is ignored; the next pull asks again */ }
+  }, '/ring-marks');
+  return true;
+}
+// Called every few seconds: the zone a recently-heard Zeal character is in, when it is a ring zone, is pulled and anything
+// waiting is sent. Any other zone does nothing (no request at all).
+function ringSyncTick(now) {
+  let zone = null;
+  for (const ch of Object.keys(_zealState || {})) {
+    const st = _zealState[ch];
+    if (!st || !(now - (st.updatedAt || 0) < 60000)) continue;
+    const z = _mapZoneShort(st.zone);
+    if (z && RING_ENCOUNTERS.some(e => e.zone === z)) { zone = z; break; }
+  }
+  if (!zone) return null;
+  ringZoneTick(zone);
+  ringSyncPull(zone, now);
+  if (_ringSync.dirty.size) _ringSyncSchedule(RING_SYNC_FLUSH_MS);
+  return zone;
+}
+// What the overlays draw for one mob: { clock, mez, src, tip } or null (not a ring mob, or nothing known).
+//   src 'id'   — this spawn id was seen on its home point earlier;  src 'home' — it stands on its home point now
+//   src 'pos'  — on no point and never identified: only where it is now, mez null (never a guess)
+// Pure apart from learning (a mob seen at home with an id is remembered by that id).
+// `mez_run` rides the same object when this spawn id is mezzed and the encounter has a mezWipeSec: { since, wipe_s, left_s, by }.
+function ringInfoFor(zone, name, id, pos, atMs) {
+  const enc = ringEncounterFor(zone, name);
+  if (!enc) return null;
+  ringZoneTick(zone);
+  const sid = Math.trunc(Number(id));
+  const run = sid > 0 ? ringMezRunFor(enc, sid, atMs == null ? Date.now() : atMs) : null;
+  const withRun = (o) => (run ? { ...o, mez_run: run } : o);
+  const home = pos ? ringHomeFor(enc, pos) : null;
+  if (sid > 0 && pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) _ringSync.pos.set(sid, { x: pos.x, y: pos.y, at: atMs == null ? Date.now() : atMs });   // the last place it was seen: rides the next post
+  if (home) {
+    if (sid > 0) ringNote(zone, name, sid, pos);
+    return withRun({ clock: home.clock, mez: home.mez, src: 'home', tip: enc.tip });
+  }
+  const mem = sid > 0 ? _ringMem.m.get(sid) : null;
+  if (mem) return withRun({ clock: mem.clock, mez: mem.mez, src: 'id', tip: enc.tip });
+  const now = pos ? ringClockNow(enc, pos) : null;
+  if (now) return withRun({ clock: now, mez: null, src: 'pos', tip: enc.tip });
+  return run ? { clock: null, mez: null, src: 'run', tip: enc.tip, mez_run: run } : null;
+}
+// ── Mez runs: the ten-minute hate wipe (RING_ENCOUNTERS[].mezWipeSec) ────────────────────────────────────────────────
+// The guild lead, 2026-12-04: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then
+// remez." One run per spawn id: { since, lastLandAt, until, by, wipe, endedAt, warned }. How an event reaches it:
+//   a mez landing on the id (your own landing, or a raider's relayed buff_casts row): starts a run if none is on, or if the last
+//     one ended; a landing while the mez is still on is a REFRESH and keeps `since` (the server's clock does not reset either).
+//     A landing older than the run's end (a relayed row that outlived a break) is stale and ignored.
+//   the caster's "Your <spell> spell has worn off." (noteMyMezWornOff): ends it. Expiry with no refresh (until passed): ends it.
+//   a break line, "A Rathe Councilman is no longer mezzed. (<attacker> - melee)" (Quarm's own text: not in public EQMacEmu
+//     source, see the note above _mapCcStates; no spawn id, the attacker named): ends the run of the id the attacker
+//     is on (own Zeal target, or the raid's shared targets per raider); with no such id, the ONE active run if exactly one is
+//     on; otherwise nothing changes and the break is unattributed. Never a guess between two.
+function ringMezActive(run, atMs) { return !!run && !run.endedAt && run.until > atMs; }
+function ringMezLand(name, id, by, landedAt, untilAt) {
+  const enc = RING_ENCOUNTERS.find(e => e.mezWipeSec && e.name === _ringName(name));
+  id = Math.trunc(Number(id));
+  if (!enc || !(id > 0) || !Number.isFinite(landedAt) || !Number.isFinite(untilAt) || !(untilAt > landedAt)) return null;
+  const run = _ringMezRuns.get(id);
+  if (run && run.endedAt && landedAt <= run.endedAt) return null;
+  if (ringMezActive(run, landedAt)) {
+    const prevUntil = run.until;
+    run.lastLandAt = Math.max(run.lastLandAt, landedAt);
+    run.until = Math.max(run.until, untilAt);
+    if (by) run.by = String(by);
+    if (run.until > prevUntil) _ringSyncMezOwn(id, by, Date.now());
+    return run;
+  }
+  const fresh = { since: landedAt, lastLandAt: landedAt, until: untilAt, by: by ? String(by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false };
+  _ringMezRuns.delete(id);
+  _ringMezRuns.set(id, fresh);
+  while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
+  _ringSaveSoon();
+  _ringSyncMezOwn(id, by, Date.now());
+  return fresh;
+}
+// The caster's "Your <spell> spell has worn off." for a landing of theirs: the run ends, unless a newer landing (another caster's
+// mez over yours) is what keeps the mob mezzed.
+function ringMezWornOff(landing, atMs) {
+  const id = Math.trunc(Number(landing && landing.target_id));
+  const run = id > 0 ? _ringMezRuns.get(id) : null;
+  if (ringMezActive(run, atMs) && run.lastLandAt <= Number(landing.landed_at)) ringMezEnd(id, atMs);
+}
+function ringMezEnd(id, atMs) {
+  const run = _ringMezRuns.get(Math.trunc(Number(id)));
+  if (run && !run.endedAt) { run.endedAt = atMs; _ringSaveSoon(); _ringSyncTouch(Math.trunc(Number(id)), Date.now(), true); return true; }
+  return false;
+}
+// → { since, wipe_s, left_s, by } while the id is mezzed, else null. left_s counts down from wipe_s and stops at 0 (still mezzed
+// at 0 = the wipe is due: the overlays say "WIPED?").
+function ringMezRunFor(enc, id, atMs) {
+  if (!enc || !enc.mezWipeSec) return null;
+  const run = _ringMezRuns.get(id);
+  if (!ringMezActive(run, atMs)) return null;
+  return { since: run.since, wipe_s: enc.mezWipeSec, left_s: Math.max(0, Math.round(enc.mezWipeSec - (atMs - run.since) / 1000)), by: run.by };
+}
+// The spawn id a raider is on: your own character's Zeal target (when it is a ring mob), else the raid's shared targets that name
+// them (`by`, lowercase). Null unless exactly one id comes out.
+function _ringAttackerTargetId(enc, attacker, zone) {
+  const lc = String(attacker || '').toLowerCase();
+  if (!lc) return null;
+  for (const ch of Object.keys(_zealState || {})) {
+    if (String(ch).toLowerCase() !== lc) continue;
+    const st = _zealState[ch];
+    return st && st.target_id > 0 && ringEncounterFor(zone, st.target_name) === enc ? st.target_id : null;
+  }
+  const sh = _mapSync.targets[zone];
+  const ids = new Set();
+  for (const r of (sh && Array.isArray(sh.rows) ? sh.rows : [])) {
+    if (Array.isArray(r.by) && r.by.includes(lc) && ringEncounterFor(zone, r.name) === enc) ids.add(r.id);
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}
+// The break line for a ring mob → { id, attributed } (attributed false: nothing was changed), or null for any other line.
+function ringMezBreakLine(line, character, atMs) {
+  if (!line || line.indexOf('is no longer mezzed') === -1) return null;
+  const m = /\]\s+(.+?) is no longer mezzed\.\s+\((.+?) - .*\)\s*$/i.exec(line);
+  if (!m) return null;
+  const cl = String(character || '').toLowerCase();
+  let st = null;
+  for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
+  const zone = st ? _mapZoneShort(st.zone) : null;
+  const enc = zone ? ringEncounterFor(zone, m[1]) : null;
+  if (!enc || !enc.mezWipeSec) return null;
+  ringZoneTick(zone);
+  const tid = _ringAttackerTargetId(enc, m[2], zone);
+  if (tid) return { id: tid, attributed: true, ended: ringMezEnd(tid, atMs) };   // a known target that holds no run: nothing to end, and no fallback
+  const on = [..._ringMezRuns].filter(([, r]) => ringMezActive(r, atMs));
+  if (on.length === 1) return { id: on[0][0], attributed: true, ended: ringMezEnd(on[0][0], atMs) };
+  return { id: null, attributed: false, ended: false };
+}
+// A relayed buff_casts row (the bot's target-buffs answer: name, owner, target_id, observed_at_ms, total_secs) that is a mez on a ring mob.
+function ringMezIngestRows(rows, atMs) {
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    const id = Math.trunc(Number(r && r.target_id)), at = Number(r && r.observed_at_ms), tot = Number(r && r.total_secs);
+    if (!(id > 0) || !(at > 0) || !(tot > 0) || !_isMezSpell(r.name) || !(at + tot * 1000 > atMs)) continue;
+    ringMezLand(r.target_name || 'a rathe councilman', id, r.owner || r.caster, at, at + tot * 1000);
+  }
+}
+// The one warning per run, at 1:00 left, on the machine whose character cast the mez that is on it: [{ id, clock, text }].
+function ringMezWarnings(atMs, isOwn) {
+  const out = [];
+  for (const [id, run] of _ringMezRuns) {
+    if (run.warned || !ringMezActive(run, atMs) || !run.by || !isOwn(run.by)) continue;
+    const left = run.wipe - (atMs - run.since) / 1000;
+    if (left > 60 || left <= 0) continue;
+    run.warned = true;
+    const mem = _ringMem.m.get(id);
+    out.push({ id, clock: mem ? mem.clock : null, text: 'Break and re-mez' + (mem ? ' ' + mem.clock + ' o\'clock' : '') });
+  }
+  return out;
+}
+// Speaks them through the trigger overlay's ring buffer, the path the CH GO cue uses (no new speech path).
+function ringMezSpeak(atMs) {
+  for (const w of ringMezWarnings(atMs, _isOwnCharacterName)) {
+    _pushOverlay({ text: w.text, tts: w.text, color: 'amber', duration_ms: 6000, shownAt: atMs, firedAt: atMs,
+      trigger: 'Rathe mez', scope: 'guild', rule_key: 'builtin:rathe_mez', test: false });
+  }
+}
+// Your own pull of the raid's mez landings on this encounter's mobs (unfiltered by spawn id, so every councilman's), read each call.
+function _ringMezPullRemote(enc, character, atMs) {
+  if (!enc.mezWipeSec || !character) return;
+  try {
+    // per_spawn: one row per spell PER SPAWN (an unfiltered read keeps one row per spell name, so five of six mezzes
+    // would be hidden and a refresh could look like a fresh 10:00). Its own cache key, apart from Target Info's read.
+    fetchTargetBuffs(enc.name, character, 'per_spawn');
+    const c = _targetBuffsByName.get(_relayCacheKey(enc.name, character, 'per_spawn'));
+    if (c && Array.isArray(c.buffs)) ringMezIngestRows(_sanitizeRemoteBuffs(c.buffs, atMs, 0), atMs);
+  } catch { /* the relay's rows are just not there yet; a nicety */ }
+}
+// The target's position in the server frame: Zeal's target_loc, else the raid's reading of the same spawn id.
+function _ringPosOfTarget(st, zone, now) {
+  const own = _mapServerXY(st && st.target_loc);
+  if (own && !(own.x === 0 && own.y === 0)) return own;
+  const id = st && Number.isFinite(st.target_id) && st.target_id > 0 ? st.target_id : null;
+  return id ? _mapRaidPosFor(_mapSync.targets[zone], id, st.target_name, now) : null;
+}
+function _ringForTarget(st, character) {
+  try {
+    if (!st || !st.target_name) return null;
+    const zone = _mapZoneShort(st.zone);
+    const enc = zone ? ringEncounterFor(zone, st.target_name) : null;
+    if (!enc) return null;
+    const now = Date.now();
+    _ringMezPullRemote(enc, character, now);
+    return ringInfoFor(zone, st.target_name, st.target_id, _ringPosOfTarget(st, zone, now), now);
+  } catch { return null; }
+}
+// Extended Target rows carry a spawn id and no position: the id's memory, else the raid's or your own reading of that id.
+function _attachRingToExtRows(rows, character, now) {
+  try {
+    if (!Array.isArray(rows) || !rows.length) return rows;
+    const cl = String(character || '').toLowerCase();
+    let st = null;
+    for (const ch of Object.keys(_zealState || {})) if (String(ch).toLowerCase() === cl) { st = _zealState[ch]; break; }
+    const zone = st ? _mapZoneShort(st.zone) : null;
+    if (!zone || !RING_ENCOUNTERS.some(e => e.zone === zone)) return rows;
+    for (const e of RING_ENCOUNTERS) if (e.zone === zone) _ringMezPullRemote(e, character, now);
+    return rows.map(t => {
+      if (!t || (t.kind != null && t.kind !== 'npc') || !ringEncounterFor(zone, t.name)) return t;
+      const id = Number(t.spawn_id) > 0 ? Math.trunc(Number(t.spawn_id)) : null;
+      let pos = null;
+      if (id && st && st.target_id === id) pos = _ringPosOfTarget(st, zone, now);
+      else if (id) pos = _mapRaidPosFor(_mapSync.targets[zone], id, t.name, now);
+      const ring = ringInfoFor(zone, t.name, id, pos, now);
+      return ring ? { ...t, ring } : t;
+    });
+  } catch { return rows; }
 }
 
 // ── Live character state → bot → Supabase (wolfpack.quest/me) ───────────────
@@ -64560,7 +65491,10 @@ function noteMyMezWornOff(line, character) {
       if (!best || (Number(b.landed_at) || 0) > (Number(best.landed_at) || 0)) best = b;
     }
   }
-  if (best) best.worn_off_at = Date.now();
+  if (best) {
+    best.worn_off_at = Date.now();
+    try { ringMezWornOff(best, best.worn_off_at); } catch { /* a nicety */ }   // a ring mob's ten-minute run ends with its mez
+  }
 }
 
 // ── Dispel watch (agent 4.0.11) ─────────────────────────────────────────────────────────────────────
@@ -65383,14 +66317,24 @@ const COUNCIL_RESPAWN_S = 420;
 const COUNCIL_LOW_HP = 20;              // a councilman at or under this ...
 const COUNCIL_OTHERS_MEDIAN_HP = 50;    // ... while the median of the others known is at or over this: hold dps
 const COUNCIL_MIN_OTHERS = 3;           // fewest other councilmen with a known HP before "ahead of the rest" means anything
-const COUNCIL_KEEP_S = 120;             // a live id unseen this long drops off the card
+// A live id unseen this long drops off the card. 120 s → 900 s (the guild lead, 2026-12-06: the card "can't lose its targets
+// while we're zoning or retargetting after rez"): a death, a rez and a rebuff take longer than two minutes. Live rows are
+// capped at COUNCIL_SIZE, newest seen first, so a reset's new ids push the old ones out instead of doubling the list.
+const COUNCIL_KEEP_S = 900;
 const COUNCIL_KILL_HP_MAX = 25;         // a slain line is credited to the lowest-HP live id, if it was at or under this
-const COUNCIL_GONE_HP_MAX = 8;          // an id last seen at or under this ...
-const COUNCIL_GONE_S = 6;               // ... and unseen this long is dead
+// (Gone-while-low was a death rule here: an id last seen at 8% or under and unseen for 6 s was called dead. Removed 2026-12-06:
+// the raid HOLDS councilmen low until all twelve can die together, and a held one nobody targets goes unseen, so the rule
+// killed live councilmen. Deaths now come from a 0 reading or a slain line, and a later live reading undoes either.)
+const COUNCIL_ZERO_WIN_MS = 10_000;     // a 0 reading this recent makes that id the slain line's first suspect
+const COUNCIL_REVIVE_LOCAL_MS = 2_000;  // our own Zeal reading a "dead" id alive this long after its death revives it
+const COUNCIL_REVIVE_EXT_MS = 15_000;   // the raid's rows (a raider's current target; they lag): this long after, any HP
 const COUNCIL_LOCAL_WIN_S = 10;         // a local Zeal sample this fresh is not overwritten by the bot's older aggregate
 const COUNCIL_SLAIN_DEDUP_MS = 800;     // two logins on one machine print the same slain line
 const _councilNameRx = /^(?:an?\s+)?rathe councilman$/i;
-const _council = { mobs: new Map(), lastSlainAt: 0 };
+const _council = { mobs: new Map(), lastSlainAt: 0, ginto_at: 0 };
+// Rows saved before an engine restart (logsync.ring-state.json, read by _ringLoadState).
+try { if (Array.isArray(_ringPendingCouncil)) for (const m of _ringPendingCouncil) _council.mobs.set(m.id, m); } catch { /* none */ }
+_ringPendingCouncil = null;
 const _isCouncilName = (n) => _councilNameRx.test(String(n || '').replace(/^#/, '').replace(/_/g, ' ').trim());
 // sample: { id, hp (0-100 | null), at (ms), src: 'local' | 'ext', root_end?, slow_end? } (ends are absolute ms).
 // Latest sample wins; a root / slow keeps the later end. A dead id ignores samples until its countdown removes it.
@@ -65399,35 +66343,62 @@ function councilNote(state, s, nowMs) {
   if (!(id > 0)) return;
   let m = state.mobs.get(id);
   if (!m) { m = { id, hp: null, hp_at: 0, src: null, seen_at: 0, dead_at: null, root_end: 0, slow_end: 0 }; state.mobs.set(id, m); }
-  if (m.dead_at != null) return;
   const at = Number(s.at) || nowMs;
+  const hpIn = s.hp == null || !Number.isFinite(Number(s.hp)) ? null : Number(s.hp);
+  if (m.dead_at != null) {
+    // A dead id that is seen alive again was never dead (the guild lead, 2026-12-06, mid-raid: "these are not dead, they show
+    // as dead in command center"). A slain line credited to the wrong low councilman, or a 0 read while target info failed,
+    // marked a live one dead, and the card then ignored it for seven minutes. A dead mob's id is never seen alive again, so:
+    // our own Zeal reading it alive 2 s after the death, or the raid's rows still listing it 15 s after, revives it.
+    // (The raid's rows are raiders' CURRENT targets, so a fresh one is proof of life at any HP: a dead mob is untargetable
+    // and its corpse has another name. They lag a few seconds, so a just-killed mob can still echo; hence the 15 s. No HP cap:
+    // the raid holds councilmen low, and a cap left a wrongly-credited one dead for good — 2026-12-06, "STILL SHOWING DEAD ITS NOT".)
+    // (A raid row with no HP still says someone has it targeted, so it counts; our own reading needs a live HP.)
+    const revive = (s.src === 'local' ? hpIn != null && hpIn > 0 : hpIn == null || hpIn > 0)
+      && at > m.dead_at + (s.src === 'local' ? COUNCIL_REVIVE_LOCAL_MS : COUNCIL_REVIVE_EXT_MS);
+    if (!revive) return;
+    m.dead_at = null;
+    delete m.dead_guess;
+  }
   m.seen_at = Math.max(m.seen_at, at);
   const hp = s.hp == null || !Number.isFinite(Number(s.hp)) ? null : Math.max(0, Math.min(100, Number(s.hp)));
   const localFresh = m.src === 'local' && s.src === 'ext' && nowMs - m.hp_at < COUNCIL_LOCAL_WIN_S * 1000;
   if (hp != null && at >= m.hp_at && !localFresh) { m.hp = hp; m.hp_at = at; m.src = s.src || 'ext'; }
   if (s.root_end > m.root_end) m.root_end = s.root_end;
   if (s.slow_end > m.slow_end) m.slow_end = s.slow_end;
-  if (hp === 0) m.dead_at = at;
+  // A 0 reading is NOT a death on its own (the guild lead, 2026-12-06, mid-raid, of a councilman held at 7%: "its not"
+  // [dead]). The councilmen share one name, so a retarget or a target-info drop can pin a 0 on the wrong spawn id for a
+  // frame. It only marks the id as the first suspect for the next slain line (councilSlain), which is the death itself.
+  if (hp === 0) m.zero_at = at;
 }
 // The slain line: credit it to the live id with the lowest known HP, when that was low enough to be a kill.
 function councilSlain(state, nowMs) {
   if (nowMs - state.lastSlainAt < COUNCIL_SLAIN_DEDUP_MS) return false;
   let best = null;
-  for (const m of state.mobs.values()) if (m.dead_at == null && m.hp != null && m.hp <= COUNCIL_KILL_HP_MAX && (!best || m.hp < best.hp)) best = m;
+  // First choice: an id read at 0 in the last COUNCIL_ZERO_WIN_MS (newest first); else the lowest live id under the cap.
+  for (const m of state.mobs.values()) if (m.dead_at == null && m.hp === 0 && m.zero_at && nowMs - m.zero_at <= COUNCIL_ZERO_WIN_MS && (!best || m.zero_at > best.zero_at)) best = m;
+  let guess = false;
+  if (!best) { guess = true; for (const m of state.mobs.values()) if (m.dead_at == null && m.hp != null && m.hp <= COUNCIL_KILL_HP_MAX && (!best || m.hp < best.hp)) best = m; }
   if (!best) return false;
   state.lastSlainAt = nowMs;
   best.dead_at = nowMs;
+  // Credited to the lowest councilman with no 0 reading behind it: the card says "dead?" (several held low look alike).
+  if (guess) best.dead_guess = true; else delete best.dead_guess;
   return true;
 }
+// Warlord Gintolaken's death opens the weakening of the six no-mez councilmen for 84 hours (the server script depops a hidden
+// marker on his death and it respawns on a 302,400,000 ms timer). Only this machine's own slain line is known: another
+// raider's kill is not seen here. `state.ginto_at` is the kill time (ms), 0 when none has been seen.
+const COUNCIL_WEAKEN_MS = 84 * 3600 * 1000;
+function gintoSlain(state, nowMs) { state.ginto_at = nowMs; }
 // Gone-while-low ids die, countdowns that ran out remove the corpse (its respawn is a new id), long-unseen ids drop.
 function councilSweep(state, nowMs) {
   for (const [id, m] of state.mobs) {
-    if (m.dead_at == null) {
-      if (m.hp != null && m.hp <= COUNCIL_GONE_HP_MAX && nowMs - m.seen_at > COUNCIL_GONE_S * 1000) m.dead_at = m.seen_at;
-      else if (nowMs - m.seen_at > COUNCIL_KEEP_S * 1000) state.mobs.delete(id);
-    }
+    if (m.dead_at == null && nowMs - m.seen_at > COUNCIL_KEEP_S * 1000) state.mobs.delete(id);
     if (m.dead_at != null && nowMs - m.dead_at >= COUNCIL_RESPAWN_S * 1000) state.mobs.delete(id);
   }
+  const live = [...state.mobs.values()].filter(m => m.dead_at == null).sort((a, b) => b.seen_at - a.seen_at);
+  for (const m of live.slice(COUNCIL_SIZE)) state.mobs.delete(m.id);
 }
 // The card the Command Center draws, or null before any councilman is known. Times are absolute ms so the payload does
 // not change between polls when nothing did; the overlay counts down against its own clock.
@@ -65447,10 +66418,14 @@ function councilCard(state, nowMs) {
   }
   const t = (ms) => (ms > nowMs ? ms : null);
   const rows = live.map(m => ({ id: m.id, hp: m.hp == null ? null : Math.round(m.hp), root_end: t(m.root_end), slow_end: t(m.slow_end) }))
-    .concat(dead.map(m => ({ id: m.id, dead_at: m.dead_at, back_at: m.dead_at + COUNCIL_RESPAWN_S * 1000 })));
+    .concat(dead.map(m => (m.dead_guess ? { id: m.id, dead_at: m.dead_at, back_at: m.dead_at + COUNCIL_RESPAWN_S * 1000, dead_guess: true }
+      : { id: m.id, dead_at: m.dead_at, back_at: m.dead_at + COUNCIL_RESPAWN_S * 1000 })));
   const seen = all.length;
+  const gAt = Number(state.ginto_at) || 0;
+  // Null when this PC never saw a kill: most raiders' logs never print it, so the card says nothing rather than "closed".
+  const weaken = gAt > 0 ? { until: gAt + COUNCIL_WEAKEN_MS } : null;
   return {
-    seen, down: dead.length,
+    seen, down: dead.length, weaken,
     back_at: dead.length ? dead[0].dead_at + COUNCIL_RESPAWN_S * 1000 : null,
     warn: (!dead.length && seen < COUNCIL_SIZE) ? seen : null,   // "only N of 12 seen": our view is partial, so a count, not a fact
     low, rows,
@@ -65460,7 +66435,18 @@ function _councilSnapshot(character, nowMs) {
   if (!character || _isGuestChar(character)) return null;
   const k = Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase());
   const st = k ? _zealState[k] : null;
-  if (!st || Number(st.zone) !== COUNCIL_ZONE_ID) { if (_council.mobs.size) _council.mobs.clear(); return null; }
+  // Out of the zone (zoning, dead, rezzing, the bind point) the card KEEPS its councilmen (the guild lead, 2026-12-06, mid-raid:
+  // "RATHE Council section of command center can't lose its targets while we're zoning or retargetting after rez"). It used
+  // to clear the moment your zone changed. Now: the raid's shared targets keep feeding it while you are away, your own Zeal
+  // targets only count in the zone, and the card says it is last-known. It clears only after COUNCIL_AWAY_MAX_S with nothing
+  // seen by anyone.
+  const inZone = !!st && Number(st.zone) === COUNCIL_ZONE_ID;
+  if (!inZone) {
+    if (!_council.mobs.size) return null;
+    let lastSeen = 0;
+    for (const m of _council.mobs.values()) lastSeen = Math.max(lastSeen, m.seen_at || 0, m.dead_at || 0);
+    if (nowMs - lastSeen > COUNCIL_AWAY_MAX_S * 1000) { _council.mobs.clear(); _councilSaveSoon(); return null; }
+  }
   fetchExtendedTarget(character);
   const cached = _extTargetCache.get(String(character).toLowerCase());
   if (cached && cached.payload && Array.isArray(cached.payload.targets)) {
@@ -65474,15 +66460,72 @@ function _councilSnapshot(character, nowMs) {
         const end = cached.at + d.remaining_secs * 1000;
         if (cc.includes('root') && !(end < s.root_end)) s.root_end = end;
         if (cc.includes('slow') && !(end < s.slow_end)) s.slow_end = end;
+        // A mez the raid sees on this spawn id feeds its ten-minute clock (the guild lead, 2026-12-06: "mez timers should be
+        // on there, i lost some of these for a time. they should stay up the whole time"). The clock used to start only
+        // from your own landing or the per-spawn relay, so councilmen mezzed by others showed none, and an unseen refresh
+        // let a timer lapse. The landing time is the read time minus what has already run, from the catalog's duration for
+        // this mez at the era-cap level, so a fresh run never shows MORE time left than the server's clock (the safe side);
+        // with no duration known, the read time. A refresh while the run is on keeps its start either way.
+        if (_isMezSpell(d.name)) {
+          let tot = Number(d.total_secs) > 0 ? Number(d.total_secs) : 0;
+          if (!tot && e) { const tk = _durTicksForLevel(e.durf, e.dur, _assumedCasterLevel()); if (tk > 0) tot = tk * 6; }
+          const landed = tot > 0 ? cached.at - Math.max(0, tot - d.remaining_secs) * 1000 : cached.at;
+          try { ringMezLand('a rathe councilman', r.spawn_id, d.caster || d.owner || d.by || null, landed, end); } catch { /* the card still draws */ }
+        }
       }
       councilNote(_council, s, nowMs);
     }
   }
-  for (const m of _selfTargets.values()) for (const e of m.values()) {
+  if (inZone) for (const m of _selfTargets.values()) for (const e of m.values()) {
     if (e.spawn_id > 0 && _isCouncilName(e.name) && nowMs - e.seen_at < COUNCIL_KEEP_S * 1000) councilNote(_council, { id: e.spawn_id, hp: e.hp_pct, at: e.seen_at, src: 'local' }, nowMs);
   }
-  councilSweep(_council, nowMs);
-  return councilCard(_council, nowMs);
+  // Away, nothing ages out: no data is not a death and not a despawn.
+  if (inZone) councilSweep(_council, nowMs);
+  _councilSaveSoon();
+  const card = _councilWithRing(councilCard(_council, nowMs), nowMs, character);
+  if (card && !inZone) card.away = true;
+  return card;
+}
+const COUNCIL_AWAY_MAX_S = 1800;          // out of the zone with nothing seen by anyone this long: the card clears
+// The card's councilmen are saved with the ring memory (logsync.ring-state.json), so an engine restart keeps them too.
+function _councilSaveSoon() { try { _ringSaveSoon(); } catch { /* the in-memory copy stays */ } }
+// Mezzable or not, per row (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"). The same
+// answer Target Info and Extended Target give: the spawn id's ring memory (learned when it was seen on its home point), else
+// the raid's shared reading of where that id stands. A row nothing is known about carries no ring and the card says "?".
+// The ten-minute mez clock rides along as `wipe_at` (absolute ms: the run's first mez + the encounter's wipe), the guild lead,
+// 2026-12-06: "we also need those 10 minute timers for when they're staying mezzed".
+function _councilWithRing(card, nowMs, character) {
+  if (!card || !Array.isArray(card.rows)) return card;
+  try {
+    const zone = 'poearthb';
+    const enc = ringEncounterFor(zone, 'a rathe councilman');
+    if (enc && character) { try { _ringMezPullRemote(enc, character, nowMs); } catch { /* the raid's landings are a bonus */ } }
+    const targets = (typeof _mapSync !== 'undefined' && _mapSync && _mapSync.targets) ? _mapSync.targets[zone] : null;
+    card.rows = card.rows.map(r => {
+      if (!r || r.dead_at != null || !(r.id > 0)) return r;
+      const pos = targets ? _mapRaidPosFor(targets, r.id, 'a rathe councilman', nowMs) : null;
+      const ring = ringInfoFor(zone, 'a rathe councilman', r.id, pos, nowMs);
+      if (!ring) return r;
+      const run = ring.mez_run;
+      return { ...r, ring: {
+        clock: ring.clock == null ? null : ring.clock,
+        mez: ring.mez == null ? null : ring.mez,
+        wipe_at: run && Number.isFinite(run.since) && run.wipe_s > 0 ? run.since + run.wipe_s * 1000 : null,
+      } };
+    });
+  } catch { /* a ring lookup never takes the card down */ }
+  return card;
+}
+// The last Gintolaken kill this machine's log saw, kept in its own tiny file (the ring state file expires after 3 hours;
+// the weakening window is 84).
+const GINTO_FILE = (typeof path !== 'undefined' && typeof __dirname !== 'undefined') ? path.join(__dirname, 'logsync.ginto-kill.json') : null;
+try { if (GINTO_FILE && fs.existsSync(GINTO_FILE)) { const g = Number(JSON.parse(fs.readFileSync(GINTO_FILE, 'utf8')).at); if (g > 0 && g <= Date.now() + 60000) _council.ginto_at = g; } } catch { /* none */ }
+function _gintoNoteSlainLine(line, nowMs) {
+  if (line.indexOf('Gintolaken') === -1 || line.indexOf('slain') === -1) return;
+  const m = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX);
+  if (!m || !/^warlord gintolaken$/i.test(String(m[1]).replace(/^#/, '').replace(/_/g, ' ').trim())) return;
+  gintoSlain(_council, nowMs);
+  try { if (GINTO_FILE) fs.writeFileSync(GINTO_FILE, JSON.stringify({ at: nowMs })); } catch { /* the in-memory copy stays */ }
 }
 // The slain line from this machine's own log; only counts while the card is live (a councilman is tracked).
 function _councilNoteSlainLine(line, nowMs) {
@@ -65579,9 +66622,27 @@ function engagedUpdate(st, inp, nowMs) {
     if (!prev || r.at > prev.at) st.ramps.set(k, { target: r.target, at: r.at });
   }
   // Debuffs: a recast moves an end later, never earlier; one past its end stays listed as OFF.
+  // Two that cannot both be on the mob are one row (the guild lead, 2026-12-04: "malo and malosini don't stack, it's
+  // whatever the highest level one is"): inp.stackDecide(old, new) is the server's rule ('overwrite' = the new one
+  // replaces the old, 'blocked' = the new one cannot have landed, null = they stack), or 'same' for two spells that
+  // print one landing line (a bystander's guess beside the caster's name: the later end is kept). A rival past its end
+  // gives way.
   for (const d of (inp.debuffsFor ? inp.debuffsFor(st.name, row) : [])) {
     if (!d || !d.name || !(d.end_ms > 0)) continue;
-    const k = String(d.name).toLowerCase(), prev = st.debuffs.get(k);
+    const k = String(d.name).toLowerCase();
+    let blocked = false;
+    if (inp.stackDecide) {
+      for (const [ok, o] of st.debuffs) {
+        if (ok === k) continue;
+        const how = inp.stackDecide(o.name, d.name);
+        if (!how) continue;
+        const wins = how === 'overwrite' || o.end_ms <= nowMs || (how === 'same' && d.end_ms > o.end_ms);
+        if (wins) st.debuffs.delete(ok);
+        else blocked = true;
+      }
+    }
+    if (blocked) continue;
+    const prev = st.debuffs.get(k);
     const end = Math.round(Math.max(d.end_ms, prev ? prev.end_ms : 0) / 1000) * 1000;
     st.debuffs.set(k, { name: d.name, kind: d.kind || (prev && prev.kind) || null, end_ms: end });
   }
@@ -65638,6 +66699,13 @@ function _engagedSnapshot(character, nowMs) {
       return best;
     },
     chainTank: () => { const c = chChainSnapshot(); return c && c.target ? String(c.target) : null; },
+    // The server's overwrite rule (_stackDecide), or the same landing line seen two ways: either way one row.
+    // (typeof: the engaged-boss tests lift this block without the spell catalog.)
+    stackDecide: (typeof _stackSigFor !== 'function') ? null : (oldName, newName) => {
+      const so = _stackSigFor(oldName), sn = _stackSigFor(newName);
+      const how = (so && sn) ? _stackDecide({ sig: so }, { sig: sn }) : null;
+      return how || (_sameLandingLine(oldName, newName) ? 'same' : null);
+    },
     rampsFor: (key) => {
       const out = [];
       const mine = [stats.currentRampage, ...Object.values(stats.currentRampages || {})];
@@ -69419,6 +70487,8 @@ async function main() {
         // is not behind the upload opt-out.
         try { noteDispelLine(line, b.character); } catch (e) { void e; }
         if (!_sourceExcluded) { try { noteMyMezWornOff(line, b.character); } catch (e) { void e; } }
+        // "A Rathe Councilman is no longer mezzed. (<attacker> - melee)": damage broke a ring mob's mez; ends its ten-minute run.
+        if (!_sourceExcluded) { try { ringMezBreakLine(line, b.character, Date.now()); } catch (e) { void e; } }
         // Prefer the cast-correlated resolution (our own cast); fall back to the
         // tracked-buff index match for buffs we only witnessed as a bystander.
         const bcEvt = (!_sourceExcluded ? resolveSelfCastLanding(line, b.character) : null)
@@ -69571,7 +70641,7 @@ async function main() {
         // is correctly attributed for the killer-guard (we don't kill our own
         // pet — same-named different mob).
         checkCharmPetDeath(line, b.character);
-        try { _councilNoteSlainLine(line, Date.now()); } catch { void 0; }
+        try { _councilNoteSlainLine(line, Date.now()); _gintoNoteSlainLine(line, Date.now()); } catch { void 0; }
         try { if (_engaged.key && line.indexOf('slain') !== -1) { const sm = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX); if (sm) engagedNoteSlain(_engaged, sm[1]); } } catch { void 0; }
 
         // #142 — a boss death clears that mob's countdown timers (tank-buster,
@@ -69815,6 +70885,7 @@ const _LSTORE_POLICY = {
   death_story:    { retainDays: 90, maxBytes: 50 * _LSTORE_MB },   // "How I died": the last 30 s before each of your deaths
   hub_encounter:  { retainDays: 120, maxBytes: 64 * _LSTORE_MB },   // the guild's merged encounters, for My parses' difference
   hub_state:      { retainDays: 30, maxBytes: 4 * _LSTORE_MB },
+  guild_history:  { retainDays: 0, maxBytes: 32 * _LSTORE_MB },    // the player's own guild history, tiered (GET /api/agent/my-history); the byte cap drops the oldest day first
   pop_flags:      { retainDays: 400, maxBytes: 5 * _LSTORE_MB },   // the PoP flags page on this PC (the guild lead, 2026-11-16): step keys only
 };
 const _LSTORE_POLICY_DEFAULT = { retainDays: 0, maxBytes: 256 * _LSTORE_MB };   // 0 days = no age limit, the byte cap still applies
@@ -70268,6 +71339,7 @@ function _localTrackTick(nowMs = Date.now()) {
 }
 
 function _localRecorderStart() {
+  try { _myHistoryStart(); } catch { void 0; }
   if (_localTrack.frameTimer || process.env.WP_LOCAL_TRACK === '0') return false;
   if (_uploadOpts && _uploadOpts.dryRun) return false;
   _localTrack.frameTimer = setInterval(() => { _localTrackTick(); }, _localTrackStepS() * 1000);
@@ -71997,7 +73069,7 @@ const RECAP_DEDUPE_MS = 90_000;
 const RECAP_NIGHTS_MAX = 40;
 const RECAP_HIGHLIGHTS_MAX = 4;
 const RECAP_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const RECAP_KINDS = ['fight', 'raid_session', 'death', 'loot', 'zone_visit', 'pop_flags'];
+const RECAP_KINDS = ['fight', 'raid_session', 'death', 'loot', 'zone_visit', 'pop_flags', 'guild_history'];
 function _recapDays(v) {
   const n = Math.trunc(Number(v));
   return Number.isFinite(n) && n >= 1 ? Math.min(400, n) : 30;
@@ -72046,6 +73118,12 @@ function _recapModel(data, o = {}) {
   for (const r of arr(d.fights)) {
     if (!r || !r.boss || !Number.isFinite(r.start) || !r.character || excl(r.character)) continue;
     seen(r.start);
+    // A fight the player dealt no damage in is not one of theirs to count (2026-12-06, "Last fights" listed 0-damage
+    // fights). The stored list holds the top 60 damage dealers, so a full list that lacks the player proves nothing.
+    if (Array.isArray(r.players) && r.players.length < 60) {
+      const me = String(r.character).toLowerCase();
+      if (!r.players.some(p => p && String(p.name || '').toLowerCase() === me && (Number(p.dmg) > 0 || Number(p.dps) > 0))) continue;
+    }
     raw.push({ boss: String(r.boss), zone: r.zone || null, start: r.start, end: Number.isFinite(r.end) ? r.end : r.start, killed: r.killed === true, known: true, dps: _recapOwnDps(r), character: String(r.character) });
   }
   const storeKeys = new Set(raw.map(f => f.character.toLowerCase() + '|' + f.boss.toLowerCase()));
@@ -72056,7 +73134,32 @@ function _recapModel(data, o = {}) {
     seen(start);
     const k = String(r.char).toLowerCase() + '|' + String(r.mob).toLowerCase();
     if (storeKeys.has(k) && raw.some(f => f.known && f.character.toLowerCase() + '|' + f.boss.toLowerCase() === k && Math.abs(f.start - start) < RECAP_DEDUPE_MS)) continue;
-    raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: false, known: false, dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
+    // Root cause of "0 boss kills, 0 raid nights, yet a best DPS" (2026-12-06): this file feeds best-DPS but was kept
+    // out of the kill and night counts, so a PC that had never run the rebuild showed a boss in one tile and zero in the
+    // other two. A boss fight with player damage is a kill unless the row says it was a wipe (rows written since agent
+    // 3.6.x carry `killed`; older rows have none, so they count but cannot claim a first kill: `unsure`).
+    raw.push({ boss: String(r.mob), zone: r.zone || null, start, end: end > 0 ? end : start, killed: r.killed !== false, known: true, unsure: typeof r.killed !== 'boolean', dps: Number(r.dps) > 0 ? Math.round(Number(r.dps)) : null, character: String(r.char) });
+  }
+  // The guild's record of this player's own fights (kind guild_history, d.guildFights; the player's own rows, each with a tier).
+  // certain + solid rows count like a local fight, EXCEPT where this PC recorded the same boss at the same moment: then the local
+  // row's numbers stay and the guild row is dropped (never counted twice). A partial row (one other raider's log decided what was
+  // seen) is never added to a total: it goes to `partials`, which only shows it and blocks a claim it could contradict.
+  const partials = [];
+  const localRows = raw.slice();
+  const twinOf = (boss, start) => localRows.find(f => f.boss.toLowerCase() === boss.toLowerCase() && Math.abs(f.start - start) < RECAP_DEDUPE_MS);
+  for (const g of arr(d.guildFights)) {
+    if (!g || !g.npc || !g.character || excl(g.character)) continue;
+    const start = Date.parse(g.started_at);
+    if (!(start > 0)) continue;
+    const dps = Number(g.dps) > 0 ? Math.round(Number(g.dps)) : null;
+    const end = start + (Number(g.duration) > 0 ? Number(g.duration) * 1000 : 0);
+    if (twinOf(g.npc, start)) continue;
+    if (g.tier === 'partial') { if (!partials.some(p => p.boss.toLowerCase() === String(g.npc).toLowerCase() && Math.abs(p.start - start) < RECAP_DEDUPE_MS)) partials.push({ boss: String(g.npc), start, end, killed: g.kill === true, dps }); continue; }
+    if (g.tier !== 'certain' && g.tier !== 'solid') continue;
+    seen(start);
+    const dup = raw.find(f => f.guild && f.boss.toLowerCase() === String(g.npc).toLowerCase() && Math.abs(f.start - start) < RECAP_DEDUPE_MS);
+    if (dup) { if (dps != null && (dup.dps == null || dps > dup.dps)) dup.dps = dps; continue; }
+    raw.push({ boss: String(g.npc), zone: null, start, end, killed: g.kill === true, known: true, dps, character: String(g.character), guild: true, tier: g.tier });
   }
   // One fight per boss and moment, however many of this account's characters recorded it.
   raw.sort((a, b) => a.start - b.start);
@@ -72068,12 +73171,13 @@ function _recapModel(data, o = {}) {
     if (prev && Math.abs(f.start - prev.start) < RECAP_DEDUPE_MS) {
       prev.killed = prev.killed || f.killed;
       prev.known = prev.known || f.known;
+      prev.unsure = !!prev.unsure && !!f.unsure;
       if (f.dps != null && (prev.dps == null || f.dps > prev.dps)) prev.dps = f.dps;
       if (f.end > prev.end) prev.end = f.end;
       if (!prev.zone && f.zone) prev.zone = f.zone;
       continue;
     }
-    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, dps: f.dps };
+    const m = { boss: f.boss, zone: f.zone, start: f.start, end: f.end, killed: f.killed, known: f.known, unsure: !!f.unsure, dps: f.dps, guild: f.guild === true };
     fights.push(m); lastBy.set(k, m);
   }
 
@@ -72090,12 +73194,15 @@ function _recapModel(data, o = {}) {
   const covers = (at) => coverageFrom != null && coverageFrom <= at - RECAP_COVERAGE_MS;
   const firstKillAt = new Map();                  // boss -> the earliest known kill
   for (const f of fights) if (f.known && f.killed && !firstKillAt.has(f.boss.toLowerCase())) firstKillAt.set(f.boss.toLowerCase(), f);
-  const isFirstKill = (f) => f.known && f.killed && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f;
+  // A partial row we do not count may still show an earlier kill (or a higher DPS), so it blocks a "first" or "record" claim.
+  const partialKillBefore = (f) => partials.some(p => p.killed && p.start < f.start && p.boss.toLowerCase() === f.boss.toLowerCase());
+  const isFirstKill = (f) => f.known && f.killed && !f.unsure && covers(f.start) && firstKillAt.get(f.boss.toLowerCase()) === f && !partialKillBefore(f);
   const wipesBefore = (f) => fights.filter(x => x.known && !x.killed && x.start < f.start && x.boss.toLowerCase() === f.boss.toLowerCase()).length;
   // A record: beats every earlier own fight on that boss, and the player had killed it before (a first kill is not a record).
   const isRecord = (boss, dps, at) => {
     if (!(dps > 0) || !covers(at)) return false;
     const bl = boss.toLowerCase();
+    if (partials.some(p => p.boss.toLowerCase() === bl && p.start < at && p.dps != null && p.dps >= dps)) return false;
     let earlierKills = 0;
     for (const x of fights) {
       if (x.boss.toLowerCase() !== bl || !(x.start < at)) continue;
@@ -72157,7 +73264,7 @@ function _recapModel(data, o = {}) {
       deaths: deaths.filter(x => x.at >= lo && x.at <= hi).length,
     };
   });
-  return { now, days, from, coverageFrom, fights, knownFights, sessions, deaths, loot, visits, nights, flags: arr(d.flags).filter(r => r && r.flag_key && mine(r.character)), isFirstKill, isRecord, wipesBefore, covers };
+  return { now, days, from, coverageFrom, fights, partials, knownFights, sessions, deaths, loot, visits, nights, flags: arr(d.flags).filter(r => r && r.flag_key && mine(r.character)), isFirstKill, isRecord, wipesBefore, covers };
 }
 function _recapFrom(data, o = {}) {
   const m = _recapModel(data, o);
@@ -72203,6 +73310,13 @@ function _recapFrom(data, o = {}) {
     nights: m.nights.length, nightsWithKill: m.nights.filter(n => n.bosses.some(b => b.killed)).length,
     best, loot: { count: lootWin.length, fromBosses, items }, deaths: { count: deathWin.length, most },
     highlights: hl.slice(0, RECAP_HIGHLIGHTS_MAX),
+    // What the guild's record added (certain + solid rows counted above) and what it only shows (partial rows: one other
+    // raider's log decided what was seen, so they are never part of a total). null when the record has nothing in this window.
+    guild: (() => {
+      const counted = win.filter(f => f.guild).length;
+      const pw = m.partials.filter(p => inWin(p.start));
+      return counted || pw.length ? { counted, partial: { fights: pw.length, kills: pw.filter(p => p.killed).length } } : null;
+    })(),
   };
 }
 function _nightsFrom(data, o = {}) {
@@ -72222,6 +73336,12 @@ function _recapLoad(store) {
   if (_recapCache.data && _recapCache.gen === gen && _recapCache.store === store) return _recapCache;
   const rows = (kind) => store.scan(kind).map(e => e.rec).filter(Boolean);
   const data = { fights: rows('fight'), sessions: rows('raid_session'), deaths: rows('death'), loot: rows('loot'), visits: rows('zone_visit'), flags: rows('pop_flags'), myFights: _myFights.slice() };
+  // The guild's record of this player's own rows (certain / solid / partial tiers). Fights go to the model, which counts only
+  // certain + solid; confirmed PoP flags join the local ones (one per flag key).
+  const gh = _myHistoryRows(store);
+  data.guildFights = gh.fights;
+  const haveFlag = new Set(data.flags.map(r => String(r && r.flag_key || '') + '|' + String(r && r.character || '').toLowerCase()));
+  for (const r of gh.flags) if (r.flag_key && !haveFlag.has(r.flag_key + '|' + String(r.character || '').toLowerCase())) data.flags.push({ flag_key: r.flag_key, character: r.character, earned_at: r.earned_at });
   const chars = new Set();
   for (const k of ['fights', 'sessions', 'deaths', 'loot', 'visits']) for (const r of data[k]) if (r.character) chars.add(String(r.character));
   for (const r of data.myFights) if (r.char) chars.add(String(r.char));
@@ -72427,6 +73547,151 @@ async function _localHubSync(o = {}) {
   return run;
 }
 
+// ---- the player's own guild history, with how sure each fact is (the guild lead, 2026-12-06) ----
+// GET /api/agent/my-history pages the player's OWN rows from the guild's record: confirmed kills, OpenDKP attendance and loot,
+// PoP flags (all tier `certain`) and fights (tier `solid` when this player's agent uploaded the fight or 2+ raiders did,
+// `partial` when one other raider's log is all there is, because that raider's chat filters decided what was seen). They are
+// kept in the store as kind `guild_history` with the tier on every row, and read two ways:
+//   * the recap and the records count only certain + solid; a partial row is never added to a total (and it blocks a
+//     "first kill" or "record" claim it could contradict);
+//   * My fights lists them, tagged, and never double-counts a fight this PC also recorded (the local row's numbers win).
+// Same rules as the hub sync above: feature-detected, never throws, nothing uploaded, the one call carries the usual bearer.
+// A 404 (older bot) or 403 backs off for hours and logs nothing.
+const MY_HISTORY_KIND = 'guild_history';
+const MY_HISTORY_EVERY_MS = 4 * 3600_000;
+const MY_HISTORY_MISSING_MS = 6 * 3600_000;
+const MY_HISTORY_RETRY_MS = 15 * 60_000;
+const MY_HISTORY_PAGE_LIMIT = 300;
+const MY_HISTORY_PAGES_MAX = 12;
+const MY_HISTORY_FIRST_DELAY_MS = 45_000;
+const MY_HISTORY_TIERS = ['certain', 'solid', 'partial'];
+const _myHist = { status: 'pending', syncedAt: 0, nextAt: 0, inflight: null, timer: null, cache: null };
+function _myHistoryResetForTest() { Object.assign(_myHist, { status: 'pending', syncedAt: 0, nextAt: 0, inflight: null, cache: null }); }
+const _mhTier = (t) => (MY_HISTORY_TIERS.indexOf(t) >= 0 ? t : 'partial');   // an unknown tier is the least sure one
+// The words the pages show for a row's tier. One place, so the dashboard and My fights agree.
+function _myHistoryLabel(r) {
+  if (!r) return '';
+  if (r.tier === 'certain') return 'confirmed record';
+  if (r.self_uploaded) return 'you uploaded';
+  if (Number(r.uploaders_count) >= 2) return 'seen by ' + Number(r.uploaders_count) + ' raiders';
+  return 'from one raider’s log — may be partial';
+}
+// ONLY these fields are kept (an allow-list). Returns { id, ts, rec } or null.
+function _myHistoryClean(section, e) {
+  if (!e || typeof e !== 'object') return null;
+  const ms = (v) => { const t = Date.parse(v); return t > 0 ? t : 0; };
+  const lc = (v) => String(v || '').toLowerCase();
+  if (section === 'fights') {
+    const t = ms(e.started_at);
+    if (!t || typeof e.encounter_id !== 'string' || !e.character || !e.npc) return null;
+    return { id: 'f:' + e.encounter_id + ':' + lc(e.character), ts: t, rec: { t: 'fight', encounter_id: e.encounter_id, npc: _hubStr(e.npc, 120), started_at: new Date(t).toISOString(),
+      duration: _hubNum(e.duration), kill: e.kill === true, character: _hubStr(e.character, 40), damage: _hubNum(e.damage), dps: _hubNum(e.dps),
+      uploaders_count: _hubNum(e.uploaders_count) || 0, self_uploaded: e.self_uploaded === true, tier: _mhTier(e.tier), basis: _hubStr(e.basis, 12) } };
+  }
+  if (section === 'kills') {
+    const t = ms(e.at);
+    if (!t || typeof e.encounter_id !== 'string' || !e.npc) return null;
+    return { id: 'k:' + e.encounter_id, ts: t, rec: { t: 'kill', encounter_id: e.encounter_id, npc: _hubStr(e.npc, 120), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'loot') {
+    const t = ms(e.at);
+    if (!t || !Number.isFinite(Number(e.id)) || !e.item) return null;
+    return { id: 'l:' + e.id, ts: t, rec: { t: 'loot', item: _hubStr(e.item, 80), character: _hubStr(e.character, 40), dkp: _hubNum(e.dkp), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'pop_flags') {
+    const t = ms(e.earned_at) || Date.now();
+    if (!Number.isFinite(Number(e.id)) || !e.flag_key) return null;
+    return { id: 'p:' + e.id, ts: t, rec: { t: 'flag', character: _hubStr(e.character, 40), flag_key: _hubStr(e.flag_key, 60), zone: _hubStr(e.zone, 40), stage: _hubStr(e.stage, 24), earned_at: _hubStr(e.earned_at, 40), tier: 'certain' } };
+  }
+  if (section === 'ticks') {
+    const t = ms(e.at);
+    if (!t || !Number.isFinite(Number(e.tick_id)) || !e.character) return null;
+    return { id: 'a:' + e.tick_id + ':' + lc(e.character), ts: t, rec: { t: 'tick', raid_id: _hubNum(e.raid_id), character: _hubStr(e.character, 40), at: new Date(t).toISOString(), tier: 'certain' } };
+  }
+  if (section === 'summary') {
+    if (!e.main) return null;
+    return { id: 's:' + lc(e.main), ts: Date.now(), rec: { t: 'summary', main: _hubStr(e.main, 40), ra_30d: _hubNum(e.ra_30d), ra_90d: _hubNum(e.ra_90d), ra_lifetime: _hubNum(e.ra_lifetime),
+      raids_attended: _hubNum(e.raids_attended), raids_total: _hubNum(e.raids_total), first_attended: _hubStr(e.first_attended, 40), last_attended: _hubStr(e.last_attended, 40), tier: 'certain' } };
+  }
+  return null;
+}
+// Apply one page. Returns the number of rows put. A re-sent row replaces its earlier copy (same id).
+function _myHistoryApply(store, page) {
+  let put = 0;
+  const take = (section, list) => {
+    for (const e of Array.isArray(list) ? list : []) {
+      const c = _myHistoryClean(section, e);
+      if (c && store.put(MY_HISTORY_KIND, c.id, c.rec, { ts: c.ts })) put++;
+    }
+  };
+  take('fights', page && page.fights); take('kills', page && page.kills); take('loot', page && page.loot);
+  take('pop_flags', page && page.pop_flags);
+  take('ticks', page && page.attendance && page.attendance.ticks); take('summary', page && page.attendance && page.attendance.summary);
+  return put;
+}
+// The kept rows by type, held until the store's change counter moves.
+function _myHistoryRows(store) {
+  const seq = store.cursor(MY_HISTORY_KIND).seq;
+  if (_myHist.cache && _myHist.cache.store === store && _myHist.cache.seq === seq) return _myHist.cache.rows;
+  const rows = { fights: [], kills: [], loot: [], flags: [], ticks: [], summary: [] };
+  for (const e of store.scan(MY_HISTORY_KIND)) {
+    const r = e.rec;
+    if (!r || typeof r !== 'object') continue;
+    const k = r.t === 'fight' ? 'fights' : r.t === 'kill' ? 'kills' : r.t === 'loot' ? 'loot' : r.t === 'flag' ? 'flags' : r.t === 'tick' ? 'ticks' : r.t === 'summary' ? 'summary' : null;
+    if (k) rows[k].push(r);
+  }
+  _myHist.cache = { store, seq, rows };
+  return rows;
+}
+// One sync: page the bot from the stored cursor until `more` is false (or MY_HISTORY_PAGES_MAX pages). Never throws; the
+// outcome is _myHist.status. o = { store, opts, fetch, now, force }.
+async function _myHistorySync(o = {}) {
+  const store = o.store || _localTrackStore();
+  const opts = o.opts !== undefined ? o.opts : _uploadOpts;
+  const now = Number.isFinite(o.now) ? o.now : Date.now();
+  if (!_localHubCanAsk(opts)) return { status: 'local_only' };
+  if (_myHist.inflight) return _myHist.inflight;
+  if (!o.force && now < _myHist.nextAt) return { status: _myHist.status };
+  const run = (async () => {
+    const doFetch = o.fetch || fetch;
+    const done = (status, wait) => { _myHist.status = status; _myHist.nextAt = now + wait - 30_000; if (status === 'ok') _myHist.syncedAt = now; return { status }; };
+    try {
+      const base = String(opts.botUrl).replace(/\/encounter(\?.*)?$/, '');
+      const headers = { Authorization: 'Bearer ' + opts.token, 'User-Agent': 'wolfpack-logsync/' + AGENT_VERSION };
+      if (_mimicSessionToken) headers['X-Wolfpack-Mimic-Session'] = _mimicSessionToken;
+      const saved = store.get(LOCAL_HUB_STATE_KIND, 'my_history');
+      let since = saved && typeof saved.cursor === 'string' ? saved.cursor : '';
+      for (let page = 0; page < MY_HISTORY_PAGES_MAX; page++) {
+        const r = await doFetch(base + '/my-history?limit=' + MY_HISTORY_PAGE_LIMIT + (since ? '&since=' + encodeURIComponent(since) : ''), { headers, signal: AbortSignal.timeout(20_000) });
+        if (r.status === 404) return done('not_deployed', MY_HISTORY_MISSING_MS);   // an older bot: quiet, hours
+        if (r.status === 403) return done('not_member', MY_HISTORY_MISSING_MS);
+        if (r.status === 401) return done('signed_out', MY_HISTORY_RETRY_MS);
+        if (r.status === 400 && since) { store.put(LOCAL_HUB_STATE_KIND, 'my_history', { cursor: '' }); return done('unavailable', MY_HISTORY_RETRY_MS); }   // a cursor the bot refuses: start over
+        if (r.status === 429) return done('unavailable', Math.max(MY_HISTORY_RETRY_MS, (Number(r.headers && r.headers.get && r.headers.get('retry-after')) || 0) * 1000));
+        if (!r.ok) return done('unavailable', MY_HISTORY_RETRY_MS);
+        const j = await r.json();
+        if (!j || j.ok === false || !Array.isArray(j.fights)) return done('unavailable', MY_HISTORY_RETRY_MS);
+        if (j.shed === true) return done('unavailable', MY_HISTORY_RETRY_MS);
+        _myHistoryApply(store, j);
+        if (typeof j.cursor === 'string' && j.cursor && j.cursor !== since) { since = j.cursor; store.put(LOCAL_HUB_STATE_KIND, 'my_history', { cursor: since }); }
+        if (!j.more) break;
+      }
+      return done('ok', MY_HISTORY_EVERY_MS);
+    } catch { return done('unavailable', MY_HISTORY_RETRY_MS); }
+  })();
+  _myHist.inflight = run;
+  run.then(() => { _myHist.inflight = null; }, () => { _myHist.inflight = null; });
+  return run;
+}
+// On start and every few hours. A PC with no token or no bot address asks nothing.
+function _myHistoryStart() {
+  if (_myHist.timer || process.env.WP_MY_HISTORY === '0') return false;
+  _myHist.timer = setInterval(() => { _myHistorySync().catch(() => {}); }, MY_HISTORY_EVERY_MS);
+  const first = setTimeout(() => { _myHistorySync().catch(() => {}); }, MY_HISTORY_FIRST_DELAY_MS);
+  for (const t of [_myHist.timer, first]) if (t && t.unref) t.unref();
+  return true;
+}
+
 // ---- this PC's own fights ----
 const _fightMobKey = (s) => _localBossKey(s);
 function _localFightId(start, key) { return Math.round(start).toString(36) + '-' + crypto.createHash('sha1').update(key).digest('hex').slice(0, 6); }
@@ -72515,12 +73780,36 @@ function _localFights(store) {
     if (Array.isArray(it.deaths) && it.deaths.length && !f.deaths) f.deaths = it.deaths;
     f.sources.push(it.rank === 1 ? 'myfights' : it.rank === 2 ? 'store' : 'ring');
   }
+  // The guild's record of this player's own fights (kind guild_history). A row for a fight this PC also recorded (same mob,
+  // start within the hub's ten minutes) adds NOTHING to its numbers: the local row wins and only the tier rides along. A fight
+  // only the guild's record has is listed on its own, own row only, tagged with its tier.
+  try {
+    let added = false;
+    for (const g of _myHistoryRows(store).fights) {
+      const start = Date.parse(g.started_at);
+      if (!(start > 0) || !g.npc) continue;
+      const key = _fightMobKey(g.npc);
+      let near = null, gap = Infinity;
+      for (const f of fights) { const d = Math.abs(f.start - start); if (f.key === key && d < LOCAL_HUB_MATCH_MS && d < gap) { near = f; gap = d; } }
+      const hist = { tier: _mhTier(g.tier), basis: g.basis || null, uploaders_count: g.uploaders_count || 0, self_uploaded: g.self_uploaded === true };
+      if (near) {
+        if (!near.history) near.history = hist;
+        if (near.guildOnly && !near.mineRows.some(m => m.char.toLowerCase() === String(g.character).toLowerCase())) near.mineRows.push({ char: String(g.character), dmg: Number(g.damage) || 0, dps: Number(g.dps) || null });
+        continue;
+      }
+      const dur = Number(g.duration) > 0 ? Number(g.duration) : 1;
+      fights.push({ key, name: _localBossShow(g.npc), start, end: start + dur * 1000, dur, zone: null, boss: true, mineRows: [{ char: String(g.character), dmg: Number(g.damage) || 0, dps: Number(g.dps) || null }],
+        rows: null, deaths: null, sources: ['guild'], history: hist, guildOnly: true });
+      added = true;
+    }
+    if (added) fights.sort((a, b) => a.start - b.start);
+  } catch { void 0; }
   for (const f of fights) {
     f.players = f.rows ? _localFoldPlayers(f.rows, f.dur) : null;
     if (f.boss == null) { try { f.boss = !!_myFightIsBoss(f.name, null); } catch { f.boss = false; } }
     // The own row: the fight log's (pets credited, whole fight) when it has one, else the own characters among the players.
     const mine = f.mineRows.length ? f.mineRows : (f.players || []).filter(p => p.own && p.dmg > 0).map(p => ({ char: p.name, dmg: p.dmg }));
-    f.mine = mine.map(m => ({ char: m.char, dmg: m.dmg, dps: Math.round(m.dmg / Math.max(1, f.dur) * 10) / 10 })).sort((a, b) => b.dmg - a.dmg);
+    f.mine = mine.map(m => ({ char: m.char, dmg: m.dmg, dps: m.dps > 0 ? m.dps : Math.round(m.dmg / Math.max(1, f.dur) * 10) / 10 })).sort((a, b) => b.dmg - a.dmg);
     f.id = _localFightId(f.start, f.key);
     delete f.rows; delete f.mineRows;
   }
@@ -72592,6 +73881,7 @@ function _localFightListRow(f, enc) {
     seen_total: f.players ? f.players.reduce((a, p) => a + p.dmg, 0) : null, guild: null,
   };
   if (f.code) { row.code = f.code; row.role = f.role; if (f.imported) row.imported = true; }
+  if (f.history) row.history = { ...f.history, label: _myHistoryLabel(f.history), guild_only: !!f.guildOnly };
   if (enc) {
     const d = _localParseDiff(f, enc);
     row.guild = { damage: d.raid.guild_damage, seen_pct: d.raid.seen_pct, others: d.players_only_others.count, classification: d.hub.classification,
@@ -72600,7 +73890,8 @@ function _localFightListRow(f, enc) {
   return row;
 }
 function _localFightDetail(f) {
-  const tag = f.code ? { code: f.code, role: f.role, imported: !!f.imported } : {};
+  const tag = Object.assign(f.code ? { code: f.code, role: f.role, imported: !!f.imported } : {},
+    f.history ? { history: { ...f.history, label: _myHistoryLabel(f.history), guild_only: !!f.guildOnly } } : {});
   return { ...tag, id: f.id, t: new Date(f.start).toISOString(), end: new Date(f.end).toISOString(), name: f.name, zone: f.zone, boss: !!f.boss, dur: f.dur,
     mine: f.mine, detail: !!f.players, players: f.players, healers: _localFightHealers(f), deaths: _localFightDeaths(f), deaths_kept: Array.isArray(f.deaths),
     sources: [...new Set(f.sources)] };
@@ -74001,6 +75292,8 @@ module.exports = {
   // My parses on the local site + the guild's record kept beside it (2026-10-21): see the block above module.exports.
   _localParsesAnswer, _localParsesRoute, _localFights, _localFoldPlayers, _localParseDiff, _localHubMatch, _localHubClean, _localHubApply, _localHubEncounters, _localHubSync,
   _localHubStatus, _localHubResetForTest, LOCAL_HUB_KIND, LOCAL_HUB_STATE_KIND, LOCAL_HUB_MATCH_MS,
+  // The player's own guild history, tiered (2026-12-06): see the block above `_myHistorySync`.
+  _myHistorySync, _myHistoryApply, _myHistoryClean, _myHistoryRows, _myHistoryLabel, _myHistoryStart, _myHistoryResetForTest, _myHist, MY_HISTORY_KIND, MY_HISTORY_MISSING_MS,
   // Raid codes (2026-10-21): see the block above module.exports.
   _raidCodeNormalize, _raidCodeSet, _raidCodeClear, _raidCodeActive, _raidCodeStatus, _raidCodeHolds, _raidTag, _raidCodeSaveFight, _raidCodeNoteLoot,
   _raidPersonKey, _rmpackBuild, _rmpackParse, _rmpackImport, _rmCleanMinute, _rmMergeMinute, _raidCodeRoute, _raidCodeSetFileForTest,
@@ -74035,7 +75328,7 @@ module.exports = {
   _durationWithExtensions, _reinforcementPct, _setDurationFociCatalog, _castingKit, _ownDurTicks, _statsForTest: () => stats,
   SOURCELESS_SPELLS, BARD_SONGS,
   EncounterBuilder, characterFromFilename, isBackupLogFile, _splitBackupSuffix,
-  trackChChainLine, chChainSnapshot, removeChChainSlot,
+  trackChChainLine, chChainSnapshot, removeChChainSlot, chChainLettersSnapshot, chParseLetters,
   _parseSntpReply,
   // Roll-call item labels — pure parser, tested against real captured chat.
   parseRollItemLine, _cleanRollItemCandidate, ROLL_ITEM_LINK_MS,
@@ -74080,7 +75373,7 @@ module.exports = {
   CH_DDR_PERFECT_MS, CH_DDR_GREAT_MS, CH_DDR_GOOD_MS,
   CH_DDR_MARVELOUS_STREAK, CH_DDR_MIN_BEATS, CH_DDR_DISPLAY_MS,
   _setChDdrEnabledForTest: (v) => { _chDdrEnabled = !!v; },
-  _resetChChainForTest: () => { _chChain = null; _lastChGoNum = null; _chUnread.length = 0; },
+  _resetChChainForTest: () => { _chChain = null; _lastChGoNum = null; _chChainLetters = null; _lastChGoLetterNum = null; _chUnread.length = 0; },
   _setWatchedLogsForTest: (logs) => { stats.watchedLogs = logs || []; },
   // CH chain: other guilds' call shapes + learned templates (2026-10-23).
   chParseBuiltinExtra, chParseSetChain, chTranslateExtra, chGuessRoles, chLearnPreview, chLearnSave, chLearnRemove, chLearnState, chTemplates,

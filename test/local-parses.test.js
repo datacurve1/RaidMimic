@@ -399,15 +399,16 @@ describe('the page, the rail, the tray and the release checks', () => {
       expect(read(wf), wf).toMatch(/test -f out\/parses\/index\.html/);
     }
   });
-  it('the block makes one outbound call (the hub read) and never touches the upload queue, tells or chat', () => {
+  it('the block makes two outbound calls (the hub read and the my-history read, both GETs) and never touches the upload queue, tells or chat', () => {
     const code = stripJs(readSource(AGENT_INDEX));
     const from = code.indexOf('const LOCAL_FIGHT_MERGE_MS');
     const to = code.lastIndexOf('\nmodule.exports = {');
     expect(from).toBeGreaterThan(0);
     expect(to).toBeGreaterThan(from);
     const block = code.slice(from, to);
-    expect(block.match(/\bdoFetch\s*\(/g)).toHaveLength(1);
+    expect(block.match(/\bdoFetch\s*\(/g)).toHaveLength(2);
     expect(block).toMatch(/\/local-sync\?since=/);
+    expect(block).toMatch(/\/my-history\?limit=/);
     for (const bad of [/enqueueUpload/, /https?\.request/, /\bfetch\s*\(/, /recentTells/, /tellBuffer/, /chatBuffer/, /discord_id/i, /\.send\(/]) expect(block).not.toMatch(bad);
   });
 });

@@ -22,7 +22,6 @@ const require = createRequire(import.meta.url);
 const hailBoard = require('../utils/hailBoard.js');
 const popFlagStages = require('../utils/popFlagStages.js');
 const popSelfProof = require('../utils/popSelfProof.js');
-import { WHO_ZONE, whoProves } from '../web/lib/popWho.ts';
 import { GUIDE_ITEMS } from '../web/lib/popGuide.ts';
 import { SELF_TICK_KEYS, flagForTickKey } from '../web/lib/popSelfFlags.ts';
 
@@ -469,36 +468,43 @@ describe('a raider the guide ticks and /who sightings settle is not listed', () 
     expect(still).toEqual(['Brackwyn']);
   });
 
-  it('a /who sighting in a plane the flag opens settles it, before or after the kill; the RPC is asked only about the roster and the planes that matter', async () => {
+  // The guild lead, 2026-12-04: "/who shouldn't count". A raid gets into a plane while half of it is flagged
+  // (patch notes 2026-11-23), so a raider seen in Torment or Time may never have held the step: they stay on
+  // the list, and the board does not even ask for sightings.
+  it('a /who sighting settles nobody, in any plane, before or after the kill, and the board never asks for sightings', async () => {
     const e = await night();
     const asked = [];
     e.rpc = (fn, p) => {
       asked.push({ fn, p });
       return [
-        e.sight('Aldenmar', 'potorment'),                              // Torment needs the Bertoxxulous thank-you
-        e.sight('Brackwyn', 'Plane of Time', at(4)),                   // first seen after the kill: still proof
-        e.sight('Corvale', 'codecay'),                                 // the Crypt proves only the Grummus step
-        e.sight('Rethlan', 'postorms'),                                // Storms proves the Justice flag
+        e.sight('Aldenmar', 'potorment'),
+        e.sight('Brackwyn', 'Plane of Time', at(4)),
+        e.sight('Corvale', 'codecay'),
+        e.sight('Rethlan', 'postorms'),
       ];
     };
     const { already, still } = await split(e);
-    expect(already).toEqual(['Aldenmar', 'Brackwyn']);
-    expect(still).toEqual(expect.arrayContaining(['Corvale', 'Rethlan']));
-    expect(asked).toHaveLength(1);
-    expect(asked[0].fn).toBe('pop_who_sightings');
-    expect(asked[0].p.p_guild_id).toBe('g');
-    expect([...asked[0].p.p_names].sort()).toEqual(RAID.map(n => n.toLowerCase()).sort());
-    expect(asked[0].p.p_zones).toEqual(expect.arrayContaining(['potorment', 'torment, the plane of pain', 'plane of time']));
-    expect(asked[0].p.p_zones).not.toContain('postorms');
-    expect(asked[0].p.p_zones).not.toContain('codecay');
+    expect(already).toEqual([]);
+    expect(still).toEqual(expect.arrayContaining(['Aldenmar', 'Brackwyn', 'Corvale', 'Rethlan']));
+    expect(asked).toEqual([]);
   });
 
-  it('the Grummus ward step is not proven by standing in the Crypt, but is by standing past it', async () => {
+  it('a stored row whose source is "who" is not proof either (it would have counted before 2026-12-04)', async () => {
+    const e = await night();
+    e.flag('Aldenmar', 'bert_dead', 'who', at(5));       // after the kill, so only its source could settle it
+    e.flag('Brackwyn', 'bert_dead', 'recital', at(5));
+    const { already, still } = await split(e);
+    expect(already).toEqual(['Brackwyn']);
+    expect(still).toContain('Aldenmar');
+  });
+
+  it('a sighting past the Crypt no longer settles the Grummus ward step either', async () => {
     const e = await night('grummus', ['Aldenmar', 'Brackwyn']);
     e.rpc = () => [e.sight('Aldenmar', 'potorment'), e.sight('Brackwyn', 'codecay')];
+    e.tick('Brackwyn', 'flag:fuirstel_2');                  // only a real word settles it
     const { already, still } = await split(e);
-    expect(already).toEqual(['Aldenmar']);
-    expect(still).toEqual(['Brackwyn']);
+    expect(already).toEqual(['Brackwyn']);
+    expect(still).toEqual(['Aldenmar']);
   });
 
   it('works with nothing from pop_flags at all, and still lists a hail the raider genuinely needs', async () => {
@@ -530,21 +536,21 @@ describe('a raider the guide ticks and /who sightings settle is not listed', () 
   it('keeps the last good proof for the same roster when a later refresh fails', async () => {
     const e = await night();
     e.tick('Aldenmar', 'flag_bert');
-    e.rpc = () => [e.sight('Brackwyn', 'potorment')];
+    e.tick('Brackwyn', 'flag:bert_dead');
     expect((await split(e)).already).toEqual(['Aldenmar', 'Brackwyn']);
     e.advance(61_000);
-    e.failTicks = true; e.rpc = () => null;
+    e.failTicks = true;
     expect((await split(e)).already).toEqual(['Aldenmar', 'Brackwyn']);
   });
 
-  it('costs one tick query and one /who call per refresh, for the roster only: a poll inside five seconds or a minute adds none', async () => {
+  it('costs one tick query per refresh, for the roster only, and no /who call: a poll inside five seconds or a minute adds none', async () => {
     const e = await night();
     e.rpc = (fn, p) => { e.rpcCalls = (e.rpcCalls || 0) + 1; return []; };
     await Promise.all([e.hb.getBoard(), e.hb.getBoard(), e.hb.getBoard()]);
     e.advance(6_000);
     await e.hb.getBoard();
     expect(e.calls('pop_guide_ticks')).toBe(1);
-    expect(e.rpcCalls).toBe(1);
+    expect(e.rpcCalls).toBeUndefined();
     const q = e.fake.calls.find(c => c.table === 'pop_guide_ticks').query;
     expect(q).toMatch(/guild_id=eq\.g/);
     const inList = /character_name=in\.\(([^)]*)\)/.exec(q)[1].split(',').sort();
@@ -552,19 +558,16 @@ describe('a raider the guide ticks and /who sightings settle is not listed', () 
     e.advance(61_000);
     await e.hb.getBoard();
     expect(e.calls('pop_guide_ticks')).toBe(2);
-    expect(e.rpcCalls).toBe(2);
+    expect(e.rpcCalls).toBeUndefined();
   });
 });
 
-// The bot cannot load the site's TypeScript, so utils/popSelfProof.js carries copies of two tables. They are
-// compared with the originals here, so a gate or guide step edited on the site cannot leave the board behind.
-describe('the bot\'s copies of the site\'s proof tables have not drifted', () => {
-  it('/who zones and what each proves match web/lib/popWho.ts', () => {
-    expect(popSelfProof.WHO_ZONE).toEqual(WHO_ZONE);
-    for (const zone of new Set(Object.values(WHO_ZONE))) {
-      expect(new Set(popSelfProof.WHO_PROVES[zone]), zone).toEqual(new Set(whoProves(zone)));
-    }
-    expect(Object.keys(popSelfProof.WHO_PROVES).sort()).toEqual([...new Set(Object.values(WHO_ZONE))].sort());
+// The bot cannot load the site's TypeScript, so utils/popSelfProof.js carries a copy of the guide's tick table. It is
+// compared with the original here, so a guide step edited on the site cannot leave the board behind. (The /who
+// zone tables it used to copy went with /who proof, 2026-12-04: presence is not a flag.)
+describe('the bot\'s copy of the site\'s proof table has not drifted', () => {
+  it('no /who proof is left in the bot\'s copy', () => {
+    expect(Object.keys(popSelfProof).sort()).toEqual(['FLAG_TICK_PREFIX', 'GUIDE_TICK_FLAG', 'flagsForTickKey']);
   });
 
   it('a guide tick reports the same flag as web/lib/popSelfFlags.ts, for every guide key and every flag: key', () => {

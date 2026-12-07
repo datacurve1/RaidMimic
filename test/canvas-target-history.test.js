@@ -27,7 +27,7 @@ describe('Target Info history on the canvas', () => {
     for (const id of ['pgPrev', 'pgNext', 'pgFilter', 'pgLive']) {
       expect(html).toMatch(new RegExp('<button id="' + id + '"'));
     }
-    expect(js).toMatch(/\[pgPrevBtn, pgNextBtn, pgFilterBtn, pgLiveBtn, tabRecentBtn\]\.forEach/);
+    expect(js).toMatch(/\[pgPrevBtn, pgNextBtn, pgFilterBtn, pgViewBtn, pgLiveBtn, tabRecentBtn\]\.forEach/);
     expect(js).toMatch(/overlayHoverInteractive\(true\)/);
   });
 });

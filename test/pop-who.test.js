@@ -82,16 +82,17 @@ describe('which flags a sighting proves', () => {
 });
 
 describe('a character’s sightings', () => {
-  it('each flag keeps its earliest sighting; instanced copies and the open planes add nothing', () => {
+  // The guild lead, 2026-12-04: "/who shouldn't count". A raid gets into a plane while half of it holds the flag
+  // (patch notes 2026-11-23), so being seen in one proves nothing, whichever plane and however deep.
+  it('a sighting proves no flag, in any plane (the raid-entry rule: presence is not a flag)', () => {
+    for (const zone of Object.keys(WHO_ZONE)) expect(flagsFromSightings([sight(zone)]).size, zone).toBe(0);
     const m = flagsFromSightings([
       sight('bothunder', '2026-10-02T01:00:00Z'),
       sight('postorms', '2026-10-01T20:00:00Z'),
       sight('Plane of Fear (Instanced)'),
       sight('pojustice'),
     ]);
-    expect([...m.keys()].sort()).toEqual(['askr_quest', 'trial_justice']);
-    expect(m.get('trial_justice')).toEqual({ flag: 'trial_justice', zone: 'storms', at: '2026-10-01T20:00:00Z' });
-    expect(m.get('askr_quest').zone).toBe('bot');
+    expect(m.size).toBe(0);
   });
   it('says where, and the plane they came through', () => {
     expect(seenText('bot')).toBe('Seen on /who in Bastion of Thunder, reached through Plane of Storms.');
@@ -100,21 +101,22 @@ describe('a character’s sightings', () => {
 });
 
 describe('the checklist fills in from /who', () => {
-  it('a character seen in Storms has the Justice steps done, labelled as seen on /who', () => {
-    const ev = guideEvidence({ ...NO_DATA, seen: [sight('postorms')] });
-    for (const k of ['flag_trial_justice', 'justice_mavuin_info', 'justice_tribunal', 'justice_mavuin_hail']) {
-      expect(ev[k]?.source, k).toBe('who');
-      expect(ev[k].what).toMatch(/Seen on \/who in Plane of Storms/);
+  it('a character seen in Storms or Bastion ticks nothing: presence is not a flag (2026-12-04)', () => {
+    const ev = guideEvidence({ ...NO_DATA, seen: [sight('postorms'), sight('bothunder')] });
+    expect(Object.values(ev).filter(e => e.source === 'who')).toEqual([]);
+    for (const k of ['flag_trial_justice', 'justice_mavuin_info', 'justice_tribunal', 'justice_mavuin_hail', 'flag_askr']) {
+      expect(ev[k], k).toBeUndefined();
     }
-    expect(ev.flag_askr).toBeUndefined();
   });
-  it('Mimic’s own record still wins where it has one', () => {
-    const ev = guideEvidence({ ...NO_DATA, flags: [{ flag_key: 'trial_justice', earned_at: '2026-10-01T19:00:00Z' }], seen: [sight('postorms')] });
+  it('Mimic’s own record still counts, and a sighting beside it adds no more than the record does', () => {
+    const flags = [{ flag_key: 'trial_justice', earned_at: '2026-10-01T19:00:00Z' }];
+    const ev = guideEvidence({ ...NO_DATA, flags, seen: [sight('postorms')] });
     // The recorded Justice flag is the Mavuin hail's now (2026-10-03), and it is the server's mavuin 3, so
     // Mimic's record also covers the trial and the Tribunal before it.
     expect(ev.justice_mavuin_hail.source).toBe('mimic');
     expect(ev.flag_trial_justice.source).toBe('mimic');
     expect(ev.justice_tribunal.source).toBe('mimic');
+    expect(ev).toEqual(guideEvidence({ ...NO_DATA, flags }));
   });
   it('a recorded flag ticks the steps it needs: every recorded trial_justice is mavuin 3, every askr_quest karana 3', () => {
     const ev = guideEvidence({ ...NO_DATA, flags: [{ flag_key: 'trial_justice', earned_at: null }, { flag_key: 'askr_quest', earned_at: null }] });

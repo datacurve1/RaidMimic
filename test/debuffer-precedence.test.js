@@ -293,12 +293,12 @@ describe('the bot: carries who cast it', () => {
 
   // The per-spell pick, run for real: newest wins, but the caster's own report beats a bystander's of the SAME cast.
   const pick = sliceBlock(bot, '    const bySpell = new Map();', '    const buffs = [];');
-  function run(rows, now) {
+  function run(rows, now, perSpawn = false) {
     // eslint-disable-next-line no-new-func
-    return new Function('rows', 'now', 'requesterZone', 'zoneMap', '_nameZones', 'targetId',
+    return new Function('rows', 'now', 'requesterZone', 'zoneMap', '_nameZones', 'targetId', 'perSpawn',
       '_zoneScopeKeepForName', '_idScopeKeep', '_isJunkSpellName',
       pick + '\nreturn [...bySpell.values()].map(v => v.row.observer);')(
-      rows, now, null, new Map(), 1, null, () => true, () => true, () => false);
+      rows, now, null, new Map(), 1, null, perSpawn, () => true, () => true, () => false);
   }
   const now = Date.now();
   const row = (observer, ageSec, self_cast) => ({
@@ -314,6 +314,22 @@ describe('the bot: carries who cast it', () => {
   });
   it('with no caster row, the newest wins as before', () => {
     expect(run([row('Corvale', 5, false), row('Zarrin', 9, false)], now)).toEqual(['Corvale']);
+  });
+  // per_spawn=1 (the Rathe mez countdown, the guild lead 2026-12-04): one row per spell PER SPAWN. Without it, six Mesmerizes
+  // on six same-name Councilmen came back as one row, and the other five countdowns could lapse or restart at 10:00.
+  const mez = (observer, ageSec, id) => ({ spell_name: 'Mesmerize', dur_ticks: 4, observer, self_cast: true, target_id: id,
+    cast_at: new Date(now - ageSec * 1000).toISOString() });
+  it('per_spawn keeps the newest landing of a spell on EACH spawn', () => {
+    const rows = [mez('Corvale', 2, 41), mez('Nyssara', 5, 37), mez('Corvale', 9, 41), mez('Zarrin', 12, 44)];
+    expect(run(rows, now, true)).toEqual(['Corvale', 'Nyssara', 'Zarrin']);
+  });
+  it('without per_spawn the same rows collapse to one, exactly as every other reader sees them today', () => {
+    const rows = [mez('Corvale', 2, 41), mez('Nyssara', 5, 37), mez('Zarrin', 12, 44)];
+    expect(run(rows, now)).toEqual(['Corvale']);
+  });
+  it('per_spawn is read from the request and keys the relay cache apart (comment-stripped)', () => {
+    expect(cleanBot).toMatch(/perSpawn = sp\.get\('per_spawn'\) === '1';/);
+    expect(cleanBot).toMatch(/\+ \(perSpawn \? '\|ps' : ''\);/);
   });
 });
 

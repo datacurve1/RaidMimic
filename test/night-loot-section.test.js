@@ -171,13 +171,13 @@ describe('wpNightLootSet — state and host', () => {
     rollsFirst.doc.getElementById('loot').appendChild(rolls);
     rollsFirst.wpNightLootSet({ missing: true });
     rollsFirst.wpNightLootSet({ failed: true });
-    expect(rollsFirst.doc.kids.map(k => k.id)).toEqual(['wpNightLoot', 'wpLootRolls']);
+    expect(rollsFirst.doc.kids.map(k => k.id)).toEqual(['wpLootSearch', 'wpNightLoot', 'wpLootRolls']);
 
     const nightFirst = build();
     nightFirst.wpNightLootSet({ missing: true });
     const r2 = nightFirst.doc.createElement(); r2.id = 'wpLootRolls';
     nightFirst.doc.getElementById('loot').appendChild(r2);
-    expect(nightFirst.doc.kids.map(k => k.id)).toEqual(['wpNightLoot', 'wpLootRolls']);
+    expect(nightFirst.doc.kids.map(k => k.id)).toEqual(['wpLootSearch', 'wpNightLoot', 'wpLootRolls']);
   });
 });
 
@@ -246,7 +246,7 @@ describe('the real renderLootTab', () => {
   it('mounts the section above the rolls card and repaints nothing when nothing changed', () => {
     const t = build();
     t.renderLootTab(state());
-    expect(t.doc.kids.map(k => k.id)).toEqual(['wpNightLoot', 'wpLootRolls']);
+    expect(t.doc.kids.map(k => k.id)).toEqual(['wpLootSearch', 'wpNightLoot', 'wpLootRolls']);
     const before = t.paints.length;
     t.renderLootTab(state());
     t.renderLootTab(state());

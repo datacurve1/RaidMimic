@@ -13,17 +13,19 @@
 // lands at launch for authoritative backfill). Catalog: web/lib/popFlags.ts —
 // data-only edits when Quarm's documented QoL deviations land. 'unmapped'
 // rows are grants we saw but couldn't name (the catalog's TODO list).
-// /who adds the rest (2026-10-01): a character any raider's /who showed inside a gated plane holds its
-// gate and the gates on the way in (pop_who_sightings + web/lib/popWho.ts), shown as a blue ✓.
+// PRESENCE NO LONGER PROVES A FLAG (the guild lead, 2026-12-04: "/who shouldn't count"): since the 2026-11-23 raid-entry
+// rule a raid gets into most planes while half of it holds the flag (RAID_WILLING_PCT 50, web/lib/popRaidEntry.ts), so a
+// /who sighting or loot inside a plane says nothing about its flag. flagsFromSightings / flagsFromLoot
+// (web/lib/popWho.ts) return nothing, which turns off the blue "seen by /who" ✓ and the purple "looted" ✓ described
+// below, and the code that merges them is now inert. History: /who added the rest (2026-10-01): a character any
+// raider's /who showed inside a gated plane held its gate and the gates on the way in (pop_who_sightings).
 // A member's own word counts too (the guild lead, 2026-10-03: "check off their own flags for their own
 // characters outside of using mimic"): pop_guide_ticks, the table the /pop/guide checklist writes, read by
 // web/lib/popSelfFlags.ts and shown as a gold ☑. Mimic's flag and /who both outrank it. On the matrix and
 // My Characters the viewer's own cells are buttons (SelfFlagCells.tsx); everyone else's are plain marks.
-// Loot counts as presence too (the guild lead, 2026-10-03: "if anyone has looted any distinct items from any
-// of the planes we should go through and flag them up to that plane"): a character that looted inside a
-// gated plane, or holds a NO DROP item that drops only in one, was there, so it holds the same flags a /who
-// sighting there proves (pop_loot_sightings + flagsFromLoot in web/lib/popWho.ts), shown as a purple ✓.
-// Proof precedence, strongest first: Mimic > /who > loot > the owner's tick.
+// Loot counted as presence too (the guild lead, 2026-10-03: "if anyone has looted any distinct items from any
+// of the planes we should go through and flag them up to that plane") and no longer does, for the same reason.
+// Proof precedence now: Mimic > the owner's tick.
 //
 // Every step, not just the catalog grants (the guild lead, 2026-10-13: "update the entire page with all of the
 // character flag steps required, not just the main ones"): each zone card lists POP_STEPS[zone] from

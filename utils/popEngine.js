@@ -3171,9 +3171,7 @@ const GUIDE_ITEMS = BASE_ITEMS.map((i) => SEQ[i.key] || PARTS[i.key] ? {
 	...PARTS[i.key] ? { parts: PARTS[i.key] } : {}
 } : i);
 new Set(GUIDE_ITEMS.map((i) => i.key));
-//#endregion
-//#region web/lib/popWho.ts
-const WHO_ZONE = {
+const WHO_ZONE_NAMES = Object.keys({
 	postorms: "storms",
 	povalor: "valor",
 	codecay: "cod",
@@ -3206,8 +3204,7 @@ const WHO_ZONE = {
 	"plane of water": "water",
 	"plane of fire": "fire",
 	"plane of time": "time"
-};
-const WHO_ZONE_NAMES = Object.keys(WHO_ZONE);
+});
 const GATE_IMPLIES = {
 	fuirstel_5: ["grummus_dead", "bert_dead"],
 	thelin_4: ["hedge_event", "tthule_dead"],
@@ -3250,18 +3247,8 @@ function whoProves(zoneKey) {
 	addZone(zoneKey);
 	return [...flags];
 }
-function flagsFromSightings(rows) {
-	const out = /* @__PURE__ */ new Map();
-	const sorted = rows.filter((r) => WHO_ZONE[r.zone]).sort((a, b) => a.first_seen.localeCompare(b.first_seen));
-	for (const r of sorted) {
-		const zone = WHO_ZONE[r.zone];
-		for (const flag of whoProves(zone)) if (!out.has(flag)) out.set(flag, {
-			flag,
-			zone,
-			at: r.first_seen
-		});
-	}
-	return out;
+function flagsFromSightings(_rows) {
+	return /* @__PURE__ */ new Map();
 }
 //#endregion
 //#region web/lib/popSteps.ts

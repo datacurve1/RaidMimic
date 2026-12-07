@@ -8721,6 +8721,29 @@ async function _handleAgentServerPanel(req, res) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(out);
     }
+    if (key === 'loot-search') {
+      // "Has anyone looted <item>?" — the Mimic Loot tab's search field (the guild lead, 2026-12-06). Searches ALL
+      // recorded loot (looted_items + the OpenDKP record), not the night-loot window; utils/lootSearch.js validates
+      // and quotes q. ?q= (3-60 chars) &limit= (default 50, max 200). 60 s cache per normalised q + limit; a failed
+      // read throws to the 500 below and is never cached. A bad q is a 400, an expected condition: no error line.
+      if (await _isShedded('loot_search', res, { ok: true, shed: true, results: [], distinct_items: [], truncated: false })) return;
+      if (await _overBudget('loot_search', req, res)) return;
+      const ls = require('./utils/lootSearch');
+      const nq = ls.normalizeLootQuery(url.searchParams.get('q'));
+      if (nq.error) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ ok: false, error: nq.error }));
+      }
+      const limit = ls.clampLootLimit(url.searchParams.get('limit'));
+      const ck = 'loot-search:' + guildId + ':' + limit + ':' + nq.q.toLowerCase();
+      const cached = _lootCacheGet(ck);
+      if (cached) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(cached); }
+      const body = await ls.searchLoot(supabase, guildId, nq.q, limit);
+      const out = JSON.stringify({ key, updated_at: new Date().toISOString(), ...body });
+      _lootCacheSet(ck, out, 60_000);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(out);
+    }
     if (key === 'reporters') {
       // #115 officer registry surface — the live reporter fleet + per-service
       // elected sets + active pins/extras. OFFICER-ONLY (the same is_officer gate
@@ -12742,7 +12765,7 @@ const _targetBuffsRelayCache = new Map();   // cacheKey → ttlCache entry (the 
 async function _handleAgentTargetBuffs(req, res) {
   const identity = await mimicLink.requireAgentAuth(req, res);
   if (!identity) return;
-  let name = '', selfChar = '', targetId = null;
+  let name = '', selfChar = '', targetId = null, perSpawn = false;
   try {
     const sp = new URL(req.url, 'http://x').searchParams;
     name = sp.get('name') || '';
@@ -12751,6 +12774,10 @@ async function _handleAgentTargetBuffs(req, res) {
     // client can supply one. Absent on every unpatched Zeal → served unfiltered.
     const _tid = sp.get('target_id');
     if (_tid && Number.isFinite(Number(_tid))) targetId = Math.trunc(Number(_tid));
+    // per_spawn=1 (agent 4.0.144, the Rathe Council mez countdown; the guild lead, 2026-12-04): keep the newest landing of
+    // each spell PER SPAWN instead of one per spell name, so six Mesmerizes on six same-name Councilmen are six rows.
+    // Off by default: every other reader keeps the one-row-per-spell list it shows today.
+    perSpawn = sp.get('per_spawn') === '1';
   } catch { /* */ }
   if (!name) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -12766,7 +12793,7 @@ async function _handleAgentTargetBuffs(req, res) {
   // without it two raiders targeting DIFFERENT same-name mobs in one zone share
   // a cached list, and the cache silently undoes the filtering below.
   const cacheKey = name.trim().toLowerCase() + '|' + (requesterZone || '*')
-                 + '|' + (targetId != null ? targetId : '*');
+                 + '|' + (targetId != null ? targetId : '*') + (perSpawn ? '|ps' : '');
   const supabase = require('./utils/supabase');
   if (!supabase.isEnabled()) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -12802,7 +12829,7 @@ async function _handleAgentTargetBuffs(req, res) {
       if (!castMs) continue;
       const durSecs = (Number(r.dur_ticks) || 0) * 6;
       if (durSecs > 0 && (now - castMs) > durSecs * 1000) continue;     // expired
-      const k = String(r.spell_name).toLowerCase();
+      const k = String(r.spell_name).toLowerCase() + (perSpawn ? '|' + (Number(r.target_id) > 0 ? Number(r.target_id) : '?') : '');
       const prev = bySpell.get(k);
       // The newest landing of a spell wins (a recast overwrites), EXCEPT that the CASTER's own report outranks a
       // bystander's of the same cast: within 10 s of each other they are one landing, and the caster's is the
@@ -12976,7 +13003,9 @@ const _SHED_KINDS = new Set([
   'guild_chat',                                                // the GET feed for Mimic's out-of-game Chat overlay (a read of an in-memory ring)
   'replay_window',                                             // the GET behind the agent's Rehearse tab (a read of past nights)
   'local_sync',                                                // the GET that fills a player's local copy of the guild's parses (a re-readable catch-up)
+  'my_history',                                                // the GET that fills a player's own tiered guild history (a re-readable catch-up)
   'raid_route',                                                // the GET behind the Map's saved raid route line (a decoration, re-asked at the next zone-in)
+  'loot_search',                                               // the GET behind the Loot tab's item search (a re-askable read of past loot)
   // Raid history (utils/raidHistory.js): not ingest routes but the writer's six streams. `flag_shed_hist_<stream>` stops
   // the SAVING (the live feature each rides on is untouched); the writer reads the flag from the same tuning map. They
   // sit here so _FLAG_OVERRIDE_KEYS lists them for the Mimic Admin tab. Nothing calls _isShedded() with them.
@@ -13104,11 +13133,15 @@ const _BUDGET_DEFAULTS = {
   // Local copy of the guild's parses: pages of up to 200 whole encounters (~250 KB raw, ~40 KB gzipped). The first fill is
   // ~185 pages for a full history, so 30/min is a fill in about six minutes; over budget is a 429 the agent backs off on.
   local_sync:      { perMin: 30,  durable: false, get: true },
+  // A player's own tiered guild history: pages of up to 500 of THEIR rows (~240 KB raw, ~20 KB gzipped); a heavy player's first fill is a handful of pages.
+  my_history:      { perMin: 20,  durable: false, get: true },
   // Mimic Spawn map sync (GET poll + POST push share it). A poll every few seconds per open map is ~20/min;
   // over budget is a 429 the agent backs off on (get:true applies to both verbs).
   map_sync:        { perMin: 60,  durable: false, get: true },
   // The Map's saved raid route (2026-10-21): one GET per zone-in, then at most every few minutes, 5 min cached at the bot.
   raid_route:      { perMin: 30,  durable: false, get: true },
+  // Loot tab item search (2026-12-06): one GET per typed query after the agent's 400 ms debounce, 60 s cached at the bot.
+  loot_search:     { perMin: 20,  durable: false, get: true },
   // #106 multiplexed GET poll — one request carries recent_fires + tuning +
   // (at their own cadence) triggers/prefs/backfill/ui_edits. A healthy agent
   // polls ~40/min active, far slower idle/dormant; the generous cap only trips a
@@ -18770,6 +18803,22 @@ async function _handleAgentLocalSyncGet(req, res) {
   const body = Buffer.from(JSON.stringify(r.body), 'utf8');
   const gzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
   res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, gzip ? { 'Content-Encoding': 'gzip' } : {}));
+  return res.end(gzip ? require('zlib').gzipSync(body) : body);
+}
+
+// GET /api/agent/my-history?since=<iso|cursor>&limit=300&scope=<bosses|all> — the caller's OWN guild history, each fact tagged
+// certain / solid / partial (utils/myHistory.js has the tiers, the floor and the opt-out rules). Identity is the token's discord id.
+async function _handleAgentMyHistory(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const supabase = require('./utils/supabase');
+  if (!supabase.isEnabled()) return _ptsJson(res, 503, { error: 'database unavailable' });
+  const mh = require('./utils/myHistory');
+  const r = await mh.serve(supabase, String(identity.discord_id || ''), mh.parseQuery(req.url), Date.now());
+  if (r.status !== 200) return _ptsJson(res, r.status, r.body);
+  const body = Buffer.from(JSON.stringify(r.body), 'utf8');
+  const gzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  res.writeHead(200, Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' }, gzip ? { 'Content-Encoding': 'gzip' } : {}));
   return res.end(gzip ? require('zlib').gzipSync(body) : body);
 }
 
@@ -26013,6 +26062,18 @@ const httpServer = http.createServer(async (req, res) => {
     try { return await _handleAgentLocalSyncGet(req, res); }
     catch (err) {
       console.error('[local-sync] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
+  if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/my-history') {
+    // The shed ack carries cursor:null — "nothing for you, keep the cursor you hold" — never an empty page that reads as caught up.
+    if (await _isShedded('my_history', res, { ok: true, shed: true, cursor: null, more: false })) return;
+    if (await _overBudget('my_history', req, res)) return;
+    try { return await _handleAgentMyHistory(req, res); }
+    catch (err) {
+      console.error('[my-history] handler error:', err);
       if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
       return;
     }

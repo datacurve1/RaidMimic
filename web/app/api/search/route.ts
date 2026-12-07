@@ -24,6 +24,7 @@ import { supabaseServer } from '@/lib/supabase-server';
 import { isGuildMember } from '@/lib/member';
 import { supabaseAdmin } from '@/lib/supabase';
 import { GUILD_TAG } from '@/lib/guild';
+import { pgrstQuote } from '@/lib/pgrstQuote';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,7 +82,8 @@ export async function GET(req: Request) {
     // underscored form too — a raider types "Lord Nagafen".
     admin.from('eqemu_npc_types')
       .select('id, name, level')
-      .or(`name.ilike.${like},name.ilike.${like.replace(/ /g, '_')}`)
+      // Quoted: typed text inside an .or() string is PostgREST syntax otherwise (see lib/pgrstQuote).
+      .or(`name.ilike.${pgrstQuote(like)},name.ilike.${pgrstQuote(like.replace(/ /g, '_'))}`)
       .order('level', { ascending: false })
       .limit(PER),
   ]);

@@ -44,6 +44,9 @@ const YOURS: Row[] = [
   // web/lib/termsAcceptance.ts + migration 20261101130000_terms_acceptances (user_id, discord_id, terms_version, accepted_at, host); not in member_self_delete
   ['Terms record', 'Which version of the terms you signed in under, when, on which site, with your Discord id',
     'Kept, even after you delete your account, as the record of what you agreed to'],
+  // web/app/characters/directoryActions.ts; migration 20261203200000_player_directory (rows go with the account via the cascade, and every public read drops a deleted account)
+  ['Player directory listing', 'Only if you turn it on: the names of the characters you list, the class and race you chose to show, whether they are listed together and which is your main, and the day you listed them',
+    'Until you remove it (Remove all, or untick the character), remove the character, or delete your account (it stops being shown the moment you do). It is public while shown.'],
   // web/lib/hubImport.ts, popFlagsPaste.ts, hubClaim.ts, app/characters/actions.ts removeCharacter; migrations 20261102210000_hub_sync, 20261115140000
   ['Characters and PoP flags', 'Names you load (letters only), whether each is claimed, contested or proven, and the flags you earned, from a PoPFlags file, a pasted #popflags or Seer text, or Mimic. Only flags on our list are stored; other lines are dropped and the paste is never kept',
     'Until you press Remove on the character, or delete your account'],
@@ -115,7 +118,7 @@ export default function RaidmimicPrivacyPage() {
       <Section title="The short version">
         <Bullets>
           <li>You sign in with <B>Discord</B>. On this site we ask it for your id, name and avatar. Not your email. Your server list only if you press Find my guilds or Confirm my server, and we do not store it.</li>
-          <li>Your characters, flags, items and raid plans are <B>yours alone</B>. Other players cannot see them.</li>
+          <li>Your characters, flags, items and raid plans are <B>yours alone</B>. Other players cannot see them, unless you list a character in the player directory (off by default).</li>
           <li><B>No ads, no selling, no tracking scripts.</B></li>
           <li><B>Nothing you upload is ever used to train AI models.</B></li>
           <li><B>Download and delete it yourself:</B> <a href={YOUR_DATA_PATH} className={LEGAL_LINK}>Your data</a>.</li>
@@ -142,7 +145,12 @@ export default function RaidmimicPrivacyPage() {
       <Section title="Who can see it">
         <Bullets>
           <li><B>You</B>, all of it, on My characters and My raids.</li>
-          <li><B>Other players:</B> none of it. A guild page shows its members only a head count.</li>
+          <li>
+            <B>Other players, and anyone on the internet:</B> none of it, except the characters you list in the player directory. A listing is
+            public: anyone can look the exact name up, and bots can read it. It shows the name, the class and race only if you show them, and, if
+            you list characters together, the other listed ones with which is main. Never your Discord name or avatar. Remove it whenever you like.
+            A guild page shows its members only a head count.
+          </li>
           <li>
             <B>Our officers:</B> only one page shows them player details, the contested-names page. When two or more players load the
             same character name, it lists each holder’s Discord id and display name and how many flags each has, so the name can be settled.

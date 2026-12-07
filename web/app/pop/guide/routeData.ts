@@ -53,7 +53,7 @@ export async function loadRoute(mine: Owned[]): Promise<{ chars: RouteChar[]; ou
       ? selectAll<SightRow>((from, to) =>
         admin.rpc('pop_who_sightings', { p_guild_id: GUILD_TAG, p_names: lower, p_zones: WHO_ZONE_NAMES }).range(from, to))
       : Promise.resolve([] as SightRow[]),
-    // …and what they looted inside one (the same proof of presence; popWho.ts flagsFromLoot).
+    // …and what they looted inside one (presence, which no longer proves a flag: popWho.ts flagsFromLoot).
     names.length ? loadLootSightings(admin) : Promise.resolve([] as LootRow[]),
     ...zones.map(z => zoneOutline(z)),
   ]);

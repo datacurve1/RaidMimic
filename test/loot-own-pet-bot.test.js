@@ -187,8 +187,8 @@ describe('buildLootValue — own-pet rows are not loot', () => {
       row('Brackwyn', 'Unknown Thing', 3 * MIN, { from_own_pet: true }),
     ];
     const out = buildLootValue(rows, values, { nowMs: NOW, windowMs: 12 * HOUR });
-    expect(out.totals).toEqual([{ looter: 'Aldenmar', items: 1, value_cp: 54000, nodrop_items: 1 }]);
-    expect(out.total_value_cp).toBe(54000);
+    expect(out.totals).toEqual([{ looter: 'Aldenmar', items: 1, value_cp: 0, nodrop_items: 1 }]);   // NO DROP adds nothing (2026-12-06)
+    expect(out.total_value_cp).toBe(0);
     expect(out.priced_items).toBe(1);
     expect(out.unpriced_items).toBe(0);
     expect(out.own_pet_items).toBe(2);

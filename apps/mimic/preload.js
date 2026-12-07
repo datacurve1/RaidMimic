@@ -1513,6 +1513,8 @@ contextBridge.exposeInMainWorld('mimic', {
   listSounds:       ()     => ipcRenderer.invoke('sounds:list'),
   resolveSound:     (name) => ipcRenderer.invoke('sounds:resolve', name),
   openSoundsFolder: ()     => ipcRenderer.invoke('sounds:open-folder'),
+  openAgentLog: ()         => ipcRenderer.invoke('files:open-agent-log'),
+  openInstallFolder: ()    => ipcRenderer.invoke('files:open-install-folder'),
   // Downloaded callout voices (neuralVoice.js): what is installed, fetch / delete one, and a phrase as a WAV
   // (null = speak it with the Windows voice instead).
   voiceStatus:      ()                    => ipcRenderer.invoke('voice:status'),
@@ -1524,6 +1526,9 @@ contextBridge.exposeInMainWorld('mimic', {
   agentPost:        (route, body) => ipcRenderer.invoke('agent-post', route, body),
   saveConfig:    (cfg) => ipcRenderer.invoke('save-config', cfg),
   getAgentPort:  () => ipcRenderer.invoke('get-agent-port'),
+  portStatus:    () => ipcRenderer.invoke('port:status'),
+  portCheck:     (port) => ipcRenderer.invoke('port:check', port),
+  portSet:       (port) => ipcRenderer.invoke('port:set', port),
   getRaidRoutes: () => ipcRenderer.invoke('get-raid-routes'),
   eqSetupForMe:  () => ipcRenderer.invoke('eq-setup-for-me'),
   relaunchAgent: () => ipcRenderer.invoke('relaunch-agent'),
@@ -1920,6 +1925,8 @@ contextBridge.exposeInMainWorld('mimic', {
 
   // Updates.
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  // "Update agent only": the agent now, past the raid hold; resolves to one plain line saying what happened.
+  updateAgentNow:  () => ipcRenderer.invoke('agent:update-now'),
   revertToStable:  () => ipcRenderer.invoke('revert-to-stable'),
   // ⤴ beta (dashboard, stable builds): { optedIn, available } / confirm + join or leave.
   getBetaChannel:  ()   => ipcRenderer.invoke('get-beta-channel'),

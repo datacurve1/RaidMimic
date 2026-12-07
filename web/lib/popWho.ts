@@ -1,16 +1,21 @@
-// Which PoP flags a /who sighting proves (the guild lead, 2026-10-01: "from /who in the zone for users
-// that don't have mimic, and if they're in that zone that requires other zones we should note it").
+// PRESENCE NO LONGER PROVES A FLAG (the guild lead, 2026-12-04, Command Center in Plane of Valor: "The rules we
+// have for seen in zone with who do not apply anymore and /who shouldn't count because of it, it should be 1
+// flagged and 1 unknown"). Since the server's raid-entry rule (most Planes of Power zones let a raid in while
+// half of it holds the flag, RAID_WILLING_PCT 50 in popRaidEntry.ts, patch notes 2026-11-23), standing in a
+// plane, or looting in it, says nothing about the flag: one flagged member carries the unflagged in. So
+// flagsFromSightings and flagsFromLoot return nothing, and every consumer that folds them into held flags
+// (the bot's popStatus, the /pop pages, the guide, the raid pre-flags) now gets an empty answer; a
+// character seen only on /who is 'unknown', never 'flagged'. Only a real record counts: a pop_flags row
+// (Mimic, the Seer's recital, #popflags) or the owner's own tick.
 //
-// /who all prints every visible player's zone, and any raider's Mimic uploads it (who_observations), so
-// this reaches characters whose owners never run Mimic. Being IN a flagged plane means the character
-// passed that plane's gate, and the gate of every plane on the way in: someone in the Bastion of Thunder
-// came through Storms (the Justice flag) and touched the shrine (Askr's talisman). A flag a gate step
-// proves follows the bot's STAGE_IMPLIES (utils/popFlagStages.js; test/pop-who.test.js keeps the two in
-// step). A kill or trial happens inside its plane, so it proves that plane's way in as well.
-//
-// What it does not count: a plane's instanced copy shows on /who under another name ("… (Instanced)"),
-// and a GM is skipped by the query (pop_who_sightings). It only ever adds flags, never takes one away.
-// Loot in a plane (pop_loot_sightings) proves the same flags, at the bottom of this file.
+// History, 2026-10-01 (the guild lead: "from /who in the zone for users that don't have mimic, and if
+// they're in that zone that requires other zones we should note it"): /who all prints every visible
+// player's zone, and any raider's Mimic uploads it (who_observations). Being IN a flagged plane used to mean the
+// character passed that plane's gate, and the gate of every plane on the way in. whoProves still walks that chain
+// (what a flag EARNED inside a plane needed to get into it, popNextSteps.ts closeFlags), and the sightings
+// themselves (pop_who_sightings, a GM skipped, instanced copies "… (Instanced)" not counted) are still read for
+// "seen in <plane>" as plain information. A flag a gate step proves follows the bot's STAGE_IMPLIES
+// (utils/popFlagStages.js; test/pop-who.test.js keeps the two in step).
 // Pure, so the rules are testable without a database.
 
 import { POP_FLAGS, POP_ZONE_BY_KEY } from './popFlags';
@@ -83,15 +88,10 @@ export type Sighting = { zone: string; first_seen: string; last_seen: string };
 // One flag proven by /who: the plane the character was seen in (chart key) and the first time.
 export type WhoProof = { flag: string; zone: string; at: string };
 
-// Flags proven by a character's sightings, each by its earliest one.
-export function flagsFromSightings(rows: Sighting[]): Map<string, WhoProof> {
-  const out = new Map<string, WhoProof>();
-  const sorted = rows.filter(r => WHO_ZONE[r.zone]).sort((a, b) => a.first_seen.localeCompare(b.first_seen));
-  for (const r of sorted) {
-    const zone = WHO_ZONE[r.zone];
-    for (const flag of whoProves(zone)) if (!out.has(flag)) out.set(flag, { flag, zone, at: r.first_seen });
-  }
-  return out;
+// Flags proven by a character's sightings: none (see the top of this file). Kept, with its signature, so the
+// consumers that fold it into held flags need no change and a later rule can fill it back in.
+export function flagsFromSightings(_rows: Sighting[]): Map<string, WhoProof> {
+  return new Map();
 }
 
 // "Bastion of Thunder, reached through Plane of Storms": where a proof was, for the sentences below.
@@ -106,12 +106,10 @@ export function seenText(zoneKey: string): string {
   return `Seen on /who in ${placeText(zoneKey)}.`;
 }
 
-// Loot is presence proof too (the guild lead, 2026-10-03: "if anyone has looted any distinct items from any
-// of the planes we should go through and flag them up to that plane"). A character that looted something
-// inside a plane stood in it, so it holds exactly what a /who sighting there proves. The rows come from
-// pop_loot_sightings, which names the plane by the same short names WHO_ZONE keys (a test keeps the SQL's
-// list and this table's in step), so they run through flagsFromSightings itself: one rule for what a
-// plane proves, instanced copies and open planes ignored the same way.
+// Loot was presence proof too (the guild lead, 2026-10-03: "if anyone has looted any distinct items from any
+// of the planes we should go through and flag them up to that plane"), and is no longer, for the same reason
+// as /who (top of this file). The rows come from pop_loot_sightings, which names the plane by the same short
+// names WHO_ZONE keys (a test keeps the SQL's list and this table's in step).
 //   'looted'    the character's own "--You have looted <item>.--" in that plane;
 //   'inventory' a NO DROP item that drops only in that plane, in an uploaded inventory.
 export type LootSighting = {
@@ -120,15 +118,9 @@ export type LootSighting = {
 // One flag proven by loot: the plane (chart key), the first time, and which kind of proof it was.
 export type LootProof = WhoProof & { source: LootSighting['source'] };
 
-// Flags proven by a character's loot, each by its earliest row.
-export function flagsFromLoot(rows: LootSighting[]): Map<string, LootProof> {
-  const out = new Map<string, LootProof>();
-  const proven = flagsFromSightings(rows.map(r => ({ zone: r.zone, first_seen: r.first_at, last_seen: r.last_at })));
-  for (const [flag, p] of proven) {
-    const row = rows.find(r => WHO_ZONE[r.zone] === p.zone && r.first_at === p.at);
-    out.set(flag, { ...p, source: row?.source ?? 'looted' });
-  }
-  return out;
+// Flags proven by a character's loot: none (see the top of this file).
+export function flagsFromLoot(_rows: LootSighting[]): Map<string, LootProof> {
+  return new Map();
 }
 
 // "Looted in Bastion of Thunder, reached through Plane of Storms."

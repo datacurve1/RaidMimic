@@ -110,6 +110,8 @@ describe('the bundle answers exactly like the TypeScript, on the same inputs', (
     expect(j(E.selfFlagsFromTicks(ticks))).toBe(j(selfTs.selfFlagsFromTicks(ticks)));
     const sights = whoTs.WHO_ZONE_NAMES.slice(0, 6).map((zone, n) => ({ zone, first_seen: '2026-10-2' + n + 'T20:00:00Z', last_seen: '2026-10-2' + n + 'T21:00:00Z' }));
     expect(j(E.flagsFromSightings(sights))).toBe(j(whoTs.flagsFromSightings(sights)));
-    expect(E.flagsFromSightings(sights).size).toBeGreaterThan(0);
+    // A sighting proves no flag any more (2026-12-04); the bundle and the TypeScript agree on that too.
+    expect(E.flagsFromSightings(sights).size).toBe(0);
+    expect(sights.length).toBeGreaterThan(0);
   });
 });

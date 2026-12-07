@@ -89,7 +89,8 @@ export async function loadRaiders(): Promise<{ raiders: Raider[]; note: string; 
   return { raiders, note: 'No sign-up event found: showing all raiders.', unlinked: [] };
 }
 
-// Mimic's recorded flags, the owners' ticks and /who proof, merged, then expanded by what each step implies.
+// Mimic's recorded flags and the owners' ticks, merged, then expanded by what each step implies. /who sightings are
+// still read but prove nothing (flagsFromSightings returns none: the guild lead, 2026-12-04, "/who shouldn't count").
 export async function loadHeld(names: string[]): Promise<Map<string, Set<string>>> {
   const sb = supabaseAdmin();
   const flags = new Map<string, Set<string>>(names.map(n => [n.toLowerCase(), new Set<string>()]));

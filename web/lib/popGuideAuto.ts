@@ -9,14 +9,12 @@
 //   database — our records already show it: an item in the last inventory upload
 //              (character_inventory, never when the character hides its inventory), the spellbook
 //              upload.
-//   who      — a raider's /who showed the character inside a gated plane, so its gate and the gates
-//              on the way in are done (web/lib/popWho.ts). Works for characters whose owners never
-//              run Mimic (the guild lead, 2026-10-01).
-//   loot     — the character looted something inside a gated plane (or holds a NO DROP item that drops
-//              only there), which is the same proof of presence, so the same gates are done (the guild
-//              lead, 2026-10-03: "if anyone has looted any distinct items from any of the planes we
-//              should go through and flag them up to that plane"). /who is read first, so where both
-//              show it the row says /who.
+//   who, loot — NO LONGER TICK ANYTHING (the guild lead, 2026-12-04: "/who shouldn't count"). They proved
+//              a gate from presence in a plane (2026-10-01 /who; 2026-10-03 loot, "flag them up to that
+//              plane"), but a raid gets in while half of it is flagged (RAID_WILLING_PCT 50, patch notes
+//              2026-11-23), so being there proves nothing. flagsFromSightings / flagsFromLoot return
+//              nothing and the two merges below are inert; the Evidence sources stay so a later rule can
+//              reuse them.
 // Pure: the page reads the rows and hands them in, so the rules are testable without a database.
 
 import { GUIDE_ITEMS } from './popGuide';

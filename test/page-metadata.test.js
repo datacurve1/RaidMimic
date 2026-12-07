@@ -195,7 +195,8 @@ describe('what an FB-n card may read, and what it may show', () => {
   it('the source of the only module that reads selects nothing but ref/category/status and name', () => {
     const src = stripJs(read('web/lib/pageMetaData.ts'));
     const selects = [...src.matchAll(/\.select\(\s*(['"`])([^'"`]*)\1/g)].map(m => m[2]);
-    expect(selects.sort()).toEqual(['name', 'name', 'ref, category, status']);
+    // 'name, hub_players!inner(deleted_at)' is the player directory: a LISTED entry's name, and the join only to drop a deleted account.
+    expect(selects.sort()).toEqual(['name', 'name', 'name, hub_players!inner(deleted_at)', 'ref, category, status']);
     for (const bad of ['message', 'notes', 'submitter', 'screenshot', 'body', 'log']) {
       expect(src, `pageMetaData.ts must not mention ${bad}`).not.toMatch(new RegExp(`['"\`][^'"\`]*\\b${bad}`, 'i'));
     }

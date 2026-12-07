@@ -26,7 +26,9 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, dialog, screen, safeStorage, Notification, desktopCapturer } = require('electron');
 // One sender check for every handler below (readiness audit #22): installed BEFORE the first ipcMain.on/handle, so
 // call sites stay as they are. agentPort is a `let` declared further down; the getter reads it at call time.
-require('./ipcGuard').installIpcGuard(ipcMain, { appDir: __dirname, getAgentPort: () => agentPort, log: (m) => console.log(m) });
+// The guard's lines go to agent.log too (2026-12-06): on console alone nobody could ever read them, so the report-mode soak
+// that is meant to decide when the guard starts blocking had no evidence to show. The guard writes each line once (200 max).
+require('./ipcGuard').installIpcGuard(ipcMain, { appDir: __dirname, getAgentPort: () => agentPort, log: (m) => { console.log(m); try { appendAgentLog(m + '\n'); } catch { /* the log file may not be ready yet */ } } });
 const path  = require('path');
 const fs    = require('fs');
 const net   = require('net');
@@ -137,6 +139,8 @@ const LOCAL_SITE_DIR = () => (app.isPackaged ? path.join(process.resourcesPath, 
 const VOICES_DIR         = () => path.join(app.getPath('userData'), 'voices');
 function _ensureSoundsDir() { try { fs.mkdirSync(SOUNDS_USER_DIR(), { recursive: true }); } catch { /* read-only profile: the library is just the shipped set */ } }
 function _openSoundsFolder() { _ensureSoundsDir(); return shell.openPath(SOUNDS_USER_DIR()); }
+// Where Raid Mimic is installed: the folder holding its exe (…\Programs\Wolf Pack Mimic\Raid Mimic on a normal install).
+function _installFolder() { return path.dirname(app.getPath('exe')); }
 
 // ── Overlay drawing: graphics card (default) or processor ───────────────────
 // A member's whole screen went black with Windows' "device unplugged / plugged in" sound
@@ -281,6 +285,7 @@ function defaultConfig() {
     eqPath: null,           // legacy single-folder (kept for back-compat read)
     eqPaths: [],             // multi-folder picker — every EQ install to tail
     eqPathsExcluded: [],     // auto-detected paths the user explicitly unchecked
+    eqScanIgnore: [],        // folders or drives ("B:") the EverQuest search never looks in (Settings → EverQuest folders)
     // Onboarding "old log backups anywhere else?" picks (the guild lead, 2026-09-13).
     // Handed to the agent ONCE at spawn (WOLFPACK_IMPORTED_LOGS); the agent's
     // own persisted imported-logs list is the source of truth after that, and
@@ -478,6 +483,7 @@ function loadConfig() {
     if (!Array.isArray(raw.eqPathsExcluded)) {
       raw.eqPathsExcluded = [];
     }
+    if (!Array.isArray(raw.eqScanIgnore)) raw.eqScanIgnore = [];
     // The HUD ring left the dock (the guild lead, 2026-09-24: "HUD doesn't make
     // sense to dock"). Docking had switched its own window off, so a HUD
     // that was docked gets its window back, as undocking it would have.
@@ -519,6 +525,12 @@ function loadConfig() {
     return Object.assign(defaultConfig(), raw);
   } catch { return defaultConfig(); }
 }
+// The config fields that change where EverQuest is searched for; a save that leaves them alone keeps the scan cache.
+function _eqCfgSig(cfg) {
+  const c = cfg || {};
+  return JSON.stringify([c.eqPath || null, c.eqPaths || [], c.eqPathsExcluded || [], c.eqScanIgnore || []]);
+}
+let _lastEqCfgSig = null;
 function saveConfig(cfg) {
   const file = CONFIG_FILE();
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -547,7 +559,13 @@ function saveConfig(cfg) {
   // just picked their folder. try/catch because saveConfig is defined well
   // above the caches and may run during module init, before their `const`
   // declarations have executed.
-  try { _invalidateEqScan(); } catch { /* not initialised yet — nothing cached */ }
+  // ...but only when the folder settings actually moved (the guild lead, 2026-12-04, an agent.log of "[eq-scan] skipped 2
+  // speculative path(s)" every few seconds). Config saves are NOT rare: every overlay that sizes itself persists its bounds,
+  // so clearing on every save made the 30 s cache worthless and re-ran the whole install search constantly.
+  try {
+    const sig = _eqCfgSig(cfg);
+    if (sig !== _lastEqCfgSig) { _lastEqCfgSig = sig; _invalidateEqScan(); }
+  } catch { /* not initialised yet — nothing cached */ }
   // An explicitly configured folder must never stay on the learned skip list —
   // the user pointing at it outranks anything we inferred from a slow probe.
   try {
@@ -748,6 +766,93 @@ function findFreePort(start, left = 20) {
   });
 }
 
+// ── Local port (the guild lead, 2026-12-06: "port needs to be configurable in the application, check ports first at install") ──
+// cfg.agentPort = a chosen port (1024-65535) or absent/null = automatic (BASE_PORT, then upward). The first launch after install
+// probes 7777-7799 once and, when BASE_PORT is taken, SAVES the first free one so the port stops drifting from launch to launch.
+let _portNotice = '';   // shown under Settings > Connection > Local port; '' when nothing needs saying
+let _agentRestartPending = false;   // the exit handler's backoff restart is queued (port:set must not launch a second engine)
+function _validPort(p) {
+  const n = (typeof p === 'string' && /^\s*\d+\s*$/.test(p)) ? Number(p) : p;
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
+}
+function _probePort(port) {
+  return new Promise((resolve) => {
+    try {
+      const srv = net.createServer();
+      srv.once('error', () => { try { srv.close(); } catch { /* */ } resolve(false); });
+      srv.once('listening', () => srv.close(() => resolve(true)));
+      srv.listen(port, '127.0.0.1');
+    } catch { resolve(true); }   // fail open: a probe that cannot run never blocks the agent
+  });
+}
+// Which port the agent should try, and why it may differ from the one asked for. Never throws.
+async function _choosePort(cfg) {
+  const chosen = _validPort(cfg && cfg.agentPort);
+  if (chosen && await _probePort(chosen)) return { port: chosen, notice: '' };
+  const port = await findFreePort(BASE_PORT);
+  if (!chosen) return { port, notice: '' };
+  const notice = `Port ${chosen} was in use, so Mimic is using ${port} this time.`;
+  try { appendAgentLog(`[mimic] chosen port ${chosen} is busy; using ${port}\n`); } catch { /* */ }
+  return { port, notice };
+}
+// First launch after install: probe 7777-7799 together; if BASE_PORT is busy keep the first free port. 7779 upward first,
+// 7777/7778 last (left for Parser.bat). Saved once (portCheckedAt) so it never moves again by itself.
+const _FIRST_RUN_RECHECK_MS = 3000;
+async function _firstRunPortCheck(cfg) {
+  if (!cfg || cfg.portCheckedAt) return cfg;
+  try {
+    const ports = [];
+    for (let p = 7777; p <= 7799; p++) ports.push(p);
+    const free = await Promise.all(ports.map(_probePort));
+    // An auto-update's old engine can still hold BASE_PORT for a moment: look again before keeping another port for good.
+    if (!free[ports.indexOf(BASE_PORT)]) {
+      await new Promise((r) => setTimeout(r, _FIRST_RUN_RECHECK_MS));
+      free[ports.indexOf(BASE_PORT)] = await _probePort(BASE_PORT);
+    }
+    const isFree = (p) => free[ports.indexOf(p)];
+    const patch = { portCheckedAt: new Date().toISOString() };
+    if (!isFree(BASE_PORT) && !_validPort(cfg.agentPort)) {
+      const order = ports.filter(p => p >= BASE_PORT).concat(ports.filter(p => p < BASE_PORT));
+      const pick = order.find(isFree);
+      if (pick) {
+        patch.agentPort = pick;
+        try { appendAgentLog(`[mimic] first run: port ${BASE_PORT} is busy; keeping port ${pick}\n`); } catch { /* */ }
+      }
+    }
+    const next = Object.assign(loadConfig(), patch);
+    saveConfig(next);
+    return Object.assign({}, cfg, patch);
+  } catch { return cfg; }
+}
+// Windows only: the process listening on a port. Pure parsers first, so they can be tested without a shell.
+function _parseNetstatPid(text, port) {
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = line.trim().match(/^TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)$/i);
+    if (m && Number(m[1]) === port) return Number(m[2]);
+  }
+  return null;
+}
+function _parseTasklistName(text) {
+  const m = String(text || '').trim().match(/^"([^"]+)"/);
+  return m ? m[1] : null;
+}
+async function _portHolder(port) {
+  const busy = !(await _probePort(port));
+  const out = { port, busy };
+  if (!busy || process.platform !== 'win32') return out;
+  try {
+    const { execFile } = require('child_process');
+    const run = (cmd, args) => new Promise((resolve, reject) => execFile(cmd, args, { windowsHide: true, timeout: 5000 }, (err, so) => err ? reject(err) : resolve(String(so))));
+    const pid = _parseNetstatPid(await run('netstat', ['-ano', '-p', 'tcp']), port);
+    if (!pid) return out;
+    out.pid = pid;
+    const name = _parseTasklistName(await run('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']));
+    if (name) out.name = name;
+  } catch { /* busy is still the answer */ }
+  return out;
+}
+// ── end local port ──
+
 // ── Wait until the agent's dashboard is answering ───────────────────────────
 function waitForAgent(port, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
@@ -773,7 +878,21 @@ const logTail = [];
 // .1 sibling (older history discarded — the in-memory tail + the .1 file
 // cover every real support case we've had).
 let _agentLogAppends = 0;
+// Every line of agent.log starts with the local time (the guild lead, 2026-12-04: "also the agent log has no timestamps").
+// Chunks from the agent process can hold several lines or end mid-line, so the stamp goes at each LINE start, tracked
+// across calls.
+let _agentLogAtLineStart = true;
+function _stampAgentLog(text, now = new Date()) {
+  const s = String(text == null ? '' : text);
+  if (!s) return s;
+  const p = (n) => String(n).padStart(2, '0');
+  const ts = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())} `;
+  const out = (_agentLogAtLineStart ? ts : '') + s.replace(/\n(?=[^\n])/g, '\n' + ts);
+  _agentLogAtLineStart = s.endsWith('\n');
+  return out;
+}
 function appendAgentLog(line) {
+  line = _stampAgentLog(line);
   logTail.push(line);
   if (logTail.length > LOG_TAIL_MAX) logTail.shift();
   try {
@@ -1313,6 +1432,18 @@ function _takpRoots(localDrives) {
   return out;
 }
 
+// The raider's never-search list (cfg.eqScanIgnore): folders, or bare drives ("B:", "B:\"), each covering everything under it.
+let _eqScanSkipLogged = '';   // the last "skipped … non-local drives" set written to agent.log
+function _eqScanIgnoreList() {
+  try {
+    const list = loadConfig().eqScanIgnore;
+    return (Array.isArray(list) ? list : []).map(p => String(p || '').trim().replace(/[\\/]+$/, '').toLowerCase()).filter(Boolean);
+  } catch { return []; }
+}
+function _eqScanIgnored(dir, list) {
+  const d = String(dir || '').replace(/[\\/]+$/, '').toLowerCase();
+  return (list || []).some(p => d === p || d.startsWith(p + '\\') || d.startsWith(p + '/'));
+}
 function _findEqInstallsUncached(hint) {
   const scanned = [];
   const found   = [];
@@ -1401,7 +1532,11 @@ function _findEqInstallsUncached(hint) {
   //        folder the user actually configured is always probed, so EQ on a NAS
   //        or a USB disk still works when you point us at it.
   const local = _fixedDriveSet();
+  // The raider's own never-look list (Settings → EverQuest folders; the guild lead, 2026-12-04: "we need to be able to set
+  // ignores on eq-scan"). Guesses only: a folder they configured is a hint and is always probed.
+  const ignore = _eqScanIgnoreList();
   for (const dir of EQ_DEFAULT_DIRS) {
+    if (_eqScanIgnored(dir, ignore)) continue;
     if (local && /^[A-Za-z]:/.test(dir) && !local.has(dir.slice(0, 2).toUpperCase())) {
       skipped.push(dir);
       continue;
@@ -1413,9 +1548,13 @@ function _findEqInstallsUncached(hint) {
   // string goes stale. One readdir per LOCAL drive root finds any of them.
   // Cheap: drive roots hold a handful of entries, and this whole scan is
   // memoized for _EQ_SCAN_TTL_MS.
-  for (const root of _takpRoots(local)) probe(root, 'common');
-  if (skipped.length) {
-    appendAgentLog(`[eq-scan] skipped ${skipped.length} speculative path(s) on non-local drives: ${skipped.join(', ')}\n`);
+  for (const root of _takpRoots(local)) if (!_eqScanIgnored(root, ignore)) probe(root, 'common');
+  // Once per process per set: the same two NAS paths used to be logged on every scan, every few seconds.
+  const skipKey = skipped.join('|');
+  if (skipped.length && skipKey !== _eqScanSkipLogged) {
+    _eqScanSkipLogged = skipKey;
+    appendAgentLog(`[eq-scan] skipped ${skipped.length} speculative path(s) on non-local drives: ${skipped.join(', ')}`
+      + ` (logged once; add them under Settings → EverQuest folders → "Never search here" to drop them)\n`);
   }
 
   // Rank: eqgame.exe present beats logs-only; more logs wins as a tiebreaker.
@@ -4587,10 +4726,14 @@ function _node16ShimArgs() {
 }
 
 async function launchAgent() {
+  _agentRestartPending = false;
   if (quitting) return;
-  const cfg = loadConfig();
+  let cfg = loadConfig();
   const agentPath = ensureWritableAgent();
-  agentPort = await findFreePort(BASE_PORT);
+  cfg = await _firstRunPortCheck(cfg);
+  const _pc = await _choosePort(cfg);
+  agentPort = _pc.port;
+  _portNotice = _pc.notice;
 
   // The agent holds the Zeal-update notice in memory, so a relaunch (config
   // save, crash, tray "Restart agent") wipes it. Without this it would stay
@@ -4786,6 +4929,7 @@ async function launchAgent() {
     // to a raised signal). Raid night 2026-07-15 had five such orphan exits;
     // this line is the instrumentation to name the killer next time.
     appendAgentLog(`[mimic] agent exited (code=${code} signal=${signal || 'none'}); restarting in ${restartBackoff}ms\n`);
+    _agentRestartPending = true;
     setTimeout(launchAgent, restartBackoff);
     restartBackoff = Math.min(restartBackoff * 2, 60000);
   });
@@ -6351,7 +6495,10 @@ function _newestUiIniFile(char) {
   const cfg = loadConfig();
   const hints = Array.isArray(cfg.eqPaths) ? cfg.eqPaths : (cfg.eqPath ? [cfg.eqPath] : []);
   const dirs = new Set();
-  for (const h of [...hints, null]) {
+  // Discovery (the null pass) only when no configured folder works: the Map asks for this on every keep-clear refresh, and
+  // a configured, working folder already answers it (the same rule the scanned-folders reply uses).
+  const configuredWorks = hints.some(h => { try { return _dirHasEqLogs(h); } catch { return false; } });
+  for (const h of (configuredWorks ? hints : [...hints, null])) {
     try {
       const r = findEqInstalls(h);
       for (const f of (r.found || [])) dirs.add(f.path);
@@ -11703,6 +11850,8 @@ function buildTrayMenu() {
         // check-for-updates IPC; the tray item was shell-only.
         click: () => { safeCheckForUpdates(true); checkAgentUpdate({ manual: true }); },
         enabled: !!autoUpdater };
+  // Right under it: the agent alone, now, raid or no raid (the dashboard header's "Update agent" drives the same function).
+  const updateAgentItem = { label: 'Update agent only (now)', click: () => { _updateAgentNow('tray'); } };
   // When unchecked (default), a ready update shows only as a dashboard banner +
   // the tray item above and applies on next quit — no pop-up. Check it to get
   // the "Restart now?" dialog back.
@@ -11843,6 +11992,7 @@ function buildTrayMenu() {
   // own label says when an update is waiting, so it shows without opening anything.
   const updatesSubmenu = [
     updateItem,
+    updateAgentItem,
     { type: 'separator' },
     updatePopupItem,
     betaChannelItem,
@@ -11870,6 +12020,9 @@ function buildTrayMenu() {
     // Same folder as the dashboard's Sounds card button: drop .wav / .mp3 / .ogg files here to use them in triggers.
     { label: 'Open my sounds folder (add your own trigger sounds)', click: () => { _openSoundsFolder(); } },
     { label: 'Show agent log…', click: () => shell.openPath(AGENT_LOG()) },
+    // The guild lead, 2026-12-04: "add an option to open the raidmimic folder, relative to where the install is right under
+    // the agent log". Settings → This PC → Files has the same two.
+    { label: 'Open Raid Mimic folder', click: () => shell.openPath(_installFolder()) },
     { label: 'UI Studio — rescale EQ UI for a new resolution', click: () => openUiStudio() },
     { label: 'Resource use — what Mimic costs this machine', click: () => openResources() },
     { label: '🧍 Models — every race, old and new looks', click: () => openModels() },
@@ -12077,9 +12230,26 @@ function _notifyAgentCrashLoop() {
   } catch { /* best-effort */ }
 }
 
+// The agent alone, now, past its update gate (the raid hold included): the tray's "Update agent only" and the dashboard's
+// "Update agent". The tray has no page to answer on, so it shows the result as a quiet notification. Resolves to the line.
+async function _updateAgentNow(from) {
+  let line = null;
+  await checkAgentUpdate({ manual: true, force: true, report: (m) => { if (line == null) line = m; } });
+  line = line || 'Agent update check finished; the agent log has the details.';
+  if (from === 'tray') {
+    try { if (Notification.isSupported()) new Notification({ title: 'Raid Mimic — agent update', body: line, silent: true }).show(); } catch { /* no notifications */ }
+  }
+  return line;
+}
+
 async function checkAgentUpdate(opts) {
   const manual = !!(opts && opts.manual);
-  if (_agentUpdateInFlight) return;
+  // "Update agent only" (the guild lead, 2026-12-06, mid-raid: "give me an update agent only button in the top of the dashboard
+  // and the taskbar menu under check for updates"): force skips the agent's own update gate (the raid hold, a live fight, a
+  // queue), which held every agent update for the whole raid with no way past it inside Mimic. `report` hears one plain line.
+  const force = !!(opts && opts.force);
+  const say = (m) => { if (opts && typeof opts.report === 'function') { try { opts.report(m); } catch { /* the caller's */ } } };
+  if (_agentUpdateInFlight) { say('An agent update is already running.'); return; }
   // #74 Part 4 — per-channel hot-swap. Beta builds (prerelease `-` in the build
   // version) now hot-swap along the BETA agent line via `?channel=beta` instead
   // of waiting for a full electron-updater beta installer; stable builds keep the
@@ -12091,6 +12261,7 @@ async function checkAgentUpdate(opts) {
   // which asks the guild server, is skipped and a local Mimic contacts the guild server not at all.
   if (!resolveUploadToken(loadConfig())) {
     if (manual) appendAgentLog('[mimic] manual agent check: local mode — the agent updates with Mimic itself\n');
+    say('Local mode: the agent updates with Mimic itself (Check for updates).');
     return;
   }
   _agentUpdateInFlight = true;
@@ -12103,11 +12274,11 @@ async function checkAgentUpdate(opts) {
     try {
       manifest = await _httpsJson(manifestUrl,
         _authToken ? { headers: { 'Authorization': 'Bearer ' + _authToken } } : {});
-    } catch (e) { return; }  // bot unreachable — try again next cycle
+    } catch (e) { say('Could not reach the guild server; try again in a minute.'); return; }  // bot unreachable — try again next cycle
     const latest = manifest && manifest.latest_agent_version;
     const url    = manifest && manifest.url;
     const sha    = manifest && manifest.sha256;
-    if (!latest || !url) return;
+    if (!latest || !url) { say('The guild server did not name an agent version; try again in a minute.'); return; }
 
     // #74 Part 3 — don't re-offer a version that just crash-looped and was
     // reverted, until a strictly NEWER build appears (which clears the block).
@@ -12117,6 +12288,7 @@ async function checkAgentUpdate(opts) {
         _blacklistedAgentVersion = null;
       } else {
         if (manual) appendAgentLog(`[mimic] manual agent check: v${latest} is blacklisted (crash-looped) — not re-offering until a newer build ships\n`);
+        say(`Agent ${latest} crashed on this PC and was rolled back; waiting for a newer one.`);
         return;
       }
     }
@@ -12124,6 +12296,7 @@ async function checkAgentUpdate(opts) {
     const current = _readAgentVersion();
     if (!_agentVersionNewer(latest, current)) {
       if (manual) appendAgentLog(`[mimic] manual agent check: current (installed ${current}, latest ${latest})\n`);
+      say(`The agent is up to date (${current}).`);
       return;  // already current/ahead
     }
 
@@ -12132,10 +12305,12 @@ async function checkAgentUpdate(opts) {
     // updateBlocked: <reason> | null when those conditions hold.
     try {
       const st = await _httpsJson(`http://127.0.0.1:${agentPort}/api/state`);
-      if (st && st.updateBlocked) {
+      if (st && st.updateBlocked && !force) {
         appendAgentLog(`[mimic] agent ${current}→${latest} deferred: ${st.updateBlocked}\n`);
+        say(`Agent ${latest} is waiting: ${st.updateBlocked}.`);
         return;
       }
+      if (st && st.updateBlocked) appendAgentLog(`[mimic] agent ${current}→${latest}: updating anyway (asked for), past: ${st.updateBlocked}\n`);
     } catch {}
 
     appendAgentLog(`[mimic] agent update ${current} → ${latest} available; downloading…\n`);
@@ -12165,7 +12340,7 @@ async function checkAgentUpdate(opts) {
     }
     const decision = _agentSig.decideUpdate({ mode: _agentSig.SIG_MODE, hashOk, sig: sigResult });
     if (decision.log && hashOk) appendAgentLog(`[mimic] agent ${latest} ${decision.log}\n`);   // a hash miss already logged its own line above
-    if (!decision.accept) return;
+    if (!decision.accept) { say(hashOk ? `Agent ${latest} did not pass its signature check; kept ${current}.` : `Agent ${latest} is still being published; try again in a minute.`); return; }
     // #74 Part 3 — snapshot the CURRENT working agent as last-known-good BEFORE
     // we overwrite it, so a crash-loop on the new version can auto-revert.
     _saveAgentLkg();
@@ -12192,6 +12367,7 @@ async function checkAgentUpdate(opts) {
     _agentSwapToVersion = latest;
     _recentExits = [];
     appendAgentLog(`[mimic] agent updated to ${latest}; restarting child (window stays up) — on trial, auto-reverts to LKG if it crash-loops\n`);
+    say(`Updating the agent ${current} → ${latest}; it restarts now (overlays stay up).`);
     // Restart ONLY the agent child. The exit handler relaunches via
     // launchAgent(), which re-reads the freshly-written AGENT_DIR/index.js.
     restartBackoff = 1000;
@@ -12199,6 +12375,7 @@ async function checkAgentUpdate(opts) {
     else { launchAgent(); }
   } catch (err) {
     appendAgentLog(`[mimic] agent update check failed: ${err && err.message ? err.message : err}\n`);
+    say('The agent update failed; the agent log has the reason.');
   } finally {
     _agentUpdateInFlight = false;
   }
@@ -15292,6 +15469,9 @@ ipcMain.handle('get-config', () => configForRenderer(loadConfig()));
 ipcMain.handle('sounds:list', () => soundLib.listSounds(SOUNDS_SHIPPED_DIR(), SOUNDS_USER_DIR()));
 ipcMain.handle('sounds:resolve', (_e, name) => soundLib.resolveSoundUrl(name, SOUNDS_SHIPPED_DIR(), SOUNDS_USER_DIR()));
 ipcMain.handle('sounds:open-folder', () => _openSoundsFolder().then(() => SOUNDS_USER_DIR()));
+// Settings → This PC → Files: the tray's Open → "Show agent log…" and "Open Raid Mimic folder", the same internals.
+ipcMain.handle('files:open-agent-log', () => shell.openPath(AGENT_LOG()));
+ipcMain.handle('files:open-install-folder', () => shell.openPath(_installFolder()));
 // Downloaded callout voices (neuralVoice.js; the guild lead, 2026-10-17). The engine pick itself is cfg.voice
 // (voice.js chooseEngine) and is saved with save-config like the rest. Failures come back as { ok:false, error }
 // in plain words; voice:synth returns the WAV or null, and null means "speak it with the Windows voice".
@@ -15507,6 +15687,30 @@ ipcMain.handle('overlay-setup-code', (_e, opts) => _getSetupCode(opts));
 ipcMain.handle('overlay-setup-import', () => _importSetupFile());
 ipcMain.handle('overlay-setup-enter-code', () => _enterSetupCode());
 ipcMain.handle('get-agent-port', () => agentPort);
+// Settings > Connection > Local port (the guild lead, 2026-12-06). Set saves the choice and restarts the engine the way
+// relaunch-agent does; null = automatic.
+ipcMain.handle('port:status', () => {
+  const cfg = loadConfig();
+  return { current: agentPort, configured: _validPort(cfg.agentPort), notice: _portNotice || '', checkedAt: cfg.portCheckedAt || null };
+});
+ipcMain.handle('port:check', async (_e, port) => {
+  const p = _validPort(port);
+  if (!p) return { port: null, error: 'Use a number from 1024 to 65535.' };
+  if (p === agentPort) return { port: p, busy: true, ours: true };
+  return _portHolder(p);
+});
+ipcMain.handle('port:set', async (_e, port) => {
+  const p = port === null || port === undefined || port === '' ? null : _validPort(port);
+  if (port !== null && port !== undefined && port !== '' && !p) return { ok: false, error: 'Use a number from 1024 to 65535.' };
+  const cfg = loadConfig();
+  if ((_validPort(cfg.agentPort) || null) === p) return { ok: true, changed: false };
+  if (p) cfg.agentPort = p; else delete cfg.agentPort;
+  saveConfig(cfg);
+  appendAgentLog(`[mimic] local port set to ${p || 'automatic'} in Settings — restarting agent\n`);
+  // A restart already waiting (the exit backoff) picks the new port up; launching here too would start two engines.
+  if (agentProc) { try { agentProc.kill(); } catch { /* */ } } else if (!_agentRestartPending) { await launchAgent(); }
+  return { ok: true, changed: true };
+});
 // The planned raid routes shipped with Mimic (raidRoutes.json) for the Map's "Planned route" layer: map.html is a file:// page, so main
 // reads the file once and hands it over (null when it is missing or unreadable; the layer then draws nothing).
 let _raidRoutesCache;
@@ -16005,7 +16209,8 @@ ipcMain.handle('char-profile-forget', (_e, name) => {
 ipcMain.handle('open-external', (_e, url) => {
   if (typeof url !== 'string') return false;
   // The repo was renamed QuarmBossTracker -> raidmimic (2026-11-10): links already in this app may use either name.
-  const ALLOW = /^https:\/\/(wolfpack\.quest|github\.com\/davehess\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)|(www\.)?eqprogression\.com\/|(www\.)?pqdi\.cc\/|(www\.)?youtube\.com\/watch|youtu\.be\/|eqmimic\.quest\/feedback(#|$))/i;
+  // raidmimic.com/players/<name>: the /who overlay's player-directory badge (2026-12-03), that page only.
+  const ALLOW = /^https:\/\/(wolfpack\.quest|github\.com\/davehess\/(?:raidmimic|QuarmBossTracker)(?:[/?#]|$)|(www\.)?eqprogression\.com\/|(www\.)?pqdi\.cc\/|(www\.)?youtube\.com\/watch|youtu\.be\/|eqmimic\.quest\/feedback(#|$)|raidmimic\.com\/players\/[A-Za-z]{3,24}$)/i;
   // The page being linked to right now (the code-prefilled address the guild's server gave, already checked as https) and
   // the chosen guild's own site open too: a guild's website is not on the list above, and the "Open page" retry needs it.
   const linkNow = _linkInFlight && (_linkInFlight._pub.verification_url_complete || _linkInFlight._pub.verification_url);
@@ -16878,6 +17083,8 @@ ipcMain.handle('mimic-link-signout', async () => { await signOutMimic(); return 
 ipcMain.handle('hub-list', async () => ({ hubs: await getHubDirectory(false), current: hubs.hubOf(loadConfig()) }));
 ipcMain.handle('hub-set', async (_e, choice) => await setHub(choice));
 ipcMain.handle('check-for-updates', () => { safeCheckForUpdates(true); checkAgentUpdate({ manual: true }); checkZealUpdate({ manual: true }); return true; });
+// "Update agent only": the dashboard header button and the tray item. Answers the one plain line checkAgentUpdate reports.
+ipcMain.handle('agent:update-now', () => _updateAgentNow('dashboard'));
 // Revert to stable from the dashboard header's link (next to the BETA badge).
 // The native confirm lives HERE so the page-side control is a plain link and
 // every entry point shares one confirmation.

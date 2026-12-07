@@ -172,10 +172,10 @@ describe('buildLootValue — pet gear is out of the totals', () => {
   it('leaves mr < 0 rows out of items, value, priced and unpriced; counts them in pet_gear_items', () => {
     const out = buildLootValue(rows, values, { nowMs: NOW, windowMs: 12 * HOUR, petGearNames: new Set() });
     expect(out.totals).toEqual([
-      { looter: 'Aldenmar', items: 1, value_cp: 54000, nodrop_items: 1 },
       { looter: 'Brackwyn', items: 2, value_cp: 7100, nodrop_items: 0 },
+      { looter: 'Aldenmar', items: 1, value_cp: 0, nodrop_items: 1 },   // the Cloak is NO DROP: counted, worth 0
     ]);
-    expect(out.total_value_cp).toBe(61100);
+    expect(out.total_value_cp).toBe(7100);
     expect(out.priced_items).toBe(3);
     expect(out.unpriced_items).toBe(0);
     expect(out.pet_gear_items).toBe(1);
