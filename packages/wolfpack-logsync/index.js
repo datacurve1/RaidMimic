@@ -2081,7 +2081,8 @@ function _mobTickApplyRemote(zone, inst, rows, now) {
     const name = String(r.name || '').toLowerCase().trim();
     const at = Number(r.at), half = Number(r.half);
     if (!name || !Number.isFinite(at) || !Number.isFinite(half)) continue;
-    const upd = Date.parse(r.updated_at);
+    // The bot sends updated_at as epoch ms (a number); an ISO string is accepted too.
+    const upd = Number.isFinite(Number(r.updated_at)) && r.updated_at !== '' && r.updated_at != null ? Number(r.updated_at) : Date.parse(r.updated_at);
     const seen = Number.isFinite(upd) ? upd : at;
     if (now - seen > MOB_TICK_MAX_AGE_MS) continue;   // the copy may have idled and re-phased since
     const e = { at, half: Math.min(3000, Math.max(MOB_TICK_MIN_HALF_MS, half)), n: Math.max(1, Math.trunc(Number(r.n)) || 1), seen_at: seen, src: 'remote', cand: null };
