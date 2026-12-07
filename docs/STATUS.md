@@ -104,6 +104,16 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **📝 2026-12-07 — FB-142: Rathe Council wipes no longer recorded as kills (bot 4.1.36, PR to `main`).** The guild lead:
+  *"We didn't kill the Rathe Councilman but it shows as 'first kill' on the dashboard."* Six of the night's seven Councilman
+  encounters had an end time and no wipe mark, which every reader takes as a kill. The nightly cleanup
+  (`utils/reconcileKills.js`) stamped them: one encounter sums damage across the twelve Councilmen (354k to 1.87M), which
+  cleared one body's 300k HP. The script says the council dies only all together and a lone death "no longer counts"
+  (`poearthb/encounters/RatheCouncil.lua`). So npc 222003/222039 now get an end time only from death evidence (loot here,
+  a confirmed upload at ingest), never for going quiet. Agent half on `beta`: an unmarked twin no longer turns a marked
+  wipe into a kill in the dashboard recap. The 2026-12-06 rows themselves need the wipe mark (open, the guild lead's OK).
+  `test/reconcile-engaged-wipe.test.js`.
+
 - **📝 2026-12-07 — Agent updates carry their notes (bot 4.1.35, `main`; the notes block itself lands on `beta`).** The guild lead:
   *"agent updates should carry what they contain so the user can review on their mimic."* The agent file holds an `AGENT_NOTES` JSON
   block between two marker lines; `utils/agentNotes.js` reads it from the index.js the manifest already downloads, and both
