@@ -22,6 +22,8 @@ const render = new Function('secToggle', '_isCollapsed', body + '\nreturn counci
 const T0 = 1_000_000_000_000;
 const fresh = () => ({ mobs: new Map(), lastSlainAt: 0 });
 const see = (st, id, hp, at, extra = {}) => councilNote(st, { id, hp, at, src: 'ext', ...extra }, at);
+// A death: read at 0, then the slain line (a 0 alone is not a death since 2026-12-06).
+const die = (st, id, at) => { see(st, id, 0, at); councilSlain(st, at); };
 
 describe('councilNote', () => {
   it('keys by spawn id: same name, separate rows; latest sample wins', () => {
@@ -51,11 +53,18 @@ describe('councilNote', () => {
     expect(r.root_end).toBe(T0 + 40000);
     expect(r.slow_end).toBe(T0 + 90000);
   });
-  it('an HP of 0 is a death at that time and later samples are ignored', () => {
+  // The guild lead, 2026-12-06, mid-raid, of a councilman held at 7% that the card called dead: "its not". Same-name
+  // councilmen let a retarget pin a 0 on the wrong spawn id, so a 0 alone only makes the id the slain line's first suspect.
+  it('an HP of 0 alone is not a death; with the slain line it is, and it beats a lower-looking live id', () => {
     const st = fresh();
-    see(st, 4401, 5, T0); see(st, 4401, 0, T0 + 1000); see(st, 4401, 40, T0 + 2000);
-    expect(st.mobs.get(4401).dead_at).toBe(T0 + 1000);
-    expect(st.mobs.get(4401).hp).toBe(0);
+    see(st, 4401, 7, T0); see(st, 4401, 0, T0 + 1000);
+    expect(st.mobs.get(4401).dead_at).toBeNull();
+    expect(councilCard(st, T0 + 1000).down).toBe(0);
+    const st2 = fresh();
+    see(st2, 4401, 3, T0); see(st2, 4402, 12, T0); see(st2, 4402, 0, T0 + 1000);
+    councilSlain(st2, T0 + 1500);
+    expect(st2.mobs.get(4402).dead_at).toBe(T0 + 1500);   // the 0 reading, not the 3% one
+    expect(st2.mobs.get(4401).dead_at).toBeNull();
   });
 });
 
@@ -114,7 +123,7 @@ describe('deaths and the rolling window', () => {
   });
   it('the raid reading a "dead" id well above the kill cap 15 s later revives it', () => {
     const st = fresh();
-    see(st, 4401, 0, T0);                               // a 0 read while target info failed
+    die(st, 4401, T0);                                  // a wrong credit
     see(st, 4401, 60, T0 + 5000);
     expect(st.mobs.get(4401).dead_at).toBe(T0);
     see(st, 4401, 60, T0 + 16_000);
@@ -130,7 +139,7 @@ describe('deaths and the rolling window', () => {
   });
   it('the window is 420 s from the OLDEST death and a corpse leaves when its time is up', () => {
     const st = fresh();
-    see(st, 4401, 0, T0); see(st, 4402, 0, T0 + 100_000); see(st, 4403, 50, T0 + 100_000);
+    die(st, 4401, T0); die(st, 4402, T0 + 100_000); see(st, 4403, 50, T0 + 100_000);
     const c = councilCard(st, T0 + 150_000);
     expect(c.down).toBe(2);
     expect(c.back_at).toBe(T0 + COUNCIL_RESPAWN_S * 1000);
@@ -143,7 +152,7 @@ describe('deaths and the rolling window', () => {
     const st = fresh();
     for (let i = 0; i < 7; i++) see(st, 4400 + i, 100, T0);
     expect(councilCard(st, T0).warn).toBe(7);
-    see(st, 4400, 0, T0 + 1000);
+    die(st, 4400, T0 + 1000);
     expect(councilCard(st, T0 + 1000).warn).toBeNull();
     const full = fresh();
     for (let i = 0; i < 12; i++) see(full, 4400 + i, 100, T0);
@@ -169,7 +178,7 @@ describe('councilHtml', () => {
   const st = fresh();
   see(st, 4401, 63, T0, { root_end: T0 + 42_000, slow_end: T0 + 70_000 });
   see(st, 4402, null, T0);
-  see(st, 4403, 0, T0 + 1000);
+  die(st, 4403, T0 + 1000);
   const card = councilCard(st, T0 + 2000);
   const html = render(card, T0 + 2000);
   it('draws a slim row per live id with HP, root and slow, and "?" for an unknown HP', () => {
