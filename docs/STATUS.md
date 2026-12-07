@@ -104,6 +104,11 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **📝 2026-12-07 — Agent updates carry their notes (bot 4.1.35, `main`; the notes block itself lands on `beta`).** The guild lead:
+  *"agent updates should carry what they contain so the user can review on their mimic."* The agent file holds an `AGENT_NOTES` JSON
+  block between two marker lines; `utils/agentNotes.js` reads it from the index.js the manifest already downloads, and both
+  `GET /api/agent/latest-version` manifests (stable and `?channel=beta`) now carry `notes: [{version, items}]` (newest 10; optional
+  `have=<version>` keeps only newer ones). An agent file with no block gives `notes: []`; nothing is logged. Mimic's side is open.
 - **📝 2026-12-07 — Mob ticks: the raid shares each mob's 6-second tick (bot 4.1.34 by PR to `main`; agent half to `beta`).** The guild
   lead: *"start collecting them now, ship to beta ... persist past memory by holding in DB for some time, a week at most ... it gives
   us a common pulse on mobs as well to work together."* Bot: `POST` / `GET /api/agent/mob-ticks` (`utils/mobTicks.js`), rows keyed by

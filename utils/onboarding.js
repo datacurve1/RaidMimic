@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.35': [
+    'Agent updates now say what they contain: Mimic shows the notes for each agent version.',
+  ],
   '4.1.34': [
     'Mimic beta now collects each mob\'s 6-second tick and shares it between raiders in the same zone. Nothing changes on screen yet; it is groundwork for predicting DoT landings and charm-break rolls.',
   ],
