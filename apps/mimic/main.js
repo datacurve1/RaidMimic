@@ -24,6 +24,12 @@
 'use strict';
 
 const { app, BrowserWindow, Tray, Menu, ipcMain, shell, nativeImage, dialog, screen, safeStorage, Notification, desktopCapturer } = require('electron');
+// A Mimic started from a shell that has since closed has no reader on stdout/stderr, and the next console write raised
+// "Uncaught Exception: EPIPE" and stopped whatever was running (the Models window mid-build, 2026-11-27). A closed pipe
+// is ignored; any other stream error still surfaces. Every line that matters also goes to agent.log.
+for (const s of [process.stdout, process.stderr]) {
+  if (s && typeof s.on === 'function') s.on('error', (e) => { if (!e || e.code !== 'EPIPE') throw e; });
+}
 // One sender check for every handler below (readiness audit #22): installed BEFORE the first ipcMain.on/handle, so
 // call sites stay as they are. agentPort is a `let` declared further down; the getter reads it at call time.
 // The guard's lines go to agent.log too (2026-12-06): on console alone nobody could ever read them, so the report-mode soak
