@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.36': [
+    'A Rathe Council wipe is no longer recorded as a kill (it showed as a first kill on the dashboard).',
+  ],
   '4.1.35': [
     'Agent updates now say what they contain: Mimic shows the notes for each agent version.',
   ],

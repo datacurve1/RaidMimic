@@ -198,6 +198,14 @@ async function reconcileKillsFromSupabase(opts = {}) {
 const ENGAGED_STALE_MIN = 12;   // fight concluded > this many min ago = not live
 const WIPE_HP_FRACTION = 0.9;   // under this share of catalog HP, an unflagged fight is a wipe
 
+// Bosses that are one body of a group, beaten only when the whole group dies, so neither "went quiet" nor damage against
+// one body's HP says anything about a kill. The Rathe Council (FB-142, 2026-12-07: two wipes read as a first kill) is
+// twelve Councilmen of two types, six each; the event succeeds only with all twelve dead together, and a lone death
+// rises again and "no longer counts" (SecretsOTheP/quests@05a3ec0e poearthb/encounters/RatheCouncil.lua:121-128, 171).
+// One encounter sums damage across the council, so a wipe cleared one body's 300k HP six times over. These rows get
+// an end time only from death evidence (a confirmed upload at ingest, or loot here), never from the stale path.
+const GROUP_KILL_NPC_IDS = new Set([222003, 222039]);
+
 /** True when the row is an officer-marked wipe (is_wipe, or classification 'wipe'). */
 function isMarkedWipe(e) {
   return !!e && (e.is_wipe === true || e.classification === 'wipe');
@@ -255,12 +263,13 @@ async function reconcileEngagedEncounters() {
     const fightEndMs = startMs + (e.duration_sec || 0) * 1000;
     let doSet = false;
 
-    if (fightEndMs < staleBefore) {
+    const groupKill = GROUP_KILL_NPC_IDS.has(Number(e.npc_id));
+    if (fightEndMs < staleBefore && !groupKill) {
       // (1) Concluded more than STALE_MIN ago — not currently engaged. Unless it never got the boss down.
       if (curatedNpcIds.has(e.npc_id) && fellShortOfBossHp(e)) { skippedWipes++; continue; }
       doSet = true;
     } else {
-      // (2) Recent — only register early with positive death evidence (loot)
+      // (2) Recent, or a group-kill body at any age — only with positive death evidence (loot)
       //     and no same-name ambiguity.
       const wStart = new Date(startMs - 30 * 60 * 1000).toISOString();
       const wEnd   = new Date(startMs + 30 * 60 * 1000).toISOString();
