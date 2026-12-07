@@ -117,3 +117,11 @@ describe('the end marker is matched exactly', () => {
     expect(out.map(n => n.version)).toEqual(['4.0.2', '4.0.1']);
   });
 });
+
+describe('a malformed have never throws', () => {
+  it('?have=% and a broken escape read as no filter (all notes), without an exception', () => {
+    expect(() => haveFromUrl('/api/agent/latest-version?have=%')).not.toThrow();
+    expect(haveFromUrl('/api/agent/latest-version?have=%')).toBeNull();
+    expect(haveFromUrl('/api/agent/latest-version?have=%E0%A4%A')).toBeNull();
+  });
+});

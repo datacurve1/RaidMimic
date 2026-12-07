@@ -49,7 +49,10 @@ function notesNewerThan(notes, have) {
 
 function haveFromUrl(url) {
   const m = /[?&]have=([^&]*)/.exec(String(url || ''));
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  // A malformed escape (`?have=%`) must not throw: the route is unauthenticated and an exception there left the request
+  // unanswered and raised an error line (Tribunal, Flame, 2026-12-07). Junk then fails the version check and means "all".
+  try { return decodeURIComponent(m[1]); } catch { return null; }
 }
 
 module.exports = { parseAgentNotes, notesNewerThan, haveFromUrl, BEGIN, END };
