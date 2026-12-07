@@ -35,6 +35,7 @@ const RING_ZONES = new Set(['poearthb']);
 const isRingZone = (z) => typeof z === 'string' && ZONE_RE.test(z) && RING_ZONES.has(z);
 
 const TTL_MS = 3 * 60 * 60 * 1000;
+const REUSE_GAP_MS = 5 * 60 * 1000;   // under the councilmen's 7-minute respawn: a dead one's id cannot come back sooner
 const FLUSH_MS = 5_000;
 const MAX_MARKS_PER_POST = 64;
 const MAX_MARKS_PER_ZONE = 200;
@@ -89,6 +90,10 @@ function validatePost(body, now = Date.now()) {
 
 // The stored mark `cur` (or undefined) with the incoming, checked mark `inc` folded in. Pure; never edits its inputs.
 function mergeMark(cur, inc, now) {
+  // A reused spawn id is a new mob: silent longer than REUSE_GAP_MS and now reported at a DIFFERENT home point, it starts
+  // fresh instead of keeping the dead one's clock (a councilman respawns 7 minutes after it dies, and the server can hand
+  // the new one an id that was freed earlier). A short gap with a different clock is a misreading, and the first stands.
+  if (cur && inc.clock != null && cur.clock != null && inc.clock !== cur.clock && inc.seen_at - (cur.seen_at || 0) > REUSE_GAP_MS) cur = undefined;
   const out = cur ? { ...cur } : { id: inc.id, clock: null, mez: null, tag: null, x: null, y: null, seen_at: 0,
     mez_since: null, mez_until: null, by: null, pos_at: 0, tag_at: 0, mez_at: 0 };
   // 1. home attribution: the first one stands
@@ -156,12 +161,14 @@ function create(deps = {}) {
             `guild_id=eq.${encodeURIComponent(sb.guildId())}&key=eq.${encodeURIComponent(keyFor(zone))}&select=value&limit=1`);
           if (!Array.isArray(rows)) return;   // a failed read: not loaded, tried again on the next request
           const stored = rows[0] && rows[0].value && Array.isArray(rows[0].value.marks) ? rows[0].value.marks : [];
-          for (const s of liveMarks(stored, now)) {
+          const live = liveMarks(stored, now);
+          for (const s of live) {
             const mine = z.marks.get(s.id);
             // memory is newer than anything stored; the stored mark fills what memory lacks, so merge memory OVER it
             z.marks.set(s.id, mine ? mergeStoredUnder(s, mine) : s);
           }
           z.loaded = true;
+          if (stored.length > live.length) schedule(zone, z);   // expired marks in the stored row: rewrite it with the live ones only
         } catch { /* a failed read: not loaded, tried again */ }
       })().finally(() => { z.loading = null; });
     }
@@ -202,11 +209,20 @@ function create(deps = {}) {
     return true;
   }
 
+  // Expired marks leave memory on every read and write, and their removal is written back, so neither memory nor the stored
+  // row keeps a mark past TTL_MS after its last report (the guild lead, 2026-12-07: "we need to remove those stale records").
+  function prune(zone, z, now) {
+    let gone = 0;
+    for (const [k, m] of z.marks) if (!(isNum(m.updated_at) && now - m.updated_at <= TTL_MS)) { z.marks.delete(k); gone++; }
+    if (gone && z.loaded) schedule(zone, z);
+  }
+
   // Folds a validated POST in. Returns { stored, live } or null when the zone table is full.
   async function post(zone, marks, now = Date.now()) {
     const z = zoneOf(zone, now);
     if (!z) return null;
     await ensureLoaded(zone, z, now);
+    prune(zone, z, now);
     for (const m of marks) {
       const next = mergeMark(z.marks.get(m.id), m, now);
       z.marks.delete(m.id);
@@ -223,6 +239,7 @@ function create(deps = {}) {
     if (!z) { z = zoneOf(zone, now); if (!z) return []; }
     z.touched = now;
     await ensureLoaded(zone, z, now);
+    prune(zone, z, now);
     return liveMarks([...z.marks.values()], now).map(publicMark);
   }
 
