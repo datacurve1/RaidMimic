@@ -38565,6 +38565,7 @@ const COMMAND_HTML = `<!doctype html>
     var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
     if (col) return h + '</div>';
     h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
+    if (c.away) h += '<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
     if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
     if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
     for (var i = 0; i < c.rows.length; i++) {
@@ -62600,12 +62601,14 @@ const RING_MEM_MAX = 200;
 const RING_STATE_FILE = (typeof path !== 'undefined' && typeof __dirname !== 'undefined') ? path.join(__dirname, 'logsync.ring-state.json') : null;
 const RING_STATE_TTL_MS = 3 * 60 * 60 * 1000;
 let _ringSaveTimer = null;
+let _ringPendingCouncil = null;   // council rows read back at start, handed to _council where it is declared
 function _ringSaveSoon() {
   if (_ringSaveTimer || !RING_STATE_FILE) return;
   _ringSaveTimer = setTimeout(() => {
     _ringSaveTimer = null;
     try {
-      const data = { v: 1, zone: _ringMem.zone, savedAt: Date.now(), mem: [..._ringMem.m], runs: [..._ringMezRuns] };
+      const council = (typeof _council !== 'undefined' && _council && _council.mobs) ? [..._council.mobs.values()] : [];
+      const data = { v: 1, zone: _ringMem.zone, savedAt: Date.now(), mem: [..._ringMem.m], runs: [..._ringMezRuns], council };
       fs.writeFileSync(RING_STATE_FILE + '.tmp', JSON.stringify(data));
       fs.renameSync(RING_STATE_FILE + '.tmp', RING_STATE_FILE);
     } catch { /* a failed save leaves the in-memory copy; the next change tries again */ }
@@ -62624,7 +62627,11 @@ function _ringStateRestorable(raw, nowMs) {
     .filter(e => Array.isArray(e) && Number(e[0]) > 0 && e[1] && typeof e[1] === 'object' && Number.isFinite(Number(e[1].since)))
     .slice(-RING_MEM_MAX)
     .map(([id, r]) => [Math.trunc(Number(id)), { ...r }]);
-  return { zone: raw.zone, mem, runs };
+  const council = (Array.isArray(raw.council) ? raw.council : [])
+    .filter(m => m && Number(m.id) > 0 && Number.isFinite(Number(m.seen_at)))
+    .slice(-50)
+    .map(m => ({ ...m, id: Math.trunc(Number(m.id)) }));
+  return { zone: raw.zone, mem, runs, council };
 }
 function _ringLoadState() {
   try {
@@ -62634,6 +62641,7 @@ function _ringLoadState() {
     _ringMem.zone = ok.zone;
     for (const [id, v] of ok.mem) _ringMem.m.set(id, v);
     for (const [id, r] of ok.runs) _ringMezRuns.set(id, r);
+    _ringPendingCouncil = ok.council;   // _council is declared further down; it takes these rows there
   } catch { /* an unreadable file is ignored */ }
 }
 _ringLoadState();
@@ -66067,7 +66075,10 @@ const COUNCIL_RESPAWN_S = 420;
 const COUNCIL_LOW_HP = 20;              // a councilman at or under this ...
 const COUNCIL_OTHERS_MEDIAN_HP = 50;    // ... while the median of the others known is at or over this: hold dps
 const COUNCIL_MIN_OTHERS = 3;           // fewest other councilmen with a known HP before "ahead of the rest" means anything
-const COUNCIL_KEEP_S = 120;             // a live id unseen this long drops off the card
+// A live id unseen this long drops off the card. 120 s → 900 s (the guild lead, 2026-12-06: the card "can't lose its targets
+// while we're zoning or retargetting after rez"): a death, a rez and a rebuff take longer than two minutes. Live rows are
+// capped at COUNCIL_SIZE, newest seen first, so a reset's new ids push the old ones out instead of doubling the list.
+const COUNCIL_KEEP_S = 900;
 const COUNCIL_KILL_HP_MAX = 25;         // a slain line is credited to the lowest-HP live id, if it was at or under this
 const COUNCIL_GONE_HP_MAX = 8;          // an id last seen at or under this ...
 const COUNCIL_GONE_S = 6;               // ... and unseen this long is dead
@@ -66075,6 +66086,9 @@ const COUNCIL_LOCAL_WIN_S = 10;         // a local Zeal sample this fresh is not
 const COUNCIL_SLAIN_DEDUP_MS = 800;     // two logins on one machine print the same slain line
 const _councilNameRx = /^(?:an?\s+)?rathe councilman$/i;
 const _council = { mobs: new Map(), lastSlainAt: 0 };
+// Rows saved before an engine restart (logsync.ring-state.json, read by _ringLoadState).
+try { if (Array.isArray(_ringPendingCouncil)) for (const m of _ringPendingCouncil) _council.mobs.set(m.id, m); } catch { /* none */ }
+_ringPendingCouncil = null;
 const _isCouncilName = (n) => _councilNameRx.test(String(n || '').replace(/^#/, '').replace(/_/g, ' ').trim());
 // sample: { id, hp (0-100 | null), at (ms), src: 'local' | 'ext', root_end?, slow_end? } (ends are absolute ms).
 // Latest sample wins; a root / slow keeps the later end. A dead id ignores samples until its countdown removes it.
@@ -66112,6 +66126,8 @@ function councilSweep(state, nowMs) {
     }
     if (m.dead_at != null && nowMs - m.dead_at >= COUNCIL_RESPAWN_S * 1000) state.mobs.delete(id);
   }
+  const live = [...state.mobs.values()].filter(m => m.dead_at == null).sort((a, b) => b.seen_at - a.seen_at);
+  for (const m of live.slice(COUNCIL_SIZE)) state.mobs.delete(m.id);
 }
 // The card the Command Center draws, or null before any councilman is known. Times are absolute ms so the payload does
 // not change between polls when nothing did; the overlay counts down against its own clock.
@@ -66144,7 +66160,18 @@ function _councilSnapshot(character, nowMs) {
   if (!character || _isGuestChar(character)) return null;
   const k = Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase());
   const st = k ? _zealState[k] : null;
-  if (!st || Number(st.zone) !== COUNCIL_ZONE_ID) { if (_council.mobs.size) _council.mobs.clear(); return null; }
+  // Out of the zone (zoning, dead, rezzing, the bind point) the card KEEPS its councilmen (the guild lead, 2026-12-06, mid-raid:
+  // "RATHE Council section of command center can't lose its targets while we're zoning or retargetting after rez"). It used
+  // to clear the moment your zone changed. Now: the raid's shared targets keep feeding it while you are away, your own Zeal
+  // targets only count in the zone, and the card says it is last-known. It clears only after COUNCIL_AWAY_MAX_S with nothing
+  // seen by anyone.
+  const inZone = !!st && Number(st.zone) === COUNCIL_ZONE_ID;
+  if (!inZone) {
+    if (!_council.mobs.size) return null;
+    let lastSeen = 0;
+    for (const m of _council.mobs.values()) lastSeen = Math.max(lastSeen, m.seen_at || 0, m.dead_at || 0);
+    if (nowMs - lastSeen > COUNCIL_AWAY_MAX_S * 1000) { _council.mobs.clear(); _councilSaveSoon(); return null; }
+  }
   fetchExtendedTarget(character);
   const cached = _extTargetCache.get(String(character).toLowerCase());
   if (cached && cached.payload && Array.isArray(cached.payload.targets)) {
@@ -66162,12 +66189,19 @@ function _councilSnapshot(character, nowMs) {
       councilNote(_council, s, nowMs);
     }
   }
-  for (const m of _selfTargets.values()) for (const e of m.values()) {
+  if (inZone) for (const m of _selfTargets.values()) for (const e of m.values()) {
     if (e.spawn_id > 0 && _isCouncilName(e.name) && nowMs - e.seen_at < COUNCIL_KEEP_S * 1000) councilNote(_council, { id: e.spawn_id, hp: e.hp_pct, at: e.seen_at, src: 'local' }, nowMs);
   }
-  councilSweep(_council, nowMs);
-  return _councilWithRing(councilCard(_council, nowMs), nowMs, character);
+  // Away, nothing ages out: no data is not a death and not a despawn.
+  if (inZone) councilSweep(_council, nowMs);
+  _councilSaveSoon();
+  const card = _councilWithRing(councilCard(_council, nowMs), nowMs, character);
+  if (card && !inZone) card.away = true;
+  return card;
 }
+const COUNCIL_AWAY_MAX_S = 1800;          // out of the zone with nothing seen by anyone this long: the card clears
+// The card's councilmen are saved with the ring memory (logsync.ring-state.json), so an engine restart keeps them too.
+function _councilSaveSoon() { try { _ringSaveSoon(); } catch { /* the in-memory copy stays */ } }
 // Mezzable or not, per row (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"). The same
 // answer Target Info and Extended Target give: the spawn id's ring memory (learned when it was seen on its home point), else
 // the raid's shared reading of where that id stands. A row nothing is known about carries no ring and the card says "?".

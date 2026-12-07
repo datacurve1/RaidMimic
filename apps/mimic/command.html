@@ -1042,6 +1042,7 @@
     var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
     if (col) return h + '</div>';
     h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
+    if (c.away) h += '<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
     if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
     if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
     for (var i = 0; i < c.rows.length; i++) {
