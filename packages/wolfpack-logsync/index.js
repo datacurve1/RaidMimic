@@ -66185,6 +66185,18 @@ function _councilSnapshot(character, nowMs) {
         const end = cached.at + d.remaining_secs * 1000;
         if (cc.includes('root') && !(end < s.root_end)) s.root_end = end;
         if (cc.includes('slow') && !(end < s.slow_end)) s.slow_end = end;
+        // A mez the raid sees on this spawn id feeds its ten-minute clock (the guild lead, 2026-12-06: "mez timers should be
+        // on there, i lost some of these for a time. they should stay up the whole time"). The clock used to start only
+        // from your own landing or the per-spawn relay, so councilmen mezzed by others showed none, and an unseen refresh
+        // let a timer lapse. The landing time is the read time minus what has already run, from the catalog's duration for
+        // this mez at the era-cap level, so a fresh run never shows MORE time left than the server's clock (the safe side);
+        // with no duration known, the read time. A refresh while the run is on keeps its start either way.
+        if (_isMezSpell(d.name)) {
+          let tot = Number(d.total_secs) > 0 ? Number(d.total_secs) : 0;
+          if (!tot && e) { const tk = _durTicksForLevel(e.durf, e.dur, _assumedCasterLevel()); if (tk > 0) tot = tk * 6; }
+          const landed = tot > 0 ? cached.at - Math.max(0, tot - d.remaining_secs) * 1000 : cached.at;
+          try { ringMezLand('a rathe councilman', r.spawn_id, d.caster || d.owner || d.by || null, landed, end); } catch { /* the card still draws */ }
+        }
       }
       councilNote(_council, s, nowMs);
     }
