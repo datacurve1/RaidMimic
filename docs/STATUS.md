@@ -179,6 +179,14 @@ next touch one rather than assuming a missing row means a missing doc.
   (`cfg.eqScanIgnore`; guesses only). Every agent.log line starts with the local time (`_stampAgentLog`). Tray → Open →
   "Open Raid Mimic folder" (the exe's folder) under "Show agent log…", with both in Settings → This PC → Files.
   `test/eq-scan-quiet.test.js`.
+- **🧪 FB-141: the ring HUD can no longer come back as a speck (2026-12-07, Mimic 3.2.3 beta)**: a beta tester, three
+  monitors: "Hud is extremely tiny for no reason". The ring fills its window, so a tiny ring is a tiny window; nothing in
+  3.2.2→3.2.3 sized it, so the likeliest cause is a saved or remembered size coming back on a screen with other scaling.
+  `_ringFloorBounds` grows a roughly square HUD window under 240 px on both sides to 240x240, top-left kept, where the window
+  is built (`createMeOverlay`, which reads saved and per-screen bounds) and on the screen-change "put them back". The Box
+  style (wide and short) is untouched. One agent.log line `[hud] ring window WxH grown to …` with the display scaleFactor.
+  Open: a live scale change can still shrink the ring window (`applyOverlayScale` floors at 60x40). `test/me-ring-floor.test.js`.
+
 - **🧪 Rathe Council mid-raid fixes + "Update agent only" (2026-12-06, agent 4.0.150-4.0.155 beta, Mimic 3.2.3 beta)**: the
   guild lead, live on the council. MEZ OK / NO MEZ chip per row (4.0.150); ring memory saved to `logsync.ring-state.json`
   and restored after a restart, 3 h (4.0.151); the card keeps its councilmen through zoning, death and rez, 900 s, capped at
