@@ -38603,14 +38603,22 @@ const COMMAND_HTML = `<!doctype html>
     var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
     if (col) return h + '</div>';
     h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
-    if (c.away) h += '<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
+    // The weakening window (84 h from a Warlord Gintolaken kill this machine saw). Absolute ms, shown in local time.
+    if (c.weaken && c.weaken.until) {
+      var wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      var u = new Date(c.weaken.until), uh = u.getHours() % 12 || 12;
+      var when = wd[u.getDay()] + ' ' + uh + ':' + (u.getMinutes() < 10 ? '0' : '') + u.getMinutes() + (u.getHours() < 12 ? ' AM' : ' PM');
+      if (nowMs < c.weaken.until) h += '<div class="cn-line" title="From a Warlord Gintolaken kill this PC saw">Weakening open until ' + when + '</div>';
+      else h += '<div class="cn-line" style="color:rgb(154 164 173)" title="From a Warlord Gintolaken kill this PC saw">Weakening closed since ' + when + '</div>';
+    }
+    if (c.away) h +='<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
     if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
     if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
     for (var i = 0; i < c.rows.length; i++) {
       var r = c.rows[i];
       if (r.dead_at != null) {
         if (r.back_at <= nowMs) continue;
-        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span><span>dead ' + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
+        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span>' + (r.dead_guess ? '<span title="Credited from a slain line to the lowest councilman; not confirmed">dead? ' : '<span>dead ') + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
         continue;
       }
       var low = c.low && c.low.id === r.id, hp = r.hp;
@@ -40775,6 +40783,7 @@ function startWebDashboard(port) {
           const prevState = _zealState[character] || {};
           const prevCasting = (prevState.casting || '').trim();
           const newCasting  = (st.casting || '').trim();
+          try { _holdRetargetHp(character, prevState, st, Date.now()); } catch (e) { void e; }   // same-named retarget: no stale HP on the new id
           _zealState[character] = { ...st, updatedAt: Date.now() };
           try { _meRegenFrame(character, _zealState[character], Date.now()); } catch (e) { void e; }   // FB-90: observed regen per tick
           // First sight of this character on this PC: fetch any stored pet timers (once per run; no-op when the
@@ -55707,6 +55716,8 @@ setInterval(_tickSlowCallouts, 1000).unref();
 
 // The Rathe Council's ten-minute mez clock: one spoken warning per run at 1:00 left, on the caster's own Mimic (ringMezSpeak).
 setInterval(() => { try { ringMezSpeak(Date.now()); } catch { void 0; } }, 1000).unref();
+// The Rathe Council's shared attributions: pull the raid's while a Zeal character is in a ring zone, send what is waiting.
+setInterval(() => { try { ringSyncTick(Date.now()); } catch { void 0; } }, 5000).unref();
 
 // ── Multiplexed poll (#106) ─────────────────────────────────────────────────
 // One loop that replaces the six per-client GET loops (recent-fires 1.5s,
@@ -61049,6 +61060,34 @@ function fetchExtendedTarget(character) {
   } catch { _extTargetInflight.delete(key); }
 }
 
+// A same-named retarget must not file one mob's health under another's spawn id (the guild lead's raid, 2026-12-06,
+// twelve "a rathe councilman": one council mob's 61..32% descent was recorded under a neighbour's id for a minute).
+// Mimic builds the target from two pipe messages: the id rides the player message, the name and HP ride the gauge
+// message, so for a moment after a tab the new id sits beside the OLD target's HP. When the name is unchanged the
+// name cannot tell the two apart, so the HP is held (nulled, slot-6 gauge dropped) while it still equals the old
+// target's reading, for at most RETARGET_HP_HOLD_MS. A different HP means the gauge caught up. A 0 id is no target.
+const RETARGET_HP_HOLD_MS = 1500;
+const _retargetHold = new Map();   // charLower → { id, hp, at }
+function _holdRetargetHp(character, prev, st, nowMs) {
+  const cl = String(character || '').trim().toLowerCase();
+  const nm = (s) => (s && s.target_name ? String(s.target_name).replace(/^#/, '').replace(/_/g, ' ').trim().toLowerCase() : '');
+  const id = st && st.target_id > 0 ? st.target_id : 0;
+  if (!cl || !id || !nm(st)) { _retargetHold.delete(cl); return; }
+  let h = _retargetHold.get(cl);
+  const pid = prev && prev.target_id > 0 ? prev.target_id : 0;
+  if (pid && pid !== id && nm(prev) === nm(st)) {
+    const was = typeof prev.target_hp_pct === 'number' ? prev.target_hp_pct : (h ? h.hp : null);
+    h = was == null ? null : { id, hp: was, at: nowMs };
+    if (h) _retargetHold.set(cl, h); else _retargetHold.delete(cl);
+  }
+  if (h && h.id === id && st.target_hp_pct === h.hp && nowMs - h.at < RETARGET_HP_HOLD_MS) {
+    st.target_hp_pct = null;
+    if (Array.isArray(st.gauges)) st.gauges = st.gauges.filter(g => !(g && g.slot === 6));
+    return;
+  }
+  _retargetHold.delete(cl);
+}
+
 // Extended Target "Self" scope (FB-88, the guild lead's option A, "Local roster"): the mobs YOU tabbed
 // through, kept by this agent and answered locally, so it works with no bot and no raid. charLower →
 // Map(key → { name, spawn_id, hp_pct, seen_at }). Fed from every Zeal report of the character's target
@@ -62689,7 +62728,10 @@ function _ringLoadState() {
 }
 _ringLoadState();
 function ringZoneTick(zone) {
-  if (_ringMem.zone !== zone) { _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); _ringSaveSoon(); }
+  if (_ringMem.zone !== zone) {
+    _ringMem.zone = zone; _ringMem.m.clear(); _ringMezRuns.clear(); _ringSaveSoon();
+    _ringSync.dirty.clear(); _ringSync.sig.clear(); _ringSync.pos.clear(); _ringSync.pullAt = 0;
+  }
 }
 function ringNote(zone, name, id, pos) {
   ringZoneTick(zone);
@@ -62698,10 +62740,163 @@ function ringNote(zone, name, id, pos) {
   if (!enc || !(id > 0)) return;
   const home = ringHomeFor(enc, pos);
   if (!home) return;
+  const prev = _ringMem.m.get(id);
   _ringMem.m.delete(id);
   _ringMem.m.set(id, { clock: home.clock, mez: home.mez });
   while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
   _ringSaveSoon();
+  _ringSyncTouch(id, Date.now(), !prev || prev.clock !== home.clock || prev.mez !== home.mez);
+}
+// ── Ring marks: the raid's shared memory (bot POST/GET /api/agent/ring-marks, bot 4.1.31) ───────────────────────────
+// The guild lead, 2026-12-06: "we can't lose the attributions of the position, mez or no mez, tags, etc with spawn ids". The
+// memory above is this machine's only; one raider who learns a councilman now tells the raid, and a restarted agent gets the
+// raid's back in one poll. What goes up: a mark per spawn id = { id, clock, mez, tag?, x?, y?, seen_at, mez_since?, mez_until?,
+// by? }. When: a home point is learned (or its reading changed), an own mez lands (starts or extends a run), a run ends, and a
+// refresh while the mob is still seen at home (so its "last seen" and the bot's 3 h keep stay current). Posts are debounced
+// 2 s and never closer than 2 s apart; what is not sent yet waits. Only in a ring zone, never in local mode, never for a guest.
+// What comes down (every 15 s while a Zeal character is in a ring zone, and only then): merged under THIS machine's own
+// knowledge, which always wins: a spawn id with a home point or a mez run of its own is left alone (one exception: an own run
+// that has ended gives way to a newer remote run). An older bot (404) is left alone for 10 minutes; a bot that did not answer
+// is retried with a doubling wait. Nothing here is on disk of its own: what a pull adds goes into `_ringMem` / `_ringMezRuns`,
+// which RING_STATE_FILE already keeps.
+const RING_SYNC_FLUSH_MS = 2000, RING_SYNC_PULL_MS = 15000, RING_SYNC_REFRESH_MS = 60000, RING_SYNC_BACKOFF_MS = 10 * 60 * 1000;
+const RING_SYNC_RETRY_MIN_MS = 15000, RING_SYNC_RETRY_MAX_MS = 5 * 60 * 1000, RING_SYNC_BATCH = 24, RING_SYNC_POS_FRESH_MS = 15000;
+const _ringSync = { dirty: new Set(), timer: null, lastPostAt: 0, flying: false, sig: new Map(), pos: new Map(),
+  pulling: false, pullAt: 0, backoffUntil: 0, retryAt: 0, fails: 0 };
+function _ringSyncOn() {
+  try { return typeof _mapFetchAllowed === 'function' && !!_mapFetchAllowed(); } catch { return false; }
+}
+// What the bot holds for an id as far as this machine can tell; a change is a reason to post.
+function _ringSyncSigOf(id) {
+  const mem = _ringMem.m.get(id), run = _ringMezRuns.get(id);
+  return (mem ? mem.clock + '|' + mem.mez : '-') + '|' + (run ? run.since + '|' + run.until + '|' + run.endedAt : '-');
+}
+function _ringSyncSchedule(ms) {
+  if (_ringSync.timer) return;
+  _ringSync.timer = setTimeout(() => { _ringSync.timer = null; try { _ringSyncFlush(Date.now()); } catch { /* a nicety */ } }, Math.max(0, ms));
+  if (_ringSync.timer.unref) _ringSync.timer.unref();
+}
+// `changed` = this machine just learned something; otherwise it is the refresh of a mob still seen at home.
+function _ringSyncTouch(id, now, changed) {
+  const S = _ringSync;
+  if (!changed) { const last = S.sig.get(id); if (last && last.s === _ringSyncSigOf(id) && now - last.at < RING_SYNC_REFRESH_MS) return; }
+  if (S.dirty.size >= RING_MEM_MAX || !_ringSyncOn()) return;
+  S.dirty.add(id);
+  _ringSyncSchedule(RING_SYNC_FLUSH_MS);
+}
+// An own mez landing starts or extends a run: it is this machine's to tell (the caster's agent saw the landing first-hand).
+function _ringSyncMezOwn(id, by, now) {
+  try { if (by && typeof _isOwnCharacterName === 'function' && _isOwnCharacterName(by)) _ringSyncTouch(id, now, true); } catch { /* a nicety */ }
+}
+function _ringSyncMark(id, now) {
+  const mem = _ringMem.m.get(id), run = _ringMezRuns.get(id);
+  if (!mem && !run) return null;
+  const m = { id, clock: mem ? mem.clock : null, mez: mem ? mem.mez : null, seen_at: now };
+  try {
+    const t = typeof _zealTags !== 'undefined' ? _zealTags.get(id) : null;
+    if (t && t.text && now - t.tsMs <= (typeof _TAG_FRESH_MS !== 'undefined' ? _TAG_FRESH_MS : 600000) && ringEncounterFor(_ringMem.zone, t.mobDisplay || t.mob)) m.tag = String(t.text).slice(0, 32);
+  } catch { /* no tag */ }
+  const p = _ringSync.pos.get(id);
+  if (p && now - p.at <= RING_SYNC_POS_FRESH_MS) { m.x = Math.round(p.x * 10) / 10; m.y = Math.round(p.y * 10) / 10; }
+  if (run) { m.mez_since = run.since; m.mez_until = run.endedAt ? Math.min(run.endedAt, run.until) : run.until; }
+  try { const ch = typeof _mapActiveCharacter === 'function' ? _mapActiveCharacter(now) : null; if (ch) m.by = String(ch); } catch { /* unnamed */ }
+  return m;
+}
+// Sends the oldest batch. Returns true when a POST went out.
+function _ringSyncFlush(now) {
+  const S = _ringSync;
+  if (S.flying || !S.dirty.size) return false;
+  const zone = _ringMem.zone;
+  if (!_ringSyncOn() || !zone || !RING_ENCOUNTERS.some(e => e.zone === zone)) { S.dirty.clear(); return false; }
+  const wait = Math.max(S.backoffUntil, S.retryAt, S.lastPostAt + RING_SYNC_FLUSH_MS);
+  if (now < wait) { _ringSyncSchedule(wait - now); return false; }
+  try { const ch = typeof _mapActiveCharacter === 'function' ? _mapActiveCharacter(now) : null; if (ch && typeof _isGuestChar === 'function' && _isGuestChar(ch)) { S.dirty.clear(); return false; } } catch { /* not a guest */ }
+  const ids = [...S.dirty].slice(0, RING_SYNC_BATCH);
+  const marks = [];
+  for (const id of ids) { S.dirty.delete(id); const m = _ringSyncMark(id, now); if (m) marks.push(m); }
+  if (S.dirty.size) _ringSyncSchedule(RING_SYNC_FLUSH_MS);
+  if (!marks.length) return false;
+  S.flying = true; S.lastPostAt = now;
+  _mapSyncRequest('POST', '', { zone, marks }, (err, status) => {
+    S.flying = false;
+    const at = Date.now();
+    if (!err && status >= 200 && status < 300) {
+      S.fails = 0; S.retryAt = 0;
+      for (const m of marks) S.sig.set(m.id, { s: _ringSyncSigOf(m.id), at });
+    } else if (!err && status >= 400 && status < 500 && status !== 404 && status !== 429) {
+      /* a bad request or token: sending it again would fail the same way */
+    } else {
+      for (const m of marks) S.dirty.add(m.id);   // sent again after the wait
+      if (!err && status === 404) S.backoffUntil = at + RING_SYNC_BACKOFF_MS;
+      else { S.fails++; S.retryAt = at + Math.min(RING_SYNC_RETRY_MIN_MS * 2 ** (S.fails - 1), RING_SYNC_RETRY_MAX_MS); }
+    }
+    if (S.dirty.size) _ringSyncSchedule(Math.max(S.backoffUntil, S.retryAt, S.lastPostAt + RING_SYNC_FLUSH_MS) - at);
+  }, '/ring-marks');
+  return true;
+}
+// The raid's marks, under this machine's own: a spawn id this machine has a home point for keeps it, one it has a live mez run
+// for keeps that. Pure apart from the two memories. Returns how many ids it added something for.
+function ringSyncApply(zone, marks, now) {
+  ringZoneTick(zone);
+  if (_ringMem.zone !== zone || !Array.isArray(marks)) return 0;
+  const enc = RING_ENCOUNTERS.find(e => e.zone === zone && e.mezWipeSec) || RING_ENCOUNTERS.find(e => e.zone === zone);
+  let n = 0;
+  for (const m of marks) {
+    const id = Math.trunc(Number(m && m.id));
+    if (!(id > 0)) continue;
+    let added = false;
+    if (!_ringMem.m.has(id) && Number.isInteger(m.clock) && m.clock >= 1 && m.clock <= 12) {
+      _ringMem.m.set(id, { clock: m.clock, mez: m.mez === true ? true : m.mez === false ? false : null });
+      while (_ringMem.m.size > RING_MEM_MAX) _ringMem.m.delete(_ringMem.m.keys().next().value);
+      added = true;
+    }
+    const since = Number(m.mez_since), until = Number(m.mez_until);
+    const mine = _ringMezRuns.get(id);
+    if (enc && enc.mezWipeSec && Number.isFinite(since) && Number.isFinite(until) && until > now && until > since && since <= now + 60000
+        && (!mine || (mine.endedAt && since > mine.endedAt))) {
+      _ringMezRuns.delete(id);
+      _ringMezRuns.set(id, { since, lastLandAt: since, until, by: m.by ? String(m.by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false });
+      while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
+      added = true;
+    }
+    if (added) { n++; _ringSync.sig.set(id, { s: _ringSyncSigOf(id), at: now }); }   // the raid already has it: not ours to echo back
+  }
+  if (n) _ringSaveSoon();
+  return n;
+}
+// One pull, at most every 15 s. Only for a ring zone; the caller says which zone a Zeal character is in.
+function ringSyncPull(zone, now) {
+  const S = _ringSync;
+  if (!RING_ENCOUNTERS.some(e => e.zone === zone) || !_ringSyncOn() || S.pulling || now < S.backoffUntil || now - S.pullAt < RING_SYNC_PULL_MS) return false;
+  S.pulling = true; S.pullAt = now;
+  _mapSyncRequest('GET', '?zone=' + encodeURIComponent(zone), null, (err, status, buf) => {
+    S.pulling = false;
+    if (err) return;
+    if (status === 404) { S.backoffUntil = now + RING_SYNC_BACKOFF_MS; return; }
+    if (status === 429) { S.pullAt = Date.now() + 45000; return; }
+    if (status !== 200) return;
+    try {
+      const j = JSON.parse(buf.toString('utf8'));
+      if (j && !j.shed && Array.isArray(j.marks)) ringSyncApply(zone, j.marks, Date.now());
+    } catch { /* an unreadable answer is ignored; the next pull asks again */ }
+  }, '/ring-marks');
+  return true;
+}
+// Called every few seconds: the zone a recently-heard Zeal character is in, when it is a ring zone, is pulled and anything
+// waiting is sent. Any other zone does nothing (no request at all).
+function ringSyncTick(now) {
+  let zone = null;
+  for (const ch of Object.keys(_zealState || {})) {
+    const st = _zealState[ch];
+    if (!st || !(now - (st.updatedAt || 0) < 60000)) continue;
+    const z = _mapZoneShort(st.zone);
+    if (z && RING_ENCOUNTERS.some(e => e.zone === z)) { zone = z; break; }
+  }
+  if (!zone) return null;
+  ringZoneTick(zone);
+  ringSyncPull(zone, now);
+  if (_ringSync.dirty.size) _ringSyncSchedule(RING_SYNC_FLUSH_MS);
+  return zone;
 }
 // What the overlays draw for one mob: { clock, mez, src, tip } or null (not a ring mob, or nothing known).
 //   src 'id'   — this spawn id was seen on its home point earlier;  src 'home' — it stands on its home point now
@@ -62716,6 +62911,7 @@ function ringInfoFor(zone, name, id, pos, atMs) {
   const run = sid > 0 ? ringMezRunFor(enc, sid, atMs == null ? Date.now() : atMs) : null;
   const withRun = (o) => (run ? { ...o, mez_run: run } : o);
   const home = pos ? ringHomeFor(enc, pos) : null;
+  if (sid > 0 && pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) _ringSync.pos.set(sid, { x: pos.x, y: pos.y, at: atMs == null ? Date.now() : atMs });   // the last place it was seen: rides the next post
   if (home) {
     if (sid > 0) ringNote(zone, name, sid, pos);
     return withRun({ clock: home.clock, mez: home.mez, src: 'home', tip: enc.tip });
@@ -62745,9 +62941,11 @@ function ringMezLand(name, id, by, landedAt, untilAt) {
   const run = _ringMezRuns.get(id);
   if (run && run.endedAt && landedAt <= run.endedAt) return null;
   if (ringMezActive(run, landedAt)) {
+    const prevUntil = run.until;
     run.lastLandAt = Math.max(run.lastLandAt, landedAt);
     run.until = Math.max(run.until, untilAt);
     if (by) run.by = String(by);
+    if (run.until > prevUntil) _ringSyncMezOwn(id, by, Date.now());
     return run;
   }
   const fresh = { since: landedAt, lastLandAt: landedAt, until: untilAt, by: by ? String(by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false };
@@ -62755,6 +62953,7 @@ function ringMezLand(name, id, by, landedAt, untilAt) {
   _ringMezRuns.set(id, fresh);
   while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
   _ringSaveSoon();
+  _ringSyncMezOwn(id, by, Date.now());
   return fresh;
 }
 // The caster's "Your <spell> spell has worn off." for a landing of theirs: the run ends, unless a newer landing (another caster's
@@ -62766,7 +62965,7 @@ function ringMezWornOff(landing, atMs) {
 }
 function ringMezEnd(id, atMs) {
   const run = _ringMezRuns.get(Math.trunc(Number(id)));
-  if (run && !run.endedAt) { run.endedAt = atMs; _ringSaveSoon(); return true; }
+  if (run && !run.endedAt) { run.endedAt = atMs; _ringSaveSoon(); _ringSyncTouch(Math.trunc(Number(id)), Date.now(), true); return true; }
   return false;
 }
 // → { since, wipe_s, left_s, by } while the id is mezzed, else null. left_s counts down from wipe_s and stops at 0 (still mezzed
@@ -66132,7 +66331,7 @@ const COUNCIL_REVIVE_EXT_MS = 15_000;   // the raid's rows (a raider's current t
 const COUNCIL_LOCAL_WIN_S = 10;         // a local Zeal sample this fresh is not overwritten by the bot's older aggregate
 const COUNCIL_SLAIN_DEDUP_MS = 800;     // two logins on one machine print the same slain line
 const _councilNameRx = /^(?:an?\s+)?rathe councilman$/i;
-const _council = { mobs: new Map(), lastSlainAt: 0 };
+const _council = { mobs: new Map(), lastSlainAt: 0, ginto_at: 0 };
 // Rows saved before an engine restart (logsync.ring-state.json, read by _ringLoadState).
 try { if (Array.isArray(_ringPendingCouncil)) for (const m of _ringPendingCouncil) _council.mobs.set(m.id, m); } catch { /* none */ }
 _ringPendingCouncil = null;
@@ -66159,6 +66358,7 @@ function councilNote(state, s, nowMs) {
       && at > m.dead_at + (s.src === 'local' ? COUNCIL_REVIVE_LOCAL_MS : COUNCIL_REVIVE_EXT_MS);
     if (!revive) return;
     m.dead_at = null;
+    delete m.dead_guess;
   }
   m.seen_at = Math.max(m.seen_at, at);
   const hp = s.hp == null || !Number.isFinite(Number(s.hp)) ? null : Math.max(0, Math.min(100, Number(s.hp)));
@@ -66177,12 +66377,20 @@ function councilSlain(state, nowMs) {
   let best = null;
   // First choice: an id read at 0 in the last COUNCIL_ZERO_WIN_MS (newest first); else the lowest live id under the cap.
   for (const m of state.mobs.values()) if (m.dead_at == null && m.hp === 0 && m.zero_at && nowMs - m.zero_at <= COUNCIL_ZERO_WIN_MS && (!best || m.zero_at > best.zero_at)) best = m;
-  if (!best) for (const m of state.mobs.values()) if (m.dead_at == null && m.hp != null && m.hp <= COUNCIL_KILL_HP_MAX && (!best || m.hp < best.hp)) best = m;
+  let guess = false;
+  if (!best) { guess = true; for (const m of state.mobs.values()) if (m.dead_at == null && m.hp != null && m.hp <= COUNCIL_KILL_HP_MAX && (!best || m.hp < best.hp)) best = m; }
   if (!best) return false;
   state.lastSlainAt = nowMs;
   best.dead_at = nowMs;
+  // Credited to the lowest councilman with no 0 reading behind it: the card says "dead?" (several held low look alike).
+  if (guess) best.dead_guess = true; else delete best.dead_guess;
   return true;
 }
+// Warlord Gintolaken's death opens the weakening of the six no-mez councilmen for 84 hours (the server script depops a hidden
+// marker on his death and it respawns on a 302,400,000 ms timer). Only this machine's own slain line is known: another
+// raider's kill is not seen here. `state.ginto_at` is the kill time (ms), 0 when none has been seen.
+const COUNCIL_WEAKEN_MS = 84 * 3600 * 1000;
+function gintoSlain(state, nowMs) { state.ginto_at = nowMs; }
 // Gone-while-low ids die, countdowns that ran out remove the corpse (its respawn is a new id), long-unseen ids drop.
 function councilSweep(state, nowMs) {
   for (const [id, m] of state.mobs) {
@@ -66210,10 +66418,14 @@ function councilCard(state, nowMs) {
   }
   const t = (ms) => (ms > nowMs ? ms : null);
   const rows = live.map(m => ({ id: m.id, hp: m.hp == null ? null : Math.round(m.hp), root_end: t(m.root_end), slow_end: t(m.slow_end) }))
-    .concat(dead.map(m => ({ id: m.id, dead_at: m.dead_at, back_at: m.dead_at + COUNCIL_RESPAWN_S * 1000 })));
+    .concat(dead.map(m => (m.dead_guess ? { id: m.id, dead_at: m.dead_at, back_at: m.dead_at + COUNCIL_RESPAWN_S * 1000, dead_guess: true }
+      : { id: m.id, dead_at: m.dead_at, back_at: m.dead_at + COUNCIL_RESPAWN_S * 1000 })));
   const seen = all.length;
+  const gAt = Number(state.ginto_at) || 0;
+  // Null when this PC never saw a kill: most raiders' logs never print it, so the card says nothing rather than "closed".
+  const weaken = gAt > 0 ? { until: gAt + COUNCIL_WEAKEN_MS } : null;
   return {
-    seen, down: dead.length,
+    seen, down: dead.length, weaken,
     back_at: dead.length ? dead[0].dead_at + COUNCIL_RESPAWN_S * 1000 : null,
     warn: (!dead.length && seen < COUNCIL_SIZE) ? seen : null,   // "only N of 12 seen": our view is partial, so a count, not a fact
     low, rows,
@@ -66303,6 +66515,17 @@ function _councilWithRing(card, nowMs, character) {
     });
   } catch { /* a ring lookup never takes the card down */ }
   return card;
+}
+// The last Gintolaken kill this machine's log saw, kept in its own tiny file (the ring state file expires after 3 hours;
+// the weakening window is 84).
+const GINTO_FILE = (typeof path !== 'undefined' && typeof __dirname !== 'undefined') ? path.join(__dirname, 'logsync.ginto-kill.json') : null;
+try { if (GINTO_FILE && fs.existsSync(GINTO_FILE)) { const g = Number(JSON.parse(fs.readFileSync(GINTO_FILE, 'utf8')).at); if (g > 0 && g <= Date.now() + 60000) _council.ginto_at = g; } } catch { /* none */ }
+function _gintoNoteSlainLine(line, nowMs) {
+  if (line.indexOf('Gintolaken') === -1 || line.indexOf('slain') === -1) return;
+  const m = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX);
+  if (!m || !/^warlord gintolaken$/i.test(String(m[1]).replace(/^#/, '').replace(/_/g, ' ').trim())) return;
+  gintoSlain(_council, nowMs);
+  try { if (GINTO_FILE) fs.writeFileSync(GINTO_FILE, JSON.stringify({ at: nowMs })); } catch { /* the in-memory copy stays */ }
 }
 // The slain line from this machine's own log; only counts while the card is live (a councilman is tracked).
 function _councilNoteSlainLine(line, nowMs) {
@@ -70418,7 +70641,7 @@ async function main() {
         // is correctly attributed for the killer-guard (we don't kill our own
         // pet — same-named different mob).
         checkCharmPetDeath(line, b.character);
-        try { _councilNoteSlainLine(line, Date.now()); } catch { void 0; }
+        try { _councilNoteSlainLine(line, Date.now()); _gintoNoteSlainLine(line, Date.now()); } catch { void 0; }
         try { if (_engaged.key && line.indexOf('slain') !== -1) { const sm = line.match(_SLAIN_BY_RX) || line.match(_SLAIN_YOU_RX); if (sm) engagedNoteSlain(_engaged, sm[1]); } } catch { void 0; }
 
         // #142 — a boss death clears that mob's countdown timers (tank-buster,

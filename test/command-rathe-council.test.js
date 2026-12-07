@@ -11,8 +11,8 @@ import { readSource, ROOT, sliceBlock, evalBlock } from './_source-slice.js';
 const agent = readSource(path.join(ROOT, 'packages', 'wolfpack-logsync', 'index.js'));
 const lib = evalBlock(
   sliceBlock(agent, 'const COUNCIL_ZONE_ID = 222;', '    low, rows,\n  };\n}\n'),
-  ['COUNCIL_RESPAWN_S', 'COUNCIL_LOW_HP', 'COUNCIL_SIZE', '_council', '_isCouncilName', 'councilNote', 'councilSlain', 'councilSweep', 'councilCard']);
-const { COUNCIL_RESPAWN_S, _isCouncilName, councilNote, councilSlain, councilSweep, councilCard } = lib;
+  ['COUNCIL_RESPAWN_S', 'COUNCIL_LOW_HP', 'COUNCIL_SIZE', '_council', '_isCouncilName', 'councilNote', 'councilSlain', 'councilSweep', 'councilCard', 'gintoSlain', 'COUNCIL_WEAKEN_MS']);
+const { COUNCIL_RESPAWN_S, _isCouncilName, councilNote, councilSlain, councilSweep, councilCard, gintoSlain, COUNCIL_WEAKEN_MS } = lib;
 
 const cmd = readSource(path.join(ROOT, 'apps', 'mimic', 'command.html'));
 const body = sliceBlock(cmd, '  function councilHtml(c, nowMs){', "    return h + '</div>';\n  }");
@@ -311,7 +311,7 @@ describe('the council card keeps its councilmen through zoning, death and rez', 
   it('the rows ride the saved ring state across an engine restart', () => {
     const code = agent.replace(/^\s*\/\/.*$/gm, '');
     expect(code).toMatch(/mem: \[\.\.\._ringMem\.m\], runs: \[\.\.\._ringMezRuns\], council \}/);
-    expect(code).toMatch(/const _council = \{ mobs: new Map\(\), lastSlainAt: 0 \};\s*try \{ if \(Array\.isArray\(_ringPendingCouncil\)\)/);
+    expect(code).toMatch(/const _council = \{ mobs: new Map\(\), lastSlainAt: 0, ginto_at: 0 \};\s*try \{ if \(Array\.isArray\(_ringPendingCouncil\)\)/);
   });
 });
 
@@ -323,5 +323,61 @@ describe('mez clocks fed from the raid\'s per-spawn debuffs', () => {
     const code = agent.replace(/^\s*\/\/.*$/gm, '');
     expect(code).toMatch(/if \(_isMezSpell\(d\.name\)\) \{[\s\S]{0,400}_durTicksForLevel\(e\.durf, e\.dur, _assumedCasterLevel\(\)\)[\s\S]{0,300}ringMezLand\('a rathe councilman', r\.spawn_id, [^)]*, landed, end\)/);
     expect(code).toMatch(/const landed = tot > 0 \? cached\.at - Math\.max\(0, tot - d\.remaining_secs\) \* 1000 : cached\.at;/);
+  });
+});
+
+// "dead?" for a death credited by a guess, and the Gintolaken weakening window line.
+describe('dead? and the weakening window', () => {
+  const guessed = () => { const st = fresh(); see(st, 4401, 8, T0); see(st, 4402, 9, T0); councilSlain(st, T0 + 1000); return st; };
+  it('a death credited to the lowest councilman (no 0 reading) is a guess and renders "dead?"', () => {
+    const st = guessed();
+    const card = councilCard(st, T0 + 2000);
+    expect(card.rows.find(r => r.dead_at != null).dead_guess).toBe(true);
+    expect(card.down).toBe(1);
+    const html = render(card, T0 + 2000);
+    expect(html).toContain('dead? ');
+    expect(html).toContain('Credited from a slain line to the lowest councilman; not confirmed');
+  });
+  it('a death credited to a 0-read id stays plain "dead"', () => {
+    const st = fresh(); see(st, 4402, 9, T0); die(st, 4401, T0 + 1000);
+    const card = councilCard(st, T0 + 2000);
+    expect(card.rows.find(r => r.dead_at != null).dead_guess).toBeUndefined();
+    const html = render(card, T0 + 2000);
+    expect(html).not.toContain('dead?');
+    expect(html).toMatch(/<span>dead \d\d:\d\d:\d\d/);
+  });
+  it('a revived guess loses the mark', () => {
+    const st = guessed();
+    const id = [...st.mobs.values()].find(m => m.dead_at != null).id;
+    councilNote(st, { id, hp: 8, at: T0 + 5000, src: 'local' }, T0 + 5000);
+    expect(st.mobs.get(id).dead_guess).toBeUndefined();
+  });
+  // No kill seen on this PC says nothing: most raiders never see the kill in their own log, and "closed" would be a false
+  // claim on their card. A seen kill shows "open until", then "closed since" once the 84 h run out.
+  it('the window line: nothing without a seen kill, open for 84 h from it, then closed since', () => {
+    const st = fresh(); see(st, 4401, 50, T0);
+    expect(councilCard(st, T0).weaken).toBeNull();
+    expect(render(councilCard(st, T0), T0)).not.toContain('Weakening');
+    gintoSlain(st, T0);
+    const card = councilCard(st, T0 + 1000);
+    expect(card.weaken.until).toBe(T0 + COUNCIL_WEAKEN_MS);
+    expect(COUNCIL_WEAKEN_MS).toBe(302_400_000);
+    expect(render(card, T0 + 1000)).toMatch(/Weakening open until (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}:\d\d (AM|PM)/);
+    const late = T0 + COUNCIL_WEAKEN_MS + 1;
+    expect(render(councilCard(st, late), late)).toMatch(/Weakening closed since (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}:\d\d (AM|PM)/);
+  });
+  it('the agent records the slain line for the Warlord only', () => {
+    const src = sliceBlock(agent, 'const _SLAIN_BY_RX  =', '\n') + sliceBlock(agent, 'const _SLAIN_YOU_RX =', '\n')
+      + sliceBlock(agent, 'function _gintoNoteSlainLine(line, nowMs) {', '\n}\n');
+    const g = evalBlock('const GINTO_FILE = null; const fs = null; const _council = { ginto_at: 0 };\n'
+      + 'function gintoSlain(s, n) { s.ginto_at = n; }\n' + src, ['_gintoNoteSlainLine', '_council']);
+    g._gintoNoteSlainLine('[Sun Dec 06 21:10:01 2026] a rathe councilman has been slain by Aldenmar!', T0);
+    expect(g._council.ginto_at).toBe(0);
+    g._gintoNoteSlainLine('[Sun Dec 06 21:10:01 2026] a Gintolaken guard has been slain by Aldenmar!', T0);
+    expect(g._council.ginto_at).toBe(0);
+    g._gintoNoteSlainLine('[Sun Dec 06 21:10:01 2026] Warlord Gintolaken has been slain by Aldenmar!', T0);
+    expect(g._council.ginto_at).toBe(T0);
+    const code = agent.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).toMatch(/_councilNoteSlainLine\(line, Date\.now\(\)\); _gintoNoteSlainLine\(line, Date\.now\(\)\)/);
   });
 });

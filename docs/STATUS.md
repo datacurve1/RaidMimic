@@ -104,6 +104,21 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-07 — Rathe Council attributions shared with the raid (agent 4.0.152, beta; `ringboard-agent`, not pushed).** The guild
+  lead, 2026-12-06: *"I had target info fail on me and i lost the positions on the mobs from the spawn ids and that can't
+  happen"* · *"we can't lose the attributions of the position, mez or no mez, tags, etc with spawn ids"*. The agent posts what it
+  learns to the bot's new `POST /api/agent/ring-marks` (a home point learned or changed, an OWN mez landing that starts or
+  extends a run, a run's end, and a 60 s refresh while the mob is still seen at home; debounced 2 s, never closer than 2 s,
+  only in a ring zone, never in local mode or for a guest) and, every 15 s while a Zeal character is in `poearthb` and only
+  then, pulls `GET /api/agent/ring-marks?zone=` and folds it UNDER its own memory (`ringSyncApply`: a home point or live mez run
+  of its own always wins; an ended own run gives way to a newer remote one). So one raider's reading fills every Target Info,
+  Extended Target and Command Center council card, and a restarted agent has the raid's marks back in one poll. A mark carries
+  the id's Zeal tag text (fresh, same mob) and its last position (under 15 s old). 404 (an older bot) backs both off 10
+  minutes; a bot that did not answer is retried 15 s, 30 s … 5 min; a 4xx is dropped. Needs bot 4.1.31 (main) to do anything;
+  inert against an older bot. Tests `test/rathe-ring-sync.test.js` (debounce, spacing, precedence, zone gating, backoff,
+  no echo). Not done: a break reported by another raider does not end THIS machine's live run (local wins); the roadmap entry
+  waits for the cut.
+
 - **🧪 2026-12-06 — Trust the numbers on the agent dashboard (agent 4.0.147, beta; `qol1-draft`).** A live look at Mimic
   3.2.2-beta.21 found numbers that disagreed. Fixed: (1) the first-page recap showed 0 boss kills and 0 raid nights beside a best-DPS
   tile because best-DPS drew on the own-fights file, which the kill and night counts ignored (`_recapModel`): a boss fight with
@@ -173,6 +188,14 @@ next touch one rather than assuming a missing row means a missing doc.
   console, so tray → Updates › "Update agent only (now)" and the dashboard header's "↑ Update agent" (both
   `_updateAgentNow` → `checkAgentUpdate({ force })`, IPC `agent:update-now`) update the agent alone past the gate
   (4.0.155 + Mimic). `test/command-rathe-council.test.js`, `test/tray-menu-layout.test.js`.
+  Later the same night: a held-low "dead" one revives from the raid's rows at any HP (4.0.157); the spoken "hold dps" is
+  off (4.0.158); a 0% reading alone is not a death, it only makes that id the slain line's first suspect (4.0.159). After the
+  raid (4.0.160): the shared spawn-id record (posts and pulls `/api/agent/ring-marks`, bot 4.1.31, PR #108); a death credited
+  to the lowest councilman by guess shows "dead?"; the card shows "Weakening open until …" / "closed since …" from a
+  Warlord Gintolaken kill this PC's log saw (`logsync.ginto-kill.json`; nothing shown when none was seen); a same-named
+  retarget holds the stale HP for up to 1.5 s (`_holdRetargetHp`). The main cause of the night's misfiled HP was bot-side
+  (a guessed /tag weld onto a row proving another id), fixed in bot 4.1.32 on the same PR.
+  `test/rathe-ring-sync.test.js`, `test/retarget-hp-attribution.test.js`.
 
 - **🧪 Rathe Council: 10-minute mez countdown (2026-12-04, agent 4.0.144 beta; bot 4.1.27 `per_spawn`, PR #99)**: the guild
   lead: "We need countdowns for the 10 minute timer then, so we can refresh and do a bit of damage then remez."
