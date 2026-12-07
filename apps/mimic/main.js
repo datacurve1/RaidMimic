@@ -12953,7 +12953,15 @@ async function checkAgentUpdate(opts) {
     _agentSwapToVersion = latest;
     _recentExits = [];
     appendAgentLog(`[mimic] agent updated to ${latest}; restarting child (window stays up) — on trial, auto-reverts to LKG if it crash-loops\n`);
-    say(`Updating the agent ${current} → ${latest}; it restarts now (overlays stay up).`);
+    // The manifest may carry `notes: [{ version, items }]` (newest first); the new version's first bullet rides on the line.
+    // An older bot sends none, and anything unexpected is left out.
+    let _noteTail = '';
+    try {
+      const _n = Array.isArray(manifest.notes) ? manifest.notes.find((x) => x && x.version === latest) : null;
+      const _first = _n && Array.isArray(_n.items) && typeof _n.items[0] === 'string' ? _n.items[0].trim() : '';
+      if (_first) _noteTail = ' New: ' + _first.slice(0, 200);
+    } catch { /* no notes */ }
+    say(`Updating the agent ${current} → ${latest}; it restarts now (overlays stay up).${_noteTail}`);
     // Restart ONLY the agent child. The exit handler relaunches via
     // launchAgent(), which re-reads the freshly-written AGENT_DIR/index.js.
     restartBackoff = 1000;

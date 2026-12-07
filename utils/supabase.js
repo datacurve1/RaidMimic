@@ -201,7 +201,8 @@ async function _request(path, opts = {}) {
       const bodyStr = parsed && typeof parsed === 'object'
         ? JSON.stringify(parsed).slice(0, 800)
         : String(parsed || '').slice(0, 800);
-      console.warn(`[supabase] ${scope ? '[guild-rls] ' : ''}${opts.method || 'GET'} ${path} → ${res.status}: ${bodyStr}`);
+      // opts.quiet: the caller reports this failure itself (utils/mobTicks.js: once, on stdout), so no warn per request.
+      if (!opts.quiet) console.warn(`[supabase] ${scope ? '[guild-rls] ' : ''}${opts.method || 'GET'} ${path} → ${res.status}: ${bodyStr}`);
       return null;
     }
     _breakerOnSuccess();
@@ -219,7 +220,7 @@ async function _request(path, opts = {}) {
     // the pre-#73 network-failure path. Both trip the breaker.
     _breakerOnFailure();
     const aborted = err && (err.name === 'AbortError');
-    console.warn(`[supabase] request failed${aborted ? ` (timeout ${timeoutMs}ms)` : ''}:`, err?.message);
+    if (!opts.quiet) console.warn(`[supabase] request failed${aborted ? ` (timeout ${timeoutMs}ms)` : ''}:`, err?.message);
     return null;
   } finally {
     clearTimeout(timer);
@@ -282,11 +283,12 @@ function capStats() {
 function _resetCapStats() { _capHits.total = 0; _capHits.sites.clear(); }
 
 // ── Generic helpers ──────────────────────────────────────────────────────────
-async function select(table, queryString = '') {
+// opts.quiet / opts.errorOut: see _request (the caller reports a failure itself and may read its status).
+async function select(table, queryString = '', opts = {}) {
   const path = queryString ? `/${table}?${queryString}` : `/${table}`;
   // Only a read that COULD be truncated pays for the stack capture.
   const origin = _capRisk(queryString) ? new Error('cap-origin') : null;
-  const rows = await _request(path);
+  const rows = await _request(path, opts.quiet || opts.errorOut ? { quiet: opts.quiet, errorOut: opts.errorOut } : {});
   if (origin && Array.isArray(rows) && rows.length === SERVER_MAX_ROWS) _noteCapHit(table, origin);
   return rows;
 }
@@ -314,7 +316,8 @@ async function upsert(table, rows, onConflict, opts = {}) {
   const prefer = `${ret},resolution=merge-duplicates`;
   const path   = onConflict ? `/${table}?on_conflict=${onConflict}` : `/${table}`;
   // opts.confirm (with minimal): resolve true on success, so null still means "failed".
-  return _request(path, { method: 'POST', body: rows, prefer, okValue: (opts.minimal && opts.confirm) ? true : undefined });
+  // opts.quiet / opts.errorOut: as select().
+  return _request(path, { method: 'POST', body: rows, prefer, okValue: (opts.minimal && opts.confirm) ? true : undefined, quiet: opts.quiet, errorOut: opts.errorOut });
 }
 
 // Insert with silent dedup against ANY unique index/constraint that fires —
@@ -443,8 +446,9 @@ async function count(table, filter = '') {
   return _request(`/${table}?${q ? q + '&' : ''}limit=1`, { prefer: 'count=exact', countExact: true });
 }
 
-async function del(table, queryString) {
-  return _request(`/${table}?${queryString}`, { method: 'DELETE', prefer: 'return=minimal' });
+// opts.confirm: resolve true on success (null = failed), as upsert's; opts.quiet / opts.errorOut as select().
+async function del(table, queryString, opts = {}) {
+  return _request(`/${table}?${queryString}`, { method: 'DELETE', prefer: 'return=minimal', okValue: opts.confirm ? true : undefined, quiet: opts.quiet, errorOut: opts.errorOut });
 }
 
 // Call a stored procedure (RPC). For find_or_create_encounter, merge_encounter_players.
