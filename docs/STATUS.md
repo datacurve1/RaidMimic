@@ -198,6 +198,14 @@ next touch one rather than assuming a missing row means a missing doc.
   style (wide and short) is untouched. One agent.log line `[hud] ring window WxH grown to …` with the display scaleFactor.
   Open: a live scale change can still shrink the ring window (`applyOverlayScale` floors at 60x40). `test/me-ring-floor.test.js`.
 
+- **🧪 Agent updates carry their notes (2026-12-07, agent 4.0.163 beta)**: the guild lead: *"agent updates should carry what
+  they contain so the user can review on their mimic."* `AGENT_NOTES` (strict JSON between two marker lines in the agent's
+  `index.js`, version to 1-4 plain bullets, back-filled 4.0.150 on) is the one source. The dashboard shows a "what's new"
+  card on the first page for versions newer than this PC's acknowledged one (cap 10, "Got it" records it in
+  `logsync.notes-seen.json` beside the agent's other state files; a fresh install records silently), and a "what's new" link
+  by the version lists the last 10. Mimic's "Updating the agent A → B" line adds the new version's first bullet when the
+  bot's manifest carries `notes`. **Still to do on the bot**: parse the block and add `notes: [{ version, items }]` to
+  `latest-version` (Mimic ignores a manifest without it). `test/agent-notes.test.js` fails an agent bump with no entry.
 - **🧪 Rathe Council mid-raid fixes + "Update agent only" (2026-12-06, agent 4.0.150-4.0.155 beta, Mimic 3.2.3 beta)**: the
   guild lead, live on the council. MEZ OK / NO MEZ chip per row (4.0.150); ring memory saved to `logsync.ring-state.json`
   and restored after a restart, 3 h (4.0.151); the card keeps its councilmen through zoning, death and rez, 900 s, capped at
