@@ -13006,6 +13006,7 @@ const _SHED_KINDS = new Set([
   'my_history',                                                // the GET that fills a player's own tiered guild history (a re-readable catch-up)
   'raid_route',                                                // the GET behind the Map's saved raid route line (a decoration, re-asked at the next zone-in)
   'loot_search',                                               // the GET behind the Loot tab's item search (a re-askable read of past loot)
+  'ring_marks',                                                // the Rathe Council's shared spawn-id attributions (agents keep their own memory and refill from the raid)
   // Raid history (utils/raidHistory.js): not ingest routes but the writer's six streams. `flag_shed_hist_<stream>` stops
   // the SAVING (the live feature each rides on is untouched); the writer reads the flag from the same tuning map. They
   // sit here so _FLAG_OVERRIDE_KEYS lists them for the Mimic Admin tab. Nothing calls _isShedded() with them.
@@ -13142,6 +13143,9 @@ const _BUDGET_DEFAULTS = {
   raid_route:      { perMin: 30,  durable: false, get: true },
   // Loot tab item search (2026-12-06): one GET per typed query after the agent's 400 ms debounce, 60 s cached at the bot.
   loot_search:     { perMin: 20,  durable: false, get: true },
+  // Ring marks (2026-12-06): a POST at most every 2 s per agent (30/min) plus a GET every 15 s (4/min), both sharing this bucket;
+  // over budget is a 429 the agent backs off on (get:true applies to both verbs).
+  ring_marks:      { perMin: 60,  durable: false, get: true },
   // #106 multiplexed GET poll — one request carries recent_fires + tuning +
   // (at their own cadence) triggers/prefs/backfill/ui_edits. A healthy agent
   // polls ~40/min active, far slower idle/dormant; the generous cap only trips a
@@ -18771,6 +18775,37 @@ async function _handleAgentRaidRouteGet(req, res) {
   if (r.status === 400) return _ptsJson(res, 400, { error: 'unknown or invalid zone' });
   if (r.status !== 200) return _ptsJson(res, 503, { error: 'try again shortly' });
   return _ptsJson(res, 200, { ok: true, zone, route: r.route });
+}
+
+// POST/GET /api/agent/ring-marks — the raid's shared record of ring attributions (the guild lead, 2026-12-06, the Rathe
+// Council: "we can't lose the attributions of the position, mez or no mez, tags, etc with spawn ids"). utils/ringMarks.js
+// holds the merge rules; marks live in bot memory (one replica) and are written through to bot_kv `ring_marks:<zone>`, which
+// the website reads for its Rathe Council panel. POST { zone, marks:[...] } → { ok, stored, live }; GET ?zone= → { ok, zone,
+// now, marks }. Memory serves the raid whatever the database does: a failed bot_kv read leaves the zone unloaded and is
+// asked again, and the batched write never overwrites a row it has not read.
+async function _handleAgentRingMarksPost(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const ringMarks = require('./utils/ringMarks');
+  const got = await _ptsReadBody(req, 32 * 1024);
+  if (got.tooBig) return _ptsJson(res, 413, { error: 'payload too large' });
+  if (got.error) return _ptsJson(res, 400, { error: 'read failed' });
+  let body; try { body = JSON.parse(got.text); } catch { return _ptsJson(res, 400, { error: 'invalid json' }); }
+  const v = ringMarks.validatePost(body, Date.now());
+  if (v.error) return _ptsJson(res, 400, { error: v.error });
+  const r = await ringMarks.instance().post(v.zone, v.marks, Date.now());
+  if (!r) return _ptsJson(res, 503, { error: 'try again shortly' });
+  return _ptsJson(res, 200, { ok: true, stored: r.stored, live: r.live });
+}
+async function _handleAgentRingMarksGet(req, res) {
+  const identity = await mimicLink.requireAgentAuth(req, res);
+  if (!identity) return;
+  const ringMarks = require('./utils/ringMarks');
+  const zone = new URL(req.url, 'http://x').searchParams.get('zone') || '';
+  if (!ringMarks.isRingZone(zone)) return _ptsJson(res, 400, { error: 'invalid zone' });
+  const now = Date.now();
+  const marks = await ringMarks.instance().get(zone, now);
+  return _ptsJson(res, 200, { ok: true, zone, now, marks });
 }
 
 // GET /api/agent/replay-window?from=<iso>&to=<iso>[&index=1] — up to 15 minutes of the recorded raid (or, with
@@ -26044,6 +26079,17 @@ const httpServer = http.createServer(async (req, res) => {
     }
   }
 
+  if ((req.method === 'GET' || req.method === 'POST') && req.url.split('?')[0] === '/api/agent/ring-marks') {
+    if (await _isShedded('ring_marks', res, req.method === 'POST' ? { ok: true, shed: true, stored: 0, live: 0 } : { ok: true, shed: true, marks: [] })) return;
+    if (await _overBudget('ring_marks', req, res)) return;
+    try { return await (req.method === 'POST' ? _handleAgentRingMarksPost : _handleAgentRingMarksGet)(req, res); }
+    catch (err) {
+      console.error('[ring-marks] handler error:', err);
+      if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'internal error' })); }
+      return;
+    }
+  }
+
   if (req.method === 'GET' && req.url.split('?')[0] === '/api/agent/replay-window') {
     if (await _isShedded('replay_window', res, { ok: true, shed: true, rows: [], kills: [], callouts: [] })) return;
     if (await _overBudget('replay_window', req, res)) return;
@@ -27198,6 +27244,7 @@ function _gracefulShutdown(signal) {
   // Rows held for the next 2-second batch (utils/liveMemory.js) go out now, inside the drain window.
   try { require('./utils/liveMemory').flushAll().catch(() => {}); } catch (e) { void e; }
   try { _raidHistory().flush().catch(() => {}); } catch (e) { void e; }   // raid history rows still buffered
+  try { require('./utils/ringMarks').flushAll().catch(() => {}); } catch (e) { void e; }   // ring marks not yet in bot_kv (a restart keeps them)
   // Fights still in memory are written to Storage now (utils/fightFiles.js), one try each.
   try { require('./utils/fightFiles').getStore().flushAll().catch(() => {}); } catch (e) { void e; }
   const done = () => {

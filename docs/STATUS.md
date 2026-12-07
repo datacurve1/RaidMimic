@@ -104,6 +104,21 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **📝 2026-12-07 — The Rathe Council's attributions are the raid's, not one Mimic's (bot 4.1.31 by PR to `main`; web
+  2.2.59 panel to `beta` first, it changes an existing page; agent half to `beta`).** The guild lead, 2026-12-06, mid-raid: *"I had target
+  info fail on me and i lost the positions on the mobs from the spawn ids and that can't happen"* · *"we can't lose the
+  attributions of the position, mez or no mez, tags, etc with spawn ids"* · *"capture these live to an artifact at the top of the
+  poe B"*. Bot: `POST` / `GET /api/agent/ring-marks` (`utils/ringMarks.js`). A mark is a spawn id in a zone: home clock + mez,
+  tag, last position, newest mez run. Merge: a home reading is kept; newer `seen_at` moves the position; mez follows the newest
+  landing (same run: the later report wins, which is how a run's end propagates); 3 h after a mark's last report it is gone.
+  Held in bot memory (one replica) and written through, batched every 5 s, to `bot_kv` `ring_marks:<zone>` (no migration; a
+  zone is read once per process and a flush never overwrites a row it has not read). Shed kind + budget `ring_marks` (60/min,
+  shared by both verbs; the bot accepts only ring zones, today `poearthb`). Web: the panel sits at the top of `https://b.wolfpack.quest/pop/raid` (there is no Plane of Earth B
+  page; PoEB has no route of its own): one row per id (clock, MEZ OK / NO MEZ, tag, mezzed countdown, last seen), members
+  only through `GET /api/raid/ring-marks`, refreshed every 10 s; `?ringfixture=1` shows a sample. Tests
+  `test/ring-marks.test.js`, `test/ring-marks-web.test.js`. Open: the agent half has to reach Mimic beta before any of this
+  fills; the bot and web halves are inert until then. A Mimic release note for the shared memory is still to write.
+
 - **✅ 2026-12-06 — Mimic 3.2.2 stable (agent 4.0.148).** The guild lead: *"push mimic to main from beta"*. File-level
   graduation of beta's `apps/mimic` and `packages/wolfpack-logsync` (beta at `bf59d6a8`) with the beta tests that cover them,
   plus beta's test setup (`vitest.config.js` setupFiles, `test/_dashboard-guild-setup.js`, `test/_tray-menu-harness.js`, two

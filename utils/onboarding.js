@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.31': [
+    'Rathe Council: the raid now shares which councilman stands where, who can be mezzed and who is mezzed, so one raider learning a spawn id helps everyone, and a restart of Mimic or the bot loses nothing.',
+  ],
   '4.1.30': [
     'Loot tab: search every recorded loot line and OpenDKP award for an item, to see who has looted it and when. NO DROP items no longer count toward the value totals.',
   ],
