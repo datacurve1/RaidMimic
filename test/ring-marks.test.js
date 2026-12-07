@@ -356,3 +356,39 @@ describe('shed + budget registration (real index.js)', () => {
     expect(util).toMatch(/'bot_kv'/);
   });
 });
+
+// The guild lead, 2026-12-07: "the shared spawn id recording is something that could grow ... we need to remove those stale
+// records". Expired marks leave memory AND the stored row; a reused spawn id starts fresh instead of keeping a dead one's clock.
+describe('stale records are removed', () => {
+  it('a stored row holding expired marks is rewritten with only the live ones when the zone is next read', async () => {
+    const old = { id: 37, clock: 6, mez: true, seen_at: T0 - 4 * HOUR, updated_at: T0 - 4 * HOUR };
+    const fresh = { id: 41, clock: 3, mez: true, seen_at: T0 - MIN, updated_at: T0 - MIN };
+    const sb2 = fakeSupabase({ 'ring_marks:poearthb': { v: 1, marks: [old, fresh] } });
+    const s2 = rm.create({ supabase: sb2, flushMs: 5, now: () => T0 });
+    expect((await s2.get(ZONE, T0)).map(m => m.id)).toEqual([41]);
+    await s2.flushAll();
+    expect(sb2.kv['ring_marks:poearthb'].marks.map(m => m.id)).toEqual([41]);
+    s2.reset();
+  });
+  it('a mark that expires in memory leaves memory and the stored row on the next read, even with no new posts', async () => {
+    await post(store, [mark({ id: 37 })]);
+    await store.flushAll();
+    expect(sb.kv['ring_marks:poearthb'].marks).toHaveLength(1);
+    const later = T0 + 3 * HOUR + MIN;
+    expect(await store.get(ZONE, later)).toEqual([]);
+    expect(store._zones.get(ZONE).marks.size).toBe(0);
+    await store.flushAll();
+    expect(sb.kv['ring_marks:poearthb'].marks).toEqual([]);
+  });
+  it('a reused spawn id seen at a different home point after a respawn-length silence starts fresh', async () => {
+    await post(store, [mark({ id: 37, clock: 6, mez: true, tag: 'Old', seen_at: T0 })]);
+    await post(store, [mark({ id: 37, clock: 7, mez: false, seen_at: T0 + 8 * MIN })], T0 + 8 * MIN);
+    const got = (await store.get(ZONE, T0 + 8 * MIN))[0];
+    expect(got).toMatchObject({ id: 37, clock: 7, mez: false, tag: null });
+  });
+  it('a different clock after a short gap is still a misreading, and the first home reading stands', async () => {
+    await post(store, [mark({ id: 37, clock: 6, seen_at: T0 })]);
+    await post(store, [mark({ id: 37, clock: 7, seen_at: T0 + 2 * MIN })], T0 + 2 * MIN);
+    expect((await store.get(ZONE, T0 + 2 * MIN))[0].clock).toBe(6);
+  });
+});
