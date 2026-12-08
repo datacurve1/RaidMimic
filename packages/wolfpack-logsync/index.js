@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.165": ["Map: place names are back in most zones, including the Plane of Knowledge books and zone lines. Zones you already opened pick them up on their own."],
   "4.0.164": ["Your history no longer counts a wipe as a kill when another of your characters saw the same fight."],
   "4.0.163": ["Agent updates now come with notes: Mimic shows what changed after each update."],
   "4.0.162": ["Background fix to the tick sharing added in the last beta; nothing new on screen."],
@@ -57365,7 +57366,6 @@ function _mapLocalFor(short, now) {
 // that folder first. We host and send nothing: plain GETs to GitHub, nothing about the player in them, and the
 // files never leave this machine afterwards (the reader's rules apply to them like any other map folder).
 const MAP_BREWALL_BASE      = 'https://raw.githubusercontent.com/CoastalRedwood/Zeal/main/Zeal/zone_map_src/map_files/';
-const MAP_BREWALL_PARTS     = ['', '_1'];                    // the walls, and the label layer (the repo has no _2+)
 const MAP_BREWALL_RETRY_MS  = 10 * 60 * 1000;                // after a network failure
 const MAP_BREWALL_NONE_MS   = 7 * 24 * 3600 * 1000;          // after a 404: Zeal has no map for that zone
 const MAP_BREWALL_MAX_BYTES = 5 * 1024 * 1024;
@@ -57387,31 +57387,87 @@ const _mapBrewallNet = {         // one GET -> { status, text }; status 0 = netw
     });
   },
 };
+// The label file's real name. Zeal keeps <zone>.txt lowercase, but 112 of its 178 label files keep a mixed-case name
+// from their source (Tox_1.txt, FieldOfBone_1.txt) and raw GitHub is case-sensitive, so asking for tox_1.txt got a 404
+// and those zones drew with no labels at all: no PoK book, no zone lines (a member, 2026-12-08: "PoK books not showing on
+// all Mimic Maps"). The real names come from the folder's listing, the same answer as web/lib/zoneMap/source.ts
+// (brewallFileNames). It is read once a week and kept on disk; without it, the lowercase and the capitalised spelling.
+const MAP_BREWALL_LISTING    = 'https://api.github.com/repos/CoastalRedwood/Zeal/contents/Zeal/zone_map_src/map_files?ref=main';
+const MAP_BREWALL_LISTING_MS = 7 * 24 * 3600 * 1000;
+let _mapBrewallListing = null;   // { names, at } | { p } while a read is in flight
+function _mapBrewallListingNames(dir) {
+  const now = Date.now();
+  if (_mapBrewallListing && _mapBrewallListing.p) return _mapBrewallListing.p;
+  if (_mapBrewallListing && now - _mapBrewallListing.at < MAP_BREWALL_LISTING_MS) return Promise.resolve(_mapBrewallListing.names);
+  const file = path.join(dir, '_listing.json');
+  try {
+    const at = fs.statSync(file).mtimeMs, names = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (now - at < MAP_BREWALL_LISTING_MS && Array.isArray(names) && names.length) { _mapBrewallListing = { names, at }; return Promise.resolve(names); }
+  } catch { /* none kept yet */ }
+  const p = _mapBrewallNet.get(MAP_BREWALL_LISTING).then((g) => {
+    let names = null;
+    if (g.status === 200) {
+      try {
+        const a = JSON.parse(g.text);
+        // a third party's text: keep only plain map file names, which cannot carry anything into a URL
+        if (Array.isArray(a)) names = a.map(e => (e && typeof e.name === 'string' ? e.name : '')).filter(n => /^[A-Za-z0-9_]{1,40}\.txt$/.test(n));
+      } catch { /* not a listing */ }
+    }
+    if (!names || !names.length) { _mapBrewallListing = null; return null; }
+    try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(names)); fs.renameSync(file + '.tmp', file); } catch { /* memory still has it */ }
+    _mapBrewallListing = { names, at: Date.now() };
+    return names;
+  }, () => { _mapBrewallListing = null; return null; });
+  _mapBrewallListing = { p };
+  return p;
+}
+function _mapBrewallLabelFiles(short, names) {
+  if (!names) return [short + '_1.txt', short[0].toUpperCase() + short.slice(1) + '_1.txt'];
+  const want = (short + '_1.txt').toLowerCase();
+  return names.filter(n => n.toLowerCase() === want).slice(0, 1);
+}
 // Start fetching a zone's files when they are not on disk yet. Never blocks: the reader picks them up on a later poll.
+// The labels are their own step: a zone fetched before 2026-12-08 has its walls but lost its labels to the case bug above,
+// so a walls file alone is no longer "done"; it needs <zone>_1.txt or a <zone>_1.none (the listing says there is none).
 function _mapBrewallEnsure(short, now) {
   const dir = _mapPaths.brewall;
   if (!dir || !short || !/^[a-z0-9_]{1,32}$/i.test(short)) return;
   const st = _mapBrewall.get(short);
   if (st && (st.inflight || now < st.retryAt)) return;
-  try { if (fs.statSync(path.join(dir, short + '.txt')).isFile()) { _mapBrewall.set(short, { inflight: false, retryAt: Infinity }); return; } } catch { /* not yet */ }
-  try {   // a 404 earlier: Zeal has no map for this zone; ask again in a week
-    const none = fs.statSync(path.join(dir, short + '.none'));
-    if (now - none.mtimeMs < MAP_BREWALL_NONE_MS) { _mapBrewall.set(short, { inflight: false, retryAt: none.mtimeMs + MAP_BREWALL_NONE_MS }); return; }
-  } catch { /* no marker */ }
+  const has = (n) => { try { return fs.statSync(path.join(dir, n)).isFile(); } catch { return false; } };
+  const markedAt = (n) => { try { return fs.statSync(path.join(dir, n)).mtimeMs; } catch { return -Infinity; } };
+  const walls = has(short + '.txt');
+  if (walls && (has(short + '_1.txt') || now - markedAt(short + '_1.none') < MAP_BREWALL_NONE_MS)) { _mapBrewall.set(short, { inflight: false, retryAt: Infinity }); return; }
+  if (!walls) {   // a 404 earlier: Zeal has no map for this zone; ask again in a week
+    const none = markedAt(short + '.none');
+    if (now - none < MAP_BREWALL_NONE_MS) { _mapBrewall.set(short, { inflight: false, retryAt: none + MAP_BREWALL_NONE_MS }); return; }
+  }
   const rec = { inflight: true, retryAt: 0 };
   _mapBrewall.set(short, rec);
   (async () => {
     try {
-      const got = [];
-      for (const part of MAP_BREWALL_PARTS) got.push(await _mapBrewallNet.get(MAP_BREWALL_BASE + short + part + '.txt'));
+      let wallsText = null;
+      if (!walls) {
+        const g = await _mapBrewallNet.get(MAP_BREWALL_BASE + short + '.txt');
+        if (g.status === 404) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, short + '.none'), ''); rec.retryAt = Date.now() + MAP_BREWALL_NONE_MS; return; }
+        if (g.status !== 200) { rec.retryAt = Date.now() + MAP_BREWALL_RETRY_MS; return; }
+        wallsText = g.text;
+      }
+      const names = await _mapBrewallListingNames(dir);
+      let labels = null;
+      for (const n of _mapBrewallLabelFiles(short, names)) {
+        const g = await _mapBrewallNet.get(MAP_BREWALL_BASE + n);
+        if (g.status === 200) { labels = g.text; break; }
+        // Anything but a clean 200 / 404: try again later rather than keep half of the zone.
+        if (g.status !== 404) { rec.retryAt = Date.now() + MAP_BREWALL_RETRY_MS; return; }
+      }
       fs.mkdirSync(dir, { recursive: true });
-      if (got[0].status === 404) { fs.writeFileSync(path.join(dir, short + '.none'), ''); rec.retryAt = Date.now() + MAP_BREWALL_NONE_MS; return; }
-      // Anything but a clean 200 / 404 on every part: try the whole zone again later rather than keep half of it.
-      if (got.some(g => g.status !== 200 && g.status !== 404)) { rec.retryAt = Date.now() + MAP_BREWALL_RETRY_MS; return; }
       const put = (name, text) => { const f = path.join(dir, name); fs.writeFileSync(f + '.tmp', text); fs.renameSync(f + '.tmp', f); };
-      for (let i = 1; i < MAP_BREWALL_PARTS.length; i++) if (got[i].status === 200) put(short + MAP_BREWALL_PARTS[i] + '.txt', got[i].text);
-      put(short + '.txt', got[0].text);   // last: the walls file is what marks the zone as done
-      rec.retryAt = Infinity;
+      if (labels !== null) put(short + '_1.txt', labels);
+      else if (names) fs.writeFileSync(path.join(dir, short + '_1.none'), '');   // the listing has no labels for this zone
+      if (wallsText !== null) put(short + '.txt', wallsText);   // last: the walls file is what marks the zone as fetched
+      // Labels found, or the listing says there are none: done. A guess that missed: ask again in 10 minutes.
+      rec.retryAt = labels !== null || names ? Infinity : Date.now() + MAP_BREWALL_RETRY_MS;
     } catch (e) {
       rec.retryAt = Date.now() + MAP_BREWALL_RETRY_MS;
       console.warn('[map] brewall maps:', e && e.message);

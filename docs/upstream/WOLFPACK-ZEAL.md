@@ -7,7 +7,8 @@ stays as close to official as possible: when upstream releases one of our change
 - Fork: https://github.com/davehess/Zeal (default branch `main`).
 - Release (beta): https://github.com/davehess/Zeal/releases/tag/wolfpack-beta, one rolling prerelease, never marked
   "latest", so nothing that reads the fork's latest release picks it up by accident.
-- In game, `/zeal version` shows `1.4.8 (wolfpack-<run>-<hash>)`: the official version number with our build label.
+- In game, `/zeal version` shows `1.5.2 (wolfpack-beta-<run>-<hash>)`: the official base version, then our label saying
+  it is the Wolf Pack beta (since 2026-12-08; earlier builds read `wolfpack-<run>-<hash>`).
   The official label is a bare hash and the test build is `testall-<hash>`, so a crash report or a screenshot says
   which build it was.
 - Licence: Zeal is MIT. The zip carries `LICENSE` (the one condition) and a `WOLFPACK_README.md` that says it is
@@ -23,7 +24,7 @@ stays as close to official as possible: when upstream releases one of our change
    is written here.
 3. **Skip when nothing changed.** The release body carries a fingerprint (base tag + approved shas). A run with the same
    fingerprint builds nothing.
-4. **Build.** Upstream's own msbuild line on a Windows runner, `zeal_build_version=wolfpack-<run>-<hash>`.
+4. **Build.** Upstream's own msbuild line on a Windows runner, `zeal_build_version=wolfpack-beta-<run>-<hash>`.
 5. **Publish.** The assembled commit goes to the fork branch `wolfpack-beta-build`, the `wolfpack-beta` tag moves to it,
    and the release's single zip (`zeal_v<version>-wolfpack.<run>.zip`) is replaced. The release name carries the label
    in parentheses, which is how Mimic tells one build from the next.
@@ -65,6 +66,15 @@ Raid Mimic → Settings → Zeal → **Wolf Pack — official Zeal plus the guil
 Wolf Pack build is out. Going back: pick Official and install. The choice reaches Mimic beta first (agent 4.0.32,
 2026-10-27) and the stable fleet at the next stable cut.
 
+## What Wolf Pack adds today (2026-12-08, on official v1.5.2)
+
+Our earlier four (popflags on /camp, /pipedelay print, the tag name check, tag persistence + corpses) are all in the
+official release now and left the list. The one addition is the **summon filter** (`feat/summon-filter`, DECISIONS
+§687), both options off until a raider turns them on:
+- `/sf on`: summoned bread, water and mana rods never stay on your cursor: destroyed (`/sf destroy`, default) or bagged
+  (`/sf bag`); groups `/sf food|drink|water|rod on|off`; held items and `/protect`ed items are safe.
+- `/keepsize on`: other players' Shrink and Grow no longer change you on your own screen.
+
 ## Three Zeal builds, and which is which
 
 | Build | What | Who |
@@ -77,6 +87,7 @@ Wolf Pack build is out. Going back: pick Official and install. The choice reache
 
 - **A stable channel.** Today there is one rolling beta. A `wolfpack` stable release (promote the current beta by hand
   once it has raided) is the next step if the guild wants beta testers ahead of everyone else.
-- **Quarm.** Zeal's README asks that it be used only where the server permits. Our additions send only commands any
-  player can type (`#popflags`), but whether Project Quarm staff are fine with a guild build has not been asked.
+- **Quarm.** Zeal's README asks that it be used only where the server permits. The summon filter destroys or bags an
+  item on its own, an action the player did not click, so ask Project Quarm staff before raiders rely on it; whether
+  they are fine with a guild build at all has not been asked either.
 - **Courtesy to upstream.** Worth telling the Zeal maintainer the build exists and that its crash reports come to us.
