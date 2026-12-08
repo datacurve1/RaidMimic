@@ -7,7 +7,8 @@ stays as close to official as possible: when upstream releases one of our change
 - Fork: https://github.com/davehess/Zeal (default branch `main`).
 - Release (beta): https://github.com/davehess/Zeal/releases/tag/wolfpack-beta, one rolling prerelease, never marked
   "latest", so nothing that reads the fork's latest release picks it up by accident.
-- In game, `/zeal version` shows `1.4.8 (wolfpack-<run>-<hash>)`: the official version number with our build label.
+- In game, `/zeal version` shows `1.5.2 (wolfpack-beta-<run>-<hash>)`: the official base version, then our label saying
+  it is the Wolf Pack beta (since 2026-12-08; earlier builds read `wolfpack-<run>-<hash>`).
   The official label is a bare hash and the test build is `testall-<hash>`, so a crash report or a screenshot says
   which build it was.
 - Licence: Zeal is MIT. The zip carries `LICENSE` (the one condition) and a `WOLFPACK_README.md` that says it is
@@ -23,7 +24,7 @@ stays as close to official as possible: when upstream releases one of our change
    is written here.
 3. **Skip when nothing changed.** The release body carries a fingerprint (base tag + approved shas). A run with the same
    fingerprint builds nothing.
-4. **Build.** Upstream's own msbuild line on a Windows runner, `zeal_build_version=wolfpack-<run>-<hash>`.
+4. **Build.** Upstream's own msbuild line on a Windows runner, `zeal_build_version=wolfpack-beta-<run>-<hash>`.
 5. **Publish.** The assembled commit goes to the fork branch `wolfpack-beta-build`, the `wolfpack-beta` tag moves to it,
    and the release's single zip (`zeal_v<version>-wolfpack.<run>.zip`) is replaced. The release name carries the label
    in parentheses, which is how Mimic tells one build from the next.
