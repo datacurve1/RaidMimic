@@ -37,6 +37,14 @@ describe('pickRelease', () => {
     expect(zu.pickRelease(LIST, { mode: 'pinned', pin: 'v1.5.0-draft' })).toBeNull();
     expect(zu.pickRelease(LIST, { mode: 'pinned', pin: '' })).toBeNull();
   });
+  it('a pinned rolling release reads its build label from the name, so a rebuild under the same tag shows as new', () => {
+    expect(zu._pinnedTag({ tag_name: 'wolfpack-alpha', name: 'Wolf Pack Zeal alpha (wolfpack-alpha-3-0a2e25d)' })).toBe('wolfpack-alpha-3-0a2e25d');
+    expect(zu._pinnedTag({ tag_name: 'wolfpack-alpha', name: 'Wolf Pack Zeal alpha (wolfpack-alpha-4-b7c91e2)' })).toBe('wolfpack-alpha-4-b7c91e2');
+    expect(zu._pinnedTag({ tag_name: 'v1.4.7', name: 'Zeal 1.4.7' })).toBe('v1.4.7');               // no label: the tag, as before
+    expect(zu._pinnedTag({ tag_name: 'v1.4.7', name: 'Zeal (0a2e25d)' })).toBe('v1.4.7');           // a bare hash is not a label
+    const src = stripJs(fs.readFileSync(path.join(path.dirname(require.resolve('../apps/mimic/zealUpdater.js')), 'zealUpdater.js'), 'utf8'));
+    expect(src).toMatch(/w && w\.mode === 'pinned' \? _pinnedTag\(rel\)/);                         // only pinned entries; newest and pre keep the tag
+  });
   it('picks the same release whatever order the list arrives in', () => {
     expect(zu.pickRelease([...LIST].reverse(), { mode: 'newest' }).tag_name).toBe('v1.4.8');
     expect(zu.pickRelease([...LIST].reverse(), { mode: 'pre' }).tag_name).toBe('v1.5.1-alpha');
