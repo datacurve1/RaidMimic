@@ -118,6 +118,8 @@ const PRIVATE_KEYS = new Set([
   'uiInspectorWidth',                     // a dialog's width
   'wpTargetPgFilter', 'wpTargetPgView', 'wp.damageHistView', 'wp.histSource', // which history filter / view this person last looked at
   'wp.damagePartyView',                   // whether the DPS HUD shows the party's merged rows (a party exists only for a night)
+  'wpCouncilSpeak',                       // the Rathe Council card's spoken "hold dps" (off unless this person turns it on)
+  'wp.models.light',                      // the Models window's light directions (a viewing preference on this PC)
 ]);
 const PRIVATE_PREFIXES = ['wp-map-', 'wpChatMore:', 'wpChatMoreSet:', 'wpChatHistH:', 'wpChatBrkOff:'];
 

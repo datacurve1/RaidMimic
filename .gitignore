@@ -100,3 +100,5 @@ zeal-update-why.png
 
 # graphify code graph — regenerate with scripts/graphify.sh (2026-09-13); ~15 MB json, never committed
 graphify-out/
+packages/wolfpack-logsync/logsync.notes-seen.json
+packages/wolfpack-logsync/logsync.notes-seen.json.tmp

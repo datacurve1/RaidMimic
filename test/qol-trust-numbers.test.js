@@ -57,6 +57,16 @@ describe('1. kills and raid nights count the fights best-DPS draws from', () => 
     const firm = [own(COIRNAV, L(2026, 9, 2, 21, 0), 200, { killed: false }), own(COIRNAV, sun, 262, { killed: true })];
     expect(_nightsFrom({ myFights: firm }, OPTS).nights[0].bosses[0]).toMatchObject({ killed: true, firstKill: true });   // the earlier row is a marked wipe, so this firm kill is the first
   });
+  it('FB-142: a wipe one character marked is not turned into a kill (and a first kill) by an unmarked twin from another', () => {
+    const t = sun + 60 * MIN;
+    const wipe = { v: 1, id: 'halric|' + t, character: 'Halric', boss: COIRNAV, zone: 'Plane of Water', start: t, end: t + 5 * MIN, durationS: 300, killed: false, players: [{ name: 'Halric', dmg: 45000, hits: 90, dps: 150 }], deaths: [] };
+    const old = { ...wipe, id: 'halric|old', start: L(2026, 9, 2, 21, 0), end: L(2026, 9, 2, 21, 5), killed: false };
+    const data = { fights: [old, wipe], myFights: [own(COIRNAV, t, 150, { char: 'Brackwyn' })] };   // Brackwyn's row has no `killed` mark
+    const r = _recapFrom(data, OPTS);
+    expect(r.kills).toBe(0);
+    expect(r.highlights.some(h => h.kind === 'first_kill')).toBe(false);
+    expect(_nightsFrom(data, OPTS).nights[0].bosses[0]).toMatchObject({ killed: false, firstKill: false });
+  });
   it('the night list agrees with the counts', () => {
     const n = _nightsFrom({ myFights: [own(COIRNAV, sun, 262)] }, OPTS).nights;
     expect(n).toHaveLength(1);
