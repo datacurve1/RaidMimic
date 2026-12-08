@@ -86,7 +86,7 @@ describe('wpLootSearchHtml', () => {
       LOG('Brackwyn', 'Spider Silk', 'z', '2026-11-20T01:07:30Z', false),
     ]) });
     expect(html.match(/>ND</g)).toHaveLength(1);
-    expect(html).toContain('Cloak of Flames <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>');
+    expect(html).toContain('Cloak of Flames <span class="dim" style="font-size:11px" title="NO DROP: not counted toward value">ND</span>');
     expect(html).toContain('<td>Spider Silk</td>');
   });
 
@@ -103,8 +103,8 @@ describe('wpLootSearchHtml', () => {
       .toContain("Nobody has looted an item matching 'Moonblade' (log and DKP records)");
   });
 
-  it('a 404 is a quiet "needs the latest bot"; a failure and a bad query have their own lines', () => {
-    expect(wpLootSearchHtml({ q: 'abc', missing: true })).toContain('Search needs the latest bot');
+  it('a 404 is a quiet "not offered yet"; a failure and a bad query have their own lines', () => {
+    expect(wpLootSearchHtml({ q: 'abc', missing: true })).toContain('Your guild\'s server does not offer loot search yet.');
     expect(wpLootSearchHtml({ q: 'abc', failed: true })).toContain('Cannot reach the server for this search');
     expect(wpLootSearchHtml({ q: 'a%c', bad: true })).toContain('letters, numbers and basic punctuation');
     expect(wpLootSearchHtml({ q: 'abc', loading: true })).toContain('Searching');
@@ -170,7 +170,7 @@ describe('debounce and minimum length', () => {
     t.wpLootSearchInput('cloak');
     vi.advanceTimersByTime(400);
     await flush();
-    expect(t.out.innerHTML).toContain('Search needs the latest bot');
+    expect(t.out.innerHTML).toContain('Your guild\'s server does not offer loot search yet.');
     globalThis.__lsReply = reply(400, { ok: false, error: 'bad_chars' });
     t.wpLootSearchInput('cloaks');
     vi.advanceTimersByTime(400);
