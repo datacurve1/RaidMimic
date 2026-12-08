@@ -148,6 +148,14 @@ function _buildTag(rel, zip, prefix) {
   if (/^[0-9a-f]{7,40}$/i.test(commitish)) return prefix + '-' + commitish.slice(0, 7).toLowerCase();
   return prefix + '-' + String((zip && (zip.updated_at || zip.id)) || (rel && rel.published_at) || 'unknown');
 }
+// A watch entry pinned to one tag (the guild lead, 2026-12-08: "one unlisted so mimic can still update it for me"): a
+// rolling release keeps its tag while its build changes, so the tag alone never reads as new. When the release name ends
+// in a dashed build label ("... (wolfpack-alpha-3-0a2e25d)"), that label is the version; otherwise the tag, as before.
+function _pinnedTag(rel) {
+  const parens = [...String((rel && rel.name) || '').matchAll(/\(([^()]*)\)/g)];
+  const inner = parens.length ? parens[parens.length - 1][1].trim() : '';
+  return /^[a-z0-9]+(-[a-z0-9]+)+$/i.test(inner) ? inner.toLowerCase() : ((rel && rel.tag_name) || null);
+}
 const _testBuildTag = (rel, zip) => _buildTag(rel, zip, 'testall');
 const _wolfpackBuildTag = (rel, zip) => _buildTag(rel, zip, 'wolfpack');
 
@@ -210,7 +218,7 @@ async function checkLatest(source, watch, guild) {
   }
   return {
     source:      src,
-    tag:         g ? _buildTag(rel, zip, g.prefix) : (rel.tag_name || null),
+    tag:         g ? _buildTag(rel, zip, g.prefix) : w && w.mode === 'pinned' ? _pinnedTag(rel) : (rel.tag_name || null),
     name:        rel.name || rel.tag_name || null,
     htmlUrl:     rel.html_url || null,
     publishedAt: rel.published_at || null,
@@ -288,4 +296,4 @@ async function install(eqDir, { release, source, watch, guild } = {}) {
   return { ok: true, tag: rel.tag, name: rel.name, written, backedUp };
 }
 
-module.exports = { pickPre, releaseSummary, sourcesInfo, pickRelease, cleanWatch, cleanGuildBuilds, _buildTag, WATCH_MODES, checkLatest, localStatus, install, _destFor, ZEAL_SOURCES, _zealSource, _testBuildTag, _wolfpackBuildTag };
+module.exports = { pickPre, releaseSummary, sourcesInfo, pickRelease, cleanWatch, cleanGuildBuilds, _buildTag, _pinnedTag, WATCH_MODES, checkLatest, localStatus, install, _destFor, ZEAL_SOURCES, _zealSource, _testBuildTag, _wolfpackBuildTag };
