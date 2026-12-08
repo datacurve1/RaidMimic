@@ -6507,6 +6507,10 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   `_mapAttribute`, `_mapApplyMark`, `_handleMapState`, `_handleMapMark`). Zone data from the bot's `zone-spawns`, disk first
   (`zone-spawns-cache/`); timers in `map_timers.json`. Zeal pipe x/y are swapped against the server frame (`_mapServerXY`).
   Mimic's pipe handler now also carries `target_loc` / `target_type` (Zeal 1.4.8).
+- **Brewall walls and labels from Zeal's repo** ("Brewall maps" block, `_mapBrewallEnsure`): `<zone>.txt` (always lowercase)
+  plus the label file, whose real name (often mixed case, `Tox_1.txt`) comes from the folder listing (`_mapBrewallListingNames`,
+  kept a week in `brewall-maps/_listing.json`; agent 4.0.165). Saved as lowercase `<zone>_1.txt`, or `<zone>_1.none` when the
+  listing has none. `test/map-local-files.test.js`.
 - **Blind: the Map opens zoomed on the nearest walls** (2026-11-25, Mimic beta, agent 4.0.110): `map` is in `_BLIND_FORCED_KEYS`
   (Window and Full); `/api/map-state` carries `blind`; `map.html` `noteBlind` / `blindZoom` / `blindNearestWall`: Follow me, your
   floor ±25 bright and the floors above and below faint, radius 3x the nearest wall on your floor (60 to 250 units), the Engaged
