@@ -203,7 +203,7 @@ describe('the frame: a map file stores the NEGATED world x and y; server = (-x, 
 });
 
 describe('Brewall maps from Zeal\'s repo: fetched once per zone, read first', () => {
-  const EXP2 = EXPORTS.concat(['_mapBrewallEnsure', '_mapBrewallNet', 'MAP_BREWALL_BASE']);
+  const EXP2 = EXPORTS.concat(['_mapBrewallEnsure', '_mapBrewallNet', '_mapBrewall', 'MAP_BREWALL_BASE', 'MAP_BREWALL_LISTING']);
   function brewallCore(answer) {
     seedZone([]);
     const prelude = `
@@ -240,14 +240,16 @@ describe('Brewall maps from Zeal\'s repo: fetched once per zone, read first', ()
     c._zealState.Aldenmar = { zone: 164, updatedAt: 1e18, loc: { x: 0, y: 0, z: 0 } };
     expect(c._mapStatePayload('', T0, '').local_map.source).toBe('map_files');   // nothing downloaded yet
     await tick();
-    expect(asked).toEqual([c.MAP_BREWALL_BASE + 'thedeep.txt', c.MAP_BREWALL_BASE + 'thedeep_1.txt']);
+    // walls, then the folder listing (unreadable here, so the lowercase spelling is tried first), then the labels
+    expect(asked).toEqual([c.MAP_BREWALL_BASE + 'thedeep.txt', c.MAP_BREWALL_LISTING, c.MAP_BREWALL_BASE + 'thedeep_1.txt']);
     expect(c.MAP_BREWALL_BASE).toMatch(/^https:\/\/raw\.githubusercontent\.com\/CoastalRedwood\/Zeal\/main\/Zeal\/zone_map_src\/map_files\/$/);
+    expect(c.MAP_BREWALL_LISTING).toBe('https://api.github.com/repos/CoastalRedwood/Zeal/contents/Zeal/zone_map_src/map_files?ref=main');
     const p = c._mapStatePayload('', T0 + 6000, '');
     expect(p.local_map.source).toBe('brewall');
     expect(p.local_map.lines.map(l => l[6])).toEqual(['#b266ff', '#969696']);
     expect(p.local_map.labels.map(l => l[3])).toEqual(['Stairs Up']);
     c._mapStatePayload('', T0 + 12000, '');
-    expect(asked).toHaveLength(2);                                            // on disk now: never fetched again
+    expect(asked).toHaveLength(3);                                            // on disk now: never fetched again
     expect(net.calls).toHaveLength(0);                                        // and nothing went to our server
   });
   it('a 404 (Zeal has no map for the zone) is remembered for a week; a network failure retries after 10 minutes, keeping nothing half-done', async () => {
@@ -257,17 +259,68 @@ describe('Brewall maps from Zeal\'s repo: fetched once per zone, read first', ()
     await tick();
     expect(fs.existsSync(path.join(dir, 'brewall-maps', 'thedeep.none'))).toBe(true);
     c._mapBrewallEnsure('thedeep', T0 + 60000);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(1);
     mode = 0;
     c._mapBrewallEnsure('otherzone', T0);
     await tick();
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(2);
     expect(fs.existsSync(path.join(dir, 'brewall-maps', 'otherzone.txt'))).toBe(false);
     c._mapBrewallEnsure('otherzone', Date.now() + 60000);
-    expect(asked).toHaveLength(4);                                            // inside the retry wait
+    expect(asked).toHaveLength(2);                                            // inside the retry wait
     c._mapBrewallEnsure('otherzone', Date.now() + 11 * 60000);
     await tick();
-    expect(asked).toHaveLength(6);
+    expect(asked).toHaveLength(3);
+  });
+  // A member, 2026-12-08: "PoK books not showing on all Mimic Maps". Zeal's label file for Toxxulia is Tox_1.txt; raw
+  // GitHub is case-sensitive, so the old lowercase request 404'd and the zone drew with no labels.
+  const LISTING = JSON.stringify([{ name: 'tox.txt', type: 'file' }, { name: 'Tox_1.txt', type: 'file' }, { name: 'FieldOfBone_1.txt' },
+    { name: 'fieldofbone.txt' }, { name: 'nolabels.txt' }, { name: '../evil_1.txt' }, { name: 'README.md' }]);
+  const TOX_LABELS = 'P 10, 20, 0, 0, 0, 0, 3, to_The_Plane_of_Knowledge_(Click_Book)';
+  function fromRepo(files) {
+    return (u) => {
+      if (u.startsWith('https://api.github.com/')) return { status: 200, text: LISTING };
+      const name = u.slice(u.lastIndexOf('/') + 1);
+      return name in files ? { status: 200, text: files[name] } : { status: 404 };
+    };
+  }
+  it('finds a mixed-case label file through the folder listing and keeps it under the lowercase name the reader looks for', async () => {
+    const { c, asked } = brewallCore(fromRepo({ 'tox.txt': BW_WALLS, 'Tox_1.txt': TOX_LABELS, 'FieldOfBone_1.txt': BW_LABELS, 'fieldofbone.txt': BW_WALLS }));
+    c._mapBrewallEnsure('tox', T0);
+    await tick();
+    expect(asked).toEqual([c.MAP_BREWALL_BASE + 'tox.txt', c.MAP_BREWALL_LISTING, c.MAP_BREWALL_BASE + 'Tox_1.txt']);
+    expect(fs.readFileSync(path.join(dir, 'brewall-maps', 'tox_1.txt'), 'utf8')).toBe(TOX_LABELS);
+    c._mapBrewallEnsure('fieldofbone', T0);   // the listing is kept: not read a second time
+    await tick();
+    expect(asked.slice(3)).toEqual([c.MAP_BREWALL_BASE + 'fieldofbone.txt', c.MAP_BREWALL_BASE + 'FieldOfBone_1.txt']);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'brewall-maps', '_listing.json'), 'utf8')))
+      .toEqual(['tox.txt', 'Tox_1.txt', 'FieldOfBone_1.txt', 'fieldofbone.txt', 'nolabels.txt']);   // only plain map file names
+  });
+  it('a zone fetched before the fix (walls, no labels) fetches only its labels; a zone the listing has no labels for is marked done', async () => {
+    const { c, asked } = brewallCore(fromRepo({ 'Tox_1.txt': TOX_LABELS, 'nolabels.txt': BW_WALLS }));
+    fs.mkdirSync(path.join(dir, 'brewall-maps'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'brewall-maps', 'tox.txt'), BW_WALLS);
+    c._mapBrewallEnsure('tox', T0);
+    await tick();
+    expect(asked).toEqual([c.MAP_BREWALL_LISTING, c.MAP_BREWALL_BASE + 'Tox_1.txt']);
+    expect(fs.existsSync(path.join(dir, 'brewall-maps', 'tox_1.txt'))).toBe(true);
+    c._mapBrewallEnsure('nolabels', T0);
+    await tick();
+    expect(asked.slice(2)).toEqual([c.MAP_BREWALL_BASE + 'nolabels.txt']);   // no label request: the listing has none
+    expect(fs.existsSync(path.join(dir, 'brewall-maps', 'nolabels_1.none'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'brewall-maps', 'nolabels.txt'))).toBe(true);
+    c._mapBrewall.clear();   // a restart: both zones count as done from disk alone
+    c._mapBrewallEnsure('tox', T0);
+    c._mapBrewallEnsure('nolabels', T0);
+    await tick();
+    expect(asked).toHaveLength(3);
+  });
+  it('without the listing it tries the lowercase, then the capitalised name', async () => {
+    const files = { 'tox.txt': BW_WALLS, 'Tox_1.txt': TOX_LABELS };
+    const { c, asked } = brewallCore((u) => (u.startsWith('https://api.github.com/') ? { status: 403 } : fromRepo(files)(u)));
+    c._mapBrewallEnsure('tox', T0);
+    await tick();
+    expect(asked.slice(2)).toEqual([c.MAP_BREWALL_BASE + 'tox_1.txt', c.MAP_BREWALL_BASE + 'Tox_1.txt']);
+    expect(fs.existsSync(path.join(dir, 'brewall-maps', 'tox_1.txt'))).toBe(true);
   });
   it('refuses a zone name that is not a plain short name, and does nothing when switched off', () => {
     const { c, asked } = brewallCore(() => ({ status: 200, text: BW_WALLS }));

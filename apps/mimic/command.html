@@ -271,6 +271,11 @@
   .cn-card .cn-hp{width:34px;text-align:right;color:rgb(230 237 243)}
   .cn-card .cn-t{min-width:62px;color:rgb(255 166 87)}
   .cn-card .cn-row.dead{color:rgb(154 164 173)}
+  .cn-card .cn-mz{width:92px;white-space:nowrap;font-weight:700}
+  .cn-card .cn-mz.mezok{color:rgb(86 211 100)}
+  .cn-card .cn-mz.mezno{color:rgb(248 113 113)}
+  .cn-card .cn-mz.mezunk{color:rgb(154 164 173);font-weight:400}
+  .cn-card .cn-t.cn-wipe{color:rgb(248 113 113);font-weight:700}
   .cn-card .cn-line{font-size:11px;margin:2px 0;color:rgb(201 209 217)}
   .cn-card .cn-line b{color:rgb(230 237 243);font-variant-numeric:tabular-nums}
   .cn-card .cn-line.bad{color:rgb(248 113 113);font-weight:700}
@@ -1037,25 +1042,49 @@
     var h = '<div class="card cn-card"><div class="head">' + secToggle(key, '🏛 Rathe Council', c.down + '/12 down' + left) + '</div>';
     if (col) return h + '</div>';
     h += '<div class="cn-line"><b>' + c.down + '/12 down' + left + '</b></div>';
+    // The weakening window (84 h from a Warlord Gintolaken kill this machine saw). Absolute ms, shown in local time.
+    if (c.weaken && c.weaken.until) {
+      var wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      var u = new Date(c.weaken.until), uh = u.getHours() % 12 || 12;
+      var when = wd[u.getDay()] + ' ' + uh + ':' + (u.getMinutes() < 10 ? '0' : '') + u.getMinutes() + (u.getHours() < 12 ? ' AM' : ' PM');
+      if (nowMs < c.weaken.until) h += '<div class="cn-line" title="From a Warlord Gintolaken kill this PC saw">Weakening open until ' + when + '</div>';
+      else h += '<div class="cn-line" style="color:rgb(154 164 173)" title="From a Warlord Gintolaken kill this PC saw">Weakening closed since ' + when + '</div>';
+    }
+    if (c.away) h +='<div class="cn-line" style="color:rgb(154 164 173)">You are out of the zone: last known, kept fresh by the raid</div>';
     if (c.warn != null) h += '<div class="cn-line bad">Do not kill: only ' + c.warn + ' of 12 seen</div>';
     if (c.low) h += '<div class="cn-line bad">#' + c.low.id + ' low ' + c.low.hp + '% - hold dps</div>';
     for (var i = 0; i < c.rows.length; i++) {
       var r = c.rows[i];
       if (r.dead_at != null) {
         if (r.back_at <= nowMs) continue;
-        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span><span>dead ' + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
+        h += '<div class="cn-row dead"><span class="cn-id">#' + r.id + '</span>' + (r.dead_guess ? '<span title="Credited from a slain line to the lowest councilman; not confirmed">dead? ' : '<span>dead ') + clock(r.dead_at) + '</span><span class="cn-t">back ' + mm(r.back_at - nowMs) + '</span></div>';
         continue;
       }
       var low = c.low && c.low.id === r.id, hp = r.hp;
-      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span><span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
+      // Mezzable or not (the guild lead, 2026-12-06, mid-raid: "THIS SHOULD SHOW MEZABLE OR NOT MEZABLE"): the agent's ring
+      // memory for this spawn id, from its home point. The clock rides along; nothing known yet reads "?".
+      var rg = r.ring || null, mz;
+      if (rg && rg.mez === true) mz = '<span class="cn-mz mezok">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'MEZ OK</span>';
+      else if (rg && rg.mez === false) mz = '<span class="cn-mz mezno">' + (rg.clock ? rg.clock + ':00 · ' : '') + 'NO MEZ</span>';
+      else mz = '<span class="cn-mz mezunk" title="Not seen on its spawn point yet: target it once">' + (rg && rg.clock ? rg.clock + ':00 · ?' : '?') + '</span>';
+      h += '<div class="cn-row' + (low ? ' low' : '') + '"><span class="cn-id">#' + r.id + '</span>' + mz + '<span class="cn-bar"><i style="width:' + (hp == null ? 0 : hp) + '%"></i></span>'
         + '<span class="cn-hp">' + (hp == null ? '?' : hp + '%') + '</span>'
         + '<span class="cn-t">' + (r.root_end && r.root_end > nowMs ? 'root ' + mm(r.root_end - nowMs) : '') + '</span>'
-        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span></div>';
+        + '<span class="cn-t">' + (r.slow_end && r.slow_end > nowMs ? 'slow ' + mm(r.slow_end - nowMs) : '') + '</span>'
+        // The ten-minute mez clock (the guild lead, 2026-12-06: "we also need those 10 minute timers for when they're staying
+        // mezzed"): from the first moment of the continuous mez; red in the last minute (break, a little damage, re-mez).
+        + (rg && rg.wipe_at ? '<span class="cn-t' + (rg.wipe_at - nowMs <= 60000 ? ' cn-wipe' : '') + '" title="Ten minutes of continuous mez wipes his hate list: break, damage, re-mez before this runs out">10m ' + mm(rg.wipe_at - nowMs) + '</span>' : '')
+        + '</div>';
     }
     return h + '</div>';
   }
+  // MUTED by default (the guild lead, 2026-12-06, mid-raid: "MUTE THAT COUNCIL HOLD LOW DPS TTS"): the raid holds councilmen
+  // low on purpose, so "hold dps" fired over and over. The red line on the card stays; speech only if wpCouncilSpeak is 1.
   var _councilSaid = 0;
   function councilSpeak(c){
+    var on = false;
+    try { on = window.localStorage && window.localStorage.getItem('wpCouncilSpeak') === '1'; } catch (e) { on = false; }
+    if (!on) return;
     var id = c && c.low ? c.low.id : 0;
     if (id === _councilSaid) return;
     _councilSaid = id;

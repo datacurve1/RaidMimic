@@ -25,6 +25,9 @@
   #races button{background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 4px;border-radius:5px;font:inherit;cursor:pointer;text-align:left}
   #races button[aria-pressed="true"]{border-color:var(--wp-accent);color:var(--wp-accent)}
   #races button:disabled{opacity:.4;cursor:default}
+  #compass{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+  #compass button{background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 0;border-radius:5px;font:inherit;cursor:pointer}
+  #compass button[aria-pressed="true"]{background:var(--wp-accent);border-color:var(--wp-accent);color:var(--wp-bg)}
   .wide{width:100%;margin-top:6px;background:transparent;border:1px solid var(--wp-border);color:var(--wp-text);padding:5px 4px;border-radius:5px;font:inherit;cursor:pointer}
   .wide:disabled{opacity:.5;cursor:default}
   select{width:100%;background:var(--wp-panel);color:var(--wp-text);border:1px solid var(--wp-border);border-radius:5px;padding:4px;font:inherit}
@@ -59,10 +62,31 @@
       <div class="lbl">Race</div>
       <div id="races"></div>
     </div>
+    <div>
+      <div class="lbl">Light (from where)</div>
+      <div id="compass">
+        <button type="button" data-dir="NW" aria-pressed="false">NW</button>
+        <button type="button" data-dir="N" aria-pressed="false">N</button>
+        <button type="button" data-dir="NE" aria-pressed="false">NE</button>
+        <button type="button" data-dir="W" aria-pressed="false">W</button>
+        <button type="button" id="lightBright" title="Full bright: flat, even, no shading" aria-pressed="false">Bright</button>
+        <button type="button" data-dir="E" aria-pressed="false">E</button>
+        <button type="button" data-dir="SW" aria-pressed="false">SW</button>
+        <button type="button" data-dir="S" aria-pressed="false">S</button>
+        <button type="button" data-dir="SE" aria-pressed="false">SE</button>
+      </div>
+      <div class="seg" id="lightPresets" style="margin-top:6px">
+        <button type="button" data-preset="front" aria-pressed="false">Front</button>
+        <button type="button" data-preset="back" aria-pressed="false">Back</button>
+        <button type="button" data-preset="sides" aria-pressed="false">Sides</button>
+      </div>
+      <div class="lbl" style="margin:5px 0 0">N is the front, S is behind.</div>
+    </div>
     <div id="animRow">
       <div class="lbl">Animation</div>
       <select id="anim"></select>
     </div>
+    <label id="armsRow" style="display:none" title="Off shows the model exactly as converted (T-pose)"><input type="checkbox" id="armsDown" checked> Arms down</label>
     <div>
       <div class="lbl">My replay shows raiders as</div>
       <div class="seg" id="replaySeg">
@@ -100,9 +124,50 @@ scene.background = new THREE.Color(0x161b22);
 const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 1000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 2.2));
-const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3, 5, 4); scene.add(key);
-const rim = new THREE.DirectionalLight(0xffffff, 0.8); rim.position.set(-3, 2, -4); scene.add(rim);
+// Lights: a soft fill that is always on (a model is never black) plus one directional light per compass point.
+// The model faces the camera side (+Z), so N is front-lit, S is backlit, E is the viewer's right and W the left.
+// lighting:start
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const COMPASS_XZ = { N: [0, 1], NE: [1, 1], E: [1, 0], SE: [1, -1], S: [0, -1], SW: [-1, -1], W: [-1, 0], NW: [-1, 1] };
+const LIGHT_PRESETS = { front: ['N'], back: ['S'], sides: ['E', 'W'] };
+const LIGHT_DEFAULT = { bright: false, dirs: ['NE', 'SW'] };
+// The light for one compass point: where it sits (above, off to that side) and what it adds.
+function lightPos(id) {
+  const xz = COMPASS_XZ[id]; if (!xz) return null;
+  const n = Math.hypot(xz[0], xz[1]) || 1;
+  return [xz[0] / n * 4, 3, xz[1] / n * 4];
+}
+// The whole rig for a pick: fill level, and each lit direction with its strength (the total stays steady).
+function lightRig(pick) {
+  const dirs = COMPASS.filter((d) => pick && Array.isArray(pick.dirs) && pick.dirs.indexOf(d) >= 0);
+  if (pick && pick.bright) return { fill: 3.2, lights: [] };
+  const each = dirs.length ? Math.min(2.2, 3.6 / dirs.length) : 0;
+  return { fill: 1.2, lights: dirs.map((id) => ({ id, pos: lightPos(id), intensity: each })) };
+}
+// lighting:end
+const hemi = new THREE.HemisphereLight(0xffffff, 0x404050, 1.2);
+scene.add(hemi);
+const dirLights = {};
+for (const id of COMPASS) { const l = new THREE.DirectionalLight(0xffffff, 0); l.position.set(...lightPos(id)); scene.add(l); dirLights[id] = l; }
+let lightPick = { bright: LIGHT_DEFAULT.bright, dirs: LIGHT_DEFAULT.dirs.slice() };
+try {
+  const s = JSON.parse(localStorage.getItem('wp.models.light') || 'null');
+  if (s && typeof s.bright === 'boolean' && Array.isArray(s.dirs)) lightPick = { bright: s.bright, dirs: s.dirs.filter((d) => COMPASS.includes(d)) };
+} catch { /* defaults */ }
+function applyLights() {
+  const rig = lightRig(lightPick);
+  hemi.intensity = rig.fill;
+  hemi.groundColor.set(lightPick.bright ? 0xffffff : 0x404050);
+  for (const id of COMPASS) dirLights[id].intensity = 0;
+  for (const l of rig.lights) dirLights[l.id].intensity = l.intensity;
+  for (const b of document.querySelectorAll('#compass button[data-dir]')) b.setAttribute('aria-pressed', String(!lightPick.bright && lightPick.dirs.includes(b.dataset.dir)));
+  $('lightBright').setAttribute('aria-pressed', String(lightPick.bright));
+  for (const b of document.querySelectorAll('#lightPresets button')) {
+    const p = LIGHT_PRESETS[b.dataset.preset];
+    b.setAttribute('aria-pressed', String(!lightPick.bright && p.length === lightPick.dirs.length && p.every((d) => lightPick.dirs.includes(d))));
+  }
+  try { localStorage.setItem('wp.models.light', JSON.stringify(lightPick)); } catch { /* not remembered */ }
+}
 const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: 0x0e1116 }));
 floor.rotation.x = -Math.PI / 2; scene.add(floor);
 
@@ -240,7 +305,10 @@ async function show() {
     clips = gltf.animations || [];
     mixer = clips.length ? new THREE.AnimationMixer(gltf.scene) : null;
     fillAnimations();
-    if (clips.length) { play($('anim').value); mixer.update(0); } else { poseArmsDown(gltf.scene); dropStretched(gltf.scene); }
+    // "Arms down" off shows the export untouched: the check for FB-140 (thumbs off the hand on the new human), whose likely
+    // causes are this pose and the stretched-triangle drop, both unconfirmed without the model files.
+    $('armsRow').style.display = clips.length ? 'none' : '';
+    if (clips.length) { play($('anim').value); mixer.update(0); } else if ($('armsDown').checked) { poseArmsDown(gltf.scene); dropStretched(gltf.scene); }
     frame(holder);
     $('caption').textContent = label;
     setStatus(clips.length ? clips.length + ' animations' : 'No animations in this model (arms posed).');
@@ -265,7 +333,22 @@ function renderRaces() {
 
 $('setSeg').addEventListener('click', (e) => { const v = e.target.dataset && e.target.dataset.set; if (!v) return; state.set = v; pressed('setSeg', 'set', v); renderRaces(); show(); });
 $('genderSeg').addEventListener('click', (e) => { const v = e.target.dataset && e.target.dataset.gender; if (!v) return; state.gender = v; pressed('genderSeg', 'gender', v); renderRaces(); show(); });
+$('compass').addEventListener('click', (e) => {
+  const d = e.target.dataset && e.target.dataset.dir;
+  if (e.target.id === 'lightBright') lightPick.bright = !lightPick.bright;
+  else if (d) { lightPick.bright = false; lightPick.dirs = lightPick.dirs.includes(d) ? lightPick.dirs.filter((x) => x !== d) : lightPick.dirs.concat(d); }
+  else return;
+  applyLights();
+});
+$('lightPresets').addEventListener('click', (e) => {
+  const p = e.target.dataset && LIGHT_PRESETS[e.target.dataset.preset];
+  if (!p) return;
+  lightPick = { bright: false, dirs: p.slice() };
+  applyLights();
+});
+applyLights();
 $('anim').addEventListener('change', (e) => play(e.target.value));
+$('armsDown').addEventListener('change', () => show());
 $('rebuild').addEventListener('click', async () => { if (api.modelsClearCache) await api.modelsClearCache(); show(); });
 if (api.onModelsProgress) api.onModelsProgress((text) => setStatus(text));
 
