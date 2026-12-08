@@ -37,6 +37,30 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    key: 'mimic-3-2-3-2026-12-08',
+    title: 'Mimic 3.2.3',
+    version: 'Mimic 3.2.3 · Agent 4.0.166',
+    date: '2026-12-08',
+    headline: 'A Rathe Council card the whole raid keeps up to date, a loot search, and place names back on the Map.',
+    features: [
+      { name: 'Rathe Council', blurb: 'Every mezzed Councilman keeps his 10-minute mez clock, whoever mezzed him, red in the last minute. Each row says MEZ OK (he can be mezzed), NO MEZ, or ? (nobody has targeted him on his spawn point yet). The raid shares where each one stands and whether he can be mezzed, so zoning, dying or restarting Mimic no longer loses them.' },
+      { name: 'Dead means dead', blurb: 'A Councilman shows as dead only after the "has been slain" line. A guess shows "dead?", and one wrongly marked dead comes back as soon as anyone sees him alive. The spoken "hold dps" warning is off.' },
+      { name: 'Weakening window', blurb: 'After a Warlord Gintolaken kill you saw, the card shows until when the Councilmen stay weakened (84 hours).' },
+      { name: 'Find an item', blurb: 'The Loot tab searches every loot line Mimic has seen and the OpenDKP awards: type part of a name to see who looted it and when. NO DROP items show "ND" and leave the value totals.' },
+      { name: 'Update agent only', blurb: '"Update agent only (now)" in the tray\'s Updates menu, or "↑ Update agent" at the top of the dashboard: updates just the agent, even during a raid, and your overlays stay up. After an update the dashboard shows what changed.' },
+      { name: 'Map place names', blurb: 'Place names are back in most zones, including the Plane of Knowledge books and zone lines.' },
+      { name: 'Models window', blurb: 'Choose where the light comes from, or full bright, and turn "Arms down" off to see a model exactly as converted.' },
+      { name: 'Zeal watch list', blurb: 'A source pinned to a release that is rebuilt in place now offers each new build.' },
+    ],
+    fixes: [
+      'The HUD ring no longer opens as a tiny speck.',
+      'Your history no longer counts a wipe as a kill when another of your characters saw the same fight.',
+      'Mimic no longer crashes with a "broken pipe" error when started from a window that was later closed.',
+      'The Models window no longer gets stuck on "Loading".',
+      'A bad mez timer shared by another raider can no longer stay up forever.',
+    ],
+  },
+  {
     key: 'mimic-3-2-2-2026-12-06',
     title: 'Mimic 3.2.2',
     version: 'Mimic 3.2.2 · Agent 4.0.148',
