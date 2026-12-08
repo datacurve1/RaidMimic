@@ -220,6 +220,14 @@ next touch one rather than assuming a missing row means a missing doc.
   claim "first kill". The cause of the report itself was the bot's cleanup (bot 4.1.36, PR to `main`).
   `test/qol-trust-numbers.test.js`.
 
+- **🧪 Map labels back in 112 zones: PoK books, zone lines (2026-12-08, agent 4.0.165 beta)**: the guild lead: *"PoK books not
+  showing on all Mimic Maps"*. Zeal keeps each zone's walls file lowercase, but 112 of its 178 label files keep a mixed-case
+  name (`Tox_1.txt`); the agent asked for `tox_1.txt`, raw GitHub answered 404, and those zones drew with no labels since the
+  Brewall download shipped (2026-10-12). The agent now reads the folder listing (GitHub contents API, kept a week in
+  `brewall-maps/_listing.json`) for the real name, the same way the website does (`web/lib/zoneMap/source.ts`), and falls back
+  to the lowercase then capitalised spelling. A zone already on disk with walls and no labels fetches only its labels.
+  `test/map-local-files.test.js`.
+
 - **🧪 Models window: no EPIPE crash (2026-12-07, Mimic beta)**: the model library logged with `console.log`, so a Mimic
   started from a shell that later closed died with "Uncaught Exception: EPIPE" mid-build and the window sat on "Loading …"
   over the previous model (reported from screenshots, 2026-11-27). It now writes to Mimic's log file. The same report's
