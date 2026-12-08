@@ -307,6 +307,15 @@ describe('merging the raid\'s marks (this machine\'s own knowledge wins)', () =>
     expect(R._ringMezRuns.get(41)).toMatchObject({ since: NOW - 10 * S, endedAt: 0 });
   });
 
+  it('a shared run longer than one mez is refused, and a long caster name is cut', () => {
+    R.ringSyncApply(ZONE, [{ id: 41, mez_since: NOW - 10 * S, mez_until: 1e15 }], NOW);
+    R.ringSyncApply(ZONE, [{ id: 52, mez_since: NOW - 10 * S, mez_until: NOW + 660 * S }], NOW);   // 670 s > 600 s + a minute
+    expect(R._ringMezRuns.has(41)).toBe(false);
+    expect(R._ringMezRuns.has(52)).toBe(false);
+    R.ringSyncApply(ZONE, [{ id: 52, mez_since: NOW - 10 * S, mez_until: NOW + 590 * S, by: 'x'.repeat(5000) }], NOW);
+    expect(R._ringMezRuns.get(52).by).toHaveLength(32);
+  });
+
   it('what a pull added is not echoed back to the bot', async () => {
     R.ringSyncApply(ZONE, [{ id: 41, clock: 6, mez: true, mez_since: NOW - 60 * S, mez_until: NOW + 90 * S }], NOW);
     R.ringNote(ZONE, NAME, 41, HOME6);   // the same reading, standing there

@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.166": ["Loot search says plainly when your guild's server does not offer it yet, and the NO DROP mark is easier to read."],
   "4.0.165": ["Map: place names are back in most zones, including the Plane of Knowledge books and zone lines. Zones you already opened pick them up on their own."],
   "4.0.164": ["Your history no longer counts a wipe as a kill when another of your characters saw the same fight."],
   "4.0.163": ["Agent updates now come with notes: Mimic shows what changed after each update."],
@@ -2143,6 +2144,7 @@ function _mobTickApplyRemote(zone, inst, rows, now) {
     const upd = Number.isFinite(Number(r.updated_at)) && r.updated_at !== '' && r.updated_at != null ? Number(r.updated_at) : Date.parse(r.updated_at);
     const seen = Number.isFinite(upd) ? upd : at;
     if (now - seen > MOB_TICK_MAX_AGE_MS) continue;   // the copy may have idled and re-phased since
+    if (at > now + 60000 || seen > now + 60000) continue;   // from the future: a bad clock or a bad row, never kept
     const e = { at, half: Math.min(3000, Math.max(MOB_TICK_MIN_HALF_MS, half)), n: Math.max(1, Math.trunc(Number(r.n)) || 1), seen_at: seen, src: 'remote', cand: null };
     const id = Math.trunc(Number(r.spawn_id)) > 0 ? Math.trunc(Number(r.spawn_id)) : 0;
     let used = false;
@@ -30772,7 +30774,7 @@ function wpNightLootHtml(nl) {
     var day = _wpNightDay(ms);
     if (day !== lastDay) { lastDay = day; h += '<tr><td colspan="' + (hasVal ? 5 : 4) + '" class="dim" style="padding-top:8px">' + esc(day) + '</td></tr>'; }
     h += '<tr><td class="dim">' + _wpHHMM(ms) + '</td><td class="name">' + esc(r.looter) + '</td>'
-       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:11px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
        + (hasVal ? (r.nodrop ? '<td class="num dim" title="NO DROP: not counted toward value">ND</td>' : '<td class="num">' + wpFmtPP(r.value_cp) + '</td>') : '') + '</tr>';
   }
   h += '</table></div>';
@@ -30846,7 +30848,7 @@ function wpLootSearchHtml(st) {
   var hint = '<div class="dim" style="font-size:11px">Type at least ' + WP_LOOT_SEARCH_MIN + ' letters of an item name. Searches every recorded loot line and OpenDKP award, not just the window above.</div>';
   if (!st) return hint;
   if (st.loading) return '<div class="dim" style="padding:6px">Searching…</div>';
-  if (st.missing) return '<div class="dim" style="padding:6px">Search needs the latest bot</div>';
+  if (st.missing) return '<div class="dim" style="padding:6px">Your guild\\'s server does not offer loot search yet.</div>';
   if (st.bad) return '<div class="dim" style="padding:6px">Use letters, numbers and basic punctuation only.</div>';
   if (st.failed || !st.body) return '<div class="dim" style="padding:6px">Cannot reach the server for this search right now.</div>';
   var rows = st.body.results || [];
@@ -30857,7 +30859,7 @@ function wpLootSearchHtml(st) {
     var ms = Date.parse(r.at);
     var isDkp = r.source === 'dkp';
     h += '<tr><td class="dim">' + (isFinite(ms) ? _wpLootDate(ms, !isDkp) : '—') + '</td><td class="name">' + esc(r.character) + '</td>'
-       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td>'
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:11px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td>'
        + '<td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
        + '<td class="dim">' + (isDkp ? 'DKP ' + (Number(r.dkp) || 0) : 'Log') + '</td></tr>';
   }
@@ -63053,7 +63055,7 @@ const RING_ENCOUNTERS = [
     // actually end (expire, or be broken by damage) for at least a moment, and a re-mez then starts a fresh 10 minutes.
     // An entry without mezWipeSec has no countdown.
     mezWipeSec: 600,
-    tip: 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and above 11% health teleports a raider on its hate list away. Mezzed 10 minutes straight, it forgets its hate list. The unmezzable ones hit softer at 75/50/25/11%. A dead one is back in 7 minutes, unless all 12 are dead.',
+    tip: 'Clock: 12 = north, clockwise, where it spawned. Every 60 s an engaged councilman that is not mezzed and at 11% health or more teleports a raider on its hate list away. Mezzed 10 minutes straight, it forgets its hate list. The unmezzable ones hit softer at 75/50/25/11%. A dead one is back in 7 minutes, unless all 12 are dead.',
     points: [
       { clock: 12, x: 2051, y: 475, mez: false, spawn2: 369381 },
       { clock: 1,  x: 2019, y: 464, mez: true,  spawn2: 369382 },
@@ -63278,10 +63280,12 @@ function ringSyncApply(zone, marks, now) {
     }
     const since = Number(m.mez_since), until = Number(m.mez_until);
     const mine = _ringMezRuns.get(id);
+    // A shared run can never outlast one mez from its start (plus a minute of clock skew), and its caster name is short.
     if (enc && enc.mezWipeSec && Number.isFinite(since) && Number.isFinite(until) && until > now && until > since && since <= now + 60000
+        && until <= since + enc.mezWipeSec * 1000 + 60000
         && (!mine || (mine.endedAt && since > mine.endedAt))) {
       _ringMezRuns.delete(id);
-      _ringMezRuns.set(id, { since, lastLandAt: since, until, by: m.by ? String(m.by) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false });
+      _ringMezRuns.set(id, { since, lastLandAt: since, until, by: m.by ? String(m.by).slice(0, 32) : null, wipe: enc.mezWipeSec, endedAt: 0, warned: false });
       while (_ringMezRuns.size > RING_MEM_MAX) _ringMezRuns.delete(_ringMezRuns.keys().next().value);
       added = true;
     }

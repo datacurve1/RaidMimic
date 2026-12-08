@@ -176,6 +176,16 @@ describe('what comes down', () => {
     expect(M._mobTickFor(NAME, Date.now())).toBeFalsy();
   });
 
+  it('a row from the future (a bad clock or a hostile row) is never kept', () => {
+    const now = Date.now();
+    M._mobTickApplyRemote(ZONE, INST, [row({ at: 1e300, updated_at: null })], now);
+    M._mobTickApplyRemote(ZONE, INST, [row({ at: now + 10 * MIN, updated_at: null })], now);
+    M._mobTickApplyRemote(ZONE, INST, [row({ at: now - 3000, updated_at: now + 10 * MIN })], now);
+    expect(M._mobTicksById.size).toBe(0);
+    M._mobTickApplyRemote(ZONE, INST, [row({ at: now - 3000, updated_at: now + 30000 })], now);   // a little clock skew is fine
+    expect(M._mobTicksById.size).toBe(1);
+  });
+
   it('a name-only remote row is not taken (ambiguous across same-named mobs)', () => {
     M._mobTickApplyRemote(ZONE, INST, [row({ spawn_id: 0 })], Date.now());
     expect(M._mobTicksById.size).toBe(0);
