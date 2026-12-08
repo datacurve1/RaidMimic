@@ -395,6 +395,22 @@ next touch one rather than assuming a missing row means a missing doc.
   `test/ring-marks.test.js`, `test/ring-marks-web.test.js`. Open: the agent half has to reach Mimic beta before any of this
   fills; the bot and web halves are inert until then. A Mimic release note for the shared memory is still to write.
 
+- **✅ 2026-12-08 — Mimic 3.2.3 stable (agent 4.0.166).** The guild lead: *"push beta mimic to main"*. File-level graduation
+  of beta's `apps/mimic` and `packages/wolfpack-logsync` (beta at `b0dc9f01`) with the beta tests that cover them, and the
+  `.gitignore` lines for the agent's notes-seen file. Three beta tests stay on beta (`local-replay`, `local-replay-figures`,
+  `local-replay-mesh`): they check the local replay's 3D figures and mesh pages in `web/`, which are still beta previews.
+  The agent's `/looks` and `/mesh` routes ship but nothing on main calls them yet. Now stable: the Rathe Council card shared
+  with the raid (clock, mez status, mez runs, the weakening window), loot search and NO DROP marks, Map place names in the
+  112 zones whose label file is mixed case, "Update agent only", agent notes, the Models window light and arms, the Zeal
+  watch list's pinned rolling releases; FB-140, FB-141, FB-142. **Tribunal (DECISIONS §680), all six trials:** Flame,
+  Stoning and Hanging innocent. **Execution guilty**: the three local-replay tests failed on main (answered by leaving them
+  on beta). **Lashing guilty** (low): a shared mez run had no length cap and a shared mob tick could be dated in the future
+  (answered in agent 4.0.166). **Torture guilty** (wording): the release text named buttons that are labelled differently,
+  described the weakening line as a duration, and the loot search said "needs the latest bot" with a 10px ND mark
+  (answered in 4.0.166 and the notes). Stoning's one precision note (a councilman at exactly 11% still teleports) is fixed
+  in the tip text. Open from Torture: "MEZ OK" can read as "mezzed now"; a clearer label is the guild lead's call. Beta
+  re-parks at 3.2.4.
+
 - **✅ 2026-12-06 — Mimic 3.2.2 stable (agent 4.0.148).** The guild lead: *"push mimic to main from beta"*. File-level
   graduation of beta's `apps/mimic` and `packages/wolfpack-logsync` (beta at `bf59d6a8`) with the beta tests that cover them,
   plus beta's test setup (`vitest.config.js` setupFiles, `test/_dashboard-guild-setup.js`, `test/_tray-menu-harness.js`, two
