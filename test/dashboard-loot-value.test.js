@@ -82,7 +82,7 @@ describe('wpNightLootHtml — values', () => {
   it('marks NO DROP rows with a small dim ND tag, and only those', () => {
     const html = wpNightLootHtml(BODY([CLOAK, ROW('Aldenmar', 'Spider Silk', 250, false)]));
     expect(html.match(/>ND</g)).toHaveLength(2);   // the item tag and the value cell of the one NO DROP row
-    expect(html).toContain('Cloak of Flames <span class="dim" style="font-size:10px" title="NO DROP');
+    expect(html).toContain('Cloak of Flames <span class="dim" style="font-size:11px" title="NO DROP');
     expect(html).toContain('<td>Spider Silk</td><td class="dim">The Overthere</td><td class="num">0.3</td>');
     expect(html).toContain('<td>Spider Silk</td>');
   });

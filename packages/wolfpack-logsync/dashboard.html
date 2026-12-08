@@ -9138,7 +9138,7 @@ function wpNightLootHtml(nl) {
     var day = _wpNightDay(ms);
     if (day !== lastDay) { lastDay = day; h += '<tr><td colspan="' + (hasVal ? 5 : 4) + '" class="dim" style="padding-top:8px">' + esc(day) + '</td></tr>'; }
     h += '<tr><td class="dim">' + _wpHHMM(ms) + '</td><td class="name">' + esc(r.looter) + '</td>'
-       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:11px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td><td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
        + (hasVal ? (r.nodrop ? '<td class="num dim" title="NO DROP: not counted toward value">ND</td>' : '<td class="num">' + wpFmtPP(r.value_cp) + '</td>') : '') + '</tr>';
   }
   h += '</table></div>';
@@ -9212,7 +9212,7 @@ function wpLootSearchHtml(st) {
   var hint = '<div class="dim" style="font-size:11px">Type at least ' + WP_LOOT_SEARCH_MIN + ' letters of an item name. Searches every recorded loot line and OpenDKP award, not just the window above.</div>';
   if (!st) return hint;
   if (st.loading) return '<div class="dim" style="padding:6px">Searching…</div>';
-  if (st.missing) return '<div class="dim" style="padding:6px">Search needs the latest bot</div>';
+  if (st.missing) return '<div class="dim" style="padding:6px">Your guild\'s server does not offer loot search yet.</div>';
   if (st.bad) return '<div class="dim" style="padding:6px">Use letters, numbers and basic punctuation only.</div>';
   if (st.failed || !st.body) return '<div class="dim" style="padding:6px">Cannot reach the server for this search right now.</div>';
   var rows = st.body.results || [];
@@ -9223,7 +9223,7 @@ function wpLootSearchHtml(st) {
     var ms = Date.parse(r.at);
     var isDkp = r.source === 'dkp';
     h += '<tr><td class="dim">' + (isFinite(ms) ? _wpLootDate(ms, !isDkp) : '—') + '</td><td class="name">' + esc(r.character) + '</td>'
-       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:10px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td>'
+       + '<td>' + esc(r.item) + (r.nodrop ? ' <span class="dim" style="font-size:11px" title="NO DROP: not counted toward value">ND</span>' : '') + '</td>'
        + '<td class="dim">' + (r.zone ? esc(r.zone) : '—') + '</td>'
        + '<td class="dim">' + (isDkp ? 'DKP ' + (Number(r.dkp) || 0) : 'Log') + '</td></tr>';
   }
