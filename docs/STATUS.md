@@ -228,6 +228,11 @@ next touch one rather than assuming a missing row means a missing doc.
   to the lowercase then capitalised spelling. A zone already on disk with walls and no labels fetches only its labels.
   `test/map-local-files.test.js`.
 
+- **🧪 Zeal watch list: a pinned rolling release updates (2026-12-08, Mimic beta)**: a watch entry pinned to a tag that is
+  rebuilt in place (the guild's rolling Zeal releases) used to compare the tag alone, which never changes, so Mimic never
+  offered the new build. A pinned entry now takes the build label from the release name when it has one
+  (`_pinnedTag` in `apps/mimic/zealUpdater.js`); newest and pre-release entries are unchanged. `test/zeal-watch-list.test.js`.
+
 - **🧪 Models window: no EPIPE crash (2026-12-07, Mimic beta)**: the model library logged with `console.log`, so a Mimic
   started from a shell that later closed died with "Uncaught Exception: EPIPE" mid-build and the window sat on "Loading …"
   over the previous model (reported from screenshots, 2026-11-27). It now writes to Mimic's log file. The same report's
