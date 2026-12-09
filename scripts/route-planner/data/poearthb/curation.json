@@ -1,0 +1,160 @@
+{
+  "zoneName": "Plane of Earth B",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point. The way in is the door in Plane of Earth A (poeartha/player.lua), which needs the Passkey of the Twelve flag." },
+  "floors": [
+    { "key": "pits", "label": "Pits under the Council room (z about -255 to -300): where a Councilman's teleport drops you", "zmax": -230 },
+    { "key": "council", "label": "Rathe Council room and the Avatar (z about -206 to -226)", "zmin": -230, "zmax": -150 },
+    { "key": "hall", "label": "Main hall, Ginto's floor and the ramps (z about -62 to -35)", "zmin": -150, "zmax": -30 },
+    { "key": "platform", "label": "Chieftan platforms (z about -15 to -8) and the east ramp (z 25)", "zmin": -30, "zmax": 50 },
+    { "key": "upper", "label": "Upper walls (z above 50)", "zmin": 50 }
+  ],
+  "skipNpcs": [],
+  "helpers": {
+    "367383": "The (npc 222034): each chieftan's death signals it; once no marker below is up it sets Gintolaken's spawn timer to 1 s (The.lua:1-16)",
+    "369487": "Marker for Birak: up while his kill is owed, removed by his death (#War_Chieftan_Birak.lua:1-2, 16-19)",
+    "369488": "Marker for Galronar (#War_Chieftan_Galronar.lua:1-2, 16-19)",
+    "369489": "Marker for Awisano (#War_Chieftan_Awisano.lua:1-2, 16-19)",
+    "369490": "Council gate marker: while it stands the Councilmen do not step their hits down; Gintolaken's death removes it and sets its timer to 84 hours (#Warlord_Gintolaken.lua:61-69, A_Rathe_Councilman.lua:91-94)"
+  },
+  "notes": [
+    "No spawn point in this zone has a path grid, so there are no pathers: every mob stands at its spawn point.",
+    "Doors 1, 6 and 7 (POEDRS502, POEDRS504, POEDRS500, near the zone-in) are not drawn: no script in poearthb names them.",
+    "Zone point 2 (to Plane of Tranquility) sits at 0,0,0 in eqemu_zone_points and is not drawn.",
+    "The Avatar and Essence of Earth have no spawn point; their positions are where the script puts the Avatar (RatheCouncil.lua:176)."
+  ],
+  "named": [
+    {
+      "id": "guards_birak", "tier": 2, "kind": "named", "name": "Four Stonefist Clansmen (Birak's guards)", "respawn": false,
+      "spawn2": [369442, 369443, 369444, 369445], "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "note": "Kill all four to bring War Chieftan Birak: while any of them is up he is not, and the last death sets his spawn point (369493) to 1 s. The four return together 60 to 84 hours after the last one dies.",
+      "links": [
+        { "label": "script: the last Clansman's death spawns Birak and resets the four", "file": "A_Stonefist_Clansman.lua", "lines": "15-24" },
+        { "label": "script: a Clansman spawning takes Birak down again", "file": "A_Stonefist_Clansman.lua", "lines": "7-13" }
+      ]
+    },
+    {
+      "id": "birak", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [369493], "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "note": "Level 75, 350,000 HP. Only up while no Clansman is. His death clears his marker (spawn point 369487) and signals The; Gintolaken needs all three chieftans down.",
+      "links": [
+        { "label": "script: gone again if a Clansman is up", "file": "#War_Chieftan_Birak.lua", "lines": "8-14" },
+        { "label": "script: death clears his marker and signals The", "file": "#War_Chieftan_Birak.lua", "lines": "16-19" }
+      ]
+    },
+    {
+      "id": "guards_galronar", "tier": 2, "kind": "named", "name": "Four Rock-Studded Champions (Galronar's guards)", "respawn": false,
+      "spawn2": [369446, 369447, 369448, 369449], "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "note": "Kill all four to bring War Chieftan Galronar: while any of them is up he is not, and the last death sets his spawn point (369494) to 1 s. The four return together 60 to 84 hours after the last one dies.",
+      "links": [
+        { "label": "script: the last Champion's death spawns Galronar and resets the four", "file": "A_Rock_Studded_Champion.lua", "lines": "15-24" },
+        { "label": "script: a Champion spawning takes Galronar down again", "file": "A_Rock_Studded_Champion.lua", "lines": "7-13" }
+      ]
+    },
+    {
+      "id": "galronar", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [369494], "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "note": "Level 75, 300,000 HP. Only up while no Champion is. His death clears his marker (spawn point 369488) and signals The.",
+      "links": [
+        { "label": "script: gone again if a Champion is up", "file": "#War_Chieftan_Galronar.lua", "lines": "8-14" },
+        { "label": "script: death clears his marker and signals The", "file": "#War_Chieftan_Galronar.lua", "lines": "16-19" }
+      ]
+    },
+    {
+      "id": "guards_awisano", "tier": 2, "kind": "named", "name": "Four Myrmidons of Stone (Awisano's guards)", "respawn": false,
+      "spawn2": [369438, 369439, 369440, 369441], "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "note": "Kill all four to bring War Chieftan Awisano: while any of them is up he is not, and the last death sets his spawn point (369492) to 1 s. The four return together 60 to 84 hours after the last one dies.",
+      "links": [
+        { "label": "script: the last Myrmidon's death spawns Awisano and resets the four", "file": "A_Myrmidon_of_Stone.lua", "lines": "15-24" },
+        { "label": "script: a Myrmidon spawning takes Awisano down again", "file": "A_Myrmidon_of_Stone.lua", "lines": "7-13" }
+      ]
+    },
+    {
+      "id": "awisano", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [369492], "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "note": "Level 75, 400,000 HP. Only up while no Myrmidon is. His death clears his marker (spawn point 369489) and signals The.",
+      "links": [
+        { "label": "script: gone again if a Myrmidon is up", "file": "#War_Chieftan_Awisano.lua", "lines": "8-14" },
+        { "label": "script: death clears his marker and signals The", "file": "#War_Chieftan_Awisano.lua", "lines": "16-19" }
+      ]
+    },
+    {
+      "id": "gintolaken", "tier": 1, "kind": "boss", "spawn2": [369491], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "respawn": false,
+      "note": "Level 77, 1,050,000 HP. Spawn point 369491 is set to 1 s by The once all three chieftan markers are gone. Pulled west of x -137 he is sent home with his hate wiped and a heal. His death takes the Council gate marker (spawn point 369490) down for 84 hours (302,400,000 ms): the Councilmen only step their hits down inside that window. While he fights, about once in 45 s his target's hate falls to 1%. Leaving combat below 50% HP (or by chance above it) he warps home and heals 30%.",
+      "links": [
+        { "label": "script: spawned by The when no marker is up", "file": "The.lua", "lines": "1-16" },
+        { "label": "script: sent home west of x -137", "file": "#Warlord_Gintolaken.lua", "lines": "28-33" },
+        { "label": "script: hate drops to 1% about once in 45 s", "file": "#Warlord_Gintolaken.lua", "lines": "35-45" },
+        { "label": "script: leaving combat sends him home and heals 30%", "file": "#Warlord_Gintolaken.lua", "lines": "17-21" },
+        { "label": "script: death sets the 84-hour Council window on spawn point 369490", "file": "#Warlord_Gintolaken.lua", "lines": "61-69" },
+        { "label": "script: Councilmen only weaken while that marker is down", "file": "A_Rathe_Councilman.lua", "lines": "91-94" }
+      ]
+    },
+    { "id": "council_1", "tier": 2, "kind": "boss", "name": "Rathe Councilman 1 (mezzable)", "spawn2": [369377], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369377. First six of the twelve are the mezzable type (npc 222003). Mezzed for 10 minutes it forgets its hate. Every 60 s in combat it teleports one raider within 600 units into the pits at z -255; it skips that while mezzed or under 11% HP.", "links": [
+      { "label": "script: spawn points and which are mezzable", "file": "encounters/RatheCouncil.lua", "lines": "5-7" },
+      { "label": "script: the twelve spawn point ids", "file": "A_Rathe_Councilman.lua", "lines": "1-3" },
+      { "label": "script: the 60 s teleport", "file": "A_Rathe_Councilman.lua", "lines": "113-134" },
+      { "label": "script: 10 minutes mezzed wipes its hate", "file": "A_Rathe_Councilman.lua", "lines": "136-165" }
+    ] },
+    { "id": "council_2", "tier": 3, "kind": "boss", "name": "Rathe Councilman 2 (mezzable)", "spawn2": [369380], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369380. Mezzable type (npc 222003). Same 10-minute mez hate wipe and 60 s teleport as the others.", "links": [{ "label": "script: spawn points and which are mezzable", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_3", "tier": 3, "kind": "boss", "name": "Rathe Councilman 3 (mezzable)", "spawn2": [369382], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369382. Mezzable type (npc 222003). Same 10-minute mez hate wipe and 60 s teleport as the others.", "links": [{ "label": "script: spawn points and which are mezzable", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_4", "tier": 3, "kind": "boss", "name": "Rathe Councilman 4 (mezzable)", "spawn2": [369384], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369384. Mezzable type (npc 222003). Same 10-minute mez hate wipe and 60 s teleport as the others.", "links": [{ "label": "script: spawn points and which are mezzable", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_5", "tier": 3, "kind": "boss", "name": "Rathe Councilman 5 (mezzable)", "spawn2": [369386], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369386. Mezzable type (npc 222003). Same 10-minute mez hate wipe and 60 s teleport as the others.", "links": [{ "label": "script: spawn points and which are mezzable", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_6", "tier": 3, "kind": "boss", "name": "Rathe Councilman 6 (mezzable)", "spawn2": [369387], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369387. Mezzable type (npc 222003). Same 10-minute mez hate wipe and 60 s teleport as the others.", "links": [{ "label": "script: spawn points and which are mezzable", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_7", "tier": 2, "kind": "boss", "name": "Rathe Councilman 7 (not mezzable)", "spawn2": [369376], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369376. Last six of the twelve are the unmezzable type (npc 222039). Its hits step down at 75, 50, 25 and 11% HP, and at the last step it no longer lands attacks (accuracy and attack 0), but only inside Gintolaken's 84-hour window. Every 60 s in combat it teleports one raider within 600 units into the pits.", "links": [
+      { "label": "script: the unmezzable six", "file": "encounters/RatheCouncil.lua", "lines": "5-7" },
+      { "label": "script: hit ramp and disempowered step", "file": "A_Rathe_Councilman.lua", "lines": "11-13" },
+      { "label": "script: stat steps (blocked while the 369490 marker stands)", "file": "A_Rathe_Councilman.lua", "lines": "77-108" }
+    ] },
+    { "id": "council_8", "tier": 3, "kind": "boss", "name": "Rathe Councilman 8 (not mezzable)", "spawn2": [369378], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369378. Unmezzable type (npc 222039). Hit ramp at 75, 50, 25 and 11% HP; 60 s teleport.", "links": [{ "label": "script: the unmezzable six", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_9", "tier": 3, "kind": "boss", "name": "Rathe Councilman 9 (not mezzable)", "spawn2": [369379], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369379. Unmezzable type (npc 222039). Hit ramp at 75, 50, 25 and 11% HP; 60 s teleport.", "links": [{ "label": "script: the unmezzable six", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_10", "tier": 3, "kind": "boss", "name": "Rathe Councilman 10 (not mezzable)", "spawn2": [369381], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369381. Unmezzable type (npc 222039). Hit ramp at 75, 50, 25 and 11% HP; 60 s teleport.", "links": [{ "label": "script: the unmezzable six", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_11", "tier": 3, "kind": "boss", "name": "Rathe Councilman 11 (not mezzable)", "spawn2": [369383], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369383. Unmezzable type (npc 222039). Hit ramp at 75, 50, 25 and 11% HP; 60 s teleport.", "links": [{ "label": "script: the unmezzable six", "file": "encounters/RatheCouncil.lua", "lines": "5-7" }] },
+    { "id": "council_12", "tier": 3, "kind": "boss", "name": "Rathe Councilman 12 (not mezzable)", "spawn2": [369385], "checklist": "Kill the Rathe Council (the Avatar of Earth)", "note": "Spawn point 369385. Unmezzable type (npc 222039). Hit ramp at 75, 50, 25 and 11% HP; 60 s teleport. The twelfth confirmed death starts the Avatar.", "links": [
+      { "label": "script: the unmezzable six", "file": "encounters/RatheCouncil.lua", "lines": "5-7" },
+      { "label": "script: the twelfth death spawns the Avatar", "file": "encounters/RatheCouncil.lua", "lines": "211-218" }
+    ] }
+  ],
+  "scripted": [
+    {
+      "id": "avatar", "tier": 1, "kind": "scripted", "name": "Avatar of Earth", "npc": 222040, "x": 2050, "y": 410, "z": -210,
+      "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "trigger": "Spawns (unique_spawn) at 2050, 410, -210 when the twelfth Councilman's death is confirmed; each death counts for 7 minutes only, so all twelve must fall inside that credit.",
+      "note": "Level 80, 500,000 HP. 35 minutes of idle budget (it was 50): the clock stops while it is engaged and is not refilled after a wipe; warnings at 20, 10 and 5 minutes left. If the budget runs out the round fails and the Council returns after 15 minutes. A kill locks the Council and the Avatar's loot for 138 hours.",
+      "links": [
+        { "label": "script: spawn position and the 35-minute budget", "file": "encounters/RatheCouncil.lua", "lines": "171-181" },
+        { "label": "script: each death counts for 7 minutes (420 s), 15-minute retry, 138-hour success", "file": "encounters/RatheCouncil.lua", "lines": "8" },
+        { "label": "script: the idle clock pauses in combat", "file": "encounters/RatheCouncil.lua", "lines": "156-158" },
+        { "label": "script: death starts the 138-hour lockout and spawns Essence of Earth", "file": "encounters/RatheCouncil.lua", "lines": "234-243" }
+      ]
+    },
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail Essence of Earth", "npc": 222041, "x": 2050, "y": 410, "z": -210,
+      "checklist": "Kill the Rathe Council (the Avatar of Earth)",
+      "trigger": "Spawns where the Avatar of Earth dies; this pin sits at the Avatar's spawn position, the real spot is wherever the fight ends.",
+      "note": "Hail it for the Mound of Living Stone (29146) unless you already hold the Mound or the Quintessence (29165). It flags up to 72 raiders, then goes; it also leaves after 20 minutes unless someone is fighting it.",
+      "links": [
+        { "label": "script: flag limit 72", "file": "Essence_of_Earth.lua", "lines": "1" },
+        { "label": "script: 20-minute depop", "file": "Essence_of_Earth.lua", "lines": "10-14" },
+        { "label": "script: hail gives the Mound", "file": "Essence_of_Earth.lua", "lines": "31-47" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [2, 3], "kind": "locked", "key": "script-opened",
+      "label": "Stone wall, west (doors 2 and 3): will not move while any of the 29 western spawn points (Moss Warlords, Geomancers, Protectors, Golems, Soldiers) holds a live mob",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "1-25" }
+    },
+    {
+      "doorIds": [4, 5], "kind": "locked", "key": "script-opened",
+      "label": "Stone wall, east (doors 4 and 5): shut while any of 25 spawn points up to it (Soldiers, Geomancers, Golems, Protectors and all twelve chieftan guards) is up, or while Birak, Galronar, Awisano or Gintolaken is",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "27-53" }
+    }
+  ],
+  "boxes": [
+    { "id": "pit1", "label": "Councilman teleport landing 1 (z -255)", "x0": 1925, "x1": 2248, "y0": 861, "y1": 957, "f": "pits", "script": { "file": "A_Rathe_Councilman.lua", "lines": "5-10" } },
+    { "id": "pit2", "label": "Councilman teleport landing 2 (z -255)", "x0": 2521, "x1": 2600, "y0": 238, "y1": 564, "f": "pits", "script": { "file": "A_Rathe_Councilman.lua", "lines": "5-10" } },
+    { "id": "pit3", "label": "Councilman teleport landing 3 (z -255)", "x0": 1511, "x1": 1595, "y0": 236, "y1": 569, "f": "pits", "script": { "file": "A_Rathe_Councilman.lua", "lines": "5-10" } },
+    { "id": "pit4", "label": "Councilman teleport landing 4 (z -255)", "x0": 1855, "x1": 2180, "y0": -132, "y1": -55, "f": "pits", "script": { "file": "A_Rathe_Councilman.lua", "lines": "5-10" } },
+    { "id": "ginto_leash", "label": "Gintolaken is sent home when he is pulled west of x -137", "x0": null, "x1": -137, "y0": null, "y1": null, "f": "hall", "script": { "file": "#Warlord_Gintolaken.lua", "lines": "28-33" } }
+  ]
+}

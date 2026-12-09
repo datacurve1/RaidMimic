@@ -1,9 +1,10 @@
 // The zones the route planner knows. Add one = its json and its settings .ts in this folder, and a line here.
 import type { ZoneData } from '../types';
+import { poearthb } from './poearthb';
 import { potactics } from './potactics';
 import { solrotower } from './solrotower';
 
-export const ZONES: Record<string, ZoneData> = { potactics, solrotower };
+export const ZONES: Record<string, ZoneData> = { potactics, solrotower, poearthb };
 export const DEFAULT_ZONE = 'potactics';
 
 export function zoneData(zone: string | null | undefined): ZoneData | null {
