@@ -1,0 +1,137 @@
+{
+  "zoneName": "Plane of Disease",
+  "built": "2026-12-09",
+  "flip": "yes",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point. Zone point 2 here leads back to the Plane of Tranquility." },
+  "floors": [
+    { "key": "sump", "label": "The rat sump in the far south (z about -300 to -190): Rallius Rattican and his waves", "zmax": -180 },
+    { "key": "main", "label": "Main floor (z about -180 to 20): the swamps, Grimror, the rat, fly and larva trash", "zmin": -180, "zmax": 20 },
+    { "key": "upper", "label": "Raised ground (z above 20): the terraces (z about 40 to 220) and the keep at the east end (z about 320 to 380: Grummus, Aramin, Gryme, the pipe to the Crypt of Decay)", "zmin": 20 }
+  ],
+  "skipNpcs": [],
+  "helpers": {
+    "344761": "#Ratboss_Trig (npc 205152, body type 66, untargetable) beside Rallius Rattican's spawn point. No script uses it: the controller line is commented out (encounters/Ratboss.lua:2)."
+  },
+  "notes": [
+    "Floors are z bands, not storeys: the raised ground and the main floor overlap in x and y. Read a pin's x and y.",
+    "The wall slicer found only three kinds of cut here (z about -503 and -335, the main floor at -131, and a roof at about 600), so the raised terraces and the keep have no wall lines of their own: the 'upper' floor shows the roof-level outline, and the walls of the platforms themselves are not drawn.",
+    "Grimror Plaguebringer's spawn row has no path grid, but his script gives him one of grids 1 to 6 at each spawn (Grimror_Plaguebringer.lua:5); those six grids are in the data and are not drawn, because the build only draws grids a spawn row names.",
+    "Grid 22 (type 6, 23 points) is named by no spawn row. The Rallius script sends each bubonian youth to its waypoint 7 on a grid (encounters/Ratboss.lua:53) and spawns the cronies on grid 22 (line 41); it is not drawn.",
+    "Grummus walks a grid (grid 7, type 9) from his spawn point. Raiders have seen him between about x 1765 and 2157, up to z 382; the pin is his spawn row.",
+    "The Planar Projection spawns where Grummus dies, so its pin sits at his spawn point; the real spot is wherever the fight ends.",
+    "Doors 5 to 14 (CRATEG, ten doors in a line at x -1377.6, z -126), 3 and 4 (DIZDOOR501 at x 1477.7, z 121), 15 to 17 (DIZDOOR500 in the keep), 2 (DIZGDOOR500 near the zone-in), 19 to 23 (DIZTWIST) and 24 to 26 are not drawn: no script in podisease names them and the data has no destination.",
+    "Zone point 1 (to zone 200, the Crypt of Decay) is drawn from eqemu_zone_points. Whether the drop needs the pipe pushed first is the Planar Projection's own words (A_Planar_Projection.lua:48); the data does not say which door is the pipe.",
+    "Malinan Grobbsby (spawn point 344763) and Melferious Ronn (344764) are unique-named level 60 mobs at 35% of two spawn points beside Grummus's keep. No script names them; they stay in the trash list under their own names.",
+    "Gryme the Crypt Guardian has no script: his spawn point is in the data (respawn 11,300 s, path grid 8) and nothing else is known from the scripts."
+  ],
+  "named": [
+    {
+      "id": "grummus", "tier": 1, "kind": "boss", "respawn": true, "spawn2": [344762],
+      "checklist": "Kill Grummus (Plane of Disease)",
+      "note": "Level 70, 500,000 HP, respawn 86,400 s. Walks grid 7. His death spawns the Planar Projection where he fell, for the killer's raid or group. No script covers his fight itself.",
+      "links": [
+        { "label": "script: his death spawns the Planar Projection at his position", "file": "#Grummus.lua", "lines": "5-7" }
+      ]
+    },
+    {
+      "id": "aramin", "tier": 3, "kind": "boss", "respawn": true, "spawn2": [344766],
+      "note": "Optional. Level 68, 225,000 HP, respawn 86,400 s, no flag. His death spawns 7 or 8 Arachnae at fixed spots in the keep (see Aramin's Arachnae).",
+      "links": [
+        { "label": "script: death spawns the Arachnae at z 373", "file": "#Aramin_the_Spider_Guardian.lua", "lines": "14-38" }
+      ]
+    },
+    {
+      "id": "gryme", "tier": 3, "kind": "named", "respawn": true, "spawn2": [344767],
+      "note": "Optional. Level 66, 100,000 HP, respawn 11,300 s, walks grid 8. No quest script names him."
+    },
+    {
+      "id": "rallius", "tier": 3, "kind": "boss", "respawn": true, "spawn2": [344765],
+      "note": "Optional. Level 61, 25,000 HP, respawn 86,400 s, no flag. The first engagement starts the wave event: two gargantuan arachnae, two cronies at once and every 290 s, and 3 to 6 youths from 150 s then every 360 s. The event resets after 20 minutes (the clock stops while anyone fights him); his death ends it.",
+      "links": [
+        { "label": "script: first engagement starts the event", "file": "encounters/Ratboss.lua", "lines": "9-25" },
+        { "label": "script: his death resets the event", "file": "encounters/Ratboss.lua", "lines": "27-30" },
+        { "label": "script: reset, cronies and youth timers", "file": "encounters/Ratboss.lua", "lines": "32-56" },
+        { "label": "script: reset stops the timers and removes the spiders", "file": "encounters/Ratboss.lua", "lines": "58-64" }
+      ]
+    },
+    {
+      "id": "grimror", "tier": 3, "kind": "named", "respawn": true, "spawn2": [344746],
+      "note": "Quest giver for the alternate way to the Crypt of Decay, not a kill. Level 60. He walks one of grids 1 to 6 (picked at random each spawn) and sets his own spawn timer to 5 s on spawning and to 3,000 s on dying. Talk to him only works while the server's pop_alt_access_enabled data bucket is 1. Four hand-ins (items 9290 to 9293: Sengian, Generian, Scaevian and Harrion Larvae Flesh) give the Bangle of Disease Warding (9294), the alternate Crypt key, and set zone flag 200; it does not give the Grummus flag or any boss credit.",
+      "links": [
+        { "label": "script: waypoints picked and respawn times", "file": "Grimror_Plaguebringer.lua", "lines": "1-12" },
+        { "label": "script: switch checked before he talks or takes items", "file": "Grimror_Plaguebringer.lua", "lines": "15-17" },
+        { "label": "script: the four hand-in items, the bangle and zone flag 200", "file": "Grimror_Plaguebringer.lua", "lines": "44-50" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail A Planar Projection", "npc": 205156, "x": 2041, "y": -275, "z": 333.5,
+      "checklist": "Kill Grummus (Plane of Disease)",
+      "trigger": "Spawns where Grummus dies (eqemu_spawn2 point, he walks a grid); this pin is his spawn point, the real spot is wherever the fight ends.",
+      "note": "Hail it. With no Grummus global you get it (and the checklist flag if you hold neither it nor the Fuirstel series flag); with the Fuirstel flag at 1 it moves to 2. It flags up to 144 hails (72 times 2) and leaves after 20 minutes. The Crypt of Decay then needs the pipe pushed aside and a drop into it; entering zone 200 sets the Crypt zone flag only with the Grummus global.",
+      "links": [
+        { "label": "script: 144 flag limit, 20-minute depop", "file": "A_Planar_Projection.lua", "lines": "5-24" },
+        { "label": "script: hail grants the flags", "file": "A_Planar_Projection.lua", "lines": "26-60" },
+        { "label": "script: pipe and drop into the plague", "file": "A_Planar_Projection.lua", "lines": "48" },
+        { "label": "script: entering zone 200 sets zone flag 200 with the Grummus global", "file": "player.lua", "lines": "1-5" }
+      ]
+    },
+    {
+      "id": "aramin_serioun", "tier": 3, "kind": "scripted", "name": "Aramin's Arachnae Seriouns (3 or 4)", "npc": 205158, "x": 1786, "y": 224, "z": 373,
+      "trigger": "Spawn when Aramin dies, at four fixed spots (1763, 259; 1789, 226; 1842, 199; 1750, 214) at z 373. The pin is their average.",
+      "note": "Level 55. Each stays 10 minutes, or until it has left combat and the clock runs out; the clock stops while it fights. Which of 7 or 8 spots fill is random (3 or 4 of each kind).",
+      "links": [
+        { "label": "script: spots and the random 7 or 8", "file": "#Aramin_the_Spider_Guardian.lua", "lines": "3-38" },
+        { "label": "script: 10-minute depop that pauses in combat", "file": "An_Arachnae_Serioun.lua", "lines": "1-17" }
+      ]
+    },
+    {
+      "id": "aramin_maleveler", "tier": 3, "kind": "scripted", "name": "Aramin's Arachnae Malevelers (3 or 4)", "npc": 205157, "x": 1785, "y": 220, "z": 373,
+      "trigger": "Spawn when Aramin dies, at four fixed spots (1721, 247; 1746, 187; 1783, 177; 1889, 270) at z 373. The pin is their average.",
+      "note": "Level 60. Same 10-minute depop that pauses in combat.",
+      "links": [
+        { "label": "script: spots and the random 7 or 8", "file": "#Aramin_the_Spider_Guardian.lua", "lines": "3-38" },
+        { "label": "script: 10-minute depop that pauses in combat", "file": "An_Arachnae_Maleveler.lua", "lines": "1-17" }
+      ]
+    },
+    {
+      "id": "rat_spiders", "tier": 3, "kind": "scripted", "name": "Two gargantuan arachnae (Rallius event)", "npc": 205159, "x": -222, "y": -3433, "z": -235.6,
+      "trigger": "Spawn at the first engagement of Rallius Rattican, at 96, -3384, -214.25 and -539, -3482, -257. The pin is their midpoint.",
+      "note": "Level 65, 14,220 HP. They are removed when the event resets or Rallius dies.",
+      "links": [
+        { "label": "script: the two spawn spots", "file": "encounters/Ratboss.lua", "lines": "13-14" },
+        { "label": "script: the spiders are removed on reset", "file": "encounters/Ratboss.lua", "lines": "58-64" }
+      ]
+    },
+    {
+      "id": "rat_cronies", "tier": 3, "kind": "scripted", "name": "Bubonian cronies (Rallius event, 2 every 290 s)", "npc": 205160, "x": 105, "y": -3380, "z": -215.9,
+      "trigger": "Two at 96, -3384 and 113, -3377 one second into the event, then two more every 290 s.",
+      "note": "Level 53, 14,700 HP. Each leaves after 5 minutes unless it is fighting.",
+      "links": [
+        { "label": "script: cronies timer and spots", "file": "encounters/Ratboss.lua", "lines": "38-42" },
+        { "label": "script: 5-minute depop that pauses in combat", "file": "encounters/Ratboss.lua", "lines": "66-82" }
+      ]
+    },
+    {
+      "id": "rat_youths", "tier": 3, "kind": "scripted", "name": "Bubonian youths (Rallius event, 3 to 6 every 360 s)", "npc": 205161, "x": -240, "y": -3472, "z": -196.2,
+      "trigger": "First 150 s into the event, then every 360 s, within 5 units of Rallius, then they walk on.",
+      "note": "Level 50, 11,400 HP. Each leaves after 5 minutes unless it is fighting.",
+      "links": [
+        { "label": "script: youth timer and the 3 to 6 spawn", "file": "encounters/Ratboss.lua", "lines": "44-55" },
+        { "label": "script: 5-minute depop that pauses in combat", "file": "encounters/Ratboss.lua", "lines": "66-82" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [1], "kind": "flag", "key": "Grummus global (grummus), set by the Planar Projection",
+      "label": "Door 1 (DIZCAP500, 66 units from the zone line to the Crypt of Decay): the Projection says to push the pipe aside and jump in; the data does not say this door is that pipe. Entering zone 200 sets its zone flag only with the Grummus global",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "1-5" }
+    }
+  ],
+  "boxes": [
+    { "id": "aramin_spiders", "label": "Aramin's Arachnae spawn spots (z 373)", "x0": 1721, "x1": 1889, "y0": 177, "y1": 270, "f": "upper", "script": { "file": "#Aramin_the_Spider_Guardian.lua", "lines": "3-12" } }
+  ]
+}
