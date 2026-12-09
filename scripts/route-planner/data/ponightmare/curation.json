@@ -1,0 +1,1112 @@
+{
+ "zoneName": "Plane of Nightmares",
+ "built": "2026-12-09",
+ "scripts": {
+  "repo": "SecretsOTheP/quests",
+  "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7",
+  "read": "2026-12-09"
+ },
+ "zonein": {
+  "note": "eqemu_zone safe point. Anyone left in a hedge-maze room when it closes is moved here too (Maze.lua:676). The way in is from Plane of Tranquility (door 60, 61 and zone point 1/17 lead back there)."
+ },
+ "floors": [
+  {
+   "key": "pit",
+   "label": "Pit and grotto floors (z below -200)",
+   "zmax": -200
+  },
+  {
+   "key": "low",
+   "label": "Low ground (z about -200 to -100): the hobgoblin canyons and the first of the bat chain",
+   "zmin": -200,
+   "zmax": -100
+  },
+  {
+   "key": "mid",
+   "label": "Middle ground (z about -100 to 60): the hedge-maze rooms (z 4), the long ramp and the Fearsome Hobgoblin",
+   "zmin": -100,
+   "zmax": 60
+  },
+  {
+   "key": "west",
+   "label": "West forest (z about 60 to 145): Thelin outside, Etumer, the creepers",
+   "zmin": 60,
+   "zmax": 145
+  },
+  {
+   "key": "hill",
+   "label": "Hills and Mujaki's rooms (z about 145 to 195)",
+   "zmin": 145,
+   "zmax": 195
+  },
+  {
+   "key": "plateau",
+   "label": "Main plateau, zone-in and Seilaen's plateau (z above 195)",
+   "zmin": 195
+  }
+ ],
+ "skipNpcs": [],
+ "helpers": {
+  "345854": "Grave_Checker (npc 204455): Mujaki's governor. Its timers start each room's waves, and clear a room once nobody is in it (Mujaki.lua:18, 169-206, 378-379)",
+  "345855": "Maze_Checker (npc 204458): the maze's governor. Its 10 s timer closes rooms that were not started within 5 minutes and moves out anyone past 24 (Maze.lua:1, 345-399)",
+  "345856": "Aid Eino's hidden start NPC (one spawn point, two npc rows: EinoInvisDay 204457 and EinoInvisNight 204485, 50/50). By day it removes the escort's leftover mobs; by night it listens for the start phrase (EinoInvisNight.lua:1-30, EinoInvisDay.lua:10-42)",
+  "345928": "a_tombstone (npc 204074, untargetable): a marker at Mujaki's room 1 (-1474, -2357); no script names it",
+  "345929": "a_tombstone (npc 204074, untargetable): a marker at Mujaki's room 2 (-421, -3749); no script names it",
+  "345930": "a_tombstone (npc 204074, untargetable): a marker at Mujaki's room 3 (621, -2357); no script names it"
+ },
+ "notes": [
+  "Placed trash is large (about 750 spawn points); only the named mobs, the scripted event spawns and the two portals are curated.",
+  "The Thelin hedge maze is three rooms. The data file draws room 1 (Thelin's spawn point 346002, y 5550 to 6550); rooms 2 and 3 are the same layout 1000 and 2000 lower in y (Maze.lua:15-25, 405).",
+  "Mujaki's three rooms stand side by side (Mujaki.lua:25-35). The Mujaki event is only loaded in a guild instance or while guild one's raid window is open; in the open zone only the Maze is (script_init.lua:1-6).",
+  "Zone points 1, 10 to 17 and 77 sit at 0,0,0 in eqemu_zone_points and are not drawn; 10 to 12 land in the maze rooms, 13 to 15 in Mujaki's rooms and 16 on Seilaen's plateau, matching the scripts' own landing spots.",
+  "The 32 CRATEG doors (opentype 53) are not drawn: no script in ponightmare names them.",
+  "Aid Eino's walk (grid 8) and the three maze walks (grids 9 to 11) are Thelin's and Eino's paths, spawned by the scripts, so they have no spawn point to attach a pather to.",
+  "Door 61 (POKTELE500) and the marker NPC Lair_of_Terris_Thule at the zone-in lead to nightmareb in eqemu_doors; player.lua names only door 59 (ACBARS301) as the Lair portal. Both are drawn."
+ ],
+ "named": [
+  {
+   "id": "thelin_out",
+   "tier": 1,
+   "kind": "named",
+   "name": "Thelin Poxbourne (outside the maze)",
+   "spawn2": [
+    345924
+   ],
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "note": "Level 30. Say ready here (leader of each group) and the group within 150 units is carried into a free room. Without the Thelin flag at 1 he only screams and falls asleep (Maze.lua:504-509). Up to 24 per room, one raid per room; a band that does not fit, or one already sealed in, is refused. All three rooms in use: he asks you to come back later.",
+   "links": [
+    {
+     "label": "script: no flag, he only screams",
+     "file": "encounters/Maze.lua",
+     "lines": "504-509"
+    },
+    {
+     "label": "script: hail, dagger, help",
+     "file": "encounters/Maze.lua",
+     "lines": "511-518"
+    },
+    {
+     "label": "script: ready sends the group (150 units) to a room, 24 seats, one raid",
+     "file": "encounters/Maze.lua",
+     "lines": "520-579"
+    },
+    {
+     "label": "script: every room taken",
+     "file": "encounters/Maze.lua",
+     "lines": "552-554"
+    }
+   ]
+  },
+  {
+   "id": "thelin_in_1",
+   "tier": 1,
+   "kind": "named",
+   "name": "Thelin Poxbourne (inside, maze room 1)",
+   "spawn2": [
+    346002
+   ],
+   "respawn": false,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "note": "Level 60, 15,000 HP. Say ready to him within 5 minutes of the first group arriving or Terris Thule throws everyone out; once you do, the dream is sealed and he walks the maze, with a wave at each of six stops. If he dies the dream fails and everyone is moved out. Room 1's Thelin: spawn point 346002, landing -4466, 5642, 5.",
+   "links": [
+    {
+     "label": "script: the three Thelin spawn points and rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "15-25"
+    },
+    {
+     "label": "script: 5 minutes to say ready; a late dream collapses",
+     "file": "encounters/Maze.lua",
+     "lines": "369-376"
+    },
+    {
+     "label": "script: ready inside seals the dream and starts the walk",
+     "file": "encounters/Maze.lua",
+     "lines": "586-608"
+    },
+    {
+     "label": "script: his death fails the dream",
+     "file": "encounters/Maze.lua",
+     "lines": "683-700"
+    }
+   ]
+  },
+  {
+   "id": "thelin_in_2",
+   "tier": 3,
+   "kind": "named",
+   "name": "Thelin Poxbourne (inside, maze room 2)",
+   "spawn2": [
+    346001
+   ],
+   "respawn": false,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "note": "Room 2's Thelin: spawn point 346001, landing -4466, 4642, 5.",
+   "links": [
+    {
+     "label": "script: the three Thelin spawn points and rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "15-25"
+    }
+   ]
+  },
+  {
+   "id": "thelin_in_3",
+   "tier": 3,
+   "kind": "named",
+   "name": "Thelin Poxbourne (inside, maze room 3)",
+   "spawn2": [
+    346000
+   ],
+   "respawn": false,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "note": "Room 3's Thelin: spawn point 346000, landing -4466, 3642, 5.",
+   "links": [
+    {
+     "label": "script: the three Thelin spawn points and rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "15-25"
+    }
+   ]
+  },
+  {
+   "id": "lair_marker",
+   "tier": 2,
+   "kind": "door",
+   "name": "Lair of Terris Thule (marker NPC at the zone-in portal)",
+   "spawn2": [
+    21450298
+   ],
+   "respawn": false,
+   "note": "An untargetable NPC (body type 60, level 1) standing at the door 61 portal (1605, 123, 217), which eqemu_doors sends to nightmareb. No script names it; player.lua names only door 59 (west) as the Lair portal."
+  },
+  {
+   "id": "mujaki_1",
+   "tier": 2,
+   "kind": "boss",
+   "name": "Mujaki the Devourer (room 1)",
+   "spawn2": [
+    345997
+   ],
+   "respawn": false,
+   "note": "Level 70, 400,000 HP. Stands untargetable and will not aggro until the ninth wave tick (about 18 minutes after the first group arrives), then becomes targetable (undead) with his platform riders; he and the riders leave 25 minutes after that, the clock stopping while any is in combat. Room 1 of three (spawn point 345997). A cleared room resets his spawn timer to 1 s once nobody is left in it.",
+   "links": [
+    {
+     "label": "script: waves every 120 s; the tick after wave 8 wakes Mujaki",
+     "file": "encounters/Mujaki.lua",
+     "lines": "216-235"
+    },
+    {
+     "label": "script: he becomes targetable; 25-minute despawn clock",
+     "file": "encounters/Mujaki.lua",
+     "lines": "243-269"
+    },
+    {
+     "label": "script: death or despawn closes the room, then its spawn timer is set to 1 s",
+     "file": "encounters/Mujaki.lua",
+     "lines": "169-186"
+    },
+    {
+     "label": "script: death sets the room to over",
+     "file": "encounters/Mujaki.lua",
+     "lines": "438-448"
+    }
+   ]
+  },
+  {
+   "id": "mujaki_2",
+   "tier": 3,
+   "kind": "boss",
+   "name": "Mujaki the Devourer (room 2)",
+   "spawn2": [
+    345998
+   ],
+   "respawn": false,
+   "note": "Room 2 of three (spawn point 345998). A cleared room resets his spawn timer to 1 s once nobody is left in it.",
+   "links": [
+    {
+     "label": "script: three rooms and their spawn points",
+     "file": "encounters/Mujaki.lua",
+     "lines": "25-35"
+    }
+   ]
+  },
+  {
+   "id": "mujaki_3",
+   "tier": 3,
+   "kind": "boss",
+   "name": "Mujaki the Devourer (room 3)",
+   "spawn2": [
+    345999
+   ],
+   "respawn": false,
+   "note": "Room 3 of three (spawn point 345999). A cleared room resets his spawn timer to 1 s once nobody is left in it.",
+   "links": [
+    {
+     "label": "script: three rooms and their spawn points",
+     "file": "encounters/Mujaki.lua",
+     "lines": "25-35"
+    }
+   ]
+  },
+  {
+   "id": "etumer",
+   "tier": 2,
+   "kind": "named",
+   "name": "Etumer (Mujaki's brother; sends groups to the rooms)",
+   "spawn2": [
+    345923
+   ],
+   "note": "Level 60. Say hail, brother, perhaps, then ready: the group within 150 units is carried to a room. The first group fixes the room's raid; a raid group cannot join another raid's room and a group outside a raid cannot join a raided room; at most 4 groups per room (Mujaki.lua:324-385). Only works where the Mujaki event is loaded (script_init.lua:4-6).",
+   "links": [
+    {
+     "label": "script: the dialogue",
+     "file": "encounters/Mujaki.lua",
+     "lines": "294-303"
+    },
+    {
+     "label": "script: ready: room choice by raid, 4 ports per room, the first port starts the 120 s wave timer",
+     "file": "encounters/Mujaki.lua",
+     "lines": "305-390"
+    },
+    {
+     "label": "script: the event only loads in a guild instance or in guild one's raid window",
+     "file": "script_init.lua",
+     "lines": "3-6"
+    }
+   ]
+  },
+  {
+   "id": "seilaen",
+   "tier": 2,
+   "kind": "named",
+   "name": "Seilaen (starts the Deyid fight)",
+   "spawn2": [
+    346307
+   ],
+   "note": "Say hail, help, following, locket, want: Deyid the Twisted spawns at 1011, 1081 and you are moved to the plateau (1213, 1103, 282). 'deyid' then 'ready' brings up to two groups (150 units) in all; after that she cannot (Seilaen.lua:71-111).",
+   "links": [
+    {
+     "label": "script: the dialogue and the two ports",
+     "file": "Seilaen.lua",
+     "lines": "71-111"
+    },
+    {
+     "label": "script: Deyid's death frees her; a despawn resets the ports 10 minutes later if raiders are still up",
+     "file": "Seilaen.lua",
+     "lines": "113-139"
+    }
+   ]
+  },
+  {
+   "id": "vhaksiz",
+   "tier": 3,
+   "kind": "named",
+   "name": "Vhaksiz the Shade",
+   "spawn2": [
+    345916
+   ],
+   "note": "Level 65, 300,000 HP. In a fight he is checked every 3 s; pulled more than 155 units from his spawn spot he is sent home, hate wiped and a spell cast on him (Vhaksiz_the_Shade.lua:17-25).",
+   "links": [
+    {
+     "label": "script: 155-unit leash",
+     "file": "Vhaksiz_the_Shade.lua",
+     "lines": "1-25"
+    }
+   ]
+  },
+  {
+   "id": "matriarch",
+   "tier": 3,
+   "kind": "named",
+   "name": "Terror Matriarch",
+   "spawn2": [
+    345905
+   ],
+   "note": "Level 65, 36,000 HP. A random hatchling (abhorrent, rapacious or voracious) is added every 30 s while she fights (#Terror_Matriarch.lua:1-14).",
+   "links": [
+    {
+     "label": "script: a hatchling every 30 s in combat",
+     "file": "#Terror_Matriarch.lua",
+     "lines": "1-14"
+    }
+   ]
+  },
+  {
+   "id": "untel",
+   "tier": 3,
+   "kind": "named",
+   "name": "Untel`Dak",
+   "spawn2": [
+    345919
+   ],
+   "note": "Level 68, 37,000 HP. Checked every 3 s in combat: past y -1550 he is sent home with his hate wiped (Untel-Dak.lua:9-16).",
+   "links": [
+    {
+     "label": "script: sent home when y is above -1550",
+     "file": "Untel-Dak.lua",
+     "lines": "1-17"
+    }
+   ]
+  },
+  {
+   "id": "bullyrag",
+   "tier": 3,
+   "kind": "named",
+   "name": "The Bullyrag Bat (starts the hobgoblin chain)",
+   "spawn2": [
+    369184
+   ],
+   "note": "Level 65, 30,000 HP. Its death spawns The Painwrack Hobgoblin; the chain ends at the Hobgoblin Anguish Lord, whose death sets this spawn point to 24 hours (#Hobgoblin_Anguish_Lord.lua:1-3).",
+   "links": [
+    {
+     "label": "script: death spawns the Painwrack Hobgoblin",
+     "file": "#The_Bullyrag_Bat.lua",
+     "lines": "1-3"
+    },
+    {
+     "label": "script: the Anguish Lord's death sets this spawn point to 24 h",
+     "file": "#Hobgoblin_Anguish_Lord.lua",
+     "lines": "1-3"
+    }
+   ]
+  }
+ ],
+ "scripted": [
+  {
+   "id": "maze_w1",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Maze room 1, stop 1: hilt",
+   "npc": 204472,
+   "x": -4725,
+   "y": 6249,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 26 of his walk and picks up the hilt.",
+   "note": "Two sinister nightstalkers (level 60, about 23,000 HP each) spawn here, with one invisible nightmarish construct at Thelin's feet. They leave after 20 minutes without a fight. Rooms 2 and 3: same spot, 1000 and 2000 lower in y.",
+   "links": [
+    {
+     "label": "script: waypoint 26 spawns this wave",
+     "file": "encounters/Maze.lua",
+     "lines": "409-413"
+    },
+    {
+     "label": "script: the offset between rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "405"
+    }
+   ]
+  },
+  {
+   "id": "maze_w2",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Maze room 1, stop 2: blade shard",
+   "npc": 204472,
+   "x": -4757,
+   "y": 6092,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 46 of his walk and picks up the blade shard.",
+   "note": "An abhorrent nightstalker and two bloodthirsty ravens (level 60, about 23,000 HP each) spawn here, with one invisible nightmarish construct at Thelin's feet. They leave after 20 minutes without a fight. Rooms 2 and 3: same spot, 1000 and 2000 lower in y.",
+   "links": [
+    {
+     "label": "script: waypoint 46 spawns this wave",
+     "file": "encounters/Maze.lua",
+     "lines": "415-420"
+    },
+    {
+     "label": "script: the offset between rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "405"
+    }
+   ]
+  },
+  {
+   "id": "maze_w3",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Maze room 1, stop 3: top half of the blade",
+   "npc": 204472,
+   "x": -4923,
+   "y": 5735,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 57 of his walk and picks up the top half of the blade.",
+   "note": "An aggressor arachnid, an abhorrent, a sinister and a Thulian nightstalker (level 60, about 23,000 HP each) spawn here, with one invisible nightmarish construct at Thelin's feet. They leave after 20 minutes without a fight. Rooms 2 and 3: same spot, 1000 and 2000 lower in y.",
+   "links": [
+    {
+     "label": "script: waypoint 57 spawns this wave",
+     "file": "encounters/Maze.lua",
+     "lines": "422-428"
+    },
+    {
+     "label": "script: the offset between rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "405"
+    }
+   ]
+  },
+  {
+   "id": "maze_w4",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Maze room 1, stop 4: handle",
+   "npc": 204472,
+   "x": -4144,
+   "y": 5620,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 71 of his walk and picks up the handle.",
+   "note": "An aggressor arachnid, an abhorrent nightstalker, two Thulian nightstalkers and a raven (level 60, about 23,000 HP each) spawn here, with one invisible nightmarish construct at Thelin's feet. They leave after 20 minutes without a fight. Rooms 2 and 3: same spot, 1000 and 2000 lower in y.",
+   "links": [
+    {
+     "label": "script: waypoint 71 spawns this wave",
+     "file": "encounters/Maze.lua",
+     "lines": "430-437"
+    },
+    {
+     "label": "script: the offset between rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "405"
+    }
+   ]
+  },
+  {
+   "id": "maze_w5",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Maze room 1, stop 5: gem",
+   "npc": 204472,
+   "x": -4268,
+   "y": 5892,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 88 of his walk and picks up the gem.",
+   "note": "Two aggressor arachnids, an abhorrent, a sinister and a Thulian nightstalker and a raven (level 60, about 23,000 HP each) spawn here, with one invisible nightmarish construct at Thelin's feet. They leave after 20 minutes without a fight. Rooms 2 and 3: same spot, 1000 and 2000 lower in y.",
+   "links": [
+    {
+     "label": "script: waypoint 88 spawns this wave",
+     "file": "encounters/Maze.lua",
+     "lines": "439-447"
+    },
+    {
+     "label": "script: the offset between rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "405"
+    }
+   ]
+  },
+  {
+   "id": "maze_w6",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Maze room 1, stop 6: blade tip",
+   "npc": 204472,
+   "x": -4430,
+   "y": 6368,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 99 of his walk and picks up the blade tip.",
+   "note": "Two aggressor arachnids, an abhorrent, a sinister and a Thulian nightstalker and a raven (level 60, about 23,000 HP each) spawn here, with one invisible nightmarish construct at Thelin's feet. They leave after 20 minutes without a fight. Rooms 2 and 3: same spot, 1000 and 2000 lower in y.",
+   "links": [
+    {
+     "label": "script: waypoint 99 spawns this wave",
+     "file": "encounters/Maze.lua",
+     "lines": "449-457"
+    },
+    {
+     "label": "script: the offset between rooms",
+     "file": "encounters/Maze.lua",
+     "lines": "405"
+    }
+   ]
+  },
+  {
+   "id": "maze_construct",
+   "tier": 1,
+   "kind": "scripted",
+   "name": "A construct of nightmares (the maze boss)",
+   "npc": 204464,
+   "x": -4550,
+   "y": 6118,
+   "z": 5,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin reaches waypoint 106, after all six pieces: the room goes to state 3 and the construct spawns.",
+   "note": "Level 65, 300,000 HP. Thelin takes the Dagger Blade Shard from it only in this state. A two-hour timer clears the room if nobody hands the shard in.",
+   "links": [
+    {
+     "label": "script: waypoint 106 spawns the construct and starts the 2-hour timer",
+     "file": "encounters/Maze.lua",
+     "lines": "459-465"
+    },
+    {
+     "label": "script: the shard (item 9258) is taken only in state 3",
+     "file": "encounters/Maze.lua",
+     "lines": "475-482"
+    }
+   ]
+  },
+  {
+   "id": "maze_terris",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Terris Thule (maze dialogue, harmless)",
+   "npc": 204483,
+   "x": -4532,
+   "y": 5950,
+   "z": 8,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "trigger": "Thelin takes the Dagger Blade Shard and hands back Thelin's Dagger (item 9259).",
+   "note": "Level 1. She only talks, then gates away; about 21 s later the room is in state 4 and a hail on Thelin gives the flag (Thelin flag 1 to 2) and ends the dream. The room depops after 10 minutes and moves out anyone left.",
+   "links": [
+    {
+     "label": "script: the dagger, Terris spawns, the room closes in 25 minutes",
+     "file": "encounters/Maze.lua",
+     "lines": "475-494"
+    },
+    {
+     "label": "script: the dialogue",
+     "file": "encounters/Maze.lua",
+     "lines": "649-672"
+    },
+    {
+     "label": "script: hail gives Thelin flag 2 (flag 1 only); no flag gives the checklist flag",
+     "file": "encounters/Maze.lua",
+     "lines": "610-636"
+    },
+    {
+     "label": "script: depop after 10 minutes",
+     "file": "encounters/Maze.lua",
+     "lines": "674-678"
+    }
+   ]
+  },
+  {
+   "id": "lair_door",
+   "tier": 1,
+   "kind": "door",
+   "name": "Portal to the Lair of Terris Thule (door 59)",
+   "x": -1942.5,
+   "y": 166.3,
+   "z": 119.9,
+   "checklist": "Thelin’s hedge maze (Plane of Nightmare), then hail Thelin Poxbourne",
+   "note": "Click it with your Thelin flag above 1 and the Lair's zone flag is set. Without it the raid-will policy decides, else 'You lack the will to pass through this portal safely.'",
+   "links": [
+    {
+     "label": "script: door 59 sets zone flag 221 (the Lair) for a Thelin flag of 2 or more",
+     "file": "player.lua",
+     "lines": "3-16"
+    }
+   ]
+  },
+  {
+   "id": "mujaki_adds_1",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Mujaki room 1: servant waves",
+   "npc": 204470,
+   "x": -1462,
+   "y": -2985,
+   "z": 149,
+   "trigger": "From 2 minutes after the first group arrives, every 2 minutes: eight waves.",
+   "note": "Three Servants of Mujaki (level 58, 19,600 HP; 5% each to be a Helot, one at a time) at three spots around the room; waves 4 to 7 come twice, the second set 3 s later. A servant that reaches Mujaki is replaced by a platform rider (level 60). Spots: (-1090, -2660), (-1462, -2985), (-1862, -2660) in room 1; rooms 2 and 3 use their own three (Mujaki.lua:36-52).",
+   "links": [
+    {
+     "label": "script: the wave spawn spots, three per room",
+     "file": "encounters/Mujaki.lua",
+     "lines": "36-52"
+    },
+    {
+     "label": "script: wave timer, doubles on waves 4 to 7",
+     "file": "encounters/Mujaki.lua",
+     "lines": "216-241"
+    },
+    {
+     "label": "script: three servants, 5% helot",
+     "file": "encounters/Mujaki.lua",
+     "lines": "271-292"
+    },
+    {
+     "label": "script: a servant at Mujaki becomes a rider",
+     "file": "encounters/Mujaki.lua",
+     "lines": "392-436"
+    }
+   ]
+  },
+  {
+   "id": "mujaki_adds_2",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Mujaki room 2: servant waves",
+   "npc": 204470,
+   "x": -409,
+   "y": -3985,
+   "z": 149,
+   "trigger": "From 2 minutes after the first group arrives, every 2 minutes: eight waves.",
+   "note": "Three Servants of Mujaki (level 58, 19,600 HP; 5% each to be a Helot, one at a time) at three spots around the room; waves 4 to 7 come twice, the second set 3 s later. A servant that reaches Mujaki is replaced by a platform rider (level 60). Spots: (-1090, -2660), (-1462, -2985), (-1862, -2660) in room 1; rooms 2 and 3 use their own three (Mujaki.lua:36-52).",
+   "links": [
+    {
+     "label": "script: the wave spawn spots, three per room",
+     "file": "encounters/Mujaki.lua",
+     "lines": "36-52"
+    },
+    {
+     "label": "script: wave timer, doubles on waves 4 to 7",
+     "file": "encounters/Mujaki.lua",
+     "lines": "216-241"
+    },
+    {
+     "label": "script: three servants, 5% helot",
+     "file": "encounters/Mujaki.lua",
+     "lines": "271-292"
+    },
+    {
+     "label": "script: a servant at Mujaki becomes a rider",
+     "file": "encounters/Mujaki.lua",
+     "lines": "392-436"
+    }
+   ]
+  },
+  {
+   "id": "mujaki_adds_3",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Mujaki room 3: servant waves",
+   "npc": 204470,
+   "x": 634,
+   "y": -2985,
+   "z": 149,
+   "trigger": "From 2 minutes after the first group arrives, every 2 minutes: eight waves.",
+   "note": "Three Servants of Mujaki (level 58, 19,600 HP; 5% each to be a Helot, one at a time) at three spots around the room; waves 4 to 7 come twice, the second set 3 s later. A servant that reaches Mujaki is replaced by a platform rider (level 60). Spots: (-1090, -2660), (-1462, -2985), (-1862, -2660) in room 1; rooms 2 and 3 use their own three (Mujaki.lua:36-52).",
+   "links": [
+    {
+     "label": "script: the wave spawn spots, three per room",
+     "file": "encounters/Mujaki.lua",
+     "lines": "36-52"
+    },
+    {
+     "label": "script: wave timer, doubles on waves 4 to 7",
+     "file": "encounters/Mujaki.lua",
+     "lines": "216-241"
+    },
+    {
+     "label": "script: three servants, 5% helot",
+     "file": "encounters/Mujaki.lua",
+     "lines": "271-292"
+    },
+    {
+     "label": "script: a servant at Mujaki becomes a rider",
+     "file": "encounters/Mujaki.lua",
+     "lines": "392-436"
+    }
+   ]
+  },
+  {
+   "id": "eino_start",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Aid Eino (escort starts at the big tree)",
+   "npc": 204467,
+   "x": 1686,
+   "y": -527,
+   "z": 217.2,
+   "checklist": "Optional: escort Aid Eino through Nightmare for the [[Tiny Gold Fist#16260]] (Essences of Power, part 1)",
+   "trigger": "Say Quellious be my guide within 30 of the hidden spawn at 1687, -510, at night (zone hour 20 to 6).",
+   "note": "Level 50, 10,000 HP. The start spawn point's timer is then set to 36 minutes. He walks and stops; four waves come at his stops, the Dreamkeeper at the fifth, and he asks for the Strand of Nightmare at the end (Aid_Eino.lua:28-97).",
+   "links": [
+    {
+     "label": "script: the phrase and the unique spawn",
+     "file": "EinoInvisNight.lua",
+     "lines": "24-29"
+    },
+    {
+     "label": "script: night only (zone hour 20 to 6)",
+     "file": "EinoInvisNight.lua",
+     "lines": "15-21"
+    },
+    {
+     "label": "script: his spawn sets the start's respawn to 36 minutes",
+     "file": "Aid_Eino.lua",
+     "lines": "13-26"
+    },
+    {
+     "label": "script: the Strand (item 16261) for the Fist and 100,000 experience",
+     "file": "Aid_Eino.lua",
+     "lines": "89-97"
+    }
+   ]
+  },
+  {
+   "id": "eino_w1",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Eino escort, wave 1",
+   "npc": 204015,
+   "x": 992,
+   "y": -1083,
+   "z": 213,
+   "checklist": "Optional: escort Aid Eino through Nightmare for the [[Tiny Gold Fist#16260]] (Essences of Power, part 1)",
+   "trigger": "Eino reaches waypoint 2.",
+   "note": "4 tortured banshees; first spot shown. They are removed about 36 minutes after the escort starts.",
+   "links": [
+    {
+     "label": "script: waypoint 2 spawns the wave",
+     "file": "Aid_Eino.lua",
+     "lines": "32-35"
+    },
+    {
+     "label": "script: leftovers east of x 480 are removed by the day NPC",
+     "file": "EinoInvisDay.lua",
+     "lines": "10-33"
+    }
+   ]
+  },
+  {
+   "id": "eino_w2",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Eino escort, wave 2",
+   "npc": 204019,
+   "x": 586,
+   "y": -1625,
+   "z": 209.7,
+   "checklist": "Optional: escort Aid Eino through Nightmare for the [[Tiny Gold Fist#16260]] (Essences of Power, part 1)",
+   "trigger": "Eino reaches waypoint 3.",
+   "note": "2 nightstalkers; first spot shown. They are removed about 36 minutes after the escort starts.",
+   "links": [
+    {
+     "label": "script: waypoint 3 spawns the wave",
+     "file": "Aid_Eino.lua",
+     "lines": "39-40"
+    },
+    {
+     "label": "script: leftovers east of x 480 are removed by the day NPC",
+     "file": "EinoInvisDay.lua",
+     "lines": "10-33"
+    }
+   ]
+  },
+  {
+   "id": "eino_w3",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Eino escort, wave 3",
+   "npc": 204011,
+   "x": 524,
+   "y": -611,
+   "z": 213,
+   "checklist": "Optional: escort Aid Eino through Nightmare for the [[Tiny Gold Fist#16260]] (Essences of Power, part 1)",
+   "trigger": "Eino reaches waypoint 4.",
+   "note": "5 hobgoblins; first spot shown. They are removed about 36 minutes after the escort starts.",
+   "links": [
+    {
+     "label": "script: waypoint 4 spawns the wave",
+     "file": "Aid_Eino.lua",
+     "lines": "44-48"
+    },
+    {
+     "label": "script: leftovers east of x 480 are removed by the day NPC",
+     "file": "EinoInvisDay.lua",
+     "lines": "10-33"
+    }
+   ]
+  },
+  {
+   "id": "eino_w4",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Eino escort, wave 4",
+   "npc": 204015,
+   "x": 492,
+   "y": 659,
+   "z": 212,
+   "checklist": "Optional: escort Aid Eino through Nightmare for the [[Tiny Gold Fist#16260]] (Essences of Power, part 1)",
+   "trigger": "Eino reaches waypoint 6.",
+   "note": "4 tortured banshees and 4 bats (tremulous, terror or torment); first spot shown. They are removed about 36 minutes after the escort starts.",
+   "links": [
+    {
+     "label": "script: waypoint 6 spawns the wave",
+     "file": "Aid_Eino.lua",
+     "lines": "52-59"
+    },
+    {
+     "label": "script: leftovers east of x 480 are removed by the day NPC",
+     "file": "EinoInvisDay.lua",
+     "lines": "10-33"
+    }
+   ]
+  },
+  {
+   "id": "dreamkeeper",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "The Dreamkeeper (Eino escort boss)",
+   "npc": 204480,
+   "x": 578,
+   "y": 717,
+   "z": 205,
+   "checklist": "Optional: escort Aid Eino through Nightmare for the [[Tiny Gold Fist#16260]] (Essences of Power, part 1)",
+   "trigger": "Eino reaches waypoint 8.",
+   "note": "Level 64, 40,000 HP. Leaves 10 minutes after spawning unless fighting. Drops the Strand of Nightmare for Eino's hand-in.",
+   "links": [
+    {
+     "label": "script: waypoint 8 spawns the Dreamkeeper",
+     "file": "Aid_Eino.lua",
+     "lines": "64-66"
+    },
+    {
+     "label": "script: 10-minute despawn, paused in combat",
+     "file": "The_Dreamkeeper.lua",
+     "lines": "1-17"
+    }
+   ]
+  },
+  {
+   "id": "deyid",
+   "tier": 2,
+   "kind": "scripted",
+   "name": "Deyid the Twisted",
+   "npc": 204461,
+   "x": 1011,
+   "y": 1081,
+   "z": 283.5,
+   "trigger": "Seilaen's 'want' (if none is up).",
+   "note": "Level 65, 35,000 HP, on the plateau (z above 270; lower than that he is sent home and healed). At 85% eleven foreboding trees ring the plateau, at 60% they close in, at 45% four of them (two blighted, two corrupt treants) walk in. Leaves after 30 minutes.",
+   "links": [
+    {
+     "label": "script: Deyid spawns at 1011, 1081 and you land at 1213, 1103",
+     "file": "Seilaen.lua",
+     "lines": "85-93"
+    },
+    {
+     "label": "script: the 85%, 60% and 45% steps and the 11 tree spots",
+     "file": "#Deyid_the_Twisted.lua",
+     "lines": "6-66"
+    },
+    {
+     "label": "script: sent home below z 270; despawn after 30 minutes",
+     "file": "#Deyid_the_Twisted.lua",
+     "lines": "73-94"
+    }
+   ]
+  },
+  {
+   "id": "painwrack",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "The Painwrack Hobgoblin",
+   "npc": 204482,
+   "x": 727,
+   "y": 4567,
+   "z": -97.75,
+   "trigger": "The Bullyrag Bat dies.",
+   "note": "Level 68, 32,500 HP. His death spawns The Fearsome Hobgoblin.",
+   "links": [
+    {
+     "label": "script: spawned by the Bullyrag Bat",
+     "file": "#The_Bullyrag_Bat.lua",
+     "lines": "1-3"
+    },
+    {
+     "label": "script: death spawns the Fearsome Hobgoblin",
+     "file": "#The_Painwrack_Hobgoblin.lua",
+     "lines": "1-3"
+    }
+   ]
+  },
+  {
+   "id": "fearsome",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "The Fearsome Hobgoblin",
+   "npc": 204481,
+   "x": 1686,
+   "y": 4079,
+   "z": 36.9,
+   "trigger": "The Painwrack Hobgoblin dies.",
+   "note": "Level 70, 37,000 HP. His death spawns the Hobgoblin Anguish Lord, a malevolent mephit and a fearsome bat.",
+   "links": [
+    {
+     "label": "script: death spawns the Anguish Lord, mephit and bat",
+     "file": "#The_Fearsome_Hobgoblin.lua",
+     "lines": "1-5"
+    }
+   ]
+  },
+  {
+   "id": "anguish",
+   "tier": 3,
+   "kind": "scripted",
+   "name": "Hobgoblin Anguish Lord (with a malevolent mephit and a fearsome bat)",
+   "npc": 204479,
+   "x": 1484,
+   "y": 2650,
+   "z": -69.5,
+   "trigger": "The Fearsome Hobgoblin dies.",
+   "note": "Level 75, 75,000 HP; the mephit (level 65) at 1465, 2625 and the bat (level 68) at 1459, 2660. His death sets the Bullyrag Bat's spawn point to 24 hours.",
+   "links": [
+    {
+     "label": "script: spawns the lord, mephit and bat",
+     "file": "#The_Fearsome_Hobgoblin.lua",
+     "lines": "1-5"
+    },
+    {
+     "label": "script: death sets the Bullyrag Bat's timer to 24 h",
+     "file": "#Hobgoblin_Anguish_Lord.lua",
+     "lines": "1-3"
+    }
+   ]
+  }
+ ],
+ "doors": [
+  {
+   "doorIds": [
+    10
+   ],
+   "kind": "zoneline",
+   "to": null,
+   "label": "Portal to Plane of Tranquility (door 10, POKPTPORT500, near the zone-in; destination -1225, -189, -902 in eqemu_doors)",
+   "source": "eqemu_doors"
+  },
+  {
+   "doorIds": [
+    60
+   ],
+   "kind": "zoneline",
+   "to": null,
+   "label": "Portal to Plane of Tranquility (door 60, PONGRAVE501, west, beside Thelin; destination -1246, -182, -902 in eqemu_doors)",
+   "source": "eqemu_doors"
+  },
+  {
+   "doorIds": [
+    59
+   ],
+   "kind": "flag",
+   "to": null,
+   "key": "Thelin flag at 2 or more (sets the Lair's zone flag)",
+   "label": "Portal to the Lair of Terris Thule (door 59, ACBARS301): the one player.lua names",
+   "source": "eqemu_doors + player.lua",
+   "script": {
+    "file": "player.lua",
+    "lines": "3-16"
+   }
+  },
+  {
+   "doorIds": [
+    61
+   ],
+   "kind": "teleport",
+   "to": null,
+   "label": "Portal to nightmareb (door 61, POKTELE500, at the zone-in): in eqemu_doors; no script names it",
+   "source": "eqemu_doors"
+  }
+ ],
+ "boxes": [
+  {
+   "id": "maze1",
+   "label": "Hedge-maze room 1 (a client inside it counts as in the dream)",
+   "x0": -5100,
+   "x1": -4000,
+   "y0": 5550,
+   "y1": 6550,
+   "f": "mid",
+   "script": {
+    "file": "encounters/Maze.lua",
+    "lines": "16-20"
+   }
+  },
+  {
+   "id": "maze2",
+   "label": "Hedge-maze room 2",
+   "x0": -5100,
+   "x1": -4000,
+   "y0": 4550,
+   "y1": 5550,
+   "f": "mid",
+   "script": {
+    "file": "encounters/Maze.lua",
+    "lines": "16-20"
+   }
+  },
+  {
+   "id": "maze3",
+   "label": "Hedge-maze room 3",
+   "x0": -5100,
+   "x1": -4000,
+   "y0": 3500,
+   "y1": 4550,
+   "f": "mid",
+   "script": {
+    "file": "encounters/Maze.lua",
+    "lines": "16-20"
+   }
+  },
+  {
+   "id": "mujaki1",
+   "label": "Mujaki's room 1",
+   "x0": -2000,
+   "x1": -950,
+   "y0": -3100,
+   "y1": -2000,
+   "f": "hill",
+   "script": {
+    "file": "encounters/Mujaki.lua",
+    "lines": "26-30"
+   }
+  },
+  {
+   "id": "mujaki2",
+   "label": "Mujaki's room 2",
+   "x0": -950,
+   "x1": 100,
+   "y0": -4100,
+   "y1": -3000,
+   "f": "hill",
+   "script": {
+    "file": "encounters/Mujaki.lua",
+    "lines": "26-30"
+   }
+  },
+  {
+   "id": "mujaki3",
+   "label": "Mujaki's room 3",
+   "x0": 100,
+   "x1": 1200,
+   "y0": -3100,
+   "y1": -2000,
+   "f": "hill",
+   "script": {
+    "file": "encounters/Mujaki.lua",
+    "lines": "26-30"
+   }
+  },
+  {
+   "id": "plateau",
+   "label": "Seilaen's plateau (the 'anyone on it' test that resets the ports; Deyid needs z above 270)",
+   "x0": 670,
+   "x1": 1270,
+   "y0": 800,
+   "y1": 1365,
+   "f": "plateau",
+   "script": {
+    "file": "Seilaen.lua",
+    "lines": "53-69"
+   }
+  },
+  {
+   "id": "untel_leash",
+   "label": "Untel`Dak is sent home past y -1550",
+   "x0": null,
+   "x1": null,
+   "y0": -1550,
+   "y1": null,
+   "f": "low",
+   "script": {
+    "file": "Untel-Dak.lua",
+    "lines": "9-16"
+   }
+  }
+ ]
+}

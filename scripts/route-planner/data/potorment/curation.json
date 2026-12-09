@@ -1,0 +1,186 @@
+{
+  "zoneName": "Torment, the Plane of Pain",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, on the ledge above the plane. Door 79 (Plane of Tranquility, eqemu_doors dest_zone) stands near it." },
+  "floors": [
+    { "key": "belly", "label": "Baraguj's stomach: the pocket below the plane (z about -1700 to -1050)", "zmax": -1030 },
+    { "key": "deep", "label": "Lower caverns: the door rooms (z about -1000 to -850) and the Keeper's cell (z about -760)", "zmin": -1030, "zmax": -600 },
+    { "key": "ledge", "label": "Zone-in ledge and its approaches (z about -500 to -350)", "zmin": -600, "zmax": -330 },
+    { "key": "plane", "label": "The plane itself (z about -330 to 100). The Citadel's two lowest levels (z -64 and 64, with Salczek) share this band: read x and y", "zmin": -330, "zmax": 100 },
+    { "key": "cit1", "label": "Citadel, third level (z about 190 to 230): The Acolyte of Affliction", "zmin": 100, "zmax": 250 },
+    { "key": "cit2", "label": "Citadel, fourth level (z about 320 to 350): Ta`Grusch the Abomination", "zmin": 250, "zmax": 400 },
+    { "key": "cit3", "label": "Citadel, fifth level (z about 450 to 480): Maareq the Prophet and the entrance Tylis", "zmin": 400, "zmax": 520 },
+    { "key": "cit4", "label": "Citadel, top (z about 580): Saryrn and Sorrowsong", "zmin": 520 }
+  ],
+  "skipNpcs": [207060, 207062, 207063, 207278, 207280],
+  "helpers": {},
+  "notes": [
+    "Walls and floors: the zone is one broad plane (z about -330 to 100) with the Citadel (Saryrn's tower) standing on it at x -130 to 130, y -200 to 60, and caverns below. The floors are z bands. The Citadel's lowest two levels (z -64 and 64) fall in the plane's band, so read a pin's x and y.",
+    "Five spawn points are left out of the trash list: 'The shadows', 'A faint rattle', 'Something dark' (all level 1, 11 HP), 'A warm' and 'You hear' (level 60, body type 67). Their names read like emote triggers, but no script in potorment names them, so what they do is not in the data we read.",
+    "Spell destinations are the three numbers in the spell row (eqemu_spells raw base, read as y, x, z); our mirror does not store the target zone. Visions of Argan (1135) lands at x 430, y 1220, z -730, which matches the Horrifying Vision's spawn column (x 434, y 1950, z -697). Insanity of Tylis (1134) lands at x -175, y 804, z -956 and Torment's Beckon (1136) at x -31, y -37, z 450; that these are inside this zone is read from the coordinates, not from a script.",
+    "The Citadel entrance doors (1 and 81, a pair at the foot of the tower) carry key item 22954 (A Screaming Sphere) in eqemu_doors. Argan Milek's dialogue says the way into the tower is the Avatars and 'the things with four mouths' (Argan_Milek.lua:14-18); no script in potorment ties the four Orbs (22950 to 22953, each dropped always by one Avatar) or the Mouths of Misery to a door, so how the Orbs are used is not in the data.",
+    "Doors 2 to 73 are stair and room doors (POTORDRS501/502 pairs and POTORDRS500): no script names them and none teleports, so they are not drawn. Doors 74 to 78 (POTORVDR500) are the lower-cavern doors; likewise undrawn. The zone-in's own zone point (number 2, stored at 0,0,0) leads back to the zone-in and is not drawn.",
+    "Placeholder groups: each Avatar shares a spawn point with its constructs (45% Avatar; the Mouths of Misery 10% at the Suffering group). The catalog lists those spawn points as the Avatars' spawn points, so the constructs that share them are not in the trash list."
+  ],
+  "named": [
+    {
+      "id": "salczek", "tier": 2, "kind": "named", "spawn2": [346877],
+      "note": "Level 69, 288,000 HP, respawn 86,400 s (24 h), on the Citadel's second level (z 72). At 50% health he gains a 20% wild rampage. Nothing starts him: pull him.",
+      "links": [{ "label": "script: 50% health event, wild rampage 20%", "file": "Salczek_the_Fleshgrinder.lua", "lines": "1-7" }]
+    },
+    {
+      "id": "acolyte", "tier": 2, "kind": "named", "spawn2": [346763],
+      "note": "Level 65, 250,000 HP, respawn 86,400 s, on the third level (z 199). Every 50 s in combat he spawns 5 to 10 construct seedlings (npc 207295) along y -175 to -153 on his level; a seedling walks to him, and leaves after 100 s unless it is fighting. His death removes the seedlings.",
+      "links": [
+        { "label": "script: 5 to 10 seedlings every 50 s, removed on death", "file": "The_Acolyte_of_Affliction.lua", "lines": "1-22" },
+        { "label": "script: seedling walks to the Acolyte, leaves after 100 s unless engaged", "file": "A_construct_seedling.lua", "lines": "1-28" }
+      ]
+    },
+    {
+      "id": "tagrusch", "tier": 2, "kind": "named", "spawn2": [346876],
+      "note": "Level 69, 110,000 HP, respawn 86,400 s, on the fourth level (z 338). No script in potorment names him."
+    },
+    {
+      "id": "maareq", "tier": 2, "kind": "named", "checklist": "The Keeper of Sorrows, then hail Tylis Newleaf", "spawn2": [346875],
+      "note": "Level 70, 850,000 HP, respawn 86,400 s, on the fifth level (z 460), beside the entrance Tylis. Every 5 s in combat a minion (npc 207297) spawns at x -25, y 0, z 451 and walks to him; each one that arrives is a point of power. At 10 points he gains flurry 25% and grows; at 20 he changes form, loses flurry and gains wild rampage 10%; at 40 he grows again and attacks faster. Out of combat for 480 s after any upgrade he reverts. On death the minions go and Tylis Newleaf becomes targetable.",
+      "links": [
+        { "label": "script: minion every 5 s, upgrades at 10, 20 and 40", "file": "Maareq_the_Prophet.lua", "lines": "22-63" },
+        { "label": "script: signal adds power, thresholds", "file": "Maareq_the_Prophet.lua", "lines": "80-88" },
+        { "label": "script: reverts 480 s after combat", "file": "Maareq_the_Prophet.lua", "lines": "9-20" },
+        { "label": "script: death frees Tylis", "file": "Maareq_the_Prophet.lua", "lines": "90-98" }
+      ]
+    },
+    {
+      "id": "tylis_entrance", "tier": 1, "kind": "objective", "name": "Tylis Newleaf (entrance, beside Maareq)", "checklist": "The Keeper of Sorrows, then hail Tylis Newleaf", "spawn2": [346874],
+      "note": "Level 35. Say 'will assist you': with your own Tylis flag, and either the Keeper already dead (the 30-minute temporary copy) or any raid or group member holding A Screaming Sphere (22954) in bags or on the key ring, he asks you to tell him when ready. 'we are ready' or 'i am ready' casts Insanity of Tylis on the speaker (spell 1134, base numbers x -175, y 804, z -956). Anyone without the flag is told to find Fahlia.",
+      "links": [
+        { "label": "script: sphere check over the raid or group", "file": "Tylis_Newleaf.lua", "lines": "4-43" },
+        { "label": "script: 'will assist you', 'we are ready' cast Insanity of Tylis", "file": "Tylis_Newleaf.lua", "lines": "54-86" }
+      ]
+    },
+    {
+      "id": "keeper", "tier": 1, "kind": "boss", "checklist": "The Keeper of Sorrows, then hail Tylis Newleaf", "spawn2": [346764],
+      "note": "Level 66, 100,000 HP, respawn 86,400 s, at z -759 in the lower caverns. On death the entrance Tylis is swapped for a temporary copy at its own spot and a rescued Tylis spawns at x -176, y 368, z -764.8; both stay until 1,800 s after the kill.",
+      "links": [{ "label": "script: death swaps the entrance Tylis and spawns the rescued one, 1,800 s", "file": "The_Keeper_of_Sorrows.lua", "lines": "1-22" }]
+    },
+    {
+      "id": "saryrn", "tier": 1, "kind": "boss", "checklist": "Kill Saryrn", "spawn2": [346762],
+      "note": "Level 70, 850,000 HP, respawn 237,600 s (66 h), at the top of the Citadel (z 587). Health events at 99, 90, 80, 70, 60, 50, 40, 30, 25, 20 and 10%. At 99% she tells Sorrowsong to sing and five stair and floor mobs spawn at fixed spots (below). At 25% Sorrowsong turns targetable and attacks. At every other event three summoned servants or twisted spirits spawn between x -30 and 30, y -105 and -55, z 580. Every 5 s in combat, if her z is under 575 she is sent to her spawn point, casts Balance of the Nameless and loses her hate list; healed to full out of combat she resets. Her death removes the stair mobs and spawns the one Planar Projection where she fell.",
+      "links": [
+        { "label": "script: health events, stair mobs at 99%, adds, Sorrowsong at 25%", "file": "Saryrn.lua", "lines": "91-114" },
+        { "label": "script: z under 575 sent home every 5 s", "file": "Saryrn.lua", "lines": "69-77" },
+        { "label": "script: death spawns the projection", "file": "Saryrn.lua", "lines": "116-119" }
+      ]
+    },
+    {
+      "id": "sorrowsong", "tier": 2, "kind": "named", "spawn2": [346761], "respawn": false,
+      "note": "Level 66, 116,000 HP. Forced to spawn with Saryrn. Untargetable until Saryrn reaches 25%; from the 99% event he casts Sorrow Song (spell 3011) and walks x 1, y -1, z 580, then -62, -134, then 64, -167, then back, every 20 to 25 s. At 25% he loses his no-aggro flags, becomes an animal and runs to Saryrn. When Saryrn heals to full he goes back to untargetable.",
+      "links": [
+        { "label": "script: song, patrol, becomes targetable and attacks", "file": "Sorrowsong.lua", "lines": "1-62" },
+        { "label": "script: Saryrn forces his spawn", "file": "Saryrn.lua", "lines": "51-55" }
+      ]
+    },
+    {
+      "id": "baraguj_entry", "tier": 3, "kind": "named", "name": "Baraguj Szuul (entry form, on the plane's south edge)", "spawn2": [346955],
+      "note": "Level 66, 217,000 HP, respawn 1,800 s, no loot table. He stays away while the reward form (#Baraguj Szuul) is up.",
+      "links": [{ "label": "script: waits while the reward form is up", "file": "Baraguj_Szuul.lua", "lines": "1-11" }]
+    },
+    {
+      "id": "horror", "tier": 2, "kind": "boss", "name": "An Unimaginable Horror (in Baraguj's stomach)", "spawn2": [346828],
+      "note": "Level 64, 110,000 HP, respawn 1,800 s, in the pocket below the plane (z -1633). On death the entry Baraguj departs, #Baraguj Szuul (the reward form, 12-hour life) spawns at x 5, y -1041, z -26.25 and An unseen entity spawns at x -805, y 962, z -1644. Player corpses lying in the stomach (x -1300 to -550, y 800 to 1120, z under -600) are moved to the zone-in graveyard.",
+      "links": [
+        { "label": "script: death spawns the reward form and the unseen entity", "file": "An_Unimaginable_Horror.lua", "lines": "1-5" },
+        { "label": "script: stomach corpses go to the graveyard", "file": "An_Unimaginable_Horror.lua", "lines": "7-25" }
+      ]
+    },
+    {
+      "id": "vision", "tier": 2, "kind": "named", "name": "A Horrifying Vision", "spawn2": [346810],
+      "note": "Level 65, 86,000 HP, respawn 80,000 s, at x 434, y 1950, z -697. Killing it spawns Argan Milek where it stood (30-minute life).",
+      "links": [{ "label": "script: death spawns Argan Milek", "file": "A_Horrifying_Vision.lua", "lines": "1-3" }]
+    },
+    {
+      "id": "avatar_suffering", "tier": 3, "kind": "named", "name": "The Avatar of Suffering (45% placeholder)", "spawn2": [346970],
+      "note": "Level 63, 52,800 HP. Always carries the Orb of Suffering (22953). Shares a spawn point with constructs of suffering and malevolence."
+    },
+    {
+      "id": "mouths", "tier": 3, "kind": "named", "name": "The Mouths of Misery (10% placeholder)", "spawn2": [346972],
+      "note": "Level 60, 22,100 HP. Shares a spawn point with constructs of suffering and malevolence; whether this is the four-mouthed creature Argan describes is a guess from its name, and unverified."
+    },
+    {
+      "id": "avatar_agony", "tier": 3, "kind": "named", "name": "The Avatar of Agony (45% placeholder)", "spawn2": [347023],
+      "note": "Level 63, 52,800 HP. Always carries the Orb of Agony (22950)."
+    },
+    {
+      "id": "avatar_anguish", "tier": 3, "kind": "named", "name": "The Avatar of Anguish (45% placeholder)", "spawn2": [346941],
+      "note": "Level 63, 52,800 HP. Always carries the Orb of Anguish (22951)."
+    },
+    {
+      "id": "avatar_pain", "tier": 3, "kind": "named", "name": "The Avatar of Pain (45% placeholder)", "spawn2": [346984],
+      "note": "Level 63, 52,800 HP. Always carries the Orb of Pain (22952)."
+    }
+  ],
+  "scripted": [
+    {
+      "id": "stair_mobs", "tier": 3, "kind": "note", "npc": 207023, "name": "Saryrn's stair and floor mobs (five)", "x": 21, "y": -37, "z": 455.5,
+      "trigger": "Saryrn at 99% health.",
+      "note": "Five mobs, each one of an acolyte of pain or a blood soaked guard (random), at x 78, y -69, z 505.5; x 79, y -7, z 455.5; x 21, y -37, z 455.5; x -49, y -37, z 455.5; x -54, y -120, z 455.5. A slot refills if its mob died. They vanish when Saryrn leaves combat or dies.",
+      "links": [{ "label": "script: the five spawn points and the spawn", "file": "Saryrn.lua", "lines": "8-30" }]
+    },
+    {
+      "id": "projection", "tier": 1, "kind": "objective", "npc": 207317, "name": "A Planar Projection", "x": 3, "y": 9, "z": 587,
+      "checklist": "Kill Saryrn",
+      "trigger": "Saryrn's death; it appears where she fell.",
+      "note": "Stays 1,800 s. Hail: for someone with no Saryrn or Cipher flag and with the Tylis global at 2, it sets the Saryrn flag; with no Tylis 2, only a checklist flag. At most 72 players. Who may hail is decided by the shared projection-eligibility module (the killer's raid or group), which is not in potorment's folder.",
+      "links": [
+        { "label": "script: 1,800 s life, the flag and the checklist flag, 72 limit", "file": "A_Planar_Projection.lua", "lines": "1-51" },
+        { "label": "script: spawned by Saryrn's death", "file": "Saryrn.lua", "lines": "116-119" }
+      ]
+    },
+    {
+      "id": "tylis_rescued", "tier": 1, "kind": "objective", "npc": 207318, "name": "Tylis Newleaf (rescued, at the Keeper)", "x": -176, "y": 368, "z": -764.8,
+      "checklist": "The Keeper of Sorrows, then hail Tylis Newleaf",
+      "trigger": "The Keeper of Sorrows' death; stays 1,800 s.",
+      "note": "Hail: with your Tylis global at 1 it sets it to 2 (the real flag); with no Tylis global it gives only a checklist flag. Up to 72 players. 'ready to return' casts Torment's Beckon on the speaker (spell 1136, base numbers x -31, y -37, z 450).",
+      "links": [
+        { "label": "script: spawned at the Keeper's cell by the Keeper's death", "file": "The_Keeper_of_Sorrows.lua", "lines": "20-21" },
+        { "label": "script: hail flags, 72 limit; 'ready to return' casts the spell", "file": "#Tylis_Newleaf.lua", "lines": "1-50" }
+      ]
+    },
+    {
+      "id": "baraguj_reward", "tier": 3, "kind": "scripted", "npc": 207319, "name": "#Baraguj Szuul (reward form)", "x": 5, "y": -1041, "z": -26.25,
+      "trigger": "An Unimaginable Horror's death.",
+      "note": "Level 66, 217,000 HP, loot table 14401 (always Mouths of Baraguj Szuul, Ethereal Parchment and Spectral Parchment). Leaves after 43,200 s (12 h); while it stands the entry Baraguj stays down.",
+      "links": [
+        { "label": "script: spawn at the Horror's death", "file": "An_Unimaginable_Horror.lua", "lines": "1-5" },
+        { "label": "script: 12-hour life, entry form down", "file": "#Baraguj_Szuul.lua", "lines": "1-9" }
+      ]
+    },
+    {
+      "id": "argan", "tier": 3, "kind": "objective", "npc": 207322, "name": "Argan Milek (after the Horrifying Vision)", "x": 434, "y": 1950, "z": -697,
+      "trigger": "A Horrifying Vision's death; stays 1,800 s.",
+      "note": "Hail, then say 'information' or 'saryrn' for his story (the Avatars and the four-mouthed creatures are the way into her tower); 'ready' sends the speaker to the zone-in at x -257, y 1711, z -481. The blind form (#Argan Milek) asks 'save' and 'memories' and casts Visions of Argan (spell 1135, base numbers x 430, y 1220, z -730).",
+      "links": [
+        { "label": "script: hail, information, saryrn, ready (zone-in)", "file": "Argan_Milek.lua", "lines": "1-26" },
+        { "label": "script: blind form, 'save' 'memories' casts Visions of Argan", "file": "#Argan_Milek.lua", "lines": "1-22" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [1, 81], "kind": "locked", "label": "Citadel entrance doors 1 and 81 (a pair at the foot of the tower): locked, key item 22954 (A Screaming Sphere) in eqemu_doors; no script in potorment opens or names them", "to": null,
+      "source": "eqemu_doors (keyitem)", "key": "A Screaming Sphere (item 22954)"
+    },
+    {
+      "doorIds": [79], "kind": "zoneline",
+      "label": "Door 79 (POTORMFNT501, near the zone-in): eqemu_doors says it leads to Plane of Tranquility (-1647, 686, -911)",
+      "source": "eqemu_doors (dest_zone)"
+    },
+    {
+      "doorIds": [80], "kind": "zoneline",
+      "label": "Door 80 (POTORDRS500): eqemu_doors says it leads to Plane of Tranquility (-1647, 686, -911)",
+      "source": "eqemu_doors (dest_zone)"
+    }
+  ],
+  "boxes": []
+}

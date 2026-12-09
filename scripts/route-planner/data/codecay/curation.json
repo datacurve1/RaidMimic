@@ -1,0 +1,1141 @@
+{
+  "zoneName": "The Crypt of Decay",
+  "built": "2026-12-09",
+  "scripts": {
+    "repo": "SecretsOTheP/quests",
+    "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7",
+    "read": "2026-12-09"
+  },
+  "zonein": {
+    "note": "eqemu_zone safe point, in the upper crypt. The lower crypt (Bertoxxulous) is reached through the door at the bone throne, which needs the bertox_key flag (Tarkil Adan) or the raid-willed internal access (player.lua:3-24)."
+  },
+  "floors": [
+    {
+      "key": "lower",
+      "label": "Lower crypt: the Bertoxxulous event (z about -240 to -290)",
+      "zmax": -150
+    },
+    {
+      "key": "upper",
+      "label": "Upper crypt: entrance hall, the chapel and the Bubonian halls (z about 0 to -100)",
+      "zmin": -150
+    }
+  ],
+  "skipNpcs": [
+    200027,
+    200029,
+    200054,
+    200078,
+    200216,
+    200217,
+    200219,
+    200220,
+    200218
+  ],
+  "helpers": {
+    "360644": "Untargetable placeholder (body type 66) \"The wretched\" (npc 200032): no script in codecay names it",
+    "360645": "Untargetable placeholder (body type 66) \"A deep\" (npc 200033): no script in codecay names it",
+    "360646": "Untargetable placeholder (body type 66) \"The menacing\" (npc 200034): no script in codecay names it",
+    "360647": "Untargetable placeholder (body type 66) \"Dark laughter\" (npc 200035): no script in codecay names it",
+    "360648": "Untargetable placeholder (body type 66) \"A sinister\" (npc 200036): no script in codecay names it",
+    "360649": "Untargetable placeholder (body type 66) \"Triumphant\" (npc 200037): no script in codecay names it",
+    "360650": "Untargetable placeholder (body type 66) \"Harsh\" (npc 200038): no script in codecay names it",
+    "360651": "Untargetable placeholder (body type 66) \"Harsh\" (npc 200038): no script in codecay names it",
+    "360652": "Untargetable placeholder (body type 66) \"Dark voices\" (npc 200040): no script in codecay names it",
+    "360653": "Untargetable placeholder (body type 66) \"A nimbus\" (npc 200041): no script in codecay names it",
+    "360654": "Untargetable placeholder (body type 66) \"An unsettling\" (npc 200042): no script in codecay names it",
+    "360655": "Untargetable placeholder (body type 66) \"A foul wind\" (npc 200043): no script in codecay names it",
+    "360656": "Untargetable placeholder (body type 66) \"Crazed\" (npc 200044): no script in codecay names it",
+    "360657": "Untargetable placeholder (body type 66) \"Dead silence\" (npc 200045): no script in codecay names it",
+    "360658": "Untargetable placeholder (body type 66) \"The high\" (npc 200046): no script in codecay names it",
+    "360659": "Untargetable placeholder (body type 66) \"A raspy\" (npc 200047): no script in codecay names it",
+    "360660": "Untargetable placeholder (body type 66) \"HPSpawner\" (npc 200048): no script in codecay names it",
+    "360661": "Untargetable placeholder (body type 66) \"Maniacal\" (npc 200049): no script in codecay names it",
+    "360662": "Untargetable placeholder (body type 66) \"Piercing\" (npc 200050): no script in codecay names it",
+    "360663": "Untargetable placeholder (body type 66) \"AvhiSpawner\" (npc 200051): no script in codecay names it",
+    "360664": "Untargetable placeholder (body type 66) \"A scream\" (npc 200052): no script in codecay names it",
+    "360665": "Untargetable placeholder (body type 66) \"The dark knight\" (npc 200053): no script in codecay names it",
+    "360745": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360746": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360747": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360748": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360749": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360750": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360751": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360752": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360753": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360754": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360755": "\"an old fly nest\" (npc 200133), untargetable; shares its spawn point with \"a fly swarm\" (npc 200134, A_fly_swarm.lua:1-15). No script names the nest itself",
+    "360756": "Untargetable placeholder (body type 66) \"SoulSpawner\" (npc 200144): no script in codecay names it",
+    "360757": "Untargetable placeholder (body type 66) \"The immense\" (npc 200145): no script in codecay names it",
+    "360804": "Untargetable placeholder (body type 66) \"A mocking laugh\" (npc 200192): no script in codecay names it",
+    "360805": "Untargetable placeholder (body type 66) \"A loud and\" (npc 200193): no script in codecay names it",
+    "360806": "Untargetable placeholder (body type 66) \"A crazed chant\" (npc 200194): no script in codecay names it",
+    "360807": "PusEventController (npc 200195): the Banord Paffa event's timer holder; its wave timer runs on it (Paffa.lua:1, 128-133)"
+  },
+  "notes": [
+    "Emote-only trigger mobs (npc 200027, 200029, 200054, 200078, 200216, 200217, 200219, 200220: The remains, A maddening howl, Evil emanates, An overwhelming, A musty smell, You hear, A sense of fear, Chanting echoes) and PusEventStarter (200218) are left off the map: each is a 2 to 50 HP body type 67 spawn whose script prints an emote on first combat and leaves (The_remains.lua:1-5, A_maddening_howl.lua:1-5). A fly swarm (200134, A_fly_swarm.lua:1-15) is kept: engaging it calls five swarming flies.",
+    "The three event spawn trails are not spawn rows: the Bertoxxulous kings, summoners and Bertoxxulous himself, and the Carprin chain from Avhi on, come from the scripts and are placed at the script's coordinates.",
+    "The 32 event trash spawn points (spawn2 369228 to 369264 except 369241, 369244, 369255, 369257, 369260) each hold six types (Knight, Priest, Necromancer of Decay and the Elite three) in the catalog; the pins stack. The event enables them only after the 5 min 50 s preparation and respawns each every 350 s (Bertox.lua:53-59, 230-242).",
+    "Grids 24 and 25 belong to Vindor Mawnil and Raex Pwodill (Bishop_Toluwon.lua:29-30) and grid 58 to Bertoxxulous (Bertox.lua:229); no catalog spawn point uses them, so no path is drawn.",
+    "Zone point 1 (to the Plane of Tranquility) and zone point 2 (the way into the lower crypt) sit at 0,0,0 in eqemu_zone_points and are not drawn; the bone throne door (7) is drawn as the way down.",
+    "Where the data could not say: where raiders actually stand to pull the Spectre (sightings average near -5, -17, -285; the catalog spawn point is 200, 0, -270), and whether the Bishop's Knight and Magus spawn points start enabled."
+  ],
+  "named": [
+    {
+      "id": "carprin_shield",
+      "tier": 1,
+      "kind": "boss",
+      "name": "Carprin Deatharn (shielded)",
+      "spawn2": [
+        360642
+      ],
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "note": "Level 70, 1,000,000 HP, the shielded form (npc 200007). The first pull calls Breddan Rutyl, Fran Prisoal and Abroan Drian; he is only hated onto them if he is still within 1 unit of his spawn point. The last of the three to die removes him and puts the real Carprin (160,000 HP) in his place. He stays (spawn point 24 h) only until then; the shield does not come back unless the spawn point does.",
+      "links": [
+        {
+          "label": "script: the pull spawns the three guards (only at his spawn point do they take hate)",
+          "file": "#_Carprin_Deatharn.lua",
+          "lines": "1-12"
+        },
+        {
+          "label": "script: a leaving fight sends him home and heals 30%",
+          "file": "#_Carprin_Deatharn.lua",
+          "lines": "13-25"
+        },
+        {
+          "label": "script: the last guard death removes the shield and spawns the real Carprin",
+          "file": "#Fran_Prisoal.lua",
+          "lines": "12-21"
+        }
+      ]
+    },
+    {
+      "id": "spectre",
+      "tier": 1,
+      "kind": "boss",
+      "name": "Spectre of Corruption (starts the Bertoxxulous event)",
+      "spawn2": [
+        360643
+      ],
+      "checklist": "Kill Bertoxxulous",
+      "note": "Level 70, 230,000 HP. His death starts the attempt: 5 min 50 s of preparation, then waves. Five Summoners of Bertoxxulous appear at once. While an attempt runs, or for 5 minutes after a failure, he stays down; after a win he is back in 66 hours (237,600 s). The whole attempt (preparation included) has 7,380 s (2 h 3 min), warned at 5 minutes left.",
+      "links": [
+        {
+          "label": "script: constants (66 h, 350 s preparation, 7,380 s attempt, 300 s warning, 300 s retry)",
+          "file": "encounters/Bertox.lua",
+          "lines": "22"
+        },
+        {
+          "label": "script: constants",
+          "file": "encounters/Bertox.lua",
+          "lines": "79-80"
+        },
+        {
+          "label": "script: his death starts the attempt and spawns the five Summoners",
+          "file": "encounters/Bertox.lua",
+          "lines": "282-301"
+        },
+        {
+          "label": "script: success sets the 66-hour Spectre cooldown and spawns the Planar Projection",
+          "file": "encounters/Bertox.lua",
+          "lines": "357-362"
+        }
+      ]
+    },
+    {
+      "id": "banord",
+      "tier": 3,
+      "kind": "named",
+      "name": "Banord Paffa (the pusling event)",
+      "spawn2": [
+        360632
+      ],
+      "note": "A level-1 placeholder (npc 200020). A raider crossing the box 75..180 x, -475..-390 y starts the waves: a pusling wave every 234 s; at the third wave Overlord Banord Paffa (level 70, 120,000 HP) stands where the placeholder was. The event ends in failure 40 minutes after that (the placeholder spawn point goes to 10 minutes). It is not in the checklist.",
+      "links": [
+        {
+          "label": "script: the proximity box that starts it",
+          "file": "encounters/Paffa.lua",
+          "lines": "88-99"
+        },
+        {
+          "label": "script: a wave every 234 s, Overlord on wave 3, five spawn spots",
+          "file": "encounters/Paffa.lua",
+          "lines": "32-56"
+        },
+        {
+          "label": "script: 40-minute fail timer",
+          "file": "encounters/Paffa.lua",
+          "lines": "58-70"
+        }
+      ]
+    },
+    {
+      "id": "kakoo",
+      "tier": 3,
+      "kind": "named",
+      "name": "Assassin Kakoo",
+      "spawn2": [
+        360731
+      ],
+      "note": "Named Bubonian from the catalog. No script in codecay names him."
+    },
+    {
+      "id": "fwexar",
+      "tier": 3,
+      "kind": "named",
+      "name": "Eviscerator Fwexar",
+      "spawn2": [
+        360725
+      ],
+      "note": "Named Bubonian from the catalog. No script in codecay names him."
+    },
+    {
+      "id": "qucosp",
+      "tier": 3,
+      "kind": "named",
+      "name": "High Mystic Qucosp",
+      "spawn2": [
+        360716
+      ],
+      "note": "Named Bubonian from the catalog. No script in codecay names him."
+    },
+    {
+      "id": "hetral",
+      "tier": 3,
+      "kind": "named",
+      "name": "Plague Lord Hetral",
+      "spawn2": [
+        360742
+      ],
+      "note": "Named Bubonian from the catalog. No script in codecay names him."
+    },
+    {
+      "id": "dorwikak",
+      "tier": 3,
+      "kind": "named",
+      "name": "War Chieftain Dorwikak",
+      "spawn2": [
+        360705
+      ],
+      "note": "Named Bubonian from the catalog. No script in codecay names him."
+    },
+    {
+      "id": "orxkra",
+      "tier": 3,
+      "kind": "named",
+      "name": "Witchdoctor Orxkra",
+      "spawn2": [
+        360737
+      ],
+      "note": "Named Bubonian from the catalog. No script in codecay names him."
+    },
+    {
+      "id": "bishop_knight",
+      "tier": 3,
+      "kind": "named",
+      "name": "Knight of Decay (the Bishop's guard)",
+      "spawn2": [
+        369225
+      ],
+      "note": "Level 63, 53,000 HP, spawn point 369225. The Bishop's spawn turns this point and the Magus' on; his death turns both off again. The catalog has the point enabled, so it is drawn.",
+      "links": [
+        {
+          "label": "script: the Bishop turns the two spawn points on, then off at death",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "1-8"
+        },
+        {
+          "label": "script: death disables both",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "22-26"
+        }
+      ]
+    },
+    {
+      "id": "bishop_magus",
+      "tier": 3,
+      "kind": "named",
+      "name": "Magus of Decay (the Bishop's guard)",
+      "spawn2": [
+        369226
+      ],
+      "note": "Level 63, 40,400 HP, spawn point 369226. Same on and off as the Knight beside it.",
+      "links": [
+        {
+          "label": "script: the Bishop turns the two spawn points on, then off at death",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "1-8"
+        }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "kind": "scripted",
+      "id": "breddan",
+      "tier": 2,
+      "name": "Breddan Rutyl",
+      "npc": 200229,
+      "x": 382,
+      "y": -127,
+      "z": -62,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns (unique_spawn) when the shielded Carprin is first engaged.",
+      "note": "Level 60, 26,000 HP. Leaves after 13 min 20 s (800,000 ms) unless in combat. Each guard that dies tells the other two; the last death ends the shield.",
+      "links": [
+        {
+          "label": "script: spawn point of the three guards",
+          "file": "#_Carprin_Deatharn.lua",
+          "lines": "3-5"
+        },
+        {
+          "label": "script: last death spawns the real Carprin",
+          "file": "#Breddan_Rutyl.lua",
+          "lines": "12-21"
+        },
+        {
+          "label": "script: 800 s depop timer, paused in combat",
+          "file": "#Breddan_Rutyl.lua",
+          "lines": "23-37"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "fran",
+      "tier": 2,
+      "name": "Fran Prisoal",
+      "npc": 200230,
+      "x": 364,
+      "y": -108,
+      "z": -62,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns when the shielded Carprin is first engaged.",
+      "note": "Level 60, 22,500 HP. Same 13 min 20 s timer and last-death rule as Breddan.",
+      "links": [
+        {
+          "label": "script: spawn point",
+          "file": "#_Carprin_Deatharn.lua",
+          "lines": "3-5"
+        },
+        {
+          "label": "script: last death spawns the real Carprin",
+          "file": "#Fran_Prisoal.lua",
+          "lines": "12-21"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "abroan",
+      "tier": 2,
+      "name": "Abroan Drian",
+      "npc": 200222,
+      "x": 384,
+      "y": -94,
+      "z": -62,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns when the shielded Carprin is first engaged.",
+      "note": "Level 60, 22,000 HP. Same 13 min 20 s timer and last-death rule as Breddan.",
+      "links": [
+        {
+          "label": "script: spawn point",
+          "file": "#_Carprin_Deatharn.lua",
+          "lines": "3-5"
+        },
+        {
+          "label": "script: last death spawns the real Carprin",
+          "file": "#Abroan_Drian.lua",
+          "lines": "12-21"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "carprin",
+      "tier": 1,
+      "name": "Carprin Deatharn",
+      "npc": 200232,
+      "x": 384,
+      "y": -112,
+      "z": -54,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns where the last guard died (3 units up) when the third guard falls; the pin sits at his guard spot.",
+      "note": "Level 70, 160,000 HP. Stays 3 h 25 min (12,300,000 ms) unless in combat. About once a minute he drops his target from hate. His death puts Avhi Escron on the chapel floor.",
+      "links": [
+        {
+          "label": "script: guard spot, 3 h 25 min timer",
+          "file": "#Carprin_Deatharn.lua",
+          "lines": "1-14"
+        },
+        {
+          "label": "script: hate drop about once a minute",
+          "file": "#Carprin_Deatharn.lua",
+          "lines": "21-31"
+        },
+        {
+          "label": "script: death spawns Avhi Escron",
+          "file": "#Carprin_Deatharn.lua",
+          "lines": "16-19"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "avhi",
+      "tier": 1,
+      "name": "Avhi Escron",
+      "npc": 200225,
+      "x": 405,
+      "y": 135,
+      "z": -54,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns (unique_spawn) at 405, 135, -54 when Carprin dies.",
+      "note": "Level 70, 120,000 HP. Four Reanimated Reavers stand at 413,115, 387,129, 388,153 and 420,151; losing his hate list calls four more, and a fight that ends clears them. Stays 3 h 15 min.",
+      "links": [
+        {
+          "label": "script: Reaver spots and respawn on hate-list loss",
+          "file": "#Avhi_Escron.lua",
+          "lines": "1-26"
+        },
+        {
+          "label": "script: 3 h 15 min timer; combat end removes the Reavers",
+          "file": "#Avhi_Escron.lua",
+          "lines": "23-39"
+        },
+        {
+          "label": "script: death spawns the Bishop",
+          "file": "#Avhi_Escron.lua",
+          "lines": "41-44"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "bishop",
+      "tier": 1,
+      "name": "Bishop Toluwon",
+      "npc": 200228,
+      "x": 258,
+      "y": 84,
+      "z": -70,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns at 258, 84, -70 when Avhi Escron dies.",
+      "note": "Level 70, 160,000 HP. Stays 3 h 15 min. His death calls the High Priest and both generals.",
+      "links": [
+        {
+          "label": "script: death spawns Ultor Szanvon and the two generals",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "22-31"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "ultor",
+      "tier": 1,
+      "name": "High Priest Ultor Szanvon",
+      "npc": 200245,
+      "x": 306,
+      "y": 318,
+      "z": -64,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns at 306, 318, -64 when the Bishop dies. Untargetable and unaggressive until both generals are dead.",
+      "note": "Level 70, 250,000 HP. When the second general falls he becomes targetable (a 3 h 15 min timer starts again). His death spawns Tarkil Adan and tells him who has the credit.",
+      "links": [
+        {
+          "label": "script: spawned by the Bishop",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "28"
+        },
+        {
+          "label": "script: second general down makes him targetable",
+          "file": "#Vindor_Mawnil.lua",
+          "lines": "17-29"
+        },
+        {
+          "label": "script: death spawns Tarkil Adan with the credit signal",
+          "file": "#High_Priest_Ultor_Szanvon.lua",
+          "lines": "17-22"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "vindor",
+      "tier": 2,
+      "name": "Vindor Mawnil",
+      "npc": 200261,
+      "x": 200,
+      "y": 294,
+      "z": -59,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns with the High Priest, on grid 24.",
+      "note": "Level 70, 200,000 HP. Stays 2 h 45 min (9,900,000 ms). Dies together with Raex Pwodill to open the High Priest.",
+      "links": [
+        {
+          "label": "script: spawned on grid 24",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "29"
+        },
+        {
+          "label": "script: 2 h 45 min timer",
+          "file": "#Vindor_Mawnil.lua",
+          "lines": "1-15"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "raex",
+      "tier": 2,
+      "name": "Raex Pwodill",
+      "npc": 200258,
+      "x": 496,
+      "y": 241,
+      "z": -74,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns with the High Priest, on grid 25.",
+      "note": "Level 70, 200,000 HP. Stays 2 h 45 min. Dies together with Vindor Mawnil to open the High Priest.",
+      "links": [
+        {
+          "label": "script: spawned on grid 25",
+          "file": "#Bishop_Toluwon.lua",
+          "lines": "30"
+        },
+        {
+          "label": "script: 2 h 45 min timer",
+          "file": "#Raex_Pwodill.lua",
+          "lines": "1-15"
+        }
+      ]
+    },
+    {
+      "kind": "objective",
+      "id": "tarkil",
+      "tier": 1,
+      "name": "Hail Tarkil Adan",
+      "npc": 200267,
+      "x": 309,
+      "y": 330,
+      "z": -72,
+      "checklist": "The Carprin event, then hail Tarkil Adan",
+      "trigger": "Spawns at 309, 330, -72 when the High Priest dies; only the raid, group or player with the credit can be answered.",
+      "note": "Hail him for the bertox_key flag (the door to the lower Crypt checks it). Up to 72 players; he leaves after 10 minutes.",
+      "links": [
+        {
+          "label": "script: spawned where the High Priest died, credit signal",
+          "file": "#High_Priest_Ultor_Szanvon.lua",
+          "lines": "20-21"
+        },
+        {
+          "label": "script: 72 flags, hail sets bertox_key",
+          "file": "Tarkil_Adan.lua",
+          "lines": "1-3"
+        },
+        {
+          "label": "script: the hail",
+          "file": "Tarkil_Adan.lua",
+          "lines": "62-78"
+        },
+        {
+          "label": "script: 10-minute depop",
+          "file": "Tarkil_Adan.lua",
+          "lines": "45-52"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "summoner_1",
+      "tier": 3,
+      "name": "Summoner of Bertoxxulous 1",
+      "npc": 200260,
+      "x": 0,
+      "y": 305,
+      "z": -240,
+      "trigger": "Spawns when the Spectre dies; all five must stay up or the attempt fails after 10 s.",
+      "note": "Level 1, 75,000 HP. They call the kings (the speech at kill counts 44-96). If one is gone for 10 s the attempt fails.",
+      "links": [
+        {
+          "label": "script: the five Summoner spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "61-67"
+        },
+        {
+          "label": "script: spawned by the Spectre's death",
+          "file": "encounters/Bertox.lua",
+          "lines": "296-300"
+        },
+        {
+          "label": "script: attempt fails if one is missing 10 s",
+          "file": "encounters/Bertox.lua",
+          "lines": "450-453"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "summoner_2",
+      "tier": 3,
+      "name": "Summoner of Bertoxxulous 2",
+      "npc": 200260,
+      "x": -235,
+      "y": 0,
+      "z": -270,
+      "trigger": "Spawns when the Spectre dies; all five must stay up or the attempt fails after 10 s.",
+      "note": "Level 1, 75,000 HP. They call the kings (the speech at kill counts 44-96). If one is gone for 10 s the attempt fails.",
+      "links": [
+        {
+          "label": "script: the five Summoner spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "61-67"
+        },
+        {
+          "label": "script: spawned by the Spectre's death",
+          "file": "encounters/Bertox.lua",
+          "lines": "296-300"
+        },
+        {
+          "label": "script: attempt fails if one is missing 10 s",
+          "file": "encounters/Bertox.lua",
+          "lines": "450-453"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "summoner_3",
+      "tier": 3,
+      "name": "Summoner of Bertoxxulous 3",
+      "npc": 200260,
+      "x": 235,
+      "y": 0,
+      "z": -270,
+      "trigger": "Spawns when the Spectre dies; all five must stay up or the attempt fails after 10 s.",
+      "note": "Level 1, 75,000 HP. They call the kings (the speech at kill counts 44-96). If one is gone for 10 s the attempt fails.",
+      "links": [
+        {
+          "label": "script: the five Summoner spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "61-67"
+        },
+        {
+          "label": "script: spawned by the Spectre's death",
+          "file": "encounters/Bertox.lua",
+          "lines": "296-300"
+        },
+        {
+          "label": "script: attempt fails if one is missing 10 s",
+          "file": "encounters/Bertox.lua",
+          "lines": "450-453"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "summoner_4",
+      "tier": 3,
+      "name": "Summoner of Bertoxxulous 4",
+      "npc": 200260,
+      "x": 0,
+      "y": -55,
+      "z": -285,
+      "trigger": "Spawns when the Spectre dies; all five must stay up or the attempt fails after 10 s.",
+      "note": "Level 1, 75,000 HP. They call the kings (the speech at kill counts 44-96). If one is gone for 10 s the attempt fails.",
+      "links": [
+        {
+          "label": "script: the five Summoner spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "61-67"
+        },
+        {
+          "label": "script: spawned by the Spectre's death",
+          "file": "encounters/Bertox.lua",
+          "lines": "296-300"
+        },
+        {
+          "label": "script: attempt fails if one is missing 10 s",
+          "file": "encounters/Bertox.lua",
+          "lines": "450-453"
+        }
+      ]
+    },
+    {
+      "kind": "scripted",
+      "id": "summoner_5",
+      "tier": 3,
+      "name": "Summoner of Bertoxxulous 5",
+      "npc": 200260,
+      "x": 0,
+      "y": -305,
+      "z": -240,
+      "trigger": "Spawns when the Spectre dies; all five must stay up or the attempt fails after 10 s.",
+      "note": "Level 1, 75,000 HP. They call the kings (the speech at kill counts 44-96). If one is gone for 10 s the attempt fails.",
+      "links": [
+        {
+          "label": "script: the five Summoner spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "61-67"
+        },
+        {
+          "label": "script: spawned by the Spectre's death",
+          "file": "encounters/Bertox.lua",
+          "lines": "296-300"
+        },
+        {
+          "label": "script: attempt fails if one is missing 10 s",
+          "file": "encounters/Bertox.lua",
+          "lines": "450-453"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "darwol",
+      "tier": 2,
+      "name": "Darwol Adan (king 44)",
+      "npc": 200234,
+      "x": 0,
+      "y": 280,
+      "z": -247,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 44th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 160,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "feig",
+      "tier": 2,
+      "name": "Feig Adan (king 48)",
+      "npc": 200240,
+      "x": -200,
+      "y": 0,
+      "z": -277,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 48th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 100,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "xhut",
+      "tier": 2,
+      "name": "Xhut Adan (king 52)",
+      "npc": 200265,
+      "x": 0,
+      "y": -280,
+      "z": -247,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 52th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 110,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "kavilis",
+      "tier": 2,
+      "name": "Kavilis Adan (king 56)",
+      "npc": 200246,
+      "x": 200,
+      "y": 0,
+      "z": -269,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 56th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 130,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "raddi",
+      "tier": 2,
+      "name": "Raddi Adan (king 84)",
+      "npc": 200257,
+      "x": 0,
+      "y": 280,
+      "z": -247,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 84th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 200,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "wavadozzik",
+      "tier": 2,
+      "name": "Wavadozzik Adan (king 88)",
+      "npc": 200263,
+      "x": -200,
+      "y": 0,
+      "z": -277,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 88th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 180,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "zandal",
+      "tier": 2,
+      "name": "Zandal Adan (king 92)",
+      "npc": 200266,
+      "x": 0,
+      "y": -280,
+      "z": -247,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 92th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 150,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "akkapan",
+      "tier": 2,
+      "name": "Akkapan Adan (king 96)",
+      "npc": 200223,
+      "x": 200,
+      "y": 0,
+      "z": -269,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns when the 96th event trash kill is credited (waves only, after the 5 min 50 s preparation).",
+      "note": "Level 70, 160,000 HP. All eight of the first kings must be confirmed dead before the last four come.",
+      "links": [
+        {
+          "label": "script: which kill count brings which king and where",
+          "file": "encounters/Bertox.lua",
+          "lines": "28-36"
+        },
+        {
+          "label": "script: the king spawns on the kill count",
+          "file": "encounters/Bertox.lua",
+          "lines": "340-343"
+        },
+        {
+          "label": "script: all eight dead then the last four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "meedo",
+      "tier": 2,
+      "name": "Meedo Adan (last four)",
+      "npc": 200250,
+      "x": 0,
+      "y": 280,
+      "z": -247,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns, with the other three, once all eight first kings have died.",
+      "note": "Level 70. The last four come together at their own spots; Bertoxxulous follows when all twelve are dead.",
+      "links": [
+        {
+          "label": "script: the last four spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "38-41"
+        },
+        {
+          "label": "script: all eight dead summons the four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "qezzin",
+      "tier": 2,
+      "name": "Qezzin Adan (last four)",
+      "npc": 200256,
+      "x": -200,
+      "y": 0,
+      "z": -277,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns, with the other three, once all eight first kings have died.",
+      "note": "Level 70. The last four come together at their own spots; Bertoxxulous follows when all twelve are dead.",
+      "links": [
+        {
+          "label": "script: the last four spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "38-41"
+        },
+        {
+          "label": "script: all eight dead summons the four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "pzo",
+      "tier": 2,
+      "name": "Pzo Adan (last four)",
+      "npc": 200255,
+      "x": 0,
+      "y": -280,
+      "z": -247,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns, with the other three, once all eight first kings have died.",
+      "note": "Level 70. The last four come together at their own spots; Bertoxxulous follows when all twelve are dead.",
+      "links": [
+        {
+          "label": "script: the last four spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "38-41"
+        },
+        {
+          "label": "script: all eight dead summons the four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "bhaly",
+      "tier": 2,
+      "name": "Bhaly Adan (last four)",
+      "npc": 200227,
+      "x": 200,
+      "y": 0,
+      "z": -269,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns, with the other three, once all eight first kings have died.",
+      "note": "Level 70. The last four come together at their own spots; Bertoxxulous follows when all twelve are dead.",
+      "links": [
+        {
+          "label": "script: the last four spots",
+          "file": "encounters/Bertox.lua",
+          "lines": "38-41"
+        },
+        {
+          "label": "script: all eight dead summons the four",
+          "file": "encounters/Bertox.lua",
+          "lines": "262-264"
+        }
+      ]
+    },
+    {
+      "kind": "boss",
+      "id": "bertox",
+      "tier": 1,
+      "name": "Bertoxxulous",
+      "npc": 200226,
+      "x": 0,
+      "y": 280,
+      "z": -243,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns at 0, 280, -243 (grid 58) when all twelve kings are confirmed dead.",
+      "note": "Level 75, 600,000 HP. His death ends the attempt as a win and starts the 66-hour Spectre timer.",
+      "links": [
+        {
+          "label": "script: all twelve dead then Bertoxxulous",
+          "file": "encounters/Bertox.lua",
+          "lines": "265-273"
+        },
+        {
+          "label": "script: win and the projection",
+          "file": "encounters/Bertox.lua",
+          "lines": "357-363"
+        }
+      ]
+    },
+    {
+      "kind": "objective",
+      "id": "proj",
+      "tier": 1,
+      "name": "Hail A Planar Projection",
+      "npc": 200269,
+      "x": 0,
+      "y": 280,
+      "z": -243,
+      "checklist": "Kill Bertoxxulous",
+      "trigger": "Spawns where Bertoxxulous dies (the pin is his spawn spot); stays 20 minutes.",
+      "note": "Up to 72 players. With Fuirstel at 3 it moves him to 4; otherwise it gives the Bertoxxulous checklist flag.",
+      "links": [
+        {
+          "label": "script: spawned for the killer's raid at Bertoxxulous' position",
+          "file": "encounters/Bertox.lua",
+          "lines": "362"
+        },
+        {
+          "label": "script: 72 flags, 20-minute depop",
+          "file": "A_Planar_Projection.lua",
+          "lines": "1-14"
+        },
+        {
+          "label": "script: the hail",
+          "file": "A_Planar_Projection.lua",
+          "lines": "22-50"
+        }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [
+        7
+      ],
+      "kind": "teleport",
+      "key": "bertox_key flag (Tarkil Adan) or raid-willed internal access",
+      "to": [
+        0,
+        -16,
+        -290
+      ],
+      "label": "Bone throne door (7, CDTHRONE501): with the bertox_key flag a click moves the clicker to 0, -16, -290 in the lower crypt (an uncharmed pet comes too)",
+      "source": "eqemu_doors + player.lua",
+      "script": {
+        "file": "player.lua",
+        "lines": "3-24"
+      }
+    },
+    {
+      "doorIds": [
+        3
+      ],
+      "kind": "zoneline",
+      "label": "Door 3 (POTRANCOD500, at 0, 0, -294 in the lower crypt): eqemu_doors says it leads to the Plane of Tranquility; no script in codecay names it",
+      "source": "eqemu_doors"
+    },
+    {
+      "doorIds": [
+        12
+      ],
+      "kind": "zoneline",
+      "label": "Door 12 (CDROCKS507): eqemu_doors says it leads to the Plane of Tranquility; no script in codecay names it",
+      "source": "eqemu_doors"
+    }
+  ],
+  "boxes": [
+    {
+      "id": "paffa_box",
+      "label": "Banord Paffa event starts when a player crosses this box",
+      "x0": 75,
+      "x1": 180,
+      "y0": -475,
+      "y1": -390,
+      "f": "upper",
+      "script": {
+        "file": "encounters/Paffa.lua",
+        "lines": "88-99"
+      }
+    }
+  ]
+}

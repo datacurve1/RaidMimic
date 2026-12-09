@@ -1,0 +1,230 @@
+{
+  "zoneName": "Halls of Honor",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, in the west of the zone. The three trial givers stand far from it: Alekson Garn about 1,400 units away, Trydan Faye and Rhaliq Trell across the zone." },
+  "floors": [
+    { "key": "deep", "label": "Below the trial rooms (z below -162; no spawn points)", "zmax": -162 },
+    { "key": "trials", "label": "Trial rooms and the stairs down to them (z about -113 to -64)", "zmin": -162, "zmax": -30 },
+    { "key": "hall", "label": "Main hall level (z about -2 to 15)", "zmin": -30, "zmax": 18 },
+    { "key": "terraces", "label": "Raised terraces and ramps (z about 19 to 110)", "zmin": 18, "zmax": 110 },
+    { "key": "heights", "label": "Upper platforms (z above 110, no spawn points)", "zmin": 110 }
+  ],
+  "skipNpcs": [],
+  "helpers": {
+    "360928": "Guard_Change_Shouter (npc 211073): at zone hour 7 and 19 it spawns four Hero Shrine Guardians for the changing of the guard, which walk to the shrines; the old guards leave (Guard_Change_Shouter.lua:56-97). Nothing a raid depends on."
+  },
+  "notes": [
+    "The zone has three independent trials. Each is started by saying 'ready' to its giver; the giver is replaced by an A Custodian of Marr (npc 211078) that spawns where he stood, and the giver's spawn point is held back (Trydan Faye 360859, Rhaliq Trell 360971, Alekson Garn 361021). Win a trial and a second copy of its giver stands for 10 minutes: hail him for the credit. The trials can be done in any order; each credit is one digit of the character's hohtrials flag (RyddaDar.lua:59-78, Villagers.lua:86-105, Crazed.lua:108-127).",
+    "All three credits ('111') are what lets a click on the portal doors 19 or 20 set the Temple of Marr zone flag (player.lua:3-20). Anyone without them goes through only if the raid-willing check lets them.",
+    "A won trial switches its room's ordinary spawn points off for 18 hours (64,800 s); a failed or aborted one switches them back on after 10 minutes. The trash shown inside a trial room is that ordinary room spawn, not a trial mob (RyddaDar.lua:117-126, Villagers.lua:224-237, Crazed.lua:271-284).",
+    "A Custodian that nobody engages leaves after 10 seconds and the giver returns after 1 second (RyddaDar.lua:96-115, Villagers.lua:135-157, Crazed.lua:167-186).",
+    "Door 26 (HOHTESWTCH501 at 950.6, -1, 392.8) is stored with this zone but no script names it, its destination is NONE and it sits on the highest floor with no spawn point near it; it is not drawn.",
+    "Zone point 1 (to Halls of Honor B, the Temple of Marr) and zone point 2 (to Plane of Tranquility) both sit at 0,0,0 in eqemu_zone_points and are not drawn; the portal doors 19, 20 and 21 are what take you there.",
+    "Grid 1 is used by no spawn point here. The four Hero Shrine Guardians and the Rabid Wrulon and Undead Inhabitant pups are spawned by scripts away from any spawn point and are not drawn."
+  ],
+  "named": [
+    {
+      "id": "trydan_start", "tier": 1, "kind": "named", "name": "Trydan Faye (starts trial 1, the dragon)", "respawn": false, "spawn2": [360859],
+      "checklist": "Halls of Honor trial 1 (the dragon), then hail Trydan Faye",
+      "note": "Level 70, 125,000 HP. Only the word 'ready' starts the trial (Hail and 'trials' are his story). He is replaced by the Custodian of Marr where he stands and his spawn point is held for 64,800 s once the trial is won; a lost or aborted trial gives him back in 10 minutes or at once.",
+      "links": [
+        { "label": "script: 'ready' spawns the Custodian in his place", "file": "encounters/RyddaDar.lua", "lines": "34-48" },
+        { "label": "script: spawn ids and the 18-hour success timer", "file": "encounters/RyddaDar.lua", "lines": "1-13" }
+      ]
+    },
+    {
+      "id": "rhaliq_start", "tier": 1, "kind": "named", "name": "Rhaliq Trell (starts trial 2, the villagers)", "respawn": false, "spawn2": [360971],
+      "checklist": "Trial 2 (save the villagers), then hail Rhaliq Trell",
+      "note": "Level 70, 120,000 HP. 'ready' starts the trial; Hail is his story.",
+      "links": [
+        { "label": "script: 'ready' spawns the Custodian in his place", "file": "encounters/Villagers.lua", "lines": "62-76" },
+        { "label": "script: spawn ids and the 18-hour success timer", "file": "encounters/Villagers.lua", "lines": "1-5" }
+      ]
+    },
+    {
+      "id": "alekson_start", "tier": 1, "kind": "named", "name": "Alekson Garn (starts trial 3, the crazed Norrathians)", "respawn": false, "spawn2": [361021],
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "note": "Level 70, 125,000 HP. 'ready' starts the trial; Hail is his story.",
+      "links": [
+        { "label": "script: 'ready' spawns the Custodian in his place", "file": "encounters/Crazed.lua", "lines": "84-98" },
+        { "label": "script: spawn ids and the 18-hour success timer", "file": "encounters/Crazed.lua", "lines": "1-25" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "custodian_1", "tier": 2, "kind": "scripted", "name": "Custodian of Marr, trial 1", "npc": 211078, "x": -1725, "y": 2040, "z": -111.4,
+      "checklist": "Halls of Honor trial 1 (the dragon), then hail Trydan Faye",
+      "trigger": "Spawns where Trydan Faye stands when someone says 'ready' to him.",
+      "note": "Level 63, 125,000 HP. Leaves after 10 seconds unless engaged (the clock pauses in a fight). Checked every 6 seconds once engaged: out of y 1750 to 2300 it is sent to its spawn point with its hate wiped and casts Balance of the Nameless. Its death switches the room's four spawn points off and spawns Rydda`Dar in the same spot.",
+      "links": [
+        { "label": "script: 'ready' spawns it and starts the 10 s clock", "file": "encounters/RyddaDar.lua", "lines": "41-47" },
+        { "label": "script: its death starts Rydda`Dar", "file": "encounters/RyddaDar.lua", "lines": "80-94" },
+        { "label": "script: bounds check and the 10 s depop", "file": "encounters/RyddaDar.lua", "lines": "96-115" },
+        { "label": "script: engaged pauses the clock and starts the 6 s bounds check", "file": "encounters/RyddaDar.lua", "lines": "178-186" }
+      ]
+    },
+    {
+      "id": "rydda", "tier": 1, "kind": "boss", "name": "Rydda`Dar", "npc": 211107, "x": -1725, "y": 2040, "z": -111.4,
+      "checklist": "Halls of Honor trial 1 (the dragon), then hail Trydan Faye",
+      "trigger": "Spawns where the Custodian of Marr dies.",
+      "note": "Level 75, 500,000 HP. Departs after 56 seconds unless engaged (the clock pauses in a fight): that fails the trial, brings the four room spawns back and Trydan Faye after 10 minutes. Same 6-second bounds check as the Custodian. His death keeps the room's spawns off for 18 hours and spawns the winners' Trydan Faye at -1725, 2040.",
+      "links": [
+        { "label": "script: 56 s depop on spawn", "file": "encounters/RyddaDar.lua", "lines": "157-159" },
+        { "label": "script: out of bounds is sent home; a failed trial reopens the room", "file": "encounters/RyddaDar.lua", "lines": "161-176" },
+        { "label": "script: death starts the 18-hour closure and the credit Trydan Faye", "file": "encounters/RyddaDar.lua", "lines": "128-151" }
+      ]
+    },
+    {
+      "id": "trydan_credit", "tier": 1, "kind": "objective", "name": "Hail Trydan Faye for the trial 1 credit", "npc": 211117, "x": -1725, "y": 2040, "z": -111.4,
+      "checklist": "Halls of Honor trial 1 (the dragon), then hail Trydan Faye",
+      "trigger": "Spawns when Rydda`Dar dies, for the killer's raid or group (or the killer alone).",
+      "note": "Stands 10 minutes. Hail him while you are in the raid or group that won: that sets the first digit of hohtrials and prints the ethereal-mist line. At most 72 players are credited per win.",
+      "links": [
+        { "label": "script: hail gives the credit, 72-player limit", "file": "encounters/RyddaDar.lua", "lines": "59-78" },
+        { "label": "script: 10-minute stay", "file": "encounters/RyddaDar.lua", "lines": "50-57" }
+      ]
+    },
+    {
+      "id": "custodian_2", "tier": 2, "kind": "scripted", "name": "Custodian of Marr, trial 2", "npc": 211078, "x": 456, "y": 1374, "z": -110.4,
+      "checklist": "Trial 2 (save the villagers), then hail Rhaliq Trell",
+      "trigger": "Spawns where Rhaliq Trell stands when someone says 'ready' to him.",
+      "note": "Level 63, 125,000 HP. Leaves after 10 seconds unless engaged. Checked every 6 seconds once engaged: out of x 350 to 900 it is sent home with its hate wiped. Only a Custodian that dies at x 0 or more starts this trial (the other trial's Custodian dies at x below 0), and its death spawns the villagers and the attackers.",
+      "links": [
+        { "label": "script: 'ready' spawns it", "file": "encounters/Villagers.lua", "lines": "65-76" },
+        { "label": "script: death at x 0 or more starts the event", "file": "encounters/Villagers.lua", "lines": "107-133" },
+        { "label": "script: bounds check and the 10 s depop", "file": "encounters/Villagers.lua", "lines": "135-154" }
+      ]
+    },
+    {
+      "id": "villager_attackers", "tier": 1, "kind": "boss", "name": "12 attackers (Granmuck Reiga, Fligg Starp, Trann Berk and nine more)", "npc": 211105, "x": 645, "y": 1375, "z": -113,
+      "checklist": "Trial 2 (save the villagers), then hail Rhaliq Trell",
+      "trigger": "The Custodian's death spawns seven villagers at x 588 to 638, y 1300 to 1500 and twelve named attackers around the room (x 773 to 1474, y 1201 to 2110, z -106; Granmuck Reiga on the stairs at z -64). Each runs to this spot (x 625 to 665, y 1350 to 1400, z -113) after its own 4 to 26 second timer.",
+      "note": "Level 65, 60,000 to 90,000 HP each (Thullias Rhidron, Merken Lysonn and Shott Tarbs have 90,000). All twelve must die. Each has a 72 second clock from spawning that pauses while it is engaged: if one runs out the trial fails and every attacker leaves; the room reopens and Rhaliq Trell is back in 10 minutes. No script reacts to a villager dying, so the win is only the twelve kills.",
+      "links": [
+        { "label": "script: who spawns where, and each one's timer", "file": "encounters/Villagers.lua", "lines": "16-29" },
+        { "label": "script: the villagers and the start of the event", "file": "encounters/Villagers.lua", "lines": "199-222" },
+        { "label": "script: each attacker runs to the villagers", "file": "encounters/Villagers.lua", "lines": "168-179" },
+        { "label": "script: 72 s clock, paused in combat", "file": "encounters/Villagers.lua", "lines": "164-166" },
+        { "label": "script: twelve deaths is the win", "file": "encounters/Villagers.lua", "lines": "156-162" },
+        { "label": "script: failure", "file": "encounters/Villagers.lua", "lines": "239-259" }
+      ]
+    },
+    {
+      "id": "rhaliq_credit", "tier": 1, "kind": "objective", "name": "Hail Rhaliq Trell for the trial 2 credit", "npc": 211106, "x": 456, "y": 1374, "z": -110.4,
+      "checklist": "Trial 2 (save the villagers), then hail Rhaliq Trell",
+      "trigger": "Spawns when the twelfth attacker dies, for the raid or group that killed the Custodian.",
+      "note": "Stands 10 minutes. Hail him in the winning raid or group for the second digit of hohtrials; 72 players at most per win.",
+      "links": [
+        { "label": "script: success spawns him at 456, 1374", "file": "encounters/Villagers.lua", "lines": "261-265" },
+        { "label": "script: hail gives the credit", "file": "encounters/Villagers.lua", "lines": "86-105" }
+      ]
+    },
+    {
+      "id": "custodian_3", "tier": 2, "kind": "scripted", "name": "Custodian of Marr, trial 3", "npc": 211078, "x": -2330, "y": -1724, "z": -110.4,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawns where Alekson Garn stands when someone says 'ready' to him.",
+      "note": "Level 63, 125,000 HP. Leaves after 10 seconds unless engaged. Checked every 6 seconds once engaged: out of x -2800 to -2200 it is sent home. Only a Custodian that dies at y 0 or less starts this trial. Its death spawns Miranda Climmes and Ydira Merok and the three rooms of mobs.",
+      "links": [
+        { "label": "script: 'ready' spawns it", "file": "encounters/Crazed.lua", "lines": "88-97" },
+        { "label": "script: death at y 0 or less starts the event", "file": "encounters/Crazed.lua", "lines": "129-155" },
+        { "label": "script: bounds check and the 10 s depop", "file": "encounters/Crazed.lua", "lines": "167-186" }
+      ]
+    },
+    {
+      "id": "crazed_room1", "tier": 2, "kind": "scripted", "name": "Room 1: six crazed Norrathians", "npc": 211074, "x": -2457, "y": -1735, "z": -112.6,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawn at the Custodian's death spot (three) or at x -2914 to -2704, y -1728 (three) and run to the points around here.",
+      "note": "Level 62 and 63, 25,000 HP each. When all six are dead Advocent Joran spawns. Every mob of the trial has a 50 second clock from spawning that pauses while it is engaged; one running out fails the trial.",
+      "links": [
+        { "label": "script: the three rooms' mobs and where they run", "file": "encounters/Crazed.lua", "lines": "27-50" },
+        { "label": "script: spawning the mobs", "file": "encounters/Crazed.lua", "lines": "240-269" },
+        { "label": "script: 50 s clock, paused in combat", "file": "encounters/Crazed.lua", "lines": "219-238" },
+        { "label": "script: a room cleared spawns its boss", "file": "encounters/Crazed.lua", "lines": "188-209" }
+      ]
+    },
+    {
+      "id": "crazed_boss1", "tier": 1, "kind": "boss", "name": "Advocent Joran (room 1)", "npc": 211084, "x": -2462, "y": -1724, "z": -112.6,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawns when the sixth room 1 mob dies; he stays where he spawns.",
+      "note": "Level 70, 115,000 HP. All three bosses must die for the win.",
+      "links": [
+        { "label": "script: boss list and positions", "file": "encounters/Crazed.lua", "lines": "52-56" },
+        { "label": "script: three boss deaths is the win", "file": "encounters/Crazed.lua", "lines": "211-217" }
+      ]
+    },
+    {
+      "id": "crazed_room2", "tier": 2, "kind": "scripted", "name": "Room 2: five recuso drifters, stragglers and a vagrant", "npc": 211075, "x": -3164, "y": -1731, "z": -112.6,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawn at the Custodian's death spot or x -3376 to -2958, y -1933 to -1552 and run to the points around here. Miranda Climmes is placed at -3160, -1719.",
+      "note": "Level 62, 25,000 HP each. When all five are dead Halgoz Rellinic spawns.",
+      "links": [
+        { "label": "script: the rooms' mobs and where they run", "file": "encounters/Crazed.lua", "lines": "36-42" },
+        { "label": "script: Miranda Climmes and Ydira Merok appear", "file": "encounters/Crazed.lua", "lines": "240-243" }
+      ]
+    },
+    {
+      "id": "crazed_boss2", "tier": 1, "kind": "boss", "name": "Halgoz Rellinic (room 2)", "npc": 211086, "x": -3144, "y": -1735, "z": -112.6,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawns at -3163, -1734 when the fifth room 2 mob dies and runs to -3144, -1735.",
+      "note": "Level 72, 200,000 HP.",
+      "links": [
+        { "label": "script: boss list and positions", "file": "encounters/Crazed.lua", "lines": "52-56" },
+        { "label": "script: the boss runs to its post", "file": "encounters/Crazed.lua", "lines": "197-203" }
+      ]
+    },
+    {
+      "id": "crazed_room3", "tier": 2, "kind": "scripted", "name": "Room 3: five recuso drifters, stragglers and a vagrant", "npc": 211077, "x": -3146, "y": -1139, "z": -112.6,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawn at the Custodian's death spot or x -3364 to -2998, y -1309 to -960 and run to the points around here. Ydira Merok is placed at -3158, -1138.",
+      "note": "Level 62, 25,000 HP each. When all five are dead Freegan Haun spawns.",
+      "links": [
+        { "label": "script: the rooms' mobs and where they run", "file": "encounters/Crazed.lua", "lines": "43-49" },
+        { "label": "script: Miranda Climmes and Ydira Merok appear", "file": "encounters/Crazed.lua", "lines": "240-243" }
+      ]
+    },
+    {
+      "id": "crazed_boss3", "tier": 1, "kind": "boss", "name": "Freegan Haun (room 3)", "npc": 211085, "x": -3159, "y": -1115, "z": -112.6,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawns at -3169, -982 when the fifth room 3 mob dies and runs to -3159, -1115.",
+      "note": "Level 72, 200,000 HP. The third boss death wins the trial, switches the room's sixteen spawn points off for 18 hours and spawns the winners' Alekson Garn. If any mob runs out its 50 second clock instead, every mob departs, the room reopens after 10 minutes and a zone emote tells of a woman taken away.",
+      "links": [
+        { "label": "script: boss list and positions", "file": "encounters/Crazed.lua", "lines": "52-56" },
+        { "label": "script: success and failure", "file": "encounters/Crazed.lua", "lines": "286-336" }
+      ]
+    },
+    {
+      "id": "alekson_credit", "tier": 1, "kind": "objective", "name": "Hail Alekson Garn for the trial 3 credit", "npc": 211108, "x": -2330, "y": -1724, "z": -110.4,
+      "checklist": "Trial 3 (save one villager), then hail Alekson Garn",
+      "trigger": "Spawns when the third boss dies, for the raid or group that killed the Custodian.",
+      "note": "Stands 10 minutes. Hail him in the winning raid or group for the third digit of hohtrials; 72 players at most per win.",
+      "links": [
+        { "label": "script: success spawns him at -2330, -1724", "file": "encounters/Crazed.lua", "lines": "329-336" },
+        { "label": "script: hail gives the credit", "file": "encounters/Crazed.lua", "lines": "108-127" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [19], "kind": "flag", "key": "all three Trials of Honor credits (hohtrials 111)",
+      "label": "Portal to the Temple of Marr (door 19, HOHTESWTCH500): a click sets the Halls of Honor B zone flag for anyone holding all three trial credits, and for others only if the raid-willing check lets them in",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "3-20" }
+    },
+    {
+      "doorIds": [20], "kind": "flag", "key": "all three Trials of Honor credits (hohtrials 111)",
+      "label": "Portal to the Temple of Marr (door 20, HOHTESWTCH500): same click and same flag as door 19",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "3-20" }
+    },
+    {
+      "doorIds": [21], "kind": "zoneline",
+      "label": "Portal back to the Plane of Tranquility (door 21, eqemu_doors destination potranquility; no script in hohonora names it)",
+      "source": "eqemu_doors"
+    }
+  ],
+  "boxes": [
+    { "id": "box_t1", "label": "Trial 1: the Custodian and Rydda`Dar are sent home outside y 1750 to 2300", "x0": null, "x1": null, "y0": 1750, "y1": 2300, "f": "trials", "script": { "file": "encounters/RyddaDar.lua", "lines": "102-108" } },
+    { "id": "box_t2", "label": "Trial 2: the Custodian is sent home outside x 350 to 900", "x0": 350, "x1": 900, "y0": null, "y1": null, "f": "trials", "script": { "file": "encounters/Villagers.lua", "lines": "143-150" } },
+    { "id": "box_t3", "label": "Trial 3: the Custodian is sent home outside x -2800 to -2200", "x0": -2800, "x1": -2200, "y0": null, "y1": null, "f": "trials", "script": { "file": "encounters/Crazed.lua", "lines": "173-180" } }
+  ]
+}

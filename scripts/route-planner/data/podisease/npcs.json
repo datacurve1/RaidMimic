@@ -1,0 +1,10 @@
+{"cols":["id","name","level","hp","body"],"rows":[
+[205134,"#Rallius_Rattican",61,25000,1],
+[205152,"#Ratboss_Trig",66,32000,66],
+[205156,"A_Planar_Projection",1,10000,27],
+[205157,"An_Arachnae_Maleveler",60,12000,22],
+[205158,"An_Arachnae_Serioun",55,14220,22],
+[205159,"A_gargantuan_arachnae",65,14220,11],
+[205160,"a_bubonian_cronie",53,14700,1],
+[205161,"A_bubonian_youth",50,11400,21]
+]}

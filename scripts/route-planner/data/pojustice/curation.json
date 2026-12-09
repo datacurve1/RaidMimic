@@ -1,0 +1,443 @@
+{
+  "zoneName": "Plane of Justice",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, in the middle of the zone. The Tribunals' room is not reached on foot from here: door 7 (222.6, 472.1) is the gateway to it (eqemu_doors), and the six trial rooms are reached only by a Tribunal moving your group in (The_Tribunal.lua:130-186)." },
+  "floors": [
+    { "key": "deep", "label": "Lower cells (z about -53 to -44)", "zmax": -40 },
+    { "key": "gaol", "label": "Cells and corridors (z about -32 to -18)", "zmin": -40, "zmax": -15 },
+    { "key": "hub", "label": "Central hub and the Lashing room (z about -4 to 4)", "zmin": -15, "zmax": 8 },
+    { "key": "tribunal", "label": "The Tribunals' room and the Seventh Hammer's room (z about 10 to 17)", "zmin": 8, "zmax": 40 },
+    { "key": "trials", "label": "The other five trial rooms (z about 55 to 90)", "zmin": 40, "zmax": 110 },
+    { "key": "heights", "label": "Upper walls (z above 110, no spawn points)", "zmin": 110 }
+  ],
+  "skipNpcs": [201033, 201518],
+  "helpers": {
+    "345319": "#The_Tribunal_ (npc 201423): invisible, stands in the Seventh Hammer's room and casts Verdict of Eternity (1108) and Tremor of Judgment (1107) on the Hammer's timers while the visible Tribunals play the animation (The_Seventh_Hammer.lua:6-16, 43-60)."
+  },
+  "notes": [
+    "Six Tribunals (npc 201508, level 70, 370,000 HP) stand in a ring around 469, 765. Each one is its own spawn point and answers only for its own trial: 345327 Lashing, 345328 Execution, 345329 Stoning, 345330 Torture, 345331 Hanging, 345332 Flame (The_Tribunal.lua:19, 237-286). 'prove', then 'prepared', then 'ready to begin the Trial of <its own name>' starts it (The_Tribunal.lua:267-286).",
+    "A trial is refused ('That trial is already underway') while its own flag is set or while any player or any non-pet NPC (other than an Agent of The Tribunal or a horse) stands inside its box, so only that trial is locked, not the other five (The_Tribunal.lua:60-80, 275-277). The six boxes are drawn from The_Tribunal.lua:37-44.",
+    "Starting spawns the trial's controller, then moves the starter's group, or the starter's raid GROUP when they are in a raid, whoever stands within 50 units of the starter, to the trial room. Charmed pets lose the charm on the way and are not moved (The_Tribunal.lua:130-186, 281-284). The rest of a raid does not go in.",
+    "A won trial: a warning to the players inside at 9 minutes, everyone returned at 9 minutes 59 seconds, and the Tribunal's spawn point is re-armed at 10 minutes. A failed trial: the players are told, returned after 10 seconds, and it can be started again after 1 minute (The_Tribunal.lua:188-235).",
+    "Every trial works the same way: the controller spawns four waves (first one 26 seconds after the start, then at that trial's interval), every mob has its own 60 second clock from spawning that stops while it is engaged, and one running out fails the trial; the boss appears once that trial's kill count is reached and its death wins (e.g. LashingTrial.lua:181-203, 163-174).",
+    "Each trial boss drops its own Mark at 100%, six copies (eqemu_lootdrop_entries multiplier 6, drops 115278, 115283, 115291, 115285, 115276 and 115284); the six Marks are Lashing 31960, Execution 31842, Stone 31845, Torture 31844, Suffocation 31846 and Flame 31796 (The_Tribunal.lua:49-58).",
+    "Where the Tribunal's own text and the trial scripts say different things about the trial (the Burning trial: 'not let its creatures reach the center'), the planner follows the script, which has no such rule: BurningTrial.lua fails the trial only through a mob's 60 second clock.",
+    "Zone points 1 to 29 all sit at 0,0,0 in eqemu_zone_points and are not drawn; the doors (ring portals, the exit portals, the cell doors) are what move you.",
+    "Doors 94 to 102 and 110 to 118 (POJDR501, opentype 58) are teleporters among the cells, each landing a few units from a neighbour: they are drawn as the database gives them. Doors 14, 106 and 107 (POJDR503, opentype 75) in the Stoning room send you to 445, -539, -25.6 in the cells; no script names them.",
+    "Left out on purpose: the two spawn points of npc 201033 ('__', an engage trap that spawns a Wraith of Retribution at 223, -494, __.lua:1-7) and npc 201518 ('_', a zone emote that depops itself, _.lua:8-11) are not trash; the controllers (#Event_*_Control, npcs 201510-201515) and the wave mobs have no spawn point and appear only as scripted pins.",
+    "Grid 42 is used by no spawn point here. The 'violet rose' at 134, -285 spawns four Wraiths of Domagr when engaged (A_violet_rose.lua:1-8); a tormented wraith at three points has a 50% chance to leave an Exiled Soldier, Trooper or Officer of Marr (tormented_wraith.lua:12-32). Neither is a raid objective and they stay in the trash."
+  ],
+  "named": [
+    {
+      "id": "mavuin", "tier": 1, "kind": "named", "name": "Mavuin (information, then the Justice flag)", "respawn": false, "spawn2": [345345],
+      "checklist": "Justice, before the trial: ask Mavuin for his information",
+      "note": "Level 60, 17,760 HP, in a cell at the east end of the cells. Say 'information' while your mavuin flag is 0 or 1 for flag 1. He does not fight in any script. The same NPC is the last step of the chain (hail him at flag 2 for flag 3).",
+      "links": [
+        { "label": "script: 'information' sets flag 1", "file": "#Mavuin.lua", "lines": "21-27" },
+        { "label": "script: hail at flag 2 or more sets flag 3", "file": "#Mavuin.lua", "lines": "5-13" }
+      ]
+    },
+    {
+      "id": "tribunal_1", "tier": 1, "kind": "named", "name": "The Tribunal (Trial of Lashing)", "respawn": false, "spawn2": [345327],
+      "checklist": "Win a Justice trial and loot its Mark",
+      "note": "Level 70, 370,000 HP. Say 'prove', 'prepared', then 'ready to begin the Trial of Lashing'. Starting moves your group to 1340, -1120, 2. His spawn point is re-armed 60 seconds after a failure and 10 minutes after a win.",
+      "links": [
+        { "label": "script: the words, the refusal and the move", "file": "The_Tribunal.lua", "lines": "267-286" },
+        { "label": "script: success and failure timers", "file": "The_Tribunal.lua", "lines": "188-209" }
+      ]
+    },
+    {
+      "id": "tribunal_2", "tier": 1, "kind": "named", "name": "The Tribunal (Trial of Execution)", "respawn": false, "spawn2": [345328],
+      "checklist": "Win a Justice trial and loot its Mark",
+      "note": "Level 70, 370,000 HP. 'ready to begin the Trial of Execution' moves your group to 195, -1050, 75.",
+      "links": [
+        { "label": "script: the words, the refusal and the move", "file": "The_Tribunal.lua", "lines": "267-286" },
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" }
+      ]
+    },
+    {
+      "id": "tribunal_3", "tier": 1, "kind": "named", "name": "The Tribunal (Trial of Stoning)", "respawn": false, "spawn2": [345329],
+      "checklist": "Win a Justice trial and loot its Mark",
+      "note": "Level 70, 370,000 HP. 'ready to begin the Trial of Stoning' moves your group to -150, -1190, 75.",
+      "links": [
+        { "label": "script: the words, the refusal and the move", "file": "The_Tribunal.lua", "lines": "267-286" },
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" }
+      ]
+    },
+    {
+      "id": "tribunal_4", "tier": 1, "kind": "named", "name": "The Tribunal (Trial of Torture)", "respawn": false, "spawn2": [345330],
+      "checklist": "Win a Justice trial and loot its Mark",
+      "note": "Level 70, 370,000 HP. 'ready to begin the Trial of Torture' moves your group to 726, -1119, 90.",
+      "links": [
+        { "label": "script: the words, the refusal and the move", "file": "The_Tribunal.lua", "lines": "267-286" },
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" }
+      ]
+    },
+    {
+      "id": "tribunal_5", "tier": 1, "kind": "named", "name": "The Tribunal (Trial of Hanging)", "respawn": false, "spawn2": [345331],
+      "checklist": "Win a Justice trial and loot its Mark",
+      "note": "Level 70, 370,000 HP. 'ready to begin the Trial of Hanging' moves your group to 490, -1050, 75.",
+      "links": [
+        { "label": "script: the words, the refusal and the move", "file": "The_Tribunal.lua", "lines": "267-286" },
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" }
+      ]
+    },
+    {
+      "id": "tribunal_6", "tier": 1, "kind": "named", "name": "The Tribunal (Trial of Flame)", "respawn": false, "spawn2": [345332],
+      "checklist": "Win a Justice trial and loot its Mark",
+      "note": "Level 70, 370,000 HP. 'ready to begin the Trial of Flame' moves your group to 880, -660, 56.",
+      "links": [
+        { "label": "script: the words, the refusal and the move", "file": "The_Tribunal.lua", "lines": "267-286" },
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" }
+      ]
+    },
+    {
+      "id": "agent_1", "tier": 3, "kind": "named", "name": "Agent of The Tribunal (Lashing room: say 'return')", "respawn": false, "spawn2": [345314],
+      "note": "Level 60, 22,200 HP. Hail, then say 'return' to be sent to 473, 685, 10 (the Tribunals' room); he refuses while the Lashing trial is running.",
+      "links": [{ "label": "script: 'return' and the underway check", "file": "Agent_of_The_Tribunal.lua", "lines": "4-20" }]
+    },
+    {
+      "id": "agent_2", "tier": 3, "kind": "named", "name": "Agent of The Tribunal (Execution room: say 'return')", "respawn": false, "spawn2": [345318],
+      "note": "Level 60. Same answer as the other five Agents; refuses while the Execution trial is running.",
+      "links": [{ "label": "script: 'return' and the underway check", "file": "Agent_of_The_Tribunal.lua", "lines": "4-20" }]
+    },
+    {
+      "id": "agent_3", "tier": 3, "kind": "named", "name": "Agent of The Tribunal (Stoning room: say 'return')", "respawn": false, "spawn2": [345313],
+      "note": "Level 60. Same answer as the other five Agents; refuses while the Stoning trial is running.",
+      "links": [{ "label": "script: 'return' and the underway check", "file": "Agent_of_The_Tribunal.lua", "lines": "4-20" }]
+    },
+    {
+      "id": "agent_4", "tier": 3, "kind": "named", "name": "Agent of The Tribunal (Torture room: say 'return')", "respawn": false, "spawn2": [345315],
+      "note": "Level 60. Same answer as the other five Agents; refuses while the Torture trial is running.",
+      "links": [{ "label": "script: 'return' and the underway check", "file": "Agent_of_The_Tribunal.lua", "lines": "4-20" }]
+    },
+    {
+      "id": "agent_5", "tier": 3, "kind": "named", "name": "Agent of The Tribunal (Hanging room: say 'return')", "respawn": false, "spawn2": [345316],
+      "note": "Level 60. Same answer as the other five Agents; refuses while the Hanging trial is running.",
+      "links": [{ "label": "script: 'return' and the underway check", "file": "Agent_of_The_Tribunal.lua", "lines": "4-20" }]
+    },
+    {
+      "id": "agent_6", "tier": 3, "kind": "named", "name": "Agent of The Tribunal (Flame room: say 'return')", "respawn": false, "spawn2": [345317],
+      "note": "Level 60. Same answer as the other five Agents; refuses while the Flame trial is running.",
+      "links": [{ "label": "script: 'return' and the underway check", "file": "Agent_of_The_Tribunal.lua", "lines": "4-20" }]
+    },
+    {
+      "id": "hammer", "tier": 1, "kind": "boss", "name": "The Seventh Hammer", "spawn2": [345320],
+      "checklist": "Optional: The Seventh Hammer (all six Marks)",
+      "note": "Level 73, 1,080,000 HP; the spawn point's respawn is 66 hours (237,600 s). Say 'ready to face' and he puts you on his hate list. While he fights, the invisible Tribunal casts Tremor of Judgment (1107, first 86 to 95 s into the fight, then every 187 s) and Verdict of Eternity (1108, first 181 to 190 s, then every 187 s); both stop 10 minutes after the fight ends. He drops no flag item: Precious Cameo Pendant, Mantle of the Accused, Headsmans Hoop, Knife of Justice, Faith Wrought Two Handed Sword, Warden's Buckler and Steel Centered Great Bow (14 to 15% each, two per kill), Ethereal Parchment (four) and Spectral Parchment (eqemu_lootdrop_entries, loot table 3008).",
+      "links": [
+        { "label": "script: 'ready to face' and the two spell timers", "file": "The_Seventh_Hammer.lua", "lines": "18-60" },
+        { "label": "script: a Mark of Justice click on a ring portal sends you here", "file": "player.lua", "lines": "12-33" }
+      ]
+    },
+    {
+      "id": "hammer_tribunals", "tier": 3, "kind": "note", "name": "Six Tribunals around the Seventh Hammer (animate his spells)", "respawn": false, "spawn2": [345321, 345322, 345323, 345324, 345325, 345326],
+      "note": "Npc 201427, level 66, 370,000 HP, one spawn point each. They are the visible Tribunals: the script plays an animation on each as the hidden one casts (42 for Verdict of Eternity, 1 for Tremor of Judgment). No script lets you fight them.",
+      "links": [{ "label": "script: the animations", "file": "The_Seventh_Hammer.lua", "lines": "6-16" }, { "label": "script: the casts", "file": "The_Seventh_Hammer.lua", "lines": "43-54" }]
+    },
+    {
+      "id": "jacosh", "tier": 3, "kind": "note", "name": "Jacosh Steldenn (the gateway keeper)", "respawn": false, "spawn2": [345339],
+      "note": "Level 63, 100,000 HP, standing 15 units from door 7. 'audience with the Tribunal' makes him say they are found through this gateway; he does nothing else in the script.",
+      "links": [{ "label": "script: both answers", "file": "#Jacosh_Steldenn.lua", "lines": "6-12" }]
+    },
+    {
+      "id": "zephyst", "tier": 3, "kind": "note", "name": "Guardian Zephyst (next to Mavuin's cell)", "respawn": false, "spawn2": [345349],
+      "note": "Level 60, 22,800 HP, 60 units from Mavuin. No script in this zone names him; level, HP and place are the catalog's, and door 102 lands on his spot."
+    },
+    {
+      "id": "crawler", "tier": 3, "kind": "named", "name": "The ancient crawler (raid target in the catalog)", "spawn2": [345473],
+      "note": "Level 62, 19,000 HP, flagged raid_target in eqemu_npc_types. It is a 6% placeholder-chance spawn at a point whose usual spawns are a ravaging burrower and an eyeless gnawer (47% each); the point's respawn is 24 hours. No script covers it, and its loot is Ethereal Parchment (25%), Alkaline Etched Stone, Small Jewel, Precious Worm Ring, Scale Emblazoned Ring and Pulsing Beetle Brain (75%)."
+    }
+  ],
+  "scripted": [
+    {
+      "id": "t1_arrive", "tier": 2, "kind": "door", "name": "Lashing: where the Tribunal puts your group", "x": 1340, "y": -1120, "z": 2,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "'ready to begin the Trial of Lashing' spawns the controller at 1308, -1045 and moves the group here.",
+      "note": "Three tormented prisoners (npc 201502) stand at 1417, -1071 / -1120 / -1168 (z -3.5). If one dies the trial fails.",
+      "links": [
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" },
+        { "label": "script: the three prisoners", "file": "encounters/LashingTrial.lua", "lines": "28-32" },
+        { "label": "script: a dead prisoner fails the trial", "file": "encounters/LashingTrial.lua", "lines": "176-179" }
+      ]
+    },
+    {
+      "id": "t1_waves", "tier": 2, "kind": "scripted", "name": "Lashing: four waves of four", "npc": 201466, "x": 1380, "y": -1120, "z": 3,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "First wave 26 seconds after the start, then every 192 seconds (the script's own comment says live is 2:15); wave 4 ends the timer.",
+      "note": "Each wave puts a mob on each of four points (1402, -1179; 1357, -1061; 1357, -1179; 1402, -1060, z 3) and walks it 50 units in: 47% a savage lasher (level 55, 11,000 HP), 47% a malevolent punisher (level 55, 13,300), 3% a harrowing lasher (level 58, 12,000), 3% a stinging nemesis (level 58, 15,500). A scourge of honor (level 53) comes 30 to 60 seconds after each wave with three flickering spirits.",
+      "links": [
+        { "label": "script: timers and spawn points", "file": "encounters/LashingTrial.lua", "lines": "1-22" },
+        { "label": "script: the wave roll", "file": "encounters/LashingTrial.lua", "lines": "69-86" },
+        { "label": "script: each mob's 60 s clock, stopped while it fights", "file": "encounters/LashingTrial.lua", "lines": "181-199" }
+      ]
+    },
+    {
+      "id": "t1_spirit", "tier": 2, "kind": "scripted", "name": "Lashing: the 7,000 HP flickering spirit", "npc": 201516, "x": 1298, "y": -1169, "z": -13.247,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Appears with each scourge of honor, with two 500 HP decoy spirits, on three of the points 1298, -1169, -13.2 / 1296, -1071, -13.2 / 1155, -1119, 88.8.",
+      "note": "Level 30, 7,000 HP. Killing it removes every scourge of honor and its decoys; once wave 4 is out, its death spawns Lashman Azakal.",
+      "links": [
+        { "label": "script: the three spirit points", "file": "encounters/LashingTrial.lua", "lines": "23-27" },
+        { "label": "script: placing the scourge and its spirits", "file": "encounters/LashingTrial.lua", "lines": "88-114" },
+        { "label": "script: the 7,000 HP spirit's death", "file": "encounters/LashingTrial.lua", "lines": "143-161" }
+      ]
+    },
+    {
+      "id": "t1_boss", "tier": 1, "kind": "boss", "name": "Lashman Azakal", "npc": 201479, "x": 1334, "y": -1119, "z": 1.126,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns when the 7,000 HP spirit dies after wave 4 has begun.",
+      "note": "Level 65, 36,300 HP. His death tells the Tribunal the trial is won and clears the room; he drops the Mark of Lashing.",
+      "links": [
+        { "label": "script: the boss spawns", "file": "encounters/LashingTrial.lua", "lines": "158-160" },
+        { "label": "script: his death wins the trial", "file": "encounters/LashingTrial.lua", "lines": "163-174" }
+      ]
+    },
+    {
+      "id": "t2_arrive", "tier": 2, "kind": "door", "name": "Execution: where the Tribunal puts your group", "x": 195, "y": -1050, "z": 75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "'ready to begin the Trial of Execution' spawns the controller at 119, -1197 and moves the group here.",
+      "note": "A sentenced prisoner (npc 201500) stands at 171, -1167, 81.6. If it dies the trial fails (the check comes 2.5 seconds after).",
+      "links": [
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" },
+        { "label": "script: the prisoner", "file": "encounters/ExecutionTrial.lua", "lines": "38-43" },
+        { "label": "script: a dead prisoner fails the trial", "file": "encounters/ExecutionTrial.lua", "lines": "152-155" }
+      ]
+    },
+    {
+      "id": "t2_waves", "tier": 2, "kind": "scripted", "name": "Execution: four waves of four", "npc": 201457, "x": 195, "y": -1091, "z": 75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "First wave 26 seconds after the start, then every 137 seconds (comment: live is about 1:37); wave 4 ends the timer.",
+      "note": "Each wave is four mobs on one of three sets of points (x 160 to 229, y -1070 to -1112, z 75): 32% a dark nemesis (level 51, 6,700 HP), 62% a fierce nemesis (level 51, 9,200), 3% a priest of doom (level 53, 10,000), 3% a herald of destruction (level 53, 8,000). The count of kills resets with every wave: all four of a wave must die for the next one to count.",
+      "links": [
+        { "label": "script: timers and the three spawn sets", "file": "encounters/ExecutionTrial.lua", "lines": "1-34" },
+        { "label": "script: the wave roll", "file": "encounters/ExecutionTrial.lua", "lines": "78-107" },
+        { "label": "script: kills, the executioner's clock and the boss", "file": "encounters/ExecutionTrial.lua", "lines": "109-136" }
+      ]
+    },
+    {
+      "id": "t2_executioner", "tier": 2, "kind": "scripted", "name": "Execution: the executioner", "npc": 201501, "x": 265, "y": -1051, "z": 75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns with the first wave and walks a path of waypoints toward the prisoner.",
+      "note": "Level 50, 10,600 HP. Forty seconds after each wave spawns (34 seconds after each of the first three kills of that wave) he casts spell 982 (Cazic Touch) on the prisoner. The fourth kill of a wave sends him away; each kill of the first three moves him back to 196, -1058.",
+      "links": [
+        { "label": "script: the clock and the cast", "file": "encounters/ExecutionTrial.lua", "lines": "45-76" },
+        { "label": "script: he spawns, and the 40 s clock", "file": "encounters/ExecutionTrial.lua", "lines": "103-107" },
+        { "label": "script: each kill resets him", "file": "encounters/ExecutionTrial.lua", "lines": "114-135" }
+      ]
+    },
+    {
+      "id": "t2_boss", "tier": 1, "kind": "boss", "name": "Prime Executioner Vathoch", "npc": 201485, "x": 195, "y": -1157, "z": 82,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns when the fourth mob of wave 4 dies (the prisoner leaves at the same time).",
+      "note": "Level 65, 38,500 HP. His death wins the trial; he drops the Mark of Execution.",
+      "links": [
+        { "label": "script: the boss spawns", "file": "encounters/ExecutionTrial.lua", "lines": "124-135" },
+        { "label": "script: his death wins the trial", "file": "encounters/ExecutionTrial.lua", "lines": "146-150" }
+      ]
+    },
+    {
+      "id": "t3_arrive", "tier": 2, "kind": "door", "name": "Stoning: where the Tribunal puts your group", "x": -150, "y": -1190, "z": 75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "'ready to begin the Trial of Stoning' spawns the controller at -204, -1099 and moves the group here.",
+      "note": "Three accused prisoners (npc 201504) stand at -89 / -130 / -171, -1044 (z 72.2). If one dies the trial fails.",
+      "links": [
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" },
+        { "label": "script: the three prisoners", "file": "encounters/StoningTrial.lua", "lines": "15-19" },
+        { "label": "script: a dead prisoner fails the trial", "file": "encounters/StoningTrial.lua", "lines": "171-174" }
+      ]
+    },
+    {
+      "id": "t3_avengers", "tier": 2, "kind": "scripted", "name": "Stoning: two pitiless avengers", "npc": 201475, "x": -129, "y": -1183, "z": 73.31,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Two spawn at -74, -1183 and -184, -1183 with each wave, if none is alive, and are put on all three prisoners' hate lists.",
+      "note": "Level 55, 10,000 HP. They leave when every mob spawned so far has been killed.",
+      "links": [
+        { "label": "script: placing the avengers", "file": "encounters/StoningTrial.lua", "lines": "64-76" },
+        { "label": "script: they depop when the kill count catches the spawn count", "file": "encounters/StoningTrial.lua", "lines": "127-135" }
+      ]
+    },
+    {
+      "id": "t3_waves", "tier": 2, "kind": "scripted", "name": "Stoning: four waves of four", "npc": 201464, "x": -130, "y": -1120, "z": 73.75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "First wave 26 seconds after the start, then every 170 seconds (comment: live is about 2:03); wave 4 ends the timer.",
+      "note": "Each wave puts two mobs in each of two different rooms (the rooms at -17, -1098/-1136; -109/-148, -1233/-1230; -242, -1135/-1104) and they walk to this point: 47% a relentless punisher (level 55, 12,150 HP), 47% a shadow grinder (level 55, 13,300), 3% a nemesis of stone (level 58, 12,000), 3% a ruthless grinder (level 58, 12,150).",
+      "links": [
+        { "label": "script: timers and the three rooms", "file": "encounters/StoningTrial.lua", "lines": "1-33" },
+        { "label": "script: the wave roll and where they walk", "file": "encounters/StoningTrial.lua", "lines": "78-105" }
+      ]
+    },
+    {
+      "id": "t3_boss", "tier": 1, "kind": "boss", "name": "Yurae Zhaleem", "npc": 201496, "x": -130, "y": -1120, "z": 75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns when every mob of wave 4 (all 16 of the trial) is dead.",
+      "note": "Level 65, 42,400 HP. His death wins the trial; he drops the Mark of Stone.",
+      "links": [
+        { "label": "script: the boss spawns", "file": "encounters/StoningTrial.lua", "lines": "127-135" },
+        { "label": "script: his death wins the trial", "file": "encounters/StoningTrial.lua", "lines": "137-144" }
+      ]
+    },
+    {
+      "id": "t4_arrive", "tier": 2, "kind": "door", "name": "Torture: where the Tribunal puts your group", "x": 726, "y": -1119, "z": 90,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "'ready to begin the Trial of Torture' spawns the controller at 818, -1096 and moves the group here.",
+      "note": "With the first wave, four tormented prisoners (npc 201505) stand at 905, -1157 / 832, -1158 / 833, -1085 / 906, -1084 (z 58.1) each beside a Pain and Suffering (level 1, 10,000 HP) put on its hate list, and a Relief (npc 201507) at 871, -1123. If a prisoner dies the trial fails.",
+      "links": [
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" },
+        { "label": "script: prisoners, Pain and Suffering and Relief", "file": "encounters/TortureTrial.lua", "lines": "66-79" },
+        { "label": "script: a dead prisoner fails the trial", "file": "encounters/TortureTrial.lua", "lines": "221-221" }
+      ]
+    },
+    {
+      "id": "t4_waves", "tier": 2, "kind": "scripted", "name": "Torture: four waves of four", "npc": 201473, "x": 875, "y": -1120, "z": 60,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "First wave 26 seconds after the start, then every 172 seconds (comment: live is about 123 s); wave 4 ends the timer.",
+      "note": "Each wave is two mobs at 883 / 854, -1012 and two at 881 / 856, -1224 (z 73.75), walking to this point: 47% a twisted tormentor (level 55, 9,800 HP), 47% a nemesis of pain (level 55, 13,300), 3% a nemesis of despair (level 58, 14,800), 3% an accursed tormentor (level 58, 14,300). The boss needs 19 kills in all: 16 wave mobs and three wraiths.",
+      "links": [
+        { "label": "script: timers and spawn points", "file": "encounters/TortureTrial.lua", "lines": "1-38" },
+        { "label": "script: the wave roll", "file": "encounters/TortureTrial.lua", "lines": "92-116" }
+      ]
+    },
+    {
+      "id": "t4_wraith", "tier": 2, "kind": "scripted", "name": "Torture: wraith of agony", "npc": 201495, "x": 887, "y": -1121, "z": 58,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Appears when all four mobs of waves 1, 2 or 3 are dead, at 887, -1121, 58 (50%) or 723, -1119, 88 (50%).",
+      "note": "Level 58, 18,500 HP. When it dies the Relief casts spell 1130 (Wave of Restoration, a heal) on herself.",
+      "links": [
+        { "label": "script: the wraith appears when a wave is cleared", "file": "encounters/TortureTrial.lua", "lines": "157-180" },
+        { "label": "script: its death and the Relief's cast", "file": "encounters/TortureTrial.lua", "lines": "138-148" }
+      ]
+    },
+    {
+      "id": "t4_boss", "tier": 1, "kind": "boss", "name": "Punisher Veshtaq", "npc": 201487, "x": 887, "y": -1121, "z": 60,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns once wave 4 is out and 19 mobs have died; the Relief, prisoners and Pain and Suffering leave.",
+      "note": "Level 65, 42,400 HP. His death wins the trial; he drops the Mark of Torture.",
+      "links": [
+        { "label": "script: the boss spawns", "file": "encounters/TortureTrial.lua", "lines": "150-155" },
+        { "label": "script: his death wins the trial", "file": "encounters/TortureTrial.lua", "lines": "183-188" }
+      ]
+    },
+    {
+      "id": "t5_arrive", "tier": 2, "kind": "door", "name": "Hanging: where the Tribunal puts your group", "x": 490, "y": -1050, "z": 75,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "'ready to begin the Trial of Hanging' spawns the controller at 416, -1193 and moves the group here.",
+      "note": "With the first wave, three sentenced prisoners (npcs 201497 to 201499) stand at 440 / 489 / 540, -1175 (z 80 to 81).",
+      "links": [
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" },
+        { "label": "script: the three prisoners appear", "file": "encounters/HangingTrial.lua", "lines": "62-86" }
+      ]
+    },
+    {
+      "id": "t5_waves", "tier": 2, "kind": "scripted", "name": "Hanging: four waves of two", "npc": 201471, "x": 490, "y": -1072, "z": 73,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "First wave 26 seconds after the start, then every 118 seconds (comment: live is about 88 s); wave 4 ends the timer.",
+      "note": "Each wave is a mob at 520, -1071 and one at 461, -1072: breathless void (level 55, 9,750 HP, 48%), stifling nemesis (level 55, 11,000, about half), or a smothering nemesis (level 58, 15,200, 3% and only when none stands). The boss needs 16 kills in all: eight wave mobs and eight spirits.",
+      "links": [
+        { "label": "script: timers and spawn points", "file": "encounters/HangingTrial.lua", "lines": "1-27" },
+        { "label": "script: the wave roll", "file": "encounters/HangingTrial.lua", "lines": "88-106" }
+      ]
+    },
+    {
+      "id": "t5_spirits", "tier": 2, "kind": "scripted", "name": "Hanging: spirits of suffocation", "npc": 201489, "x": 490, "y": -1136, "z": 73,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "One with each wave and a second 47 seconds later, each over a prisoner that has no spirit yet, at 440, -1134 / 489, -1136 / 541, -1139.",
+      "note": "Level 55, 9,000 HP (the three types 201489 to 201491; a #phantom of asphyxiation, level 58, 12,000 HP, 3% when none stands). The prisoner under it is told it is choking at once, and at 17 and 34 seconds; at 51 seconds it dies and the trial fails unless the spirit is dead first.",
+      "links": [
+        { "label": "script: spirit points and where each goes", "file": "encounters/HangingTrial.lua", "lines": "108-142" },
+        { "label": "script: the 17 second noose clock and the failure", "file": "encounters/HangingTrial.lua", "lines": "144-168" },
+        { "label": "script: killing the spirit frees the prisoner", "file": "encounters/HangingTrial.lua", "lines": "190-209" }
+      ]
+    },
+    {
+      "id": "t5_boss", "tier": 1, "kind": "boss", "name": "Gallows Master Teion", "npc": 201477, "x": 490, "y": -1052, "z": 76.251,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns once wave 4 is out and 16 mobs have died.",
+      "note": "Level 65, 32,300 HP. His death wins the trial; he drops the Mark of Suffocation.",
+      "links": [
+        { "label": "script: the boss spawns", "file": "encounters/HangingTrial.lua", "lines": "211-213" },
+        { "label": "script: his death wins the trial", "file": "encounters/HangingTrial.lua", "lines": "216-224" }
+      ]
+    },
+    {
+      "id": "t6_arrive", "tier": 2, "kind": "door", "name": "Flame: where the Tribunal puts your group", "x": 880, "y": -660, "z": 56,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "'ready to begin the Trial of Flame' spawns the controller at 850, -660 and moves the group here.",
+      "note": "The flame (npc 201509, level 65) stands at 880, -727, 55.8 and, from 28 seconds in, casts Searing Heat (spell 1281, named Searing Flames in the catalog) and Wave of Heat (1131) in turn every 28 seconds.",
+      "links": [
+        { "label": "script: where each trial puts you", "file": "The_Tribunal.lua", "lines": "29-36" },
+        { "label": "script: the flame and its two casts", "file": "encounters/BurningTrial.lua", "lines": "27-57" }
+      ]
+    },
+    {
+      "id": "t6_waves", "tier": 2, "kind": "scripted", "name": "Flame: four waves of four", "npc": 201476, "x": 880, "y": -730, "z": 56.37,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "First wave 26 seconds after the start, then every 130 seconds (comment: live is about 98 s); wave 4 ends the timer.",
+      "note": "Each wave puts four mobs on four of eight points around the stake (x 811 to 949, y -661 to -798) and walks them to this point: 47% a fiend of flame (level 55, 11,500 HP), 47% a spirit of flame (level 55, 12,800), 3% a burning nemesis (level 58, 16,400), 3% a fiery aggressor (level 58, 16,000). The boss needs 16 kills.",
+      "links": [
+        { "label": "script: timers and the eight points", "file": "encounters/BurningTrial.lua", "lines": "1-23" },
+        { "label": "script: the wave roll", "file": "encounters/BurningTrial.lua", "lines": "59-90" },
+        { "label": "script: the kill count and the boss", "file": "encounters/BurningTrial.lua", "lines": "112-117" }
+      ]
+    },
+    {
+      "id": "t6_boss", "tier": 1, "kind": "boss", "name": "Punisher of Flame", "npc": 201486, "x": 885, "y": -725, "z": 58.251,
+      "checklist": "Win a Justice trial and loot its Mark",
+      "trigger": "Spawns once wave 4 is out and 16 mobs have died.",
+      "note": "Level 65, 32,300 HP. His death wins the trial; he drops the Mark of Flame.",
+      "links": [
+        { "label": "script: the boss spawns", "file": "encounters/BurningTrial.lua", "lines": "112-117" },
+        { "label": "script: his death wins the trial", "file": "encounters/BurningTrial.lua", "lines": "124-130" }
+      ]
+    },
+    {
+      "id": "tribunal_mavuin", "tier": 1, "kind": "objective", "name": "Tell any Tribunal 'mavuin sent me'", "npc": 201508, "x": 469, "y": 765, "z": 17.3,
+      "checklist": "With your Mark in your bags, tell a Tribunal “mavuin sent me”",
+      "trigger": "The middle of the six Tribunals' spawn points (345327 to 345332); any one of them answers.",
+      "note": "Needs Mavuin's 'information' first (flag 1) and at least one Mark in your bags (the Tribunal checks and keeps nothing); it sets flag 2. Without a Mark at flag 1 he says you must prove yourself in one of the trials.",
+      "links": [{ "label": "script: the 'mavuin' answer", "file": "The_Tribunal.lua", "lines": "246-265" }]
+    },
+    {
+      "id": "mavuin_hail", "tier": 1, "kind": "objective", "name": "Hail Mavuin again for the Justice flag", "npc": 201081, "x": 742, "y": -455, "z": -26.2,
+      "checklist": "Go back and hail Mavuin: that is your Justice flag",
+      "trigger": "Needs flag 2 from the Tribunal's 'mavuin' answer.",
+      "note": "A hail at flag 2 sets flag 3, the Justice flag; at flag 3 or more he repeats the story and sets nothing.",
+      "links": [{ "label": "script: hail at flag 2 or more", "file": "#Mavuin.lua", "lines": "5-13" }]
+    },
+    {
+      "id": "tribunal_knowledge", "tier": 3, "kind": "objective", "name": "Tell a Tribunal 'knowledge' (all six Marks)", "npc": 201508, "x": 469, "y": 765, "z": 17.3,
+      "checklist": "Optional: The Seventh Hammer (all six Marks)",
+      "trigger": "The middle of the six Tribunals' spawn points; any one of them answers.",
+      "note": "With all six Marks in your bags, or the seventh flag, you get The Mark of Justice (item 31599) and the flag; the Marks are checked, not taken. With some Marks it says there are more trials yet.",
+      "links": [{ "label": "script: 'knowledge'", "file": "The_Tribunal.lua", "lines": "288-309" }]
+    }
+  ],
+  "doors": [
+    { "doorIds": [1], "kind": "teleport", "to": [141, 472, -46], "label": "Ring portal (door 1, POJTELE500): eqemu_doors sends you to 141, 472, -46; holding The Mark of Justice, a click sends you to the Seventh Hammer's room at 76, 1310, 10 instead (unless he is fighting)", "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "12-33" } },
+    { "doorIds": [2], "kind": "teleport", "to": [141, 472, -46], "label": "Ring portal (door 2, POJTELE500): same as door 1", "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "12-33" } },
+    { "doorIds": [3], "kind": "teleport", "to": [141, 472, -46], "label": "Ring portal (door 3, POJTELE500): same as door 1", "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "12-33" } },
+    { "doorIds": [4], "kind": "teleport", "to": [141, 472, -46], "label": "Ring portal (door 4, POJTELE500): same as door 1", "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "12-33" } },
+    { "doorIds": [5], "kind": "teleport", "to": [141, 472, -46], "label": "Ring portal (door 5, POJTELE500): same as door 1", "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "12-33" } },
+    { "doorIds": [6], "kind": "teleport", "to": [141, 472, -46], "label": "Ring portal (door 6, POJTELE500): same as door 1", "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "12-33" } },
+    { "doorIds": [7], "kind": "teleport", "to": [470, 862, 9], "label": "Gateway next to Jacosh Steldenn (door 7, POJTELE500): eqemu_doors sends you to the Tribunals' room at 470, 862, 9; he calls it the way to an audience with the Tribunal", "source": "eqemu_doors + #Jacosh_Steldenn.lua", "script": { "file": "#Jacosh_Steldenn.lua", "lines": "9-11" } },
+    { "doorIds": [8], "kind": "teleport", "to": [473, 685, 10], "label": "Exit portal in the Seventh Hammer's room (door 8, POJTELE501): back to the Tribunals' room at 473, 685, 10", "source": "eqemu_doors" },
+    { "doorIds": [9], "kind": "teleport", "to": [473, 685, 10], "label": "Exit portal in the Seventh Hammer's room (door 9, POJTELE501): same as door 8", "source": "eqemu_doors" },
+    { "doorIds": [10], "kind": "teleport", "to": [473, 685, 10], "label": "Exit portal in the Seventh Hammer's room (door 10, POJTELE501): same as door 8", "source": "eqemu_doors" },
+    { "doorIds": [11], "kind": "teleport", "to": [473, 685, 10], "label": "Exit portal in the Seventh Hammer's room (door 11, POJTELE501): same as door 8", "source": "eqemu_doors" },
+    { "doorIds": [12], "kind": "teleport", "to": [473, 685, 10], "label": "Exit portal in the Seventh Hammer's room (door 12, POJTELE501): same as door 8", "source": "eqemu_doors" },
+    { "doorIds": [13], "kind": "teleport", "to": [473, 685, 10], "label": "Exit portal in the Seventh Hammer's room (door 13, POJTELE501): same as door 8", "source": "eqemu_doors" },
+    { "doorIds": [34], "kind": "zoneline", "label": "Portal to the Plane of Tranquility (door 34, POJDR501; eqemu_doors destination potranquility; no script in pojustice names it)", "source": "eqemu_doors" },
+    { "doorIds": [150], "kind": "zoneline", "label": "Portal to the Bastion of Thunder (door 150, POKTELE500, in the ring west of the Tribunals; eqemu_doors destination bothunder at -922, -1733, 1268.9; no script in pojustice names it, so how it is used is not known)", "source": "eqemu_doors" }
+  ],
+  "boxes": [
+    { "id": "box_t1", "label": "Trial of Lashing room: a Tribunal will not start the trial while anyone stands in it (x 1000 to 1500, y -1500 to -1000)", "x0": 1000, "x1": 1500, "y0": -1500, "y1": -1000, "f": "hub", "script": { "file": "The_Tribunal.lua", "lines": "37-44" } },
+    { "id": "box_t2", "label": "Trial of Execution room (x 50 to 350, y -1500 to -1000)", "x0": 50, "x1": 350, "y0": -1500, "y1": -1000, "f": "trials", "script": { "file": "The_Tribunal.lua", "lines": "37-44" } },
+    { "id": "box_t3", "label": "Trial of Stoning room (x -300 to 10, y -1500 to -1000)", "x0": -300, "x1": 10, "y0": -1500, "y1": -1000, "f": "trials", "script": { "file": "The_Tribunal.lua", "lines": "37-44" } },
+    { "id": "box_t4", "label": "Trial of Torture room (x 650 to 1000, y -1500 to -950)", "x0": 650, "x1": 1000, "y0": -1500, "y1": -950, "f": "trials", "script": { "file": "The_Tribunal.lua", "lines": "37-44" } },
+    { "id": "box_t5", "label": "Trial of Hanging room (x 350 to 650, y -1500 to -1000)", "x0": 350, "x1": 650, "y0": -1500, "y1": -1000, "f": "trials", "script": { "file": "The_Tribunal.lua", "lines": "37-44" } },
+    { "id": "box_t6", "label": "Trial of Flame room (x 750 to 1000, y -850 to -600)", "x0": 750, "x1": 1000, "y0": -850, "y1": -600, "f": "trials", "script": { "file": "The_Tribunal.lua", "lines": "37-44" } },
+    { "id": "box_login_a", "label": "Logging in south of y -900 and east of x -300 puts you at 473, 685, 10 (the trial rooms)", "x0": -300, "x1": null, "y0": null, "y1": -900, "script": { "file": "player.lua", "lines": "5-10" } },
+    { "id": "box_login_b", "label": "Logging in south of y -600 and east of x 700 puts you at 473, 685, 10 (the Flame room)", "x0": 700, "x1": null, "y0": null, "y1": -600, "script": { "file": "player.lua", "lines": "5-10" } }
+  ]
+}

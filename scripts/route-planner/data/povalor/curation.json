@@ -1,0 +1,201 @@
+{
+  "zoneName": "Plane of Valor",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, in the south of the zone. From the Plane of Tranquility the Valor portal leads here (it needs your Mavuin flag at 3, per our own guide; no povalor script covers it)." },
+  "floors": [
+    { "key": "tunnel", "label": "Underground tunnel and the beast caves (z about -97 to -83): the way to the Halls of Honor portal", "zmax": -50 },
+    { "key": "ground", "label": "Open ground (z about -50 to 130): the camps, the undead, the razorfiends, and Aerin`Dar's lair (z about 37 to 64)", "zmin": -50, "zmax": 130 },
+    { "key": "high", "label": "High ground (z above 130): the crystalline plateau, the Battalion's squad fort (z about 198) and the orb teleporter (z 157)", "zmin": 130 }
+  ],
+  "skipNpcs": [208165, 208168],
+  "helpers": {
+    "347212": "Sleep_Timer_C (npc 208160, body type 66, untargetable): stands about 115 units from The Sleep Walker's spawn point. No povalor script names it."
+  },
+  "notes": [
+    "Floors are z bands, not storeys: Aerin`Dar's lair (z about 37 to 64, y 2100 to 2880) and the Valorian camps (z about 50 to 60) share the 'ground' floor. Read a pin's x and y.",
+    "Two untargetable-looking helper rows are not drawn: npc 208165 '#Glass_Start' (spawn point 347211 at 352, 2172, 33, the same spot the dragon-orb teleporter lands on) and npc 208168 'Dialogue_Man' (spawn point 347210 in the disciplinary tent). No povalor script names either.",
+    "Zone points 1, 5 and 77 all sit at 0,0,0 in eqemu_zone_points and are not drawn: 1 leads to 352, 2172, 33 in this zone, 5 to the Plane of Tranquility, 77 to the Halls of Honor (hohonora).",
+    "Doors 4 and 5 (POVDOOR500, at 0, -255 and 65, 712) are not drawn: no script in povalor names them and the data has no destination.",
+    "Door 10 (POVGSTONE500, at 161, -1316) goes to the Plane of Tranquility from the database alone; no povalor script uses it.",
+    "Rahlgon has a spawn point (347213, at 360, 2500, 43.3) but it is stored disabled: Aerin`Dar's script switches it on at each attempt and off at his death, so he is drawn as a scripted mob.",
+    "The three named lieutenants and sergeant that take 10 to 20% of an Undead Vassal's spawn point (Baelin Dwinn, Junis Bolarin, Terrick Burns) have no script; they stay in the trash list under their own names, with the spawn chance the database holds."
+  ],
+  "named": [
+    {
+      "id": "guards_adds1", "tier": 3, "kind": "named", "name": "Aerin`Dar's first two Minions (wake at 85%)", "respawn": false,
+      "spawn2": [347220, 347221], "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "note": "Spawn points 347220 and 347221 (A Mindless Minion, npc 208175, level 62, 25,000 HP, body type 11). They stand idle with Will Not Aggro and No Harm from Players on; at 85% of Aerin`Dar's HP the script clears both and makes them humanoid. Stored respawn 345,600 s, but Aerin`Dar's spawn puts all nine add points to 1 s.",
+      "links": [
+        { "label": "script: add spawn point ids in wake order", "file": "#Aerin-Dar.lua", "lines": "7-12" },
+        { "label": "script: waking an add (clears Will Not Aggro and No Harm, humanoid)", "file": "#Aerin-Dar.lua", "lines": "14-31" },
+        { "label": "script: 85% wakes the first two", "file": "#Aerin-Dar.lua", "lines": "59-64" }
+      ]
+    },
+    {
+      "id": "guards_adds2", "tier": 3, "kind": "named", "name": "Aerin`Dar's next two Minions (wake at 65%)", "respawn": false,
+      "spawn2": [347219, 347217], "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "note": "Spawn points 347219 and 347217 (A Mindless Minion). Woken at 65% of Aerin`Dar's HP.",
+      "links": [{ "label": "script: 65% wakes the third and fourth", "file": "#Aerin-Dar.lua", "lines": "65-68" }]
+    },
+    {
+      "id": "guards_adds3", "tier": 3, "kind": "named", "name": "Aerin`Dar's next two Minions (wake at 45%)", "respawn": false,
+      "spawn2": [347216, 347215], "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "note": "Spawn points 347216 and 347215 (A Mindless Minion). Woken at 45% of Aerin`Dar's HP.",
+      "links": [{ "label": "script: 45% wakes the fifth and sixth", "file": "#Aerin-Dar.lua", "lines": "69-72" }]
+    },
+    {
+      "id": "guards_adds4", "tier": 3, "kind": "named", "name": "Aerin`Dar's last two Minions (wake at 25%, with Rahlgon)", "respawn": false,
+      "spawn2": [347218, 347214], "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "note": "Spawn points 347218 and 347214 (A Mindless Minion). At 25% of Aerin`Dar's HP these two and Rahlgon (spawn point 347213) are woken together.",
+      "links": [{ "label": "script: 25% wakes the last three", "file": "#Aerin-Dar.lua", "lines": "73-75" }]
+    },
+    {
+      "id": "aerindar", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [347257], "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "note": "Level 70, 300,000 HP. Stored respawn 237,600 s (66 h); per the catalog sheet that column is not a raid timer. His spawn sets the nine add points (eight Minions and Rahlgon) to 1 s, so the adds come back with every attempt. While he fights, every 3 s the script checks him: above z 120, or with y under 2100 or over 2880, he is sent back to his spawn point. If he drops out of combat under 86% HP a 3 s check resets everything once he is at 100%: Minions and Rahlgon depop and respawn. Death disables Rahlgon's spawn point and puts A Planar Projection at 360, 2528, 39.",
+      "links": [
+        { "label": "script: spawn starts the HP events and the adds", "file": "#Aerin-Dar.lua", "lines": "33-43" },
+        { "label": "script: HP events 85, 65, 45, 25", "file": "#Aerin-Dar.lua", "lines": "54-76" },
+        { "label": "script: out-of-bounds check", "file": "#Aerin-Dar.lua", "lines": "78-95" },
+        { "label": "script: reset at full health", "file": "#Aerin-Dar.lua", "lines": "96-105" },
+        { "label": "script: death disables Rahlgon and spawns the projection", "file": "#Aerin-Dar.lua", "lines": "45-52" }
+      ]
+    },
+    {
+      "id": "johson", "tier": 3, "kind": "named", "name": "Sergeant Johson Popoah (orb quest, step 1)", "respawn": false, "spawn2": [347370],
+      "checklist": "Optional: A Crystalline Globe for Aerin`Dar's door",
+      "note": "Hail him (your pov_orb_quest goes to 1), hail again or say 'compound' (to 2). Camp at the Battalion tents.",
+      "links": [{ "label": "script: hail and compound set the quest steps 1 and 2", "file": "Sergeant_Johson_Popoah.lua", "lines": "5-25" }]
+    },
+    {
+      "id": "paralin", "tier": 3, "kind": "named", "name": "Paralin Notion (orb quest, steps 2 to 5)", "respawn": false, "spawn2": [347367],
+      "checklist": "Optional: A Crystalline Globe for Aerin`Dar's door",
+      "note": "Steps 2 or 3: say 'things' for step 3. Step 4: say 'prove', then hand him the three hearts (a razorfiend, a crystalline spider and a planarian larvae, items 25597 to 25599) for step 5 and experience. Where the hearts drop is not in the scripts.",
+      "links": [
+        { "label": "script: the steps and what he says", "file": "Paralin_Notion.lua", "lines": "13-65" },
+        { "label": "script: the three hearts move step 4 to 5", "file": "Paralin_Notion.lua", "lines": "67-86" }
+      ]
+    },
+    {
+      "id": "aaramis", "tier": 3, "kind": "named", "name": "Master Sergeant Aaramis Daryln (orb quest, steps 3 to 6)", "respawn": false, "spawn2": [347340],
+      "checklist": "Optional: A Crystalline Globe for Aerin`Dar's door",
+      "note": "In the squad fort on the high ground (z 199.5). Say 'aerin' at step 3 (to 4); after the hearts, 'mission' at step 5 (to 6).",
+      "links": [
+        { "label": "script: 'aerin' moves step 3 to 4", "file": "Master_Sergeant_Aaramis_Daryln.lua", "lines": "5-19" },
+        { "label": "script: 'mission' moves step 5 to 6", "file": "Master_Sergeant_Aaramis_Daryln.lua", "lines": "20-39" }
+      ]
+    },
+    {
+      "id": "ryglot", "tier": 3, "kind": "named", "name": "Captain Ryglot Cupperhide (orb quest, the globe)", "respawn": false, "spawn2": [347376],
+      "checklist": "Optional: A Crystalline Globe for Aerin`Dar's door",
+      "note": "Hand him the three globe pieces (items 25796 to 25798) at quest step 5 or later for A Crystalline Globe (25596). Where the pieces drop is not in the scripts.",
+      "links": [{ "label": "script: the three pieces give the globe", "file": "Captain_Ryglot_Cupperhide.lua", "lines": "32-47" }]
+    },
+    {
+      "id": "sleepwalker", "tier": 3, "kind": "named", "name": "The Sleep Walker", "spawn2": [364399],
+      "note": "One spawn point, three versions of the same name: npc 208157 (level 67, 150,000 HP), 208202 (65, 130,000) and 208208 (66, 140,000), each with a stored 33% chance. The level and HP on this pin are the last one's. Respawn 86,400 s. No povalor script covers him; the stored loot is all there is. Two Ancient Guardians stand close by (spawn points 347137 and 347138).",
+      "links": []
+    },
+    {
+      "id": "spirit", "tier": 3, "kind": "named", "name": "A Wandering Spirit (quest)", "respawn": false, "spawn2": [347149],
+      "note": "Level 70, 168,000 HP. Hand in the Crescent Symbol of Rhaj and the Righteous Amulet of Marr (250,000 experience): the quest spirit goes and #A_Wandering_Spirit stands on its spot for 100 s; hand that second spirit the Unwavering Shield and Sword of Faith for 500,000. Sets no flag.",
+      "links": [
+        { "label": "script: first hand-in spawns the second spirit on the same spot", "file": "A_Wandering_Spirit.lua", "lines": "16-25" },
+        { "label": "script: the second spirit leaves after 100 s", "file": "#A_Wandering_Spirit.lua", "lines": "38-46" },
+        { "label": "script: shield and sword hand-in", "file": "#A_Wandering_Spirit.lua", "lines": "30-34" }
+      ]
+    },
+    {
+      "id": "grenic", "tier": 3, "kind": "named", "name": "Grenic Drere (alt access: Ring of Marr)", "respawn": false, "spawn2": [347233],
+      "note": "Level 67, 150,000 HP. Answers only while the server's pop_alt_access_enabled data is '1'; otherwise he turns you away. Hand him the Box of Souls and the three Soul Spheres for the Ring of Marr (29214) and 50,000 experience. Sets no flag.",
+      "links": [
+        { "label": "script: switched off unless pop_alt_access_enabled is 1", "file": "Grenic_Drere.lua", "lines": "1-5" },
+        { "label": "script: the hand-in gives the Ring of Marr", "file": "Grenic_Drere.lua", "lines": "28-41" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "rahlgon", "tier": 3, "kind": "scripted", "name": "Rahlgon", "npc": 208176, "x": 360, "y": 2500, "z": 43.3,
+      "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "trigger": "Spawn point 347213 is stored disabled. Aerin`Dar's spawn enables it and sets it to 1 s; his death disables it again. Woken at 25%, with the last two Minions.",
+      "note": "Level 65, 30,000 HP, body type 11 until woken (then humanoid). His own death disables his spawn point, keeping the corpse; the next Aerin`Dar spawn restores him.",
+      "links": [
+        { "label": "script: spawn point id 347213", "file": "#Aerin-Dar.lua", "lines": "3-12" },
+        { "label": "script: respawn enables Rahlgon's point", "file": "#Aerin-Dar.lua", "lines": "33-43" },
+        { "label": "script: his death disables the point", "file": "Rahlgon.lua", "lines": "1-12" }
+      ]
+    },
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail A Planar Projection", "npc": 208207, "x": 360, "y": 2528, "z": 39,
+      "checklist": "Kill Aerin`Dar (Plane of Valor)",
+      "trigger": "Spawns at 360, 2528, 39 when Aerin`Dar's death completes (a fixed spot, not where he fell), for the killer's raid or group.",
+      "note": "Hail it with your Mavuin flag at 3 and no Aerin`Dar flag yet: you get Aerin`Dar step 1 (no message). It flags up to 72 raiders, and goes after 20 minutes. The Halls of Honor portal click then makes it step 2.",
+      "links": [
+        { "label": "script: spawn position", "file": "#Aerin-Dar.lua", "lines": "45-52" },
+        { "label": "script: flag limit 72", "file": "A_Planar_Projection.lua", "lines": "1" },
+        { "label": "script: 20-minute depop", "file": "A_Planar_Projection.lua", "lines": "10-14" },
+        { "label": "script: hail gives the flag", "file": "A_Planar_Projection.lua", "lines": "22-41" }
+      ]
+    },
+    {
+      "id": "switch_a", "tier": 2, "kind": "door", "name": "Glass-door switch A (door 8)", "x": 304, "y": 1802, "z": 164,
+      "checklist": "Optional: A Crystalline Globe for Aerin`Dar's door",
+      "trigger": "Click it with A Crystalline Globe (25596) in slot 0 or on the key ring. With the globe in slot 0 the click also puts it on the key ring.",
+      "note": "Opens the glass door (door 2, at 360, 1840, 105.8) and the switch itself. Door 9 does the same. A GM never gets the globe put on the key ring.",
+      "links": [{ "label": "script: both switches open the glass door", "file": "player.lua", "lines": "41-53" }]
+    },
+    {
+      "id": "switch_b", "tier": 3, "kind": "door", "name": "Glass-door switch B (door 9)", "x": 375, "y": 1909, "z": 166,
+      "trigger": "The same as door 8; either one opens the glass door.",
+      "links": [{ "label": "script: both switches open the glass door", "file": "player.lua", "lines": "41-53" }]
+    },
+    {
+      "id": "hoh_portal", "tier": 1, "kind": "door", "name": "Halls of Honor portal (door 3, end of the tunnel)", "x": 656.5, "y": 4275.6, "z": -90.2,
+      "checklist": "Zone into the Halls of Honor by the Valor underground tunnel",
+      "trigger": "Click it with Aerin`Dar step 1 (the projection's flag).",
+      "note": "With step 1 the click sets step 2 and the Halls of Honor zone flag (and drops any cl_aerindar global). With no Aerin`Dar flag it asks the shared willing check (RaidWilling.CanEnter, a library not read here) and otherwise says 'You lack the will to pass through this portal safely.' At step 2 the script does nothing and the door's own destination (Halls of Honor, -2755, 0, 0) applies.",
+      "links": [{ "label": "script: the Halls of Honor click", "file": "player.lua", "lines": "7-31" }]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [2], "kind": "locked", "key": "script-opened: switch 8 or 9 with A Crystalline Globe (25596)",
+      "label": "Glass door (door 2): opened by clicking switch door 8 or 9 while holding the globe in slot 0 or with it on the key ring",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "41-53" }
+    },
+    {
+      "doorIds": [6], "kind": "teleport", "key": "only while Aerin`Dar is spawned", "to": [352, 2172, 33],
+      "label": "Dragon-orb teleporter (door 6, high ground): while Aerin`Dar is up, a click moves the clicker (and an uncharmed pet) to 352, 2172, 33, in front of the lair",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "33-39" }
+    },
+    {
+      "doorIds": [11], "kind": "locked", "key": "only while Aerin`Dar is NOT spawned",
+      "label": "Round floor door under Aerin`Dar's spot (door 11): a click opens it only while he is down; where it leads is not in the data",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "55-58" }
+    },
+    {
+      "doorIds": [3], "kind": "flag", "key": "Aerin`Dar step 1 (the projection's flag)",
+      "label": "Halls of Honor portal (door 3, tunnel): eqemu_doors says it leads to the Halls of Honor (-2755, 0, 0); the script gates it on the Aerin`Dar flag",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "7-31" }
+    },
+    {
+      "doorIds": [8], "kind": "locked", "key": "A Crystalline Globe (25596)",
+      "label": "Glass-door switch (door 8): click with the globe to open the glass door (door 2)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "41-53" }
+    },
+    {
+      "doorIds": [9], "kind": "locked", "key": "A Crystalline Globe (25596)",
+      "label": "Glass-door switch (door 9): the same as door 8",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "41-53" }
+    },
+    {
+      "doorIds": [10], "kind": "zoneline",
+      "label": "Door 10 (POVGSTONE500): eqemu_doors says it leads to the Plane of Tranquility (-50, -181, -616); no povalor script uses it",
+      "source": "eqemu_doors (dest_zone)"
+    }
+  ],
+  "boxes": [
+    { "id": "aerindar_box", "label": "Aerin`Dar is sent home when his y is under 2100 or over 2880 (or his z above 120)", "x0": null, "x1": null, "y0": 2100, "y1": 2880, "f": "ground", "script": { "file": "#Aerin-Dar.lua", "lines": "91-95" } }
+  ]
+}
