@@ -227,8 +227,13 @@ describe('floors', () => {
 });
 
 describe('zones', () => {
-  it('registers Tactics, the Sol Ro tower and the elemental planes, each by its own short name', () => {
-    expect(Object.keys(ZONES)).toEqual(['potactics', 'solrotower', 'poair', 'powater', 'pofire', 'poeartha', 'poearthb']);
+  it('registers Tactics, the Sol Ro tower and every populated Planes of Power raid zone, each by its own short name', () => {
+    expect(Object.keys(ZONES)).toEqual([
+      'potactics', 'solrotower',
+      'poair', 'powater', 'pofire', 'poeartha', 'poearthb',
+      'potimea', 'potimeb',
+      'povalor', 'postorms', 'bothunder', 'hohonora', 'hohonorb', 'pojustice', 'ponightmare', 'nightmareb', 'podisease', 'codecay', 'poinnovation', 'potorment',
+    ]);
     expect(DEFAULT_ZONE).toBe('potactics');
     expect(zoneData('nope')).toBeNull();
     expect(zoneData('__proto__')).toBeNull();
