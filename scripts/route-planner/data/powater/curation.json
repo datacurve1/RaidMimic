@@ -1,0 +1,213 @@
+{
+  "zoneName": "Plane of Water",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point. Door 6 (POWTRSBWL500) stands beside it and leads back to Plane of Tranquility (eqemu_doors dest_zone potranquility); zone point 1 to Tranquility sits at 0,0,0 and is not drawn." },
+  "floors": [
+    { "key": "shallows", "label": "Shallows and the surface shelf (z above -85): the zone-in, sharks, turtles, swordfish, Gigadon", "zmin": -85 },
+    { "key": "mid", "label": "Midwater (z about -250 to -86): kraken, anglerfish and triloun water", "zmin": -250, "zmax": -86 },
+    { "key": "reef", "label": "The reef (z about -400 to -251): Hydrotha, Fishlords Lezom and Craiyk, the hraquis camps", "zmin": -400, "zmax": -251 },
+    { "key": "deep", "label": "The deep (z below -400): the regrua, Ofossaa, Krziik, and Coirnav's chamber at z about -460 to -535", "zmax": -401 }
+  ],
+  "skipNpcs": [],
+  "helpers": {
+    "365246": "HatchSpawnPH (npc 216058): the placeholder half of a swarm trap point. This point spawns it 90% of the time and a swarm (npc 216073) 10% of the time (eqemu_spawnentry chance).",
+    "365307": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365331": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365385": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365450": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365451": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365452": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365552": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365562": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365719": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365772": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365854": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365885": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365974": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365990": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366020": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366113": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366220": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366340": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366370": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366490": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366506": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366507": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366518": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366525": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366602": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366639": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366642": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366664": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366671": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366771": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366801": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366803": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366907": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366925": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "366946": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367015": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367030": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367040": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367053": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367125": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367136": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367379": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367387": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367482": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "367509": "HatchSpawnPH: swarm trap point placeholder (see 365246)",
+    "365517": "The monstrous (npc 216072), at 716 west of the arena. The current Coirnav script only registers it to ignore its signals (Coirnav.lua:402-405, 420); nothing in the scripts gives it another job."
+  },
+  "notes": [
+    "Zone-wide: the zone is one water volume, so the floors are depth bands (shallows, midwater, reef, deep), not storeys. Walls are the map's own geometry sliced at each depth.",
+    "The 46 swarm trap points (npc 216073 'a swarm', trash group 'a swarm') are drawn as trash: a swarm that is pulled turns into two to four young fish or young regrua, hraquis or kraken and goes (a_swarm.lua:3-17). The trap mobs leave 20 minutes after they spawn unless in combat (encounters/Traps.lua:1-27).",
+    "The four named water mobs (Ofossaa, Krziik, Grioihin, Hydrotha) have no script; their 64,800 s (18 h) spawn point respawn is the catalog value and, like every catalog respawn, is unverified against the live server.",
+    "Fishlords Lezom and Craiyk: for 100 platinum each sends a scripted copy to a stopping point and the anglerfish spawn points (369521 to 369528, disabled in the catalog until the script switches them on) fill in. No flag hangs on it; it is listed so the route can avoid or use it (Fishlords.lua:90-186).",
+    "Grids 70 to 78 are not drawn as pathers: grid 70 is the walk the scripted fiends and lings are given (Coirnav.lua:256, 264) and 71 to 78 belong to the disabled Fishlord anglerfish points, so no enabled spawn point uses them.",
+    "Doors 2 and 3 (POWTRRCKS509, near the zone-in) are not drawn: no script in powater names them.",
+    "Coirnav's three early minibosses (one per wave) spawn with the wave and are removed unkilled when the 75th fiend dies (Coirnav.lua:257, 272-274); only the three summoned afterwards have to be killed. They have the same three names."
+  ],
+  "named": [
+    {
+      "id": "guardian", "tier": 1, "kind": "named", "name": "Guardian of Coirnav", "spawn2": [366321], "checklist": "Kill Coirnav (Plane of Water)",
+      "note": "Level 70, 100,000 HP. Killing it while Coirnav is standing and the event is Ready starts the attempt: the 15-minute clock starts at its death and the first wave spawns. Its spawn point is only enabled while the event is ready, and is switched off for the whole attempt and for the cooldown.",
+      "links": [
+        { "label": "script: the Guardian's death starts attempt, phase 1, 15-minute deadline, wave 1", "file": "encounters/Coirnav.lua", "lines": "320-330" },
+        { "label": "script: the Guardian's spawn point is enabled only while Ready, disabled during the attempt", "file": "encounters/Coirnav.lua", "lines": "209-215" },
+        { "label": "script: deadline 900 s, failure retry 1200 s, success reuse 496,800 s", "file": "encounters/Coirnav.lua", "lines": "62" }
+      ]
+    },
+    {
+      "id": "coirnav", "tier": 1, "kind": "boss", "name": "Coirnav the Avatar of Water", "spawn2": [365647], "checklist": "Kill Coirnav (Plane of Water)",
+      "note": "Level 80, 3,000,000 HP in the catalog. Cannot be fought until all 75 fiends are dead (special abilities 24, 25 and 35 and body type 11 are set while Ready; phase 1 still keeps 35; phase 2 clears them all). When the three summoned minibosses are dead his base HP is set to 250,000, his buffs fade and his hate list is wiped. The attempt fails if 15 minutes pass from the Guardian's death (it is never extended), if he goes missing, or if the event loses track of its mobs; a fail ends it with the Triumvirate's banishment emote, Coirnav casts spell 1099 on himself, and the event is ready again 20 minutes later. A kill sets 496,800 s (138 h) reuse and spawns the Essence of Water where he dies. Spawn point respawn here is the same 496,800 s.",
+      "links": [
+        { "label": "script: invulnerable until phase 2; attackable from phase 2", "file": "encounters/Coirnav.lua", "lines": "203-208" },
+        { "label": "script: phase 2 summons the three minibosses and makes Coirnav attackable", "file": "encounters/Coirnav.lua", "lines": "271-278" },
+        { "label": "script: three minibosses dead: 250,000 HP, buffs off, hate list wiped, ling waves", "file": "encounters/Coirnav.lua", "lines": "279-285" },
+        { "label": "script: failure (retry in 1200 s) and the banish", "file": "encounters/Coirnav.lua", "lines": "216-234" },
+        { "label": "script: death: 138-hour reuse and the Essence of Water", "file": "encounters/Coirnav.lua", "lines": "301-308" }
+      ]
+    },
+    {
+      "id": "ofossaa", "tier": 2, "kind": "named", "name": "Ofossaa the Enlightened", "spawn2": [366616],
+      "note": "Level 78, 800,000 HP, a deep named with no script. No checklist step depends on him. Catalog respawn 18 hours, unverified."
+    },
+    {
+      "id": "krziik", "tier": 2, "kind": "named", "name": "Krziik the Mighty", "spawn2": [367443],
+      "note": "Level 77, 900,000 HP, a deep named with no script. No checklist step depends on him. Catalog respawn 18 hours, unverified."
+    },
+    {
+      "id": "grioihin", "tier": 2, "kind": "named", "name": "Grioihin the Wise", "spawn2": [366444],
+      "note": "Level 75, 550,000 HP, shallows named with no script. No checklist step depends on him. Catalog respawn 18 hours, unverified."
+    },
+    {
+      "id": "hydrotha", "tier": 2, "kind": "named", "name": "Hydrotha", "spawn2": [365909],
+      "note": "Level 75, 650,000 HP, a reef named with no script. No checklist step depends on him. Catalog respawn 18 hours, unverified."
+    },
+    {
+      "id": "lezom", "tier": 3, "kind": "named", "name": "Fishlord Lezom", "spawn2": [365505],
+      "note": "Level 40, 10,000 HP at his post. Say 'dwellers' for the price (100 platinum); hand it over and a scripted Lezom (40,000 HP) walks to the stopping point (94, 217, -359) while this post is switched off. Kill 5, 10, 15 and 25 of each anglerfish kind for a named anglerfish each time; the 25th ends it. He is back 25 minutes after.",
+      "links": [
+        { "label": "script: the offer and the 100 platinum", "file": "encounters/Fishlords.lua", "lines": "82-113" },
+        { "label": "script: kills at 5, 10, 15, 25 bring the named anglerfish", "file": "encounters/Fishlords.lua", "lines": "10-29" },
+        { "label": "script: the event ends, the post is back after 1,500,000 ms", "file": "encounters/Fishlords.lua", "lines": "178-186" }
+      ]
+    },
+    {
+      "id": "craiyk", "tier": 3, "kind": "named", "name": "Fishlord Craiyk", "spawn2": [365489],
+      "note": "Level 40, 10,000 HP at his post. Same offer as Lezom (100 platinum); the scripted Craiyk walks to the stopping point (-269, 157, -362). Anglerfish spawn points 369525 to 369528 serve him; 369521 to 369524 serve Lezom.",
+      "links": [
+        { "label": "script: Craiyk's stopping point and the 100 platinum", "file": "encounters/Fishlords.lua", "lines": "90-113" },
+        { "label": "script: which anglerfish points belong to which Fishlord", "file": "encounters/Fishlords.lua", "lines": "68-75" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "wave1", "tier": 2, "kind": "scripted", "name": "Wave 1: 25 triloun vaporfiends", "npc": 216257, "x": -847, "y": 1089, "z": -510,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Spawn the instant the Guardian dies, on 25 fixed points around Coirnav (this pin is their centre): x -916 to -779, y 998 to 1166, z -535 to -461.",
+      "note": "Level 65, 7,400 HP each. 25 individually tracked fiends and one early miniboss. All 75 fiends of the three waves have to die before Coirnav can be fought.",
+      "links": [
+        { "label": "script: the 25 spawn points", "file": "encounters/Coirnav.lua", "lines": "33-59" },
+        { "label": "script: wave 1 spawns 25 vaporfiends and an early miniboss", "file": "encounters/Coirnav.lua", "lines": "251-259" }
+      ]
+    },
+    {
+      "id": "wave2", "tier": 2, "kind": "scripted", "name": "Wave 2: 25 hraquis icefiends", "npc": 216260, "x": -847, "y": 1089, "z": -510,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Spawns 180 s after the Guardian's death if it has not already (the watchdog checks once a second), on the same 25 points.",
+      "note": "Level 65, 10,300 HP each, a second early miniboss with them.",
+      "links": [
+        { "label": "script: wave 2 at 180 s, wave 3 at 300 s", "file": "encounters/Coirnav.lua", "lines": "356" },
+        { "label": "script: the wave builder", "file": "encounters/Coirnav.lua", "lines": "251-259" }
+      ]
+    },
+    {
+      "id": "wave3", "tier": 2, "kind": "scripted", "name": "Wave 3: 25 regrua waterfiends", "npc": 216258, "x": -847, "y": 1089, "z": -510,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Spawns 300 s after the Guardian's death if it has not already, on the same 25 points.",
+      "note": "Level 65, 11,900 HP each, a third early miniboss with them. When the 75th fiend dies the three early minibosses are removed and phase 2 begins.",
+      "links": [
+        { "label": "script: wave 3 at 300 s", "file": "encounters/Coirnav.lua", "lines": "356" },
+        { "label": "script: 75 kills remove the early minibosses and start phase 2", "file": "encounters/Coirnav.lua", "lines": "271-278" }
+      ]
+    },
+    {
+      "id": "pwelon", "tier": 1, "kind": "scripted", "name": "Pwelon of Vapor", "npc": 216236, "x": -860, "y": 1065, "z": -480,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Summoned when the 75th fiend is confirmed dead (phase 2); its base HP is set to 130,000 by the script.",
+      "note": "Level 75; the catalog row says 2,000,000 HP, the script sets the base HP of this summoned copy to 130,000. All three must die before Coirnav's HP is cut. Standing point (-860, 1065, -480).",
+      "links": [
+        { "label": "script: spawn points and HP of the three minibosses (130,000 / 120,000 / 155,000)", "file": "encounters/Coirnav.lua", "lines": "65-67" },
+        { "label": "script: spawned when all 75 fiends are dead", "file": "encounters/Coirnav.lua", "lines": "271-278" }
+      ]
+    },
+    {
+      "id": "nrinda", "tier": 1, "kind": "scripted", "name": "Nrinda of Ice", "npc": 216245, "x": -877, "y": 1095, "z": -480,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Summoned with Pwelon and Vamuil when the 75th fiend is confirmed dead; base HP set to 120,000.",
+      "note": "Level 75; catalog 2,000,000 HP, the script sets this copy's base HP to 120,000. Standing point (-877, 1095, -480).",
+      "links": [
+        { "label": "script: spawn points and HP", "file": "encounters/Coirnav.lua", "lines": "65-67" },
+        { "label": "script: spawned together at phase 2", "file": "encounters/Coirnav.lua", "lines": "277" }
+      ]
+    },
+    {
+      "id": "vamuil", "tier": 1, "kind": "scripted", "name": "Vamuil of Water", "npc": 216247, "x": -860, "y": 1120, "z": -480,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Summoned with Pwelon and Nrinda when the 75th fiend is confirmed dead; base HP set to 155,000.",
+      "note": "Level 75; catalog 2,000,000 HP, the script sets this copy's base HP to 155,000. Standing point (-860, 1120, -480). When the last of the three is confirmed dead, phase 3 starts: Coirnav drops to 250,000 HP and ling waves arrive every 49 seconds.",
+      "links": [
+        { "label": "script: spawn points and HP", "file": "encounters/Coirnav.lua", "lines": "65-67" },
+        { "label": "script: third miniboss dead: phase 3 and the ling waves every 49 s", "file": "encounters/Coirnav.lua", "lines": "260-268" },
+        { "label": "script: phase 3 starts", "file": "encounters/Coirnav.lua", "lines": "279-285" }
+      ]
+    },
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail Essence of Water", "npc": 216266, "x": -859, "y": 1095, "z": -506,
+      "checklist": "Kill Coirnav (Plane of Water)",
+      "trigger": "Spawns where Coirnav dies; this pin sits at his spawn point, the real spot is wherever the fight ends.",
+      "note": "Hail it for the Sphere of Coalesced Water (29163) unless you already hold the Sphere or the Quintessence of Elements (29165). It flags up to 72 raiders, then goes; it also leaves after 20 minutes.",
+      "links": [
+        { "label": "script: flag limit 72", "file": "Essence_of_Water.lua", "lines": "1" },
+        { "label": "script: 20-minute depop", "file": "Essence_of_Water.lua", "lines": "10-20" },
+        { "label": "script: hail gives the Sphere", "file": "Essence_of_Water.lua", "lines": "22-33" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [6], "kind": "zoneline", "label": "Door 6 (POWTRSBWL500): back to Plane of Tranquility (destination 1030, -1200, -778, from eqemu_doors)",
+      "source": "eqemu_doors dest_zone potranquility"
+    }
+  ],
+  "boxes": [
+    {
+      "id": "arena", "label": "Coirnav's arena: the 25 fiend spawn points all lie inside it (x -916 to -779, y 998 to 1166)",
+      "x0": -916, "x1": -779, "y0": 998, "y1": 1166, "f": "deep",
+      "script": { "file": "encounters/Coirnav.lua", "lines": "33-59" }
+    }
+  ]
+}
