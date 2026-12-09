@@ -217,13 +217,21 @@ async function main() {
     if (!rows.length) die(`${c.id}: named mob with no spawn2`);
     rows.forEach(r => claimed.add(r.spawn2));
     const r0 = rows[0];
-    const x = rnd(rows.reduce((s, r) => s + r.x, 0) / rows.length, 0), y = rnd(rows.reduce((s, r) => s + r.y, 0) / rows.length, 0);
-    const z = rnd(rows.reduce((s, r) => s + r.z, 0) / rows.length, 1);
+    // `at` [x, y, z] replaces the spawn table's point when that point is wrong (a row stored at 0,0); `atSource` says where it
+    // came from, and the output keeps the table's own point beside it.
+    let x = rnd(rows.reduce((s, r) => s + r.x, 0) / rows.length, 0), y = rnd(rows.reduce((s, r) => s + r.y, 0) / rows.length, 0);
+    let z = rnd(rows.reduce((s, r) => s + r.z, 0) / rows.length, 1);
+    const stored = [x, y, z];
+    if (Array.isArray(c.at) && c.at.length === 3) {
+      if (!c.atSource) die(`${c.id}: "at" needs "atSource" saying where the position came from`);
+      [x, y, z] = c.at;
+    }
     const m = { tier: c.tier || 1, id: c.id, name: c.name || display(r0.name), kind: c.kind || 'named', npc: r0.npc, level: r0.level, hp: r0.hp, x, y, z, spawn2: r0.spawn2 };
     if (rows.length > 1) m.spawn2_all = rows.map(r => r.spawn2);
     if (c.respawn !== false) m.respawn_s = r0.respawn;
     if (c.checklist) m.checklist = c.checklist;
     if (c.note) m.note = c.note;
+    if (c.at) { m.at_source = c.atSource; m.stored_at = stored; }
     if (rows.length > 1) m.pts = rows.map(r => [r.x, r.y]);
     const ln = await L(c.links); if (ln.length) m.links = ln;
     m.f = floorOf(z);

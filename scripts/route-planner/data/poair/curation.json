@@ -29,7 +29,7 @@
     "The Pherlondien and Masterpiece style bosses and the four Avatars have no spawn point of their own: the scripts place them. Their positions are the ones in the scripts.",
     "Xegony's door gives no key in the data: no row in eqemu_npc_drops carries A Wind Etched Key (28638), so where the key comes from is not shown here.",
     "Spawn point 365309 (npc 215382, named just \"__\", level 1, 1 HP) is left out of the trash: it has no name to show.",
-    "Spawn point 365638 (Baltaldor the Cursed) is stored at x 0, y 0 in eqemu_spawn2; the pin sits at that stored point.",
+    "Spawn point 365638 (Baltaldor the Cursed) is stored at x 0, y 0 in eqemu_spawn2; the pin uses the median of 199 raid sightings instead.",
     "The Plane of Air spawn table also holds the 15 Erratic Arachnid spawn points of the Dust event as disabled rows (369505 to 369519); the script switches them on (encounters/Dust.lua:129-139). They are drawn as the box below, not as spawn points."
   ],
   "named": [
@@ -53,7 +53,8 @@
     },
     {
       "id": "baltaldor", "tier": 3, "kind": "named", "name": "Baltaldor the Cursed", "respawn": false, "spawn2": [365638],
-      "note": "Level 67, 265,000 HP. No flag. Same script as the other plane named: warp home and heal when a fight ends below half health, and about once a minute his target's hate drops to 1%. Stored at x 0, y 0 in the spawn table.",
+      "at": [496, 742, -88], "atSource": "median of 199 raid sightings (raid_mob_sightings, 2026-11-12 to 2026-12-03); the spawn table stores 0,0",
+      "note": "Level 67, 265,000 HP. No flag. Same script as the other plane named: warp home and heal when a fight ends below half health, and about once a minute his target's hate drops to 1%. The spawn table stores him at x 0, y 0, so the pin is the median of where raiders saw him; fights may have moved him from his spawn spot.",
       "links": [{ "label": "script: warp home and heal; hate drop", "file": "#Baltaldor_the_Cursed.lua", "lines": "1-35" }]
     },
     {
