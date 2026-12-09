@@ -227,8 +227,8 @@ describe('floors', () => {
 });
 
 describe('zones', () => {
-  it('registers Tactics, the Sol Ro tower and Plane of Earth B, each by its own short name', () => {
-    expect(Object.keys(ZONES)).toEqual(['potactics', 'solrotower', 'poearthb']);
+  it('registers Tactics, the Sol Ro tower and the elemental planes, each by its own short name', () => {
+    expect(Object.keys(ZONES)).toEqual(['potactics', 'solrotower', 'poair', 'powater', 'pofire', 'poeartha', 'poearthb']);
     expect(DEFAULT_ZONE).toBe('potactics');
     expect(zoneData('nope')).toBeNull();
     expect(zoneData('__proto__')).toBeNull();
