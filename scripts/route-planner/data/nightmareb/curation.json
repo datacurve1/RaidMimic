@@ -1,0 +1,84 @@
+{
+  "zoneName": "The Lair of Terris Thule",
+  "built": "2026-12-09",
+  "flip": "no",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, at the east end (x 1608, z -327). The way in is the portal in the Plane of Nightmare (ponightmare/player.lua sets the Lair's zone flag when you click it with your Thelin flag at 2 or more). The zone then climbs west to Terris Thule's chamber at z about 150." },
+  "floors": [
+    { "key": "lower", "label": "Lower lair, east: the zone-in and the slope up from it (z about -344 up to -107)", "zmax": -107 },
+    { "key": "upper", "label": "Upper lair, west: the long slope to Terris Thule's chamber (z -106 up to about 205)", "zmin": -106 }
+  ],
+  "skipNpcs": [],
+  "helpers": {},
+  "notes": [
+    "Every spawn point in this zone has pathgrid 0 and the zone has no grids, so there are no pathers: every mob stands at its spawn point.",
+    "The mesh slices into only two floor bands (z -344 and z 132), while the spawn points run in a continuous slope from z -250 to z 84, so the two floors are the mesh's own bands and the walls follow them. Flipping the triangle winding gives one band at z 455, above everything, so the build keeps the winding as sliced (curation \"flip\": \"no\"); no spawn point stands within 15 units of either band, so the choice rests on the raid sightings (a dream defiler median z 132, the Planar Projection z 133) and the zone-in at z -327 against the band at -344.",
+    "Door 1 (ACBARS301, near the zone-in) leads back to the Plane of Nightmare; zone point 77 to ponightmare sits at 0,0,0 in eqemu_zone_points and is not drawn.",
+    "Terris Thule's catalog spawn point carries a respawn of 237,600 s (66 h). The instance system spawns raid bosses, not that column, so it is not shown as a timer.",
+    "Dream defilers, grotesque statues and the Planar Projection have no spawn point of their own: the script spawns them. The statue posts (npc 221004) are invisible spawn points the script reads for the gargoyles' places.",
+    "The Planar Projection's flag eligibility (kill-time raid, group or saved character list; 20 minutes) is in the shared lua_modules/projection_eligibility.lua (lines 35-98 capture, 128-150 CanFlag), which this build does not link: the linker reads only this zone's folder."
+  ],
+  "named": [
+    {
+      "id": "terris", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [365941], "checklist": "Kill Terris Thule (Lair of Terris Thule)",
+      "note": "Level 70, 450,000 HP (catalog). 95%: a message. 79% and 69%: one dream defiler for every PLAYER who has done damage to her (pets and healers add none), each a coin flip between the small (npc 221045, 12,500 HP) and large (npc 221044, 11,000 HP) type, all spawned at x -1661, y -168, z 140. 50%: she casts Direption of Dreams (spell 3150: three cancel-magic effects, a point-blank AE) on herself. 40%: the four statue posts become grotesque statues (npc 221043, level 63, 53,000 HP). Her chamber is x -2090 to -1580, y -280 to 250: outside it (checked every second while she is in combat) she is moved home, her hate wiped, Balance of the Nameless cast (spell 3230) and her HP set to full. Leaving combat clears the defilers and gargoyles; every 3 s she waits for full HP to re-arm the 95% event. Her death clears the adds and spawns a Planar Projection where she dies.",
+      "links": [
+        { "label": "script: header (defilers at 79% and 69%, dispel at 50%, gargoyles at 40%)", "file": "Terris_Thule.lua", "lines": "3-5" },
+        { "label": "script: 95% message", "file": "Terris_Thule.lua", "lines": "58-62" },
+        { "label": "script: one defiler per client with damage, small or large, at -1661, -168, 140", "file": "Terris_Thule.lua", "lines": "35-56" },
+        { "label": "script: defilers at 79% and 69%", "file": "Terris_Thule.lua", "lines": "64-70" },
+        { "label": "script: 50% Direption of Dreams (spell 3150)", "file": "Terris_Thule.lua", "lines": "72-75" },
+        { "label": "script: 40% shout and statues", "file": "Terris_Thule.lua", "lines": "77-98" },
+        { "label": "script: adds reset on leaving combat; 3 s check; bounds checked every second in combat", "file": "Terris_Thule.lua", "lines": "103-122" },
+        { "label": "script: out of bounds sends her home with full HP and Balance of the Nameless (spell 3230)", "file": "Terris_Thule.lua", "lines": "124-134" },
+        { "label": "script: death resets adds and spawns the Planar Projection", "file": "Terris_Thule.lua", "lines": "13-29" }
+      ]
+    },
+    {
+      "id": "statue_posts", "tier": 3, "kind": "named", "name": "Four statue posts (where the gargoyles stand up)", "respawn": false,
+      "spawn2": [365397, 366053, 366176, 367232], "checklist": "Kill Terris Thule (Lair of Terris Thule)",
+      "note": "Invisible posts (npc 221004, body type 11, level 60). At Terris's 40% each is replaced by a grotesque statue at its own position and heading, and the post is taken down with its timer. A statue lies down, becomes aggressive (range 500) 6 s after it spawns and goes after 60 s unless it is in combat; when it goes it sets its post's timer to 1 s (the four posts are told apart by x -1954, -1748, -1736, -1958). Raid sightings put the statues at about x -2030, y 10, z 146, on the chamber floor.",
+      "links": [
+        { "label": "script: the four post spawn points", "file": "Terris_Thule.lua", "lines": "11" },
+        { "label": "script: 40% replaces each post with a statue at its spot", "file": "Terris_Thule.lua", "lines": "81-98" },
+        { "label": "script: statue timers (60 s depop, lies down, aggro range 500 after 6 s)", "file": "a_grotesque_statue.lua", "lines": "1-9" },
+        { "label": "script: depop returns the post by its x", "file": "a_grotesque_statue.lua", "lines": "19-32" },
+        { "label": "script: lay and attack timers", "file": "a_grotesque_statue.lua", "lines": "34-41" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "defilers", "tier": 3, "kind": "scripted", "name": "Dream defilers (79% and 69%)", "npc": 221045, "x": -1661, "y": -168, "z": 140,
+      "checklist": "Kill Terris Thule (Lair of Terris Thule)",
+      "trigger": "Spawn at Terris's 79% and again at 69%, one per player who has damaged her, all at this single point.",
+      "note": "Two types: npc 221045 (12,500 HP) and npc 221044 (11,000 HP), level 55, chosen 50/50 for each. The script's own comment says the larger one is immune to some things. The point is the spawn (the script moved it to the ground from x -1634, y -192, z 267 on the wall). Raid sightings put defilers around x -1975, y -47, z 132.",
+      "links": [
+        { "label": "script: one defiler per damaging client, types and spawn point", "file": "Terris_Thule.lua", "lines": "35-56" },
+        { "label": "script: the types", "file": "Terris_Thule.lua", "lines": "7-10" }
+      ]
+    },
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail A Planar Projection", "npc": 221042, "x": -2074, "y": 51, "z": 133,
+      "checklist": "Kill Terris Thule (Lair of Terris Thule)",
+      "trigger": "Spawns where Terris Thule dies; this pin sits at the median of six raid sightings of it, not at a position the script names.",
+      "note": "Level 1, harmless; stays 20 minutes (the clock pauses while it is in combat) and flags up to 72. With your Thelin flag at 2, hailing it makes it 3. With no Thelin flag at all you get the Terris checklist flag instead (the Seer's \"unlock my memories\" turns it into the real one). A character whose Thelin flag is at 1 gets nothing: the \"== 1\" test sits in the else of the \"flag exists\" test, so it never runs.",
+      "links": [
+        { "label": "script: flag limit 72", "file": "A_Planar_Projection.lua", "lines": "1" },
+        { "label": "script: 20-minute depop", "file": "A_Planar_Projection.lua", "lines": "10-20" },
+        { "label": "script: hail sets Thelin 2 to 3, or the checklist flag when there is none", "file": "A_Planar_Projection.lua", "lines": "22-52" },
+        { "label": "script: spawned at her death position with the killer's raid or group", "file": "Terris_Thule.lua", "lines": "26-29" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [1], "kind": "zoneline",
+      "label": "Door back to the Plane of Nightmare (door 1, ACBARS301, opentype 58; eqemu_doors destination ponightmare; no script in nightmareb names it)",
+      "source": "eqemu_doors"
+    }
+  ],
+  "boxes": [
+    { "id": "terris_bounds", "label": "Terris Thule's chamber: outside x -2090 to -1580, y -280 to 250 she is sent home at full HP", "x0": -2090, "x1": -1580, "y0": -280, "y1": 250, "f": "upper", "script": { "file": "Terris_Thule.lua", "lines": "124-134" } }
+  ]
+}
