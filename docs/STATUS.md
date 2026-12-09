@@ -1579,6 +1579,14 @@ next touch one rather than assuming a missing row means a missing doc.
   2 minutes of the kill, at least 3 raiders) and opens no window when it is inside the War Room box; no usable position
   keeps today's window. ⏳ Not fixed: the same event kill still starts the HOME Tallon / Vallon 66 h board timer (the timer
   paths in `index.js` have no position to test). Tests `test/hail-board.test.js`.
+- **🧪 Route planner: the five elemental planes (web 2.2.60, `beta`, 2026-12-09).** The guild lead: *"update the raid route
+  planner for the rest of the pop zones"*. Air, Water, Fire, Earth A and Earth B join Tactics and the Sol Ro tower, each built by
+  `scripts/route-planner/build-zone.js` from catalog query results, a `curation.json` (floors, named, scripted spawns with
+  script file:line notes) and Quarm's own `.map`. Found on the way: the PoP guide and the events page said the four Earth A rings
+  must fall within 24 hours; `poeartha/arbitor_guy.lua:1` says 48 (fixed). Mimic's Coirnav card (`apps/mimic/pop-raids.js`) says a
+  14-minute clock and a port to PoK on a fail; the script gives 15 minutes, a 20-minute retry and no port (not fixed yet). Next:
+  Time A/B, then Bastion of Thunder, Halls of Honor, Temple of Marr, Valor, Storms, Torment, Justice, Nightmares, Terris Thule,
+  Disease, Innovation, Crypt of Decay, War. `test/route-planner-zones.test.js`.
 - **🧪 Route planner: draw a leg's path by points or freehand, or redraw a stretch of it (web 2.1.4, preview on `beta`, draft, 2026-10-22).** The
   guild lead: "add in draw with pins or let us redraw a path or segment entirely". `https://b.wolfpack.quest/raid/plan/routes?zone=solrotower&v=draw`:
   a Draw button on the map toolbar with Points (click the bends, Backspace undoes, Enter finishes, Esc cancels; with no leg picked, a chain of

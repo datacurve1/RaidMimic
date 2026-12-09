@@ -5501,7 +5501,11 @@ attempt; the overlay replay link waits for the replay overlay (§555 follow-up).
 - **Send to in-game map** writes `raid_route:<zone>` (the key `/raid/routes` saves; the bot's `utils/raidRoute.js` serves it to
   Mimic's Map); splits flatten into it, a teleport leg carries its two points.
 - **Adding a zone.** A `zones/<zone>.json` (walls by floor, mobs, nights, optional `floors`, `pathers`, `links`, `config`) and a
-  settings `.ts` beside it, registered in `zones/index.ts`. Recorded nights are static for now: making them live is the reduction
+  settings `.ts` beside it, registered in `zones/index.ts`. The json is built, not hand-written: `node scripts/route-planner/build-zone.js <zone>`
+  reads `scripts/route-planner/data/<zone>/` (eqemu_* query results from `queries.sql`, plus `curation.json`: floors, named mobs with
+  script file:line notes, doors, boxes) and Quarm's `<zone>.map`; `--check` says whether the committed json still matches. The five
+  elemental planes (`poair`, `powater`, `pofire`, `poeartha`, `poearthb`, web 2.2.60 on `beta`) were built this way. A named mob whose
+  spawn row is wrong can carry `"at"` with `"atSource"` (Air's Baltaldor: stored at 0,0, pinned at the median of raid sightings). Recorded nights are static for now: making them live is the reduction
   `raidRoutesLoad.ts` already does over `raid_track_minutes`, written as `nights` instead of an average.
 - **"Fewest raiders so far"**: the shape is `fewest.ts` (`toPlannerRows` reshapes `web/lib/fewestKills.ts`'s answer), the server
   hook is `fewestKills.ts` (5 min in-process cache; the page waits at most 5 s, a cold read fills the cache for the next load).

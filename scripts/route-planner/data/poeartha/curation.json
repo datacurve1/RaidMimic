@@ -1,0 +1,228 @@
+{
+  "zoneName": "Plane of Earth",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, in the north-west corner, beside the door back to the Plane of Tranquility (door 12) and the door into Plane of Earth B (door 11)." },
+  "floors": [
+    { "key": "low", "label": "Sunken ground (z about -44 to -16): the south-west valley and the south-east tunnels", "zmax": -16 },
+    { "key": "ground", "label": "Main ground (z about -16 to 24)", "zmin": -16, "zmax": 24 },
+    { "key": "terrace", "label": "Raised terraces and the Dust and Vine temples (z about 24 to 60)", "zmin": 24, "zmax": 60 },
+    { "key": "high", "label": "Towers and the Stone and Mud temples (z above 60)", "zmin": 60 }
+  ],
+  "skipNpcs": [341, 218341, 218399, 218400, 218401, 218402, 218403, 218404, 218405, 218406, 218407, 218408, 218409, 218410, 7151009],
+  "helpers": {
+    "365855": "stonetxt (npc 218036): invisible marker the Stone Ring's zone emotes are centered on (StoneRing.lua:14)",
+    "366526": "The_creature (npc 218059): invisible marker; DustRing.lua:16 names its type and nothing in the poeartha scripts uses it",
+    "366714": "The_last (npc 218085): invisible marker; MudRing.lua:15 names its type and nothing in the poeartha scripts uses it",
+    "366810": "vegeventspawn (npc 218342): invisible marker; no poeartha script names it",
+    "366301": "vegtxt (npc 218343): invisible marker the Vine Ring's bloodthirsty-creature emote is centered on (VineRing.lua:13, 102)",
+    "369483": "muddite_guy (npc 218390), 66 h spawn: while it is up the Mud Ring's last guardian is the loot one (A Monsterous Mudwalker); the kill takes it down for 66 h (MudRing.lua:493-499, 566-569)",
+    "369482": "stone_guy (npc 218391), 66 h spawn: while it is up the Stone Ring's last guardian is the loot one (Peregrin Rockskull); the kill takes it down for 66 h (StoneRing.lua:302-309, 368-370)",
+    "369484": "vegerog_guy (npc 218392), 66 h spawn: while it is up the Vine Ring's last guardian is the loot one (Derugoak Bloodwalker); the kill takes it down for 66 h (VineRing.lua:141-148, 243-245)",
+    "369486": "arbitor_guy (npc 218393), 64 h spawn: counts the four ring signals and spawns A Mystical Arbitor of Earth when all four are inside 48 hours (arbitor_guy.lua:1-110)",
+    "369485": "POEElem3day (npc 218412), 66 h spawn: while it is up the Dust Ring's last guardian is the loot one (A Perfected Warder of Earth); the kill takes it down for 66 h (DustRing.lua:182-186, 368-371)"
+  },
+  "notes": [
+    "Trap spawn points are left off the map: thirteen kinds of invisible TrapMan (npcs 218341 and 218399 to 218410, five spawn points each; the skeleton kind has thirteen). A trap triggers when someone engages it and puts up a common mob, or on every fifth trigger one of two rarer mobs; the skeleton trap triggers one time in five (encounters/Traps.lua:1-85).",
+    "Spawn point 21450294 (npc 7151009, 'EarthB', level 1, at 1509, -2753, 0.6) is a catalog teleporter beside door 13 and is left off the map. Doors 13 and 116 (POKTELE500, destination Plane of Earth B in eqemu_doors) are not drawn: no script in poeartha names them, only doors 9 to 11 (player.lua:6).",
+    "All four zone points sit at 0,0,0 in eqemu_zone_points and are not drawn; the ways in and out are the doors.",
+    "Ring order here is a walking order, not a rule: the four rings can be done in any order, each one inside the 48-hour window that A Mystical Arbitor of Earth needs (arbitor_guy.lua:1, 46-59). (WINDOW = 48 * 3600; the PoP guide said 24 hours until 2026-12-09.)",
+    "The ring temples have no spawn points of their own: everything inside them is spawned by the ring scripts, so they are drawn from the script's coordinates, not from eqemu_spawn2."
+  ],
+  "named": [
+    {
+      "id": "tantisala", "tier": 1, "kind": "boss", "spawn2": [366256],
+      "note": "Level 73, 600,000 HP, 66 hour respawn. Drops A Gem-Etched Key (eqemu_npc_drops, item 28636), which the door at -140, -2039 asks for (eqemu_doors keyitem). The key is optional: one person needs it for the tunnels. Hate on his target drops to 1% about once a minute; leaving combat below 50% HP (or by chance above it) he warps home and heals 30%.",
+      "links": [
+        { "label": "script: leaving combat sends him home and heals 30%", "file": "Tantisala_Jaggedtooth.lua", "lines": "1-17" },
+        { "label": "script: hate falls to 1% about once a minute", "file": "Tantisala_Jaggedtooth.lua", "lines": "19-35" }
+      ]
+    },
+    {
+      "id": "dust_warder", "tier": 2, "kind": "named", "spawn2": [366233], "respawn": false, "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "note": "Dust Ring trigger. A Dusty Warder, level 70, 46,400 HP. Its death starts the ring: five Dust Devotees beside it run to the temple, 32 more stand in the temple, three Triumvirates of Soil stand there too (untargetable until the last devotee dies), and a controller starts a 98 minute clock. After a clear its spawn point waits 66 hours; after a failure 15 minutes.",
+      "links": [
+        { "label": "script: the Warder's death starts the ring", "file": "encounters/DustRing.lua", "lines": "110-143" },
+        { "label": "script: 66 hour success and 15 minute failure timers", "file": "encounters/DustRing.lua", "lines": "18-20" },
+        { "label": "script: failure resets the Warder's spawn point to 15 minutes", "file": "encounters/DustRing.lua", "lines": "89-104" },
+        { "label": "script: the controller fails the ring after 98 minutes (5,880,000 ms)", "file": "encounters/DustRing.lua", "lines": "377-385" }
+      ]
+    },
+    {
+      "id": "stone_triggers", "tier": 2, "kind": "named", "spawn2": [365379, 365553, 365938, 367419, 366541, 366866, 366694, 367274], "respawn": false, "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "note": "Stone Ring triggers: two each of Crumbling Stone Mass, Pile of Boulders, Rock Creation and Boulder Thrower, level 66, on the tower above the temple (z about 93). When no mob of one kind is left standing, that kind's Stone Fortifications rise in the temple (11, 10, 10 and 12, 43 in all); the first kind to fall starts the ring and a 98 minute clock. All four kinds must go down. After a clear the eight spawn points wait 66 hours; after a failure 15 minutes.",
+      "links": [
+        { "label": "script: the four kinds and the eight spawn point ids", "file": "encounters/StoneRing.lua", "lines": "22-26" },
+        { "label": "script: a kind's death raises its fortifications", "file": "encounters/StoneRing.lua", "lines": "149-180" },
+        { "label": "script: where the 43 fortifications stand", "file": "encounters/StoneRing.lua", "lines": "28-81" },
+        { "label": "script: 98 minute clock", "file": "encounters/StoneRing.lua", "lines": "376-385" }
+      ]
+    },
+    {
+      "id": "vine_beasts", "tier": 2, "kind": "named", "name": "Thirty Tainted Rock Beasts (Vine Ring)", "respawn": false,
+      "spawn2": [365330, 365348, 365381, 365393, 365464, 365575, 365709, 365739, 365784, 365799, 365947, 366070, 366188, 366501, 366590, 366736, 366776, 366796, 366875, 366923, 366944, 367019, 367085, 367105, 367145, 367184, 367271, 367395, 367449, 367465],
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "note": "Vine Ring: the 30 Tainted Rock Beasts (level 66, 37,500 HP) on the rock ground south of the Vine temple. The third kill starts the ring and its 98 minute clock and stops them respawning; every third kill after that spawns a Bloodthirsty Vegerog in the temple (ten in all, untargetable-to-aggro until the thirtieth beast is down). After a clear the 30 spawn points wait 66 hours; after a failure 15 minutes.",
+      "links": [
+        { "label": "script: the 30 spawn point ids", "file": "encounters/VineRing.lua", "lines": "17-20" },
+        { "label": "script: third kill starts the ring, every third kill raises a Bloodthirsty", "file": "encounters/VineRing.lua", "lines": "82-127" },
+        { "label": "script: 98 minute clock", "file": "encounters/VineRing.lua", "lines": "269-278" }
+      ]
+    },
+    {
+      "id": "mud_blue", "tier": 2, "kind": "named", "name": "Sixteen Earthen Mudwalkers (Mud Ring)", "respawn": false,
+      "spawn2": [365291, 365399, 365409, 365587, 365808, 366045, 366470, 366646, 366691, 366737, 366743, 366840, 366891, 366929, 367013, 367097],
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "note": "Mud Ring: the 16 Earthen Mudwalkers (level 64, 33,600 HP) walking the paths around the zone (their grids are the drawn pathers). The first death starts the ring only if the other fifteen are up, and tracks them; each death puts a red Mudwalker in the temple at 280-400, 30-150 (z 71). After a clear the 16 spawn points wait 66 hours; after a failure 15 minutes.",
+      "links": [
+        { "label": "script: the 16 spawn point ids", "file": "encounters/MudRing.lua", "lines": "22-25" },
+        { "label": "script: first death starts the ring and tracks the other fifteen", "file": "encounters/MudRing.lua", "lines": "234-262" },
+        { "label": "script: each death raises a red Mudwalker", "file": "encounters/MudRing.lua", "lines": "264-281" },
+        { "label": "script: 98 minute clock", "file": "encounters/MudRing.lua", "lines": "586-595" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "dust_devotees", "tier": 3, "kind": "scripted", "name": "37 Dust Devotees (Dust Ring)", "npc": 218366, "x": 0, "y": -560, "z": 33,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "The Dusty Warder's death spawns them: 32 in the temple between -157 and 170 east-west and -724 to -396 north-south, 5 beside the Warder that run to the temple.",
+      "note": "Level 67, 39,000 HP. All 37 must die; the last one wakes the three Triumvirates of Soil, which then walk to it.",
+      "links": [
+        { "label": "script: the 32 temple spots", "file": "encounters/DustRing.lua", "lines": "22-55" },
+        { "label": "script: the 37th death releases the Triumvirates", "file": "encounters/DustRing.lua", "lines": "145-171" }
+      ]
+    },
+    {
+      "id": "dust_tri", "tier": 3, "kind": "scripted", "name": "Three Triumvirates of Soil", "npc": 218367, "x": -2, "y": -560, "z": 35.5,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Stand in the temple from the start, untargetable and not aggro-able until the 37th devotee dies.",
+      "note": "Level 71, 85,000 HP each. Out of combat they turn into hard-to-see dust tornadoes and back. When the third dies the last guardian spawns at 6, -560.",
+      "links": [
+        { "label": "script: where the three stand", "file": "encounters/DustRing.lua", "lines": "56-60" },
+        { "label": "script: the third death spawns the last guardian", "file": "encounters/DustRing.lua", "lines": "173-193" },
+        { "label": "script: the dust tornado swap", "file": "encounters/DustRing.lua", "lines": "202-241" }
+      ]
+    },
+    {
+      "id": "dust_boss", "tier": 1, "kind": "scripted", "name": "A Perfected Warder of Earth (Dust Ring boss)", "npc": 218413, "x": 6, "y": -560, "z": 37.4,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Spawns when the third Triumvirate dies. It is A Perfected Warder of Earth while the POEElem3day helper is up, otherwise A Dust Follower (npc 218415, the same 600,000 HP without the loot).",
+      "note": "Level 73, 600,000 HP. Every 60 seconds in combat it brings either rising waves of Triumvirate Protectors (wave number plus two, at 60 units around it) or, once, three Triumvirates of Soil that it cannot be killed under: while one stands its HP is held at 49%. Its kill sends signal 4 to the Arbitor's counter. A clear takes the helper down for 66 hours.",
+      "links": [
+        { "label": "script: Perfected or Follower, spawn at 6, -560", "file": "encounters/DustRing.lua", "lines": "173-193" },
+        { "label": "script: protectors or Triumvirates, picked at random", "file": "encounters/DustRing.lua", "lines": "242-252" },
+        { "label": "script: HP held at 49% while a boss Triumvirate stands, waves each 60 s", "file": "encounters/DustRing.lua", "lines": "278-343" },
+        { "label": "script: success signals the Arbitor's counter (4)", "file": "encounters/DustRing.lua", "lines": "355-375" }
+      ]
+    },
+    {
+      "id": "stone_forts", "tier": 3, "kind": "scripted", "name": "43 Stone Fortifications (Stone Ring)", "npc": 218369, "x": -616, "y": -262, "z": 87,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Raised in four blocks around the temple as each kind of trigger mob falls.",
+      "note": "Level 59, 25,000 HP. After the 43rd, the Rock Monstrosity splits into four Mounds of Rubble (level 70, 105,000 HP) at the temple's corners: each is fought to 20% HP, then heals, becomes untargetable and drags back; once all four are at 20% they form the Rock Monstrosity (800,000 HP). Its death sends four Stone Heaps from the corners, in six waves of four (24), and the 24th heap summons the last guardian.",
+      "links": [
+        { "label": "script: 43 fortifications, then four Mounds of Rubble", "file": "encounters/StoneRing.lua", "lines": "182-197" },
+        { "label": "script: each Mound is wiped to 20%, then reforms", "file": "encounters/StoneRing.lua", "lines": "199-251" },
+        { "label": "script: the Monstrosity's death sends the heaps", "file": "encounters/StoneRing.lua", "lines": "253-313" }
+      ]
+    },
+    {
+      "id": "stone_boss", "tier": 1, "kind": "scripted", "name": "Peregrin Rockskull (Stone Ring boss)", "npc": 218374, "x": -614, "y": -261, "z": 95.4,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Spawns when the 24th Stone Heap dies. It is Peregrin Rockskull while the stone_guy helper is up, otherwise An Encrusted Dirt Cloud (npc 218373, the same 600,000 HP without the loot).",
+      "note": "Level 73, 600,000 HP. Hate drops to 1% now and then; leaving combat below 50% HP (or by chance above it) it warps home and heals 30%. Its kill sends signal 1 to the Arbitor's counter and takes the helper down for 66 hours.",
+      "links": [
+        { "label": "script: the 24th heap summons it", "file": "encounters/StoneRing.lua", "lines": "287-313" },
+        { "label": "script: leaving combat and the hate drop", "file": "encounters/StoneRing.lua", "lines": "315-353" },
+        { "label": "script: success signals the Arbitor's counter (1)", "file": "encounters/StoneRing.lua", "lines": "354-374" }
+      ]
+    },
+    {
+      "id": "vine_boss", "tier": 1, "kind": "scripted", "name": "Derugoak Bloodwalker (Vine Ring boss)", "npc": 218363, "x": 483, "y": -832, "z": 39.4,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Spawns when the tenth Bloodthirsty Vegerog dies. It is Derugoak Bloodwalker while the vegerog_guy helper is up, otherwise A Bloodsoaked Vegerog (npc 218364, the same 600,000 HP without the loot).",
+      "note": "Level 73, 600,000 HP. Every 60 seconds in combat it adds Mangled Vegerogs (twice the wave number, 40 units around it; they leave after 10 minutes). Hate drops to 1% now and then; leaving combat below 50% HP (or by chance above it) it warps home and heals 30%. Its kill sends signal 3 to the Arbitor's counter and takes the helper down for 66 hours. The ten Bloodthirsty stand on the temple roof at 428-537, -885 to -780 (z 43).",
+      "links": [
+        { "label": "script: the ten Bloodthirsty spots", "file": "encounters/VineRing.lua", "lines": "22-33" },
+        { "label": "script: the tenth Bloodthirsty death summons the boss", "file": "encounters/VineRing.lua", "lines": "129-153" },
+        { "label": "script: add waves each 60 s, hate drop, leaving combat", "file": "encounters/VineRing.lua", "lines": "155-227" },
+        { "label": "script: success signals the Arbitor's counter (3)", "file": "encounters/VineRing.lua", "lines": "229-249" }
+      ]
+    },
+    {
+      "id": "mud_reds", "tier": 3, "kind": "scripted", "name": "Sixteen red Earthen Mudwalkers (Mud Ring)", "npc": 218418, "x": 340, "y": 90, "z": 71,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "One appears in the temple for each of the 16 Mudwalkers killed outside.",
+      "note": "Level 68, 40,000 HP. All 16 must be killed (one that expires unkilled fails the ring after 2 hours). Each death sends four small runner golems into the temple; when the sixteenth is down the Sludge Lurker (level 72, 200,000 HP) wakes after the runners arrive or 30 seconds.",
+      "links": [
+        { "label": "script: where the 16 reds stand", "file": "encounters/MudRing.lua", "lines": "28-45" },
+        { "label": "script: red deaths and runners", "file": "encounters/MudRing.lua", "lines": "332-382" },
+        { "label": "script: the Lurker wakes after the sixteenth red", "file": "encounters/MudRing.lua", "lines": "166-181" }
+      ]
+    },
+    {
+      "id": "mud_boss", "tier": 1, "kind": "scripted", "name": "A Monsterous Mudwalker (Mud Ring boss)", "npc": 218360, "x": 339, "y": 92, "z": 77,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "After the Sludge Lurker (it splits into ten Muck Mudlets at each 80, 60, 40 and 20% HP and re-forms after each batch) and four Filth Gorgers, at 339, 92. It is A Monsterous Mudwalker while the muddite_guy helper is up, otherwise A Merciless Mudslinger (npc 218365, the same 600,000 HP without the loot).",
+      "note": "Level 73, 600,000 HP. Every 60 seconds in combat it puts up ten Muddite Mudlings within 50 units. Hate drops to 1% about every 30 seconds. Its kill sends signal 2 to the Arbitor's counter and takes the helper down for 66 hours.",
+      "links": [
+        { "label": "script: Lurker, 80/60/40/20% splits", "file": "encounters/MudRing.lua", "lines": "384-431" },
+        { "label": "script: Lurker dies, four Filth Gorgers", "file": "encounters/MudRing.lua", "lines": "465-506" },
+        { "label": "script: add waves each 60 s and the hate drop", "file": "encounters/MudRing.lua", "lines": "508-558" },
+        { "label": "script: success signals the Arbitor's counter (2)", "file": "encounters/MudRing.lua", "lines": "560-584" }
+      ]
+    },
+    {
+      "id": "arbitor", "tier": 1, "kind": "boss", "name": "A Mystical Arbitor of Earth", "npc": 218375, "x": 1530, "y": -2739, "z": 28,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Spawned (unique_spawn) at 1530, -2739, 28 by the arbitor_guy helper the moment all four rings have signalled inside 48 hours of each other. Progress is saved per guild; a missed spawn retries every 30 seconds.",
+      "note": "Level 74, 600,000 HP. Leaves after 50 minutes (3,000,000 ms). Hate drops to 1% about every 20 seconds; leaving combat below 50% HP (or by chance above it) it warps home and heals 30%. Its death puts A Planar Projection where it fell.",
+      "links": [
+        { "label": "script: the 48 hour window and the four signals", "file": "arbitor_guy.lua", "lines": "1-110" },
+        { "label": "script: spawn at 1530, -2739, 28", "file": "arbitor_guy.lua", "lines": "61" },
+        { "label": "script: 50 minute depop, leaving combat, hate drop", "file": "A_Mystical_Arbitor_of_Earth.lua", "lines": "5-46" },
+        { "label": "script: death spawns the Projection", "file": "A_Mystical_Arbitor_of_Earth.lua", "lines": "48-50" }
+      ]
+    },
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail A Planar Projection", "npc": 218398, "x": 1530, "y": -2739, "z": 28,
+      "checklist": "The four earth rings and A Mystical Arbitor of Earth",
+      "trigger": "Spawns where the Arbitor dies; this pin sits at the Arbitor's spawn position, the real spot is wherever the fight ends.",
+      "note": "Hail it for the Passkey of the Twelve (a character flag, earthb_key). It flags up to 72 raiders, then goes; it also leaves after 20 minutes unless someone is fighting it. The flag opens the door into Plane of Earth B.",
+      "links": [
+        { "label": "script: flag limit 72", "file": "A_Planar_Projection.lua", "lines": "1" },
+        { "label": "script: 20 minute depop", "file": "A_Planar_Projection.lua", "lines": "10-18" },
+        { "label": "script: hail sets earthb_key", "file": "A_Planar_Projection.lua", "lines": "29-52" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [7], "kind": "locked", "key": "A Gem-Etched Key (28636)",
+      "label": "Tunnel door (POEHDSWTCH501): opens for A Gem-Etched Key, which Tantisala Jaggedtooth drops. The tunnels lead to the Arbitor in the south-east",
+      "source": "eqemu_doors (keyitem 28636) + eqemu_npc_drops"
+    },
+    {
+      "doorIds": [9, 10], "kind": "flag", "key": "earthb_key",
+      "label": "Doors into Plane of Earth B (9 and 10, beside the Arbitor): clicking sets the Plane of Earth B zone flag and moves you in if you have the Passkey of the Twelve (or a borrowed raid entry)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "3-19" }
+    },
+    {
+      "doorIds": [11], "kind": "flag", "key": "earthb_key",
+      "label": "Door into Plane of Earth B (11, beside the zone-in): same click and same flag as doors 9 and 10",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "3-19" }
+    },
+    {
+      "doorIds": [12], "kind": "zoneline",
+      "label": "Door back to the Plane of Tranquility (eqemu_doors destination potranquility; no script in poeartha names door 12)",
+      "source": "eqemu_doors"
+    }
+  ],
+  "boxes": [
+    { "id": "dust_temple", "label": "Dust Ring temple: the devotees and the Triumvirates", "x0": -160, "x1": 175, "y0": -730, "y1": -390, "f": "terrace", "script": { "file": "encounters/DustRing.lua", "lines": "22-60" } },
+    { "id": "stone_temple", "label": "Stone Ring temple: fortifications, rubble and heaps", "x0": -680, "x1": -550, "y0": -325, "y1": -200, "f": "high", "script": { "file": "encounters/StoneRing.lua", "lines": "28-95" } },
+    { "id": "vine_temple", "label": "Vine Ring temple: the ten Bloodthirsty and the boss", "x0": 425, "x1": 540, "y0": -890, "y1": -775, "f": "terrace", "script": { "file": "encounters/VineRing.lua", "lines": "22-33" } },
+    { "id": "mud_temple", "label": "Mud Ring temple: the sixteen red Mudwalkers, the Lurker and the boss", "x0": 275, "x1": 405, "y0": 25, "y1": 155, "f": "high", "script": { "file": "encounters/MudRing.lua", "lines": "28-52" } }
+  ]
+}

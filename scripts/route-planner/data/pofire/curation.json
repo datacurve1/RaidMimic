@@ -1,0 +1,734 @@
+{
+  "zoneName": "Plane of Fire",
+  "built": "2026-12-09",
+  "scripts": {
+    "repo": "SecretsOTheP/quests",
+    "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7",
+    "read": "2026-12-09"
+  },
+  "zonein": {
+    "note": "eqemu_zone safe point. The way in is the Plane of Tranquility portal; Solusek Ro's lava pit drops here too (flags are on the PoP checklist)."
+  },
+  "floors": [
+    {
+      "key": "low",
+      "label": "Low valleys (z below -226): the Jopal valleys in the north-east, z about -230 to -285",
+      "zmax": -226
+    },
+    {
+      "key": "field",
+      "label": "The burning fields (z about -225 to -148): most of the zone and the Fennin battlefield",
+      "zmin": -225,
+      "zmax": -148
+    },
+    {
+      "key": "rise",
+      "label": "Rising ground and ramps (z about -147 to -62)",
+      "zmin": -147,
+      "zmax": -62
+    },
+    {
+      "key": "high",
+      "label": "High terraces and the fire towers (z about -61 to 12)",
+      "zmin": -61,
+      "zmax": 12
+    },
+    {
+      "key": "top",
+      "label": "Top ground (z above 12): the two generals in the south, z about 50",
+      "zmin": 12
+    }
+  ],
+  "skipNpcs": [],
+  "helpers": {
+    "365344": "Loud cries (npc 217070): same stack of helper rows; not used by any pofire script at this commit",
+    "365394": "The ground (npc 217416): same stack of helper rows; not used by any pofire script at this commit",
+    "365484": "An echoing (npc 217069): same stack of helper rows; not used by any pofire script at this commit",
+    "365603": "A maddened (npc 217067): same stack of helper rows; not used by any pofire script at this commit",
+    "366405": "A booming (npc 217068): the old invisible event controller. Fennin.lua still registers its signal and timer events but only logs and ignores them; the encounter runs itself now (Fennin.lua:3, 509-510, 538)",
+    "367279": "As the (npc 217066): one of seven name-only helper rows stacked beside the Guardian of Doomfire; their names read as emote text. No script in the pofire folder at this commit uses them",
+    "367534": "Four enraged (npc 217072): same stack of helper rows; not used by any pofire script at this commit"
+  },
+  "notes": [
+    "The Fennin event has no spawn point of its own for the army: every stage mob is spawned by encounters/Fennin.lua and listed here as scripted. The script gives each position as Y, X, Z (Fennin.lua:31) and spawns with x = the second number, y = the first (Fennin.lua:340); the pins here are in the map frame (x, y).",
+    "Stages: the Guardian of Doomfire dies, then 41 mobs (stage 1), then 20 (stage 2: three types plus the four commanders), then the Council of Fire (4), then Fennin Ro with ten Elite Guardians. Each stage starts when every mob of the one before has a confirmed death (Fennin.lua:352-356).",
+    "One shared clock of 17,500 s (4 h 51 min 40 s) runs from the Guardian's death through every fight (Fennin.lua:148, 388-398); warnings are spoken every 2,700 s. If it runs out, or a stage mob goes missing for 10 s without a confirmed kill, the attempt fails and the Guardian returns 18 hours later (Fennin.lua:23, 309-313, 486).",
+    "SnareImmunity.lua gives each of nine field mob types (tree spiders and spiderlings, fiery spirit steeds, jopal hunters and gatherers, flame lords and lordlings, jopal lavahurlers) a one in five chance of being snare immune when it spawns (SnareImmunity.lua:1-18).",
+    "The ten Elite Guardians of Ro spawn points (369529 to 369538) are disabled in the catalog and only armed by the script in stage 4; they are listed as one scripted pin.",
+    "Doors 2 to 5 and 7 to 9 (POFDOOR500) are not drawn: no script in pofire names them. Door 6 (POFOTREE500, the tree at the zone-in) carries dest_zone potranquility in eqemu_doors and is drawn as a zone line.",
+    "Zone point 1 (to Plane of Tranquility) sits at 0,0,0 in eqemu_zone_points and is not drawn.",
+    "Most of the named mobs (Blazzax, Babnoxis, the two generals, Druav, Jaxoliz, Criare, Quavonis, Magmaton, Pyronis) have catalog rows only: the zone has no script for them. 25 more mobs with a single spawn point each and 23,000 to 67,000 HP (Doomfire Warlord, Magma Overlord, Captain of Fire and the like) are left as trash points because nothing in the data marks them as named."
+  ],
+  "named": [
+    {
+      "id": "guardian",
+      "tier": 1,
+      "kind": "boss",
+      "spawn2": [
+        367088
+      ],
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "note": "Level 70, 150,000 HP. Killing it (at spawn point 367088) starts the Fennin attempt: it spawns stage 1 and switches its own spawn point off until the attempt ends. After a failure it returns in 18 hours, after a Fennin kill in 138 hours (496,800 s, the same figure the catalog row carries). The helper spawn points beside it (A booming and six more) are not part of the current script.",
+      "links": [
+        {
+          "label": "script: the Guardian spawn point id",
+          "file": "encounters/Fennin.lua",
+          "lines": "22"
+        },
+        {
+          "label": "script: its death starts the attempt and stage 1",
+          "file": "encounters/Fennin.lua",
+          "lines": "413-425"
+        },
+        {
+          "label": "script: a failed attempt returns it in 18 hours, a success in 138",
+          "file": "encounters/Fennin.lua",
+          "lines": "23-24"
+        },
+        {
+          "label": "script: engaging it only sends an emote",
+          "file": "encounters/Fennin.lua",
+          "lines": "408-412"
+        }
+      ]
+    },
+    {
+      "id": "blazzax",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        367351
+      ],
+      "note": "Level 78, 850,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog. Walks path grid 21."
+    },
+    {
+      "id": "babnoxis",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        367063
+      ],
+      "note": "Level 75, 625,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog. Walks path grid 21."
+    },
+    {
+      "id": "yozanni",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        366356
+      ],
+      "note": "Level 78, 800,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog. Stands at z 51, on the high ground in the south."
+    },
+    {
+      "id": "reparm",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        366505
+      ],
+      "note": "Level 78, 850,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog. Stands at z 52, on the high ground in the south."
+    },
+    {
+      "id": "druav",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        367462
+      ],
+      "note": "Level 75, 600,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog."
+    },
+    {
+      "id": "jaxoliz",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        367325
+      ],
+      "note": "Level 75, 625,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog."
+    },
+    {
+      "id": "criare",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        366652
+      ],
+      "note": "Level 75, 625,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog."
+    },
+    {
+      "id": "quavonis",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        366735
+      ],
+      "note": "Level 78, 825,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog."
+    },
+    {
+      "id": "magmaton",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        366567
+      ],
+      "note": "Level 75, 800,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog. Walks path grid 23."
+    },
+    {
+      "id": "pyronis",
+      "tier": 2,
+      "kind": "boss",
+      "spawn2": [
+        367421
+      ],
+      "note": "Level 75, 650,000 HP (catalog row). No script in pofire names this mob, so nothing here says what it does or needs beyond the catalog. Walks path grid 22."
+    }
+  ],
+  "scripted": [
+    {
+      "id": "s1_reavers",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 1: 17 Rage Reavers of Flame",
+      "npc": 217417,
+      "x": -626,
+      "y": -1276,
+      "z": -161.9,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 1 starts; the stage ends when every one of its 41 mobs is confirmed dead.",
+      "note": "17 placed by the script at (x, y): (-588, -1621) (-605, -1321) (-673, -1085) (-834, -1620) (-668, -1465) (-714, -1422) (-561, -1321) (-719, -1070) (-579, -992) (-459, -1202) (-452, -1147) (-789, -1643) (-839, -1671) (-624, -1166) (-575, -944) (-500, -995) (-466, -1003). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 1 Rage Reavers of Flame positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "33-51"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s1_healers",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 1: 7 Chaos Healers of Flame",
+      "npc": 217418,
+      "x": -615,
+      "y": -1291,
+      "z": -164.7,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 1 starts; the stage ends when every one of its 41 mobs is confirmed dead.",
+      "note": "7 placed by the script at (x, y): (-486, -955) (-560, -1635) (-598, -956) (-867, -1658) (-715, -1467) (-625, -1197) (-452, -1172). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 1 Chaos Healers of Flame positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "52-60"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s1_magi",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 1: 8 Dark Magi of Flame",
+      "npc": 217419,
+      "x": -606,
+      "y": -1273,
+      "z": -162.9,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 1 starts; the stage ends when every one of its 41 mobs is confirmed dead.",
+      "note": "8 placed by the script at (x, y): (-584, -1175) (-860, -1636) (-508, -1586) (-576, -1351) (-709, -1117) (-596, -981) (-505, -1152) (-513, -1188). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 1 Dark Magi of Flame positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "61-70"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s1_darkfiends",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 1: 3 Doomfire Darkfiends",
+      "npc": 217421,
+      "x": -635,
+      "y": -1197,
+      "z": -115.5,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 1 starts; the stage ends when every one of its 41 mobs is confirmed dead.",
+      "note": "3 placed by the script at (x, y): (-590, -1331) (-613, -1180) (-703, -1081). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 1 Doomfire Darkfiends positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "71-75"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s1_chaosfiends",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 1: 3 Doomfire Chaosfiends",
+      "npc": 217420,
+      "x": -510,
+      "y": -1045,
+      "z": -161.1,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 1 starts; the stage ends when every one of its 41 mobs is confirmed dead.",
+      "note": "3 placed by the script at (x, y): (-483, -994) (-577, -969) (-471, -1172). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 1 Doomfire Chaosfiends positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "76-80"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s1_ragefiends",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 1: 3 Doomfire Ragefiends",
+      "npc": 217422,
+      "x": -685,
+      "y": -1565,
+      "z": -161.8,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 1 starts; the stage ends when every one of its 41 mobs is confirmed dead.",
+      "note": "3 placed by the script at (x, y): (-692, -1444) (-823, -1647) (-539, -1604). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 1 Doomfire Ragefiends positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "81-85"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s2_reavers",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 2: 7 Rage Reavers of Flame",
+      "npc": 217417,
+      "x": -1258,
+      "y": -1595,
+      "z": -227.7,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 2 starts; the stage ends when every one of its 20 mobs is confirmed dead.",
+      "note": "7 placed by the script at (x, y): (-1245, -1573) (-1241, -1629) (-1306, -1621) (-1293, -1611) (-1274, -1595) (-1229, -1585) (-1217, -1551). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 2 Rage Reavers of Flame positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "88-96"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s2_healers",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 2: 5 Chaos Healers of Flame",
+      "npc": 217418,
+      "x": -1299,
+      "y": -1548,
+      "z": -205.1,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 2 starts; the stage ends when every one of its 20 mobs is confirmed dead.",
+      "note": "5 placed by the script at (x, y): (-1284, -1577) (-1350, -1584) (-1312, -1525) (-1247, -1506) (-1302, -1550). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 2 Chaos Healers of Flame positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "97-103"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s2_magi",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 2: 4 Dark Magi of Flame",
+      "npc": 217419,
+      "x": -1285,
+      "y": -1565,
+      "z": -215.7,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawned by the script (no spawn point) when stage 2 starts; the stage ends when every one of its 20 mobs is confirmed dead.",
+      "note": "4 placed by the script at (x, y): (-1335, -1592) (-1235, -1540) (-1322, -1604) (-1247, -1525). This pin sits at their middle, not on one mob.",
+      "links": [
+        {
+          "label": "script: stage 2 Dark Magi of Flame positions (listed as Y, X, Z; the spawn call swaps them to x, y)",
+          "file": "encounters/Fennin.lua",
+          "lines": "104-109"
+        },
+        {
+          "label": "script: the spawn call takes x = second number, y = first",
+          "file": "encounters/Fennin.lua",
+          "lines": "340"
+        }
+      ]
+    },
+    {
+      "id": "s2_azobian",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Azobian the Darklord",
+      "npc": 217425,
+      "x": -1274,
+      "y": -1513,
+      "z": -184.6845,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 2 (Commanders): spawned with the rest of the stage when the last stage 1 mob dies.",
+      "note": "One of the four commanders of stage 2; all 20 stage 2 mobs must be dead before stage 3 starts.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "110"
+        },
+        {
+          "label": "script: next stage starts when every mob of the stage is dead",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s2_javonn",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Javonn the Overlord",
+      "npc": 217426,
+      "x": -1338,
+      "y": -1495,
+      "z": -181.5,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 2 (Commanders): spawned with the rest of the stage when the last stage 1 mob dies.",
+      "note": "One of the four commanders of stage 2; all 20 stage 2 mobs must be dead before stage 3 starts.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "111"
+        },
+        {
+          "label": "script: next stage starts when every mob of the stage is dead",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s2_hebab",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Hebabbilys the Ragelord",
+      "npc": 217453,
+      "x": -1339,
+      "y": -1562,
+      "z": -184.6845,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 2 (Commanders): spawned with the rest of the stage when the last stage 1 mob dies.",
+      "note": "One of the four commanders of stage 2; all 20 stage 2 mobs must be dead before stage 3 starts.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "112"
+        },
+        {
+          "label": "script: next stage starts when every mob of the stage is dead",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s2_reax",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Reaxnous the Chaoslord",
+      "npc": 217427,
+      "x": -1286,
+      "y": -1572,
+      "z": -204.997,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 2 (Commanders): spawned with the rest of the stage when the last stage 1 mob dies.",
+      "note": "One of the four commanders of stage 2; all 20 stage 2 mobs must be dead before stage 3 starts.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "113"
+        },
+        {
+          "label": "script: next stage starts when every mob of the stage is dead",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s3_kirtra",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Chancellor Kirtra",
+      "npc": 217432,
+      "x": -1555,
+      "y": -1152,
+      "z": -199,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 3 (Council of Fire): spawned together with the other three when the last stage 2 mob dies.",
+      "note": "One of the four Council of Fire; all four must be dead before Fennin Ro stands up.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "116"
+        },
+        {
+          "label": "script: stage 3 intro and next-stage rule",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s3_traxom",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Chancellor Traxom",
+      "npc": 217433,
+      "x": -1451,
+      "y": -1132,
+      "z": -199,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 3 (Council of Fire): spawned together with the other three when the last stage 2 mob dies.",
+      "note": "One of the four Council of Fire; all four must be dead before Fennin Ro stands up.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "117"
+        },
+        {
+          "label": "script: stage 3 intro and next-stage rule",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s3_crato",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Omni Magus Crato",
+      "npc": 217429,
+      "x": -1393,
+      "y": -906,
+      "z": -183,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 3 (Council of Fire): spawned together with the other three when the last stage 2 mob dies.",
+      "note": "One of the four Council of Fire; all four must be dead before Fennin Ro stands up.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "118"
+        },
+        {
+          "label": "script: stage 3 intro and next-stage rule",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "s3_prollaz",
+      "tier": 2,
+      "kind": "scripted",
+      "name": "Warlord Prollaz",
+      "npc": 217428,
+      "x": -1587,
+      "y": -906,
+      "z": -183,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 3 (Council of Fire): spawned together with the other three when the last stage 2 mob dies.",
+      "note": "One of the four Council of Fire; all four must be dead before Fennin Ro stands up.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "119"
+        },
+        {
+          "label": "script: stage 3 intro and next-stage rule",
+          "file": "encounters/Fennin.lua",
+          "lines": "352-356"
+        }
+      ]
+    },
+    {
+      "id": "fennin",
+      "tier": 1,
+      "kind": "boss",
+      "name": "Fennin Ro, the Tyrant of Fire",
+      "npc": 217440,
+      "x": -1504,
+      "y": -930,
+      "z": -160,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Stage 4: spawned when the last Council of Fire mob dies. The ten Elite Guardians of Ro are armed at the same moment.",
+      "note": "Level 80, 1,000,000 HP. The 17,500 s (4 h 51 min 40 s) clock started by the Guardian of Doomfire keeps running through every fight, Fennin's included; a warning is spoken every 45 minutes. If it runs out the army withdraws and the Guardian returns after 18 hours; a kill keeps the Guardian away for 138 hours and spawns Essence of Fire where he falls.",
+      "links": [
+        {
+          "label": "script: spawn position",
+          "file": "encounters/Fennin.lua",
+          "lines": "122"
+        },
+        {
+          "label": "script: the clock and its warnings",
+          "file": "encounters/Fennin.lua",
+          "lines": "148"
+        },
+        {
+          "label": "script: Fennin combat leaves the clock running",
+          "file": "encounters/Fennin.lua",
+          "lines": "388-398"
+        },
+        {
+          "label": "script: failure retry 18 h, success 138 h",
+          "file": "encounters/Fennin.lua",
+          "lines": "23-24"
+        },
+        {
+          "label": "script: his death spawns the projection and starts the cooldown",
+          "file": "encounters/Fennin.lua",
+          "lines": "383-387"
+        }
+      ]
+    },
+    {
+      "id": "proj",
+      "tier": 1,
+      "kind": "objective",
+      "name": "Hail Essence of Fire",
+      "npc": 217454,
+      "x": -1504,
+      "y": -930,
+      "z": -160,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Spawns where Fennin Ro dies; this pin sits at his spawn position, the real spot is wherever the fight ends.",
+      "note": "Hail it for the Globe of Dancing Flame (29147) unless you already hold the Globe or the Quintessence of Elements (29165). It flags up to 72 raiders, then goes; it also leaves after 20 minutes unless someone is fighting it.",
+      "links": [
+        {
+          "label": "script: spawned at his death position",
+          "file": "encounters/Fennin.lua",
+          "lines": "386"
+        },
+        {
+          "label": "script: flag limit 72",
+          "file": "Essence_of_Fire.lua",
+          "lines": "1"
+        },
+        {
+          "label": "script: 20-minute depop, paused in combat",
+          "file": "Essence_of_Fire.lua",
+          "lines": "10-23"
+        },
+        {
+          "label": "script: hail gives the Globe",
+          "file": "Essence_of_Fire.lua",
+          "lines": "34-48"
+        }
+      ]
+    },
+    {
+      "id": "elites",
+      "tier": 3,
+      "kind": "scripted",
+      "name": "Stage 4: ten Elite Guardians of Ro",
+      "npc": 217430,
+      "x": -1415,
+      "y": -1284,
+      "z": -189.2,
+      "checklist": "Kill Fennin Ro (Plane of Fire)",
+      "trigger": "Ten spawn points (369529 to 369538) stay disabled until stage 4; the script then enables each with a 1 ms timer so all ten appear with Fennin Ro, and disables them again when the attempt ends.",
+      "note": "Level 70, 76,200 HP. Spawn points (x, y): (-1576, -974) (-1410, -974) (-1690, -1060) (-1313, -1064) (-1346, -1533) (-1295, -1486) (-1336, -1434) (-1390, -1475) (-1419, -1436) (-1372, -1400). This pin sits at their middle. They are not needed to complete the stage: Fennin's own kill ends the attempt.",
+      "links": [
+        {
+          "label": "script: the ten spawn point ids",
+          "file": "encounters/Fennin.lua",
+          "lines": "126"
+        },
+        {
+          "label": "script: enabling and disabling them",
+          "file": "encounters/Fennin.lua",
+          "lines": "264-274"
+        },
+        {
+          "label": "script: armed when stage 4 starts",
+          "file": "encounters/Fennin.lua",
+          "lines": "349"
+        },
+        {
+          "label": "script: turned off outside stage 4",
+          "file": "encounters/Fennin.lua",
+          "lines": "426-431"
+        }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [
+        6
+      ],
+      "kind": "zoneline",
+      "label": "Tree door back to the Plane of Tranquility (door 6, dest_zone potranquility in eqemu_doors)",
+      "source": "eqemu_doors (dest_zone)"
+    }
+  ],
+  "boxes": []
+}
