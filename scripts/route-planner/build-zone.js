@@ -184,7 +184,11 @@ async function main() {
   // walls + floors
   const slicer = await loadSlicer();
   const mapBuf = await loadMap(args.zone, args.map);
-  const best = sliceBest(slicer, mapBuf, real.map(r => r.z), args.flip);
+  // A zone with no placed spawns (Time B) gives "auto" nothing to test against, so its curation.json pins the choice with
+  // "flip": "yes" | "no"; --flip on the command line still wins, so a person can try the other one.
+  if (cur.flip !== undefined && !['yes', 'no'].includes(cur.flip)) die('curation.json "flip" is "yes" or "no"');
+  const flipMode = args.flip !== 'auto' ? args.flip : (cur.flip || 'auto');
+  const best = sliceBest(slicer, mapBuf, real.map(r => r.z), flipMode);
   const { slice } = best;
   const floors = cur.floors && cur.floors.length ? cur.floors : autoFloors(slice.bands);
   const keys = floors.map(f => f.key);
