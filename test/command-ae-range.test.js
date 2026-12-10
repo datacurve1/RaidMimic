@@ -83,7 +83,8 @@ describe('_ccAeRange', () => {
 describe('the Map\'s melee band (meleeBand)', () => {
   const MAP = readSource(path.join(ROOT, 'apps', 'mimic', 'map.html'));
   // eslint-disable-next-line no-new-func
-  const { meleeBand } = new Function(sliceBlock(MAP, '// ── pure helpers', '// ── end pure helpers ──') + '\nreturn { meleeBand };')();
+  const { meleeBand, targetReach, blindCue } = new Function(sliceBlock(MAP, '// ── pure helpers', '// ── end pure helpers ──')
+    + '\nreturn { meleeBand, targetReach, blindCue };')();
   // Recuso from utils/aeRampage.js (bot 4.1.37): Area Rampage 12.17 standing, players hit from 18.42.
   const t = (o = {}) => ({ name: 'a recuso degenerate', type: 1, hp_pct: 80,
     ae_rampage: { radius_still: 12.17, radius_moving: 10.17, chance: 5, targets: null, damage_pct: 100, avoid: 10 },
@@ -96,6 +97,12 @@ describe('the Map\'s melee band (meleeBand)', () => {
     expect(meleeBand(t({ ae_rampage: { radius_still: 16.55, radius_moving: 14.55 } }))).toBeNull();
     expect(meleeBand(t({ reach: { radius: 14.4, melee: 16.55, melee_moving: 14.55 } }))).toBeNull();
     expect(meleeBand(t({ ae_rampage: null }))).toBeNull();
+  });
+  it('blind mode\'s "too far" uses how far YOU hit it (player_melee), not how far it hits you', () => {
+    expect(targetReach(t()).hit).toBe(18.42);
+    const me = { x: 0, y: 20 }, mob = { ...t(), x: 0, y: 0 };   // 20 out: inside its 22.17, outside your 18.42
+    expect(blindCue(me, null, mob, targetReach(mob), null).kind).toBe(blindCue(me, null, mob, { melee: 18.42 }, null).kind);
+    expect(blindCue(me, null, mob, targetReach(mob), null).kind).not.toBe(blindCue(me, null, mob, { melee: 22.17 }, null).kind);
   });
   it('is not drawn when there is no ring, for a player, or a corpse', () => {
     expect(meleeBand(t({ reach: { radius: 14.4, melee: 22, player_melee: 12 } }))).toBeNull();
@@ -140,11 +147,70 @@ describe('the overlay cards', () => {
 
   const eng = { name: 'Quarm', hp: 63, hp_age_s: null, tank: { name: 'Brackwyn', age_s: 2 }, ramp: null, slow_seen: true,
     debuffs: [{ name: "Turgur's Insects", kind: 'slow', end_ms: T0 + 72_000 }, { name: 'Malosinia', kind: null, end_ms: T0 }] };
-  it('folds the engaged boss card to one line of HP, slow and the debuff count', () => {
-    const h = load({ engaged: true }).engagedHtml(eng);
-    expect(h).toContain('Engaged · Quarm (2)');
-    expect(h).toContain('63% · slow seen · 2 debuffs');
-    expect(h).not.toContain('data-eng-end');
-    expect(load({}).engagedHtml(eng)).toContain('data-eng-end');
+  // The debuffs under the boss fold (folded by default); the card's head, HP and tank line always show. Dates are from now
+  // because the folded line picks the strongest slow still running.
+  const now = Date.now();
+  const engS = (deb, o = {}) => ({ ...eng, debuffs: deb, ...o });
+  const turgur = (o = {}) => ({ name: "Turgur's Insects", kind: 'slow', end_ms: now + 72_000, pct: 75, actual: 75, ...o });
+  const malo = { name: 'Malosinia', kind: null, end_ms: now + 140_000 };
+  const tash = { name: 'Tashania', kind: null, end_ms: now + 9_000 };
+
+  it('starts folded: the slow lands for 57% of its 75% on a boss with 25 slow mitigation, its clock, and (+2 more)', () => {
+    const h = load({ engdebuffs: true }).engagedHtml(engS([turgur({ actual: 57 }), malo, tash]));
+    expect(h).toContain('Engaged · Quarm');
+    expect(h).toContain('Tank <b>Brackwyn</b>');
+    expect(h).toContain('Slow <b>57%</b> of 75% <span class="da-chip up" data-eng-end="' + (now + 72_000) + '"></span>');
+    expect(h).toContain('(+2 more)');
+    expect(h).not.toContain('Malosinia');
+  });
+  it('a slow that lands whole shows just its %; open, every debuff is listed', () => {
+    expect(load({ engdebuffs: true }).engagedHtml(engS([turgur(), malo]))).toMatch(/Slow <b>75%<\/b> <span/);
+    const open = load({ engdebuffs: false }).engagedHtml(engS([turgur(), malo]));
+    expect(open).toContain('Malosinia');
+    expect(open).toContain('▾');
+  });
+  it('picks the strongest slow still running, and says when there is none', () => {
+    const old = turgur({ name: 'Drowsy', pct: 35, actual: 35, end_ms: now - 5_000 });
+    expect(load({ engdebuffs: true }).engagedHtml(engS([old, turgur({ actual: 57 }), malo]))).toContain('Slow <b>57%</b>');
+    expect(load({ engdebuffs: true }).engagedHtml(engS([malo, tash], { slow_seen: false }))).toContain('No slow seen <span class="cls">(+2 more)</span>');
+    expect(load({ engdebuffs: true }).engagedHtml(engS([turgur({ pct: undefined, actual: undefined })]))).toContain("Slow Turgur's Insects");
+  });
+  it('is folded on first run, before anyone has clicked it', () => {
+    const seed = sliceBlock(cmd, '  var _collapsedSections = {};', "_collapsedSections.engdebuffs = true;");
+    // eslint-disable-next-line no-new-func
+    const c = new Function('localStorage', seed + '\nreturn _collapsedSections;')({ getItem: () => null });
+    expect(c.engdebuffs).toBe(true);
+    // eslint-disable-next-line no-new-func
+    const kept = new Function('localStorage', seed + '\nreturn _collapsedSections;')({ getItem: () => '{"engdebuffs":false}' });
+    expect(kept.engdebuffs).toBe(false);
+  });
+});
+
+describe('_ccEngagedSlows (how hard the slow lands)', () => {
+  const src = sliceBlock(agent, 'function _ccEngagedSlows(engaged, character) {', '  return Object.assign({}, engaged, { debuffs, slow_mitigation: mit });\n}');
+  const run = (mit, eng) => {
+    const env = {
+      _zealState: { Aldenmar: { zone: 223 } },
+      _mobInfoByName: new Map(mit === undefined ? [] : [['quarm|223', { at: Date.now(), mob: { slow_mitigation: mit } }]]),
+      _mobInfoCacheKey: (n, z) => String(n).toLowerCase() + '|' + z,
+      MOB_INFO_TTL_MS: 6 * 3600_000,
+      fetchMobInfo: () => {},
+      _slowMagnitude: (n) => ({ "turgur's insects": 75, 'drowsy': 35 })[String(n).toLowerCase()] || 0,
+    };
+    // eslint-disable-next-line no-new-func
+    return new Function(...Object.keys(env), src + '\nreturn _ccEngagedSlows;')(...Object.values(env))(eng, 'Aldenmar');
+  };
+  const eng = { name: 'Quarm', debuffs: [{ name: "Turgur's Insects", kind: 'slow', end_ms: 1 }, { name: 'Malosinia', kind: null, end_ms: 2 }] };
+
+  it('takes the mitigation off the way the server does, in whole numbers', () => {
+    expect(run(25, eng).debuffs[0]).toMatchObject({ pct: 75, actual: 57 });   // 75 - trunc(18.75)
+    expect(run(80, eng).debuffs[0]).toMatchObject({ pct: 75, actual: 15 });
+    expect(run(0, eng).debuffs[0]).toMatchObject({ pct: 75, actual: 75 });
+  });
+  it('leaves actual unknown until the boss\'s mob info arrives, and touches only slows', () => {
+    const out = run(undefined, eng);
+    expect(out.debuffs[0]).toMatchObject({ pct: 75, actual: null });
+    expect(out.debuffs[1]).toEqual(eng.debuffs[1]);
+    expect(eng.debuffs[0].pct).toBeUndefined();   // a copy
   });
 });
