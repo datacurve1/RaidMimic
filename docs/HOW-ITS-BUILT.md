@@ -6073,6 +6073,12 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   server also ends a shield early); the refusal line cannot show it. **Who shields whom:** `_meShieldPairs` records every start line
   this log sees (another warrior's: 12 s sure, 48 s at most) and `_serializeMeState().shields` lists them for the local HUD API
   (`warrior, protected, started_at, ends_at, ends_at_max, mine, est`). Not shared with the raid yet — that needs a bot stream.
+  **On the Command Center** (the guild lead, 2026-12-10: *"on the command center with discs where their defensives are"* ·
+  *"it's moreso for the cooldown"*): `trackShieldLine` feeds the same `_daBroadcasts` map as the Defensive discipline's
+  combat-log text (key `name|Shield`), so every warrior whose start or end line reaches this log (100 units) shows in the
+  **Defensives** card: up for the hold (yours at your rank, another's at the 48 s most, cut short by their end line), then
+  `DOWN · m:ss` on the flat 180 s reuse — exact for everyone, since no AA touches it. Your own refusal line sets yours
+  exactly. `test/shield-defensives.test.js`.
   **Round two (agent 3.7.6):** shown as "HUD" everywhere (key still `me`).
   `_ME_CLASS_CDS` lists each class's cooldowns up front (`seen: false` until
   used); `_ME_SKILL_LINES` adds Feign Death (failure line only) and Lay on

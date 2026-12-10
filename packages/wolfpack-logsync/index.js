@@ -70,7 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
-  "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends."],
+  "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
   "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
   "4.0.167": ["Command Center: a new AE rampage card lists who stands in the boss's AE rampage, non-tanks in red; folded it shows the count.", "Command Center: the engaged boss card folds to one line of health, slow and debuff count.", "Map: a green band around your target shows where melee can hit it without being hit by its AE rampage."],
   "4.0.166": ["Loot search says plainly when your guild's server does not offer it yet, and the NO DROP mark is easier to read."],
@@ -8963,12 +8963,12 @@ const DA_BROADCAST_TTL_MS = 30_000;   // drop a chat "up" entry 30s after its sp
 // are proccable (clickies/items — no fixed reuse), so they get no cooldown.
 // Harmshield: 3 ticks = 18s, from eqemu_spells 199 (buffduration 3) — the same
 // active window as Divine Aura.
-const _PROT_ACTIVE_SECS   = { Defensive: 180, 'Weapon Shield': 15, DA: 18, Harmshield: 18 };
+const _PROT_ACTIVE_SECS   = { Defensive: 180, 'Weapon Shield': 15, DA: 18, Harmshield: 18, Shield: 12 };
 // Harmshield's 600s is its real spell recast_time (eqemu_spells 199). DA gets
 // no cooldown on purpose — it is proccable off clickies/items, so its 900s
 // spell recast says nothing about when the tank can do it again. Harmshield is
 // cast-only, so the recast IS the answer.
-const _PROT_COOLDOWN_SECS = { Defensive: 631, Harmshield: 600 };   // Defensive: 10m31s from activation (the guild lead, 2026-07-09)
+const _PROT_COOLDOWN_SECS = { Defensive: 631, Harmshield: 600, Shield: 180 };   // Defensive: 10m31s from activation (the guild lead, 2026-07-09); Shield: trackShieldLine
 const _daBroadcasts = new Map();      // "speakerLower|kind" → { name, kind, activeEndsAtMs, readyAtMs, updatedAtMs }
 
 // ── Invulnerability OBSERVED in the combat log (the guild lead, 2026-08-05) ─────────
@@ -9187,6 +9187,39 @@ function trackDefensiveDiscLine(line, character) {
   const key = name.toLowerCase() + '|Defensive';
   // up → activation (180s active + 631s reuse); fade → active ends, cooldown runs on.
   _recordProt(key, name, 'Defensive', atMs, up, up ? DEFENSIVE_DISC_SECS : null);
+}
+
+// ── Warrior /shield via the COMBAT LOG (the guild lead, 2026-12-10: "on the command center with discs where their
+// defensives are" · "it's moreso for the cooldown") ── Same move as Defensive above, into the same _daBroadcasts map
+// (key "name|Shield"). Both lines reach everyone within 100 units (EQMacEmu 9e215290 zone/mob.cpp StartShield/EndShield):
+//   start: "<shielded> begins to use <warrior> as a living shield!"    end: "<warrior> ceases protecting <shielded>."
+// The reuse is a flat 180 s for EVERY warrior (pTimerShield; no AA touches it), so another warrior's cooldown is exact.
+// How long it holds is 12 s + 12 a Living Shield rank: yours from _meShieldMs, another's taken at the 48 s most and cut
+// short by their end line. Your own refusal ("You can use the ability /shield again in …") sets your ready time exactly.
+function trackShieldLine(line, character) {
+  if (!line || (line.indexOf('living shield') === -1 && line.indexOf('ceases protecting') === -1
+    && line.indexOf('ability /shield again') === -1)) return;   // cheap gate
+  const at = line.indexOf('] ');
+  if (at < 0) return;
+  const msg = line.slice(at + 2).trimEnd();
+  const ts = parseEqTimestamp(line);
+  const atMs = ts ? ts.getTime() : Date.now();
+  const self = String(character || '').toLowerCase();
+  let m = _ME_SHIELD_START_RX.exec(msg);
+  if (m) {
+    const w = m[2].toLowerCase();
+    _recordProt(w + '|Shield', m[2], 'Shield', atMs, true, w === self ? _meShieldMs(w) / 1000 : 48);
+    return;
+  }
+  m = _ME_SHIELD_END_RX.exec(msg);
+  if (m) { _recordProt(m[1].toLowerCase() + '|Shield', m[1], 'Shield', atMs, false); return; }
+  m = _ME_AA_REFUSAL_RX.exec(msg);
+  if (m && self && m[1].toLowerCase() === '/shield') {
+    const left = ((m[2] ? parseInt(m[2], 10) : 0) * 3600 + parseInt(m[3], 10) * 60 + parseInt(m[4], 10)) * 1000;
+    const prev = _daBroadcasts.get(self + '|Shield');
+    _daBroadcasts.set(self + '|Shield', { name: prev ? prev.name : character, kind: 'Shield',
+      activeEndsAtMs: prev && prev.activeEndsAtMs != null ? Math.min(prev.activeEndsAtMs, atMs) : atMs, readyAtMs: atMs + left, updatedAtMs: atMs });
+  }
 }
 
 // ── #105 timeline signals: slows + disciplines ──────────────────────────────
@@ -17625,14 +17658,16 @@ function _meNoteShield(cl, msg, atMs) {
   let m = _ME_SHIELD_START_RX.exec(msg);
   if (m) {
     const mine = m[2].toLowerCase() === cl;
+    // Your length is estimated only while a rank above 0 is assumed (below 61 there is no AA to guess).
+    const mineEst = mine && !_meShieldRank.has(cl) && _meShieldRankFor(cl) > 0;
     // Another warrior's rank is not ours to know: 12 s is certain, 48 s the most it can be, and the end line is exact.
     _meShieldPairs.set(m[2].toLowerCase(), { warrior: m[2], protected: m[1], at: atMs,
       until: atMs + (mine ? _meShieldMs(cl) : _ME_SHIELD_BASE_MS), until_max: atMs + (mine ? _meShieldMs(cl) : _ME_SHIELD_BASE_MS + 3 * _ME_SHIELD_STEP_MS),
-      mine, est: mine ? !_meShieldRank.has(cl) : true });
+      mine, est: mine ? mineEst : true });
     if (!mine) return false;
     const total = _meShieldMs(cl);
     _meStartSkill(cl, 'shield', atMs);
-    _meShieldOn.set(cl, { at: atMs, until: atMs + total, total_ms: total, est: !_meShieldRank.has(cl) && _meShieldRankFor(cl) > 0 });
+    _meShieldOn.set(cl, { at: atMs, until: atMs + total, total_ms: total, est: mineEst });
     return true;
   }
   m = _ME_SHIELD_END_RX.exec(msg);
@@ -17648,11 +17683,10 @@ function _meShieldPairList(now) {
   const out = [];
   for (const [k, p] of _meShieldPairs) {
     if (p.until_max <= now) { _meShieldPairs.delete(k); continue; }
-    out.push({ warrior: p.warrior, protected: p.protected, started_at: p.at, ends_at: p.until, ends_at_max: p.until_max, mine: p.mine, est: p.est || p.until > now });
+    out.push({ warrior: p.warrior, protected: p.protected, started_at: p.at, ends_at: p.until, ends_at_max: p.until_max, mine: p.mine, est: p.est });
   }
   return out;
-}
-// A Feign Death that FAILED (the guild lead, 2026-09-24: "I did not get an 'FD
+}// A Feign Death that FAILED (the guild lead, 2026-09-24: "I did not get an 'FD
 // Failure' message when this happened - FD cooldown in the Hud should show an
 // X on it"). The failure prints in the THIRD person with your own name —
 // "Aldenmar has fallen to the ground." — which the "You have fallen" pattern
@@ -71244,6 +71278,7 @@ async function main() {
         // Command Center overlay.
         if (!_sourceExcluded) { try { trackDaBroadcastLine(line, b.character); } catch {} }
         if (!_sourceExcluded) { try { trackDefensiveDiscLine(line, b.character); } catch {} }
+        if (!_sourceExcluded) { try { trackShieldLine(line, b.character); } catch {} }
         if (!_sourceExcluded) { try { trackHealerManaLine(line, b.character); } catch {} }
         // Self-only discipline reuse timer -> Command Center.
         if (!_sourceExcluded) { try { trackDisciplineTimerLine(line, b.character); } catch {} }
