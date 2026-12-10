@@ -157,6 +157,10 @@ describe('reachInfo (the mob-info `reach` field: size and melee reach, for the M
   it('a playable race is radius 5 whatever its size; the height term follows the size', () => {
     expect(ae.reachInfo({ race: 1, size: 30 })).toEqual({ radius: 5, melee: 26.63, melee_moving: 24.63, player_melee: 22.88, z_offset: 12.5 });
   });
+  it('a player\'s reach is capped at 75 too (Client::CombatRange), rooted mob or not', () => {
+    expect(ae.reachInfo({ race: 237, size: 200, runspeed: 0 }).player_melee).toBe(75);
+    expect(ae.playerMeleeRange(237, 200)).toBe(75);
+  });
   it('a rooted mob is capped at 60, a mobile one at 75', () => {
     expect(ae.reachInfo({ race: 237, size: 200, runspeed: 0 }).melee).toBe(60);
     expect(ae.reachInfo({ race: 237, size: 200, runspeed: 1 }).melee).toBe(75);
