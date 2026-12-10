@@ -104,6 +104,14 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-10 — Warrior Shield: Living Shield AA and the Defensives card (agent 4.0.169, beta).** The HUD Shield timer counts
+  the Living Shield AA (12 s plus 12 s a rank, 12 to 48 s; the 180 s reuse is flat, EQMacEmu zone/mob.cpp:5481-5516); the rank
+  is assumed 3/3 at 61+ (marked estimated) and corrected from the "ceases protecting" line. Every warrior's /shield start and
+  end line (seen within 100 units) feeds `trackShieldLine` into the same `_daBroadcasts` map as Defensive Discipline, so the
+  Command Center's Defensives card shows each warrior's shield while it holds and then its exact 3-minute cooldown. ⏳ Rank 3
+  opening at level 61 rests on `class_type` only; the guild lead to confirm. ⏳ A raid-wide "who shields whom" view is a Desk
+  pick, not built. `test/shield-defensives.test.js`, `test/me-hud-timers.test.js`; HOW-ITS-BUILT "Living Shield".
+
 - **🧪 2026-12-09 — AE rampage on the Command Center and the Map (agent 4.0.167, beta; bot 4.1.37 staged; DECISIONS §688).** The
   guild lead: *"raiders in aoe rampage range. put non-tanks in red, collapsed view as a count. boss debuffs needs a collapsible
   view as well on command center. if we can set a 'green band' for range where melee can hit the target but not get hit by
