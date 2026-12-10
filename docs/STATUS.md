@@ -110,7 +110,10 @@ next touch one rather than assuming a missing row means a missing doc.
   guild lead: *"raiders in aoe rampage range. put non-tanks in red, collapsed view as a count. boss debuffs needs a collapsible
   view as well on command center. if we can set a 'green band' for range where melee can hit the target but not get hit by
   the air rampage on the mimic map let's do that."* Command Center: an "AE rampage" card under the engaged boss
-  (`_ccAeRange` → `aeRangeHtml`), and the engaged card folds. Map: `meleeBand`, between `ae_rampage.radius_still` and the new
+  (`_ccAeRange` → `aeRangeHtml`). 4.0.168, after *"the collapse should be on the debuffs under the boss, on by default, showing %
+  slow (% actual slow for cases partial slow) on the collapse line and timer (+x more)"*: the engaged card's DEBUFFS fold, folded
+  by default, to "Slow 57% of 75% · clock (+2 more)" (`_ccEngagedSlows` applies the boss's slow mitigation the way the server
+  does); blind mode's "too far" reads the player's own reach (`reach.player_melee`) once the bot sends it. Map: `meleeBand`, between `ae_rampage.radius_still` and the new
   `reach.player_melee`, behind ⚙ → Rings → Melee band. Reading Quarm's server code for the band found `utils/aeRampage.js`
   wrong twice: the 10-unit `Combat:AERampageAvoidanceDistance` (added 2026-10-20) and the model height-offset term. Bot 4.1.37
   corrects both and sends `player_melee`; it is on `claude/ae-rampage-avoid-10`, held for the raid freeze. Until it ships the

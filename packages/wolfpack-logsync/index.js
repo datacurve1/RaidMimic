@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
   "4.0.167": ["Command Center: a new AE rampage card lists who stands in the boss's AE rampage, non-tanks in red; folded it shows the count.", "Command Center: the engaged boss card folds to one line of health, slow and debuff count.", "Map: a green band around your target shows where melee can hit it without being hit by its AE rampage."],
   "4.0.166": ["Loot search says plainly when your guild's server does not offer it yet, and the NO DROP mark is easier to read."],
   "4.0.165": ["Map: place names are back in most zones, including the Plane of Knowledge books and zone lines. Zones you already opened pick them up on their own."],
@@ -19785,7 +19786,7 @@ function _serializeCommandCenterState() {
     };
   });
 
-  const engaged = (() => { try { return _engagedSnapshot(activeChar, Date.now()); } catch { return null; } })();
+  const engaged = (() => { try { return _ccEngagedSlows(_engagedSnapshot(activeChar, Date.now()), activeChar); } catch { return null; } })();
   return {
     character:     activeChar,
     // Two or more raids at once (§124): which they are and which is yours. Absent with one raid.
@@ -37991,6 +37992,8 @@ const COMMAND_HTML = `<!doctype html>
   /* Engaged boss: tank / ramp line; the debuff countdowns reuse the DA chips (gold while running, red under 0:15 and once OFF). */
   .eng-who{font-size:11px;margin:3px 0 2px}
   .eng-who .cls{margin:0 5px 0 3px}
+  .eng-deb{font-size:11px;margin:2px 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .eng-deb .cls{opacity:.7}
   /* In AE rampage range: non-tanks red (the guild lead, 2026-12-09), tanks plain; the head's chip counts the red ones. */
   .aer .head{display:flex;align-items:center;gap:6px}
   .aer .head .aer-n{margin-left:6px;font-size:10px}
@@ -38486,6 +38489,8 @@ const COMMAND_HTML = `<!doctype html>
   // Mimic restarts.
   var _collapsedSections = {};
   try { _collapsedSections = JSON.parse(localStorage.getItem('wp_cmd_collapsed') || '{}') || {}; } catch (e) { _collapsedSections = {}; }
+  // The engaged boss's debuffs start folded (the guild lead, 2026-12-09: "on by default"); a click is remembered as usual.
+  if (!('engdebuffs' in _collapsedSections)) _collapsedSections.engdebuffs = true;
   function _isCollapsed(key){ return !!_collapsedSections[key]; }
   function _toggleCollapsed(key){
     _collapsedSections[key] = !_collapsedSections[key];
@@ -38675,17 +38680,31 @@ const COMMAND_HTML = `<!doctype html>
   }
   // Whole 10 s steps (a minute and up, whole minutes), so an age never makes the card's HTML differ every poll.
   function engAgeText(s){ return s >= 60 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 10) * 10 + 's ago'; }
+  // The slow the folded line names: of the slows still running, the strongest it lands for (actual, else the spell's %), else
+  // the first slow on the card (it shows OFF). null with no slow at all.
+  function engSlowPick(ds, nowMs){
+    var best = null, first = null;
+    for (var i = 0; i < ds.length; i++) {
+      var d = ds[i];
+      if (!d || d.kind !== 'slow') continue;
+      if (!first) first = d;
+      if (!(Number(d.end_ms) > nowMs)) continue;
+      var v = d.actual != null ? d.actual : (d.pct || 0), bv = best ? (best.actual != null ? best.actual : (best.pct || 0)) : -1;
+      if (v > bv) best = d;
+    }
+    return best || first;
+  }
+  // "57% of 75%" when the boss shrugs part of it off, "75%" when it lands whole, the spell name when we do not know its %.
+  function engSlowPct(d){
+    if (!(d.pct > 0)) return esc(d.name);
+    if (d.actual != null && d.actual < d.pct) return '<b>' + d.actual + '%</b> of ' + d.pct + '%';
+    return '<b>' + d.pct + '%</b>';
+  }
   function engagedHtml(e){
     var hp = e.hp == null ? null : Math.max(0, Math.min(100, Math.round(e.hp)));
     var age = e.hp_age_s != null && e.hp_age_s >= 8 ? e.hp_age_s : null;
     var ds = e.debuffs || [];
-    // Collapsible (the guild lead, 2026-12-09: "boss debuffs needs a collapsible view as well"): folded, one line of HP, slow and
-    // how many debuffs, with no clocks in it so the folded card stays the same between polls.
-    var h = '<div class="card eng"><div class="head">' + secToggle('engaged', 'Engaged · ' + e.name, ds.length) + '</div>';
-    if (_isCollapsed('engaged')) {
-      return h + '<div class="eng-who">' + (hp == null ? '—' : hp + '%') + ' · ' + (e.slow_seen ? 'slow seen' : 'no slow seen')
-           + ' · ' + ds.length + (ds.length === 1 ? ' debuff' : ' debuffs') + '</div></div>';
-    }
+    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>';
     h += '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
           + '<div class="val">' + (hp == null ? '—' : hp + '%') + (age != null ? ' · last seen ' + engAgeText(age) : '') + '</div></div>';
     var who = '';
@@ -38693,7 +38712,22 @@ const COMMAND_HTML = `<!doctype html>
          + (e.tank && e.tank.age_s >= 20 ? '<span class="cls">' + engAgeText(e.tank.age_s) + '</span>' : '');
     if (e.ramp) who += ' · Ramp <b>' + esc(e.ramp.target) + '</b>'
          + (e.ramp.age_s >= 60 ? '<span class="cls">' + engAgeText(e.ramp.age_s) + '</span>' : '');
-    h += '<div class="eng-who">' + who + '</div><div class="list">';
+    h += '<div class="eng-who">' + who + '</div>';
+    // The debuffs fold, folded by default (the guild lead, 2026-12-09: "the collapse should be on the debuffs under the boss, on by
+    // default, showing % slow (% actual slow for cases partial slow) on the collapse line and timer (+x more)"). The folded line
+    // is the strongest slow still running: what it lands for after the boss's slow mitigation, of the spell's own %, its clock
+    // (painted by paintEngClocks, so the line stays the same between polls), and how many other debuffs sit under it.
+    var col = _isCollapsed('engdebuffs');
+    var sl = engSlowPick(ds, Date.now());
+    var more = ds.length - (sl ? 1 : 0);
+    var line = sl
+      ? 'Slow ' + engSlowPct(sl) + ' <span class="da-chip up" data-eng-end="' + Number(sl.end_ms) + '"></span>'
+      : (e.slow_seen ? 'Slow off' : 'No slow seen');
+    h += '<div class="eng-deb"><span class="sec-toggle" data-wp-interact data-collapse-key="engdebuffs" title="'
+       + (col ? 'Show' : 'Hide') + ' the debuffs">' + (col ? '▸' : '▾') + '</span> ' + line
+       + (more > 0 ? ' <span class="cls">(+' + more + ' more)</span>' : '') + '</div>';
+    if (col) return h + '</div>';
+    h += '<div class="list">';
     if (!e.slow_seen) h += '<div class="row"><span class="nm">Slow</span><span class="cls">none seen</span></div>';
     for (var i = 0; i < ds.length; i++) {
       var d = ds[i];
@@ -60015,6 +60049,29 @@ function _mapAeRampage(name, zoneId, character, now) {
 // centre plus half a unit, inside the standing range; flat, like the Map's ring). The server spares the mob's current target;
 // we cannot see it for every boss, so the card marks tanks (warrior, paladin, shadow knight, or the engaged card's tank) instead.
 // null when there is no mob or it has no Area Rampage (or no size); { placed: false } when it cannot be placed. Local only.
+// How hard each slow on the engaged boss actually lands, for the Command Center's folded debuff line (the guild lead,
+// 2026-12-09: "showing % slow (% actual slow for cases partial slow)"). pct = the spell's slow (SLOW_MAGNITUDES); actual = what
+// the server leaves after the boss's slow mitigation (zone/bonuses.cpp SE_AttackSpeed: real -= real * mitigation / 100, in
+// whole numbers), from the bot's mob info for that boss; null while that is not known yet. A copy: the engaged state is untouched.
+function _ccEngagedSlows(engaged, character) {
+  if (!engaged || !Array.isArray(engaged.debuffs)) return engaged;
+  const ck = character ? Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase()) : null;
+  const st = ck ? _zealState[ck] : null;
+  const zoneId = st && Number.isFinite(Number(st.zone)) ? Number(st.zone) : null;
+  let mit = null;
+  if (typeof _mobInfoByName !== 'undefined' && typeof _mobInfoCacheKey === 'function') {
+    const hit = _mobInfoByName.get(_mobInfoCacheKey(engaged.name, zoneId));
+    if (!hit || (Date.now() - hit.at) >= MOB_INFO_TTL_MS) { try { fetchMobInfo(engaged.name, ck, zoneId); } catch { /* next poll */ } }
+    if (hit && hit.mob) mit = Math.max(0, Math.min(100, Number(hit.mob.slow_mitigation) || 0));
+  }
+  const debuffs = engaged.debuffs.map(d => {
+    if (!d || d.kind !== 'slow') return d;
+    const pct = _slowMagnitude(d.name);
+    if (!(pct > 0)) return d;
+    return Object.assign({}, d, { pct, actual: mit == null ? null : pct - Math.trunc(pct * mit / 100) });
+  });
+  return Object.assign({}, engaged, { debuffs, slow_mitigation: mit });
+}
 const AE_TANK_CLASSES = new Set(['warrior', 'paladin', 'shadow knight', '1', '3', '5']);
 function _ccAeRange(character, engaged, now) {
   const ck = character ? Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase()) : null;
