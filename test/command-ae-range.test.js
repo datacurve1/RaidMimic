@@ -10,7 +10,7 @@ const cmd = readSource(path.join(ROOT, 'apps', 'mimic', 'command.html'));
 
 const T0 = 1_765_000_000_000;
 const fnSrc = sliceBlock(agent, "const AE_TANK_CLASSES = new Set(",
-  '  out.raiders.sort((a, b) => (a.tank - b.tank) || (a.dist - b.dist) || a.name.localeCompare(b.name));\n  return out;\n}');
+  '  out.raiders.sort((a, b) => ((b.me ? 1 : 0) - (a.me ? 1 : 0)) || (a.tank - b.tank) || (a.dist - b.dist) || a.name.localeCompare(b.name));\n  return out;\n}');
 
 // Pipe locations are in Zeal's order (y, x); _mapPos swaps them into the server frame, as the agent does.
 function build({ st, ae = { radius_still: 20 }, raid = null, shared = null }) {
@@ -43,17 +43,32 @@ describe('_ccAeRange', () => {
     { name: 'Zarrin', class: 'Wizard', loc_x: null, loc_y: null, loc_z: null },
   ] };
 
+  it('marks your own row, and puts it first even when a non-tank stands nearer', () => {
+    // You 15 out (a non-tank); Corvale 5 out. Without the mark Corvale would lead.
+    const s2 = { ...st, loc: at(15, 0), group_members: [{ name: 'Corvale', class: 'Cleric', loc: at(0, 5) }] };
+    const out = build({ st: s2 })('Aldenmar', boss, T0);
+    expect(out.raiders.map(r => r.name)).toEqual(['Aldenmar', 'Corvale']);
+    expect(out.raiders[0].me).toBe(true);
+    expect(out.raiders[1].me).toBeUndefined();
+  });
+  it('carries no mark for you when you are outside the reach', () => {
+    const s2 = { ...st, loc: at(40, 0) };
+    expect(build({ st: s2, raid })('Aldenmar', boss, T0).raiders.some(r => r.me)).toBe(false);
+  });
+
   it('lists who is inside the standing reach, non-tanks first, nearest first', () => {
     const out = build({ st, raid })('Aldenmar', boss, T0);
     expect(out.placed).toBe(true);
     expect(out.raiders.map(r => r.name)).toEqual(['Aldenmar', 'Corvale', 'Brackwyn', 'Nyssara']);
     expect(out.raiders.map(r => r.tank)).toEqual([false, false, true, true]);
-    expect(out.raiders.find(r => r.name === 'Corvale').dist).toBe(20);   // 19 + the server's half unit, rounded
+    expect(out.raiders.find(r => r.name === 'Corvale').dist).toBe(19);
   });
 
-  it('adds the half unit the server adds: 19.6 out is outside a 20 reach', () => {
-    const s2 = { ...st, group_members: [{ name: 'Corvale', class: 'Cleric', loc: at(0, 19.6) }] };
-    expect(build({ st: s2 })('Aldenmar', boss, T0).raiders.map(r => r.name)).not.toContain('Corvale');
+  it('compares the plain distance with the reach (the bot has already taken the avoidance off): 20 is in, 20.1 is out', () => {
+    const at20 = { ...st, group_members: [{ name: 'Corvale', class: 'Cleric', loc: at(0, 20) }] };
+    expect(build({ st: at20 })('Aldenmar', boss, T0).raiders.map(r => r.name)).toContain('Corvale');
+    const past = { ...st, group_members: [{ name: 'Corvale', class: 'Cleric', loc: at(0, 20.1) }] };
+    expect(build({ st: past })('Aldenmar', boss, T0).raiders.map(r => r.name)).not.toContain('Corvale');
   });
 
   it('marks the engaged card\'s tank as a tank whatever the class', () => {
@@ -124,6 +139,15 @@ describe('the overlay cards', () => {
   const a = { name: 'Quarm', radius: 21.4, placed: true, raiders: [
     { name: 'Corvale', class: 'Cleric', dist: 12, tank: false },
     { name: 'Brackwyn', class: 'Warrior', dist: 6, tank: true }] };
+
+  it('highlights your own row and puts a YOU chip on the head, open or folded', () => {
+    const mine = { ...a, raiders: [{ name: 'Aldenmar', class: 'Wizard', dist: 9, tank: false, me: true }, ...a.raiders] };
+    const open = load({}).aeRangeHtml(mine);
+    expect(open).toMatch(/class="row hot me"><span class="nm">Aldenmar/);
+    expect(open).toContain('<span class="aer-n da-chip up">YOU</span>');
+    expect(load({ aerange: true }).aeRangeHtml(mine)).toContain('<span class="aer-n da-chip up">YOU</span>');
+    expect(load({}).aeRangeHtml(a)).not.toContain('YOU');
+  });
 
   it('draws non-tanks red and tanks plain, with the reach', () => {
     const h = load({}).aeRangeHtml(a);

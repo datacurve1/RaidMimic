@@ -75,11 +75,17 @@
   .eng-deb{font-size:11px;margin:2px 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
   .eng-deb .cls{opacity:.7}
   /* In AE rampage range: non-tanks red (the guild lead, 2026-12-09), tanks plain; the head's chip counts the red ones. */
-  .aer .head{display:flex;align-items:center;gap:6px}
+  .aer .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .aer .head .sec-toggle{white-space:nowrap}
+  .aer .head .da-chip{text-shadow:none}
   .aer .head .aer-n{margin-left:6px;font-size:10px}
   .aer .head .aer-r{margin-left:auto;font-size:9px;opacity:.8;font-variant-numeric:tabular-nums}
   .aer .row.hot .nm{font-weight:700}
   .aer .row .d{opacity:.8;font-variant-numeric:tabular-nums;flex-shrink:0}
+  /* Your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range"): the DA chip's
+     gold behind it, bold, and a YOU chip on the head so it shows folded too. Red stays red: a non-tank is still a non-tank. */
+  .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
+  .aer .row.me .nm{font-weight:700}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -821,9 +827,10 @@
   // for the non-tanks among them. Distances are whole units so the card only changes when someone moves.
   function aeRangeHtml(a){
     var rs = a.raiders || [];
-    var hot = 0;
-    for (var i = 0; i < rs.length; i++) if (!rs[i].tank) hot++;
+    var hot = 0, mine = false;
+    for (var i = 0; i < rs.length; i++) { if (!rs[i].tank) hot++; if (rs[i].me) mine = true; }
     var h = '<div class="card aer"><div class="head">' + secToggle('aerange', 'AE rampage · ' + a.name, rs.length)
+          + (mine ? '<span class="aer-n da-chip up">YOU</span>' : '')
           + (hot ? '<span class="aer-n da-chip down">' + hot + (hot === 1 ? ' non-tank' : ' non-tanks') + '</span>' : '')
           + (a.radius ? '<span class="aer-r">reach ' + Math.round(a.radius) + '</span>' : '') + '</div>';
     if (_isCollapsed('aerange')) return h + '</div>';
@@ -832,7 +839,7 @@
     else if (!rs.length) h += '<div class="row"><span class="nm">Nobody in reach</span></div>';
     for (var j = 0; j < rs.length; j++) {
       var r = rs[j];
-      h += '<div class="row' + (r.tank ? '' : ' hot') + '"><span class="nm">' + esc(r.name) + '</span>'
+      h += '<div class="row' + (r.tank ? '' : ' hot') + (r.me ? ' me' : '') + '"><span class="nm">' + esc(r.name) + '</span>'
          + (r.class ? '<span class="cls">' + esc(r.class) + '</span>' : '')
          + '<span class="d">' + Math.round(r.dist) + '</span></div>';
     }
