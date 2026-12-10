@@ -29,6 +29,9 @@ let _supabaseEnabled    = false;
 // changesSince() uses semver-aware compare, so two-digit minor/patch (e.g.
 // "2.5.39") sorts correctly above "2.5.9".
 const CHANGELOGS = {
+  '4.1.37': [
+    'AE rampage reach now matches the server: it stops 10 short of the mob\'s melee range, so melee at the edge can hit without being rampaged. Mob Info and the Map show the corrected ring.',
+  ],
   '4.1.36': [
     'A Rathe Council wipe is no longer recorded as a kill (it showed as a first kill on the dashboard).',
   ],

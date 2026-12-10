@@ -1,11 +1,14 @@
 // How wide is a mob's Area Rampage (the guild lead, 2026-10-15). REAL-IMPORT for the maths in
 // utils/aeRampage.js; the last block reads index.js (comments stripped) to prove mob-info carries
-// the result. The rule is Project Quarm's server (EQMacEmu): reach = 0.75 x (mob radius + player
-// radius 5), at least 14, +2 while the mob stands still, at most 75 (60 if it can never move);
-// the mob's radius is a per-race base (6.0 by default) x size / 5.
+// the result. The rule is Project Quarm's server (EQMacEmu, read at 9e21529): combat range = 0.75 x
+// (mob radius + player radius 5), at least 14, +2 while the mob stands still, + the difference of the
+// two model height offsets, at most 75 (60 if it can never move); Area Rampage reaches that less the
+// 10-unit Combat:AERampageAvoidanceDistance (d6d9f44, 2026-10-20). The mob's radius is a per-race base
+// (6.0 by default) x size / 5. Player sizes 3..9: the widest mob reach, the shortest player reach.
 //
 // Worked example, A_Recuso_Degenerate (eqemu_npc_types id 211045): race 237, size 12, ability
-// `4,1,5`: radius 14.4, reach 14.55 moving and 16.55 standing, 5% per round.
+// `4,1,5`: radius 14.4, height offset 7.5; mob reach 22.175 standing / 20.175 walking, Area Rampage
+// 12.175 / 10.175, player reach 18.425, 5% per round.
 //
 // Run: npx vitest run test/ae-rampage.test.js
 
@@ -49,27 +52,45 @@ describe('boundingRadius', () => {
   });
 });
 
+describe('zOffset (Mob::CalcZOffset)', () => {
+  it('is size / 5 x 3.125, the size capped at 20', () => {
+    expect(ae.zOffset(237, 12)).toBeCloseTo(7.5, 5);
+    expect(ae.zOffset(237, 70)).toBeCloseTo(12.5, 5);
+  });
+  it('is 20 for a lava dragon, wurm and ghost dragon, and 0.45 of it for a tiger', () => {
+    for (const race of [49, 158, 196]) expect(ae.zOffset(race, 1)).toBe(20);
+    expect(ae.zOffset(63, 10)).toBeCloseTo(2.8125, 5);
+  });
+  it('is null with no size', () => { expect(ae.zOffset(237, null)).toBeNull(); });
+});
+
 describe('aeRampageRadius', () => {
-  it('Recuso: 14.55 while moving, 16.55 standing', () => {
-    expect(ae.aeRampageRadius(237, 12, { moving: true })).toBeCloseTo(14.55, 5);
-    expect(ae.aeRampageRadius(237, 12, { moving: false })).toBeCloseTo(16.55, 5);
-    expect(ae.aeRampageRadius(237, 12)).toBeCloseTo(16.55, 5);   // standing is the default
+  it('Recuso: its reach less the 10-unit avoidance: 10.175 while moving, 12.175 standing', () => {
+    expect(ae.AE_AVOID).toBe(10);
+    expect(ae.aeRampageRadius(237, 12, { moving: true })).toBeCloseTo(10.175, 5);
+    expect(ae.aeRampageRadius(237, 12, { moving: false })).toBeCloseTo(12.175, 5);
+    expect(ae.aeRampageRadius(237, 12)).toBeCloseTo(12.175, 5);   // standing is the default
   });
 
-  it('never goes under 14 (+2 standing)', () => {
-    // radius 6 x 1/5 = 1.2 -> 0.75 x 6.2 = 4.65, lifted to 14
-    expect(ae.aeRampageRadius(237, 1, { moving: true })).toBe(14);
-    expect(ae.aeRampageRadius(237, 1, { moving: false })).toBe(16);
+  it('carries the height term on flat ground: the widest one, against a size-3 player', () => {
+    // Recuso's offset 7.5 against a gnome's 1.875 = 5.625; against an ogre's 5.625 it would be 1.875.
+    expect(ae.mobMeleeRange(237, 12)).toBeCloseTo(14.55 + 2 + 5.625, 5);
   });
 
-  it('never goes over 75, and 60 for a mob that can never move', () => {
-    expect(ae.aeRampageRadius(237, 200, { moving: true })).toBe(75);
-    expect(ae.aeRampageRadius(237, 200, { moving: false })).toBe(75);
-    expect(ae.aeRampageRadius(237, 200, { moving: false, rooted: true })).toBe(60);
+  it('never goes under 14 (+2 standing) before the height term and the avoidance', () => {
+    // radius 6 x 1/5 = 1.2 -> 0.75 x 6.2 = 4.65, lifted to 14; offset 0.625 against an ogre's 5.625 = 5
+    expect(ae.aeRampageRadius(237, 1, { moving: true })).toBe(9);
+    expect(ae.aeRampageRadius(237, 1, { moving: false })).toBe(11);
   });
 
-  it('a mob of a playable race reaches 0.75 x 10 = 7.5, lifted to 14', () => {
-    expect(ae.aeRampageRadius(1, 5, { moving: true })).toBe(14);
+  it('caps the range at 75, and 60 for a mob that can never move, before taking the 10 off', () => {
+    expect(ae.aeRampageRadius(237, 200, { moving: true })).toBe(65);
+    expect(ae.aeRampageRadius(237, 200, { moving: false })).toBe(65);
+    expect(ae.aeRampageRadius(237, 200, { moving: false, rooted: true })).toBe(50);
+  });
+
+  it('a mob of a playable race: 14 + its offset 3.125 against a gnome (2.5 short of the ogre side) - 10', () => {
+    expect(ae.aeRampageRadius(1, 5, { moving: true })).toBeCloseTo(6.5, 5);
   });
 
   it('is null when the size is unknown', () => {
@@ -100,9 +121,9 @@ describe('aeRampageParams', () => {
 describe('aeRampageInfo (the mob-info field)', () => {
   const recuso = { race: 237, size: 12, special_abilities: '4,1,5', runspeed: 1.25 };
 
-  it('Recuso: both radii, chance 5, everyone, 100%', () => {
+  it('Recuso: both radii, chance 5, everyone, 100%, and the avoidance it was worked with', () => {
     expect(ae.aeRampageInfo(recuso)).toEqual({
-      radius_still: 16.55, radius_moving: 14.55, chance: 5, targets: null, damage_pct: 100,
+      radius_still: 12.17, radius_moving: 10.17, chance: 5, targets: null, damage_pct: 100, avoid: 10,
     });
   });
 
@@ -112,21 +133,33 @@ describe('aeRampageInfo (the mob-info field)', () => {
     expect(ae.aeRampageInfo(null)).toBeNull();
   });
 
-  it('caps a rooted mob (runspeed 0) at 60', () => {
+  it('caps a rooted mob (runspeed 0) at 60 before the 10 comes off', () => {
     const r = ae.aeRampageInfo({ race: 237, size: 200, special_abilities: '4,1', runspeed: 0 });
-    expect(r.radius_still).toBe(60);
-    expect(ae.aeRampageInfo({ race: 237, size: 200, special_abilities: '4,1', runspeed: 1 }).radius_still).toBe(75);
+    expect(r.radius_still).toBe(50);
+    expect(ae.aeRampageInfo({ race: 237, size: 200, special_abilities: '4,1', runspeed: 1 }).radius_still).toBe(65);
   });
 });
 
 describe('reachInfo (the mob-info `reach` field: size and melee reach, for the Mimic radar)', () => {
-  it('Recuso: radius 14.4, hits at 16.55 standing and 14.55 walking, with or without Area Rampage', () => {
-    const want = { radius: 14.4, melee: 16.55, melee_moving: 14.55 };
+  it('Recuso: radius 14.4, hits at 22.17 standing and 20.17 walking, a player hits it from 18.42', () => {
+    const want = { radius: 14.4, melee: 22.17, melee_moving: 20.17, player_melee: 18.42, z_offset: 7.5 };
     expect(ae.reachInfo({ race: 237, size: 12, runspeed: 1.25 })).toEqual(want);
     expect(ae.reachInfo({ race: 237, size: 12, special_abilities: '4,1,5', runspeed: 1.25 })).toEqual(want);
   });
-  it('a playable race is radius 5 whatever its size; the 14 floor applies', () => {
-    expect(ae.reachInfo({ race: 1, size: 30 })).toEqual({ radius: 5, melee: 16, melee_moving: 14 });
+  it('leaves a band where every player size hits and Area Rampage does not reach (10 less the size spread)', () => {
+    const r = ae.reachInfo({ race: 237, size: 12, runspeed: 1 });
+    const a = ae.aeRampageInfo({ race: 237, size: 12, special_abilities: '4,1', runspeed: 1 });
+    expect(r.player_melee - a.radius_still).toBeCloseTo(6.25, 1);   // 10 - (5.625 - 1.875)
+  });
+  it('a player needs no height term against a mob whose offset sits among the players\' (size 7)', () => {
+    expect(ae.reachInfo({ race: 237, size: 7 }).player_melee).toBe(16);
+  });
+  it('a playable race is radius 5 whatever its size; the height term follows the size', () => {
+    expect(ae.reachInfo({ race: 1, size: 30 })).toEqual({ radius: 5, melee: 26.63, melee_moving: 24.63, player_melee: 22.88, z_offset: 12.5 });
+  });
+  it('a player\'s reach is capped at 75 too (Client::CombatRange), rooted mob or not', () => {
+    expect(ae.reachInfo({ race: 237, size: 200, runspeed: 0 }).player_melee).toBe(75);
+    expect(ae.playerMeleeRange(237, 200)).toBe(75);
   });
   it('a rooted mob is capped at 60, a mobile one at 75', () => {
     expect(ae.reachInfo({ race: 237, size: 200, runspeed: 0 }).melee).toBe(60);
@@ -173,7 +206,7 @@ describe('mob-info wiring', () => {
 
   it('mobSpecials hands the bot the same answer', () => {
     const ms = require('../utils/mobSpecials.js');
-    expect(ms.aeRampageInfo({ race: 237, size: 12, special_abilities: '4,1,5', runspeed: 1 }).radius_still).toBe(16.55);
+    expect(ms.aeRampageInfo({ race: 237, size: 12, special_abilities: '4,1,5', runspeed: 1 }).radius_still).toBe(12.17);
   });
 
   it('selects size with the race and builds ae_rampage from the picked row', () => {
