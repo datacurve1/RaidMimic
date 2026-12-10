@@ -3022,7 +3022,7 @@ const SEQ = {
 		get("powater/Essence_of_Water.lua", { items: [I("Sphere of Coalesced Water", 29163)] })
 	],
 	flag_arbitor: [
-		kill("the four earth rings (Dust, Mud, Stone and Vine)", "poeartha/arbitor_guy.lua", "all four within 24 hours, or the Arbitor does not appear"),
+		kill("the four earth rings (Dust, Mud, Stone and Vine)", "poeartha/arbitor_guy.lua", "all four within 48 hours, or the Arbitor does not appear"),
 		kill("A Mystical Arbitor of Earth", "poeartha/A_Mystical_Arbitor_of_Earth.lua"),
 		hail("A Planar Projection", "poeartha/A_Planar_Projection.lua"),
 		get("poeartha/A_Planar_Projection.lua", { text: "a character flag (the Passkey of the Twelve)" }),

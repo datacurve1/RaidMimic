@@ -220,7 +220,9 @@ describe('the overlay card', () => {
   const cmd = readSource(path.join(ROOT, 'apps', 'mimic', 'command.html'));
   const body = sliceBlock(cmd, '  function engClockState(endMs, nowMs){', "    return h + '</div></div>';\n  }");
   const stubs = "var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'); };"
-    + "var hpClass = function(p){ return p == null ? '' : (p <= 25 ? 'crit' : (p <= 50 ? 'low' : '')); };";
+    + "var hpClass = function(p){ return p == null ? '' : (p <= 25 ? 'crit' : (p <= 50 ? 'low' : '')); };"
+    + "var _isCollapsed = function(){ return false; };"
+    + "var secToggle = function(k, label){ return esc(label); };";
   // eslint-disable-next-line no-new-func
   const { engagedHtml, engClockState, engAgeText } = new Function(stubs + body + '\nreturn { engagedHtml, engClockState, engAgeText };')();
   const card = (over = {}) => ({ name: 'Xegony', hp: 63, hp_age_s: null, tank: { name: 'Brackwyn', age_s: 2, source: 'log' }, ramp: null,

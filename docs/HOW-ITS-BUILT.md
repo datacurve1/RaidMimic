@@ -3426,6 +3426,19 @@ backup). Socials/HotButtons allowlist re-checked agent-side. Results POST to
 - **Sources (no new request):** the bot's Extended Target rows in `_extTargetCache` (boss pick, HP, debuff landings), relayed
   "New Rampage" fires (`_engagedNoteRelayedRampage`), this machine's own log (tank, local landings). Debuff end = landing +
   catalog length, so OFF is an estimate. Tank is "not seen" when no log or chain names one.
+- **Folds (agent 4.0.167, beta):** ▾ on its head (`secToggle('engaged', …)`, key `wp_cmd_collapsed.engaged`); folded it is one line
+  of HP, slow seen or not, and the debuff count, with no clocks so it stays byte-stable.
+
+### Command Center: in AE rampage range (beta, agent 4.0.167)
+- **What:** under the engaged card, everyone standing inside the boss's Area Rampage, non-tanks in red, tanks plain, distance
+  to the boss; folded it is the head with the count and a red "N non-tanks" chip (the guild lead, 2026-12-09).
+- **Where:** agent `_ccAeRange` (after `_mapAeRampage`) → Command Center state `ae_range` → `aeRangeHtml` in
+  `apps/mimic/command.html`. Test `test/command-ae-range.test.js`.
+- **Rules:** the mob is the engaged boss, else your NPC target; no card without Area Rampage (`mob.ae_rampage` from mob-info,
+  `utils/aeRampage.js`). Its spot is your `target_loc` when you target it, else the raid's shared reading (30 s); otherwise
+  "Boss position unknown". People: you, your group, the raid roster's Zeal positions (20 s). In range = centre distance + 0.5
+  within `radius_still`, flat. Tank = warrior, paladin, shadow knight, or the engaged card's tank (the server spares the mob's
+  current target, which we cannot see for every boss).
 
 ### DA broadcasts / healer mana / Command Center
 `trackDaBroadcastLine` (case-sensitive "DA"; trailing "N sec" always = time

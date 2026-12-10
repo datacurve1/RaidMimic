@@ -4642,7 +4642,7 @@ window.POP_QUESTS = {
         {
          "kind": "kill",
          "to": "the four earth rings (Dust, Mud, Stone and Vine)",
-         "text": "all four within 24 hours, or the Arbitor does not appear",
+         "text": "all four within 48 hours, or the Arbitor does not appear",
          "src": "poeartha/arbitor_guy.lua"
         },
         {
