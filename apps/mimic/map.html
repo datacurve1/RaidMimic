@@ -1053,7 +1053,12 @@
     if (!(r > 0) || !(m > 0) || m > AGGRO_MAX || r > AGGRO_MAX) return null;
     if (t.type != null && t.type !== 1) return null;
     if (t.hp_pct === 0 || /'s corpse\d*$/i.test(String(t.name))) return null;
-    return { radius: r, melee: m, label: 'size ' + (Math.round(r * 10) / 10) + ' · hits at ' + (Math.round(m * 10) / 10) };
+    var out = { radius: r, melee: m, label: 'size ' + (Math.round(r * 10) / 10) + ' · hits at ' + (Math.round(m * 10) / 10) };
+    // How far YOU can hit it from (bot 4.1.37 reach.player_melee, Client::CombatRange). Since that bot `melee` takes the widest
+    // height term, so it runs past your own reach; blind mode's "too far" reads this one when it is there.
+    var pm = Number(a.player_melee);
+    if (pm > 0 && pm <= AGGRO_MAX) out.hit = pm;
+    return out;
   }
   // ── Blind cue (the guild lead, 2026-11-26: "for blind mode we need to know if we're hitting, too far, turned away from the
   // target and to turn left or right, and show the motion arrows towards the mob"). One line, most urgent first:
@@ -1066,7 +1071,7 @@
   function blindCue(me, heading, t, reach, swing) {
     if (!t || t.x == null || !me || me.x == null) return { kind: 'none', tone: 'dim', text: 'NO TARGET' };
     var ms = toScreen(me.x, me.y), ts = toScreen(t.x, t.y), vx = ts.sx - ms.sx, vy = ts.sy - ms.sy;
-    var dist = Math.round(Math.hypot(vx, vy)), r = reach && reach.melee > 0 ? reach.melee : BLIND_REACH_DEFAULT, turn = null;
+    var dist = Math.round(Math.hypot(vx, vy)), r = reach && reach.hit > 0 ? reach.hit : (reach && reach.melee > 0 ? reach.melee : BLIND_REACH_DEFAULT), turn = null;
     if (heading != null && isFinite(heading) && dist > 0) {
       var f = headingVec(heading), dot = vx * f.dx + vy * f.dy, right = vx * -f.dy + vy * f.dx;
       turn = Math.round(Math.atan2(right, dot) * 180 / Math.PI);

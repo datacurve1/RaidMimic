@@ -3426,8 +3426,11 @@ backup). Socials/HotButtons allowlist re-checked agent-side. Results POST to
 - **Sources (no new request):** the bot's Extended Target rows in `_extTargetCache` (boss pick, HP, debuff landings), relayed
   "New Rampage" fires (`_engagedNoteRelayedRampage`), this machine's own log (tank, local landings). Debuff end = landing +
   catalog length, so OFF is an estimate. Tank is "not seen" when no log or chain names one.
-- **Folds (agent 4.0.167, beta):** ▾ on its head (`secToggle('engaged', …)`, key `wp_cmd_collapsed.engaged`); folded it is one line
-  of HP, slow seen or not, and the debuff count, with no clocks so it stays byte-stable.
+- **Debuffs fold (agent 4.0.168, beta):** the debuff list under the boss folds, folded by default (key
+  `wp_cmd_collapsed.engdebuffs`, seeded `true`); head, HP and the tank line always show. The folded line is `engSlowPick`'s slow
+  (the strongest still running) as `engSlowPct` ("57% of 75%" when partial), its clock chip (painted by `paintEngClocks`), and
+  "(+N more)". Agent `_ccEngagedSlows` adds `pct` (`SLOW_MAGNITUDES`) and `actual` (the boss's mob-info `slow_mitigation`, taken
+  off as the server does: `real -= trunc(real × mit / 100)`, zone/bonuses.cpp) to each slow row of `engaged`.
 
 ### Command Center: in AE rampage range (beta, agent 4.0.167)
 - **What:** under the engaged card, everyone standing inside the boss's Area Rampage, non-tanks in red, tanks plain, distance
