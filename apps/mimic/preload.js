@@ -1622,6 +1622,7 @@ contextBridge.exposeInMainWorld('mimic', {
   zealInstallUpdate: ()   => ipcRenderer.invoke('zeal-install-update'),
   zealSetSource:     (s)  => ipcRenderer.invoke('zeal-set-source', s),   // 'official' | 'test' | 'w:<watch id>'
   zealWatchSave:     (l)  => ipcRenderer.invoke('zeal-watch-save', l),   // the whole saved watch list
+  zealListReleases:  (r)  => ipcRenderer.invoke('zeal-list-releases', r),   // owner/repo → its installable releases
   // Custom UI packs (Nillipuss etc.): list is local; check hits GitHub;
   // install downloads the pack into uifiles/<name>/; setOptions makes the
   // ticked Options/ layouts the ones on (prepare fetches the pack's default

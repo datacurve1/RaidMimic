@@ -260,6 +260,10 @@ next touch one rather than assuming a missing row means a missing doc.
   rebuilt in place (the guild's rolling Zeal releases) used to compare the tag alone, which never changes, so Mimic never
   offered the new build. A pinned entry now takes the build label from the release name when it has one
   (`_pinnedTag` in `apps/mimic/zealUpdater.js`); newest and pre-release entries are unchanged. `test/zeal-watch-list.test.js`.
+  **2026-12-10:** a release name ending in a bare commit hash (`test-wolfpack-next (7e2a8b2)`, the fork's test builds) read
+  as no label, so those pins still never updated; it now reads as `<tag>-<hash>`. And "Pinned to a tag" lists the repo's
+  installable releases (`listReleases`, IPC `zeal-list-releases`) in the tag box, so a pin is picked, not typed.
+  `test/zeal-list-releases.test.js`.
 
 - **🧪 Models window: no EPIPE crash (2026-12-07, Mimic beta)**: the model library logged with `console.log`, so a Mimic
   started from a shell that later closed died with "Uncaught Exception: EPIPE" mid-build and the window sat on "Loading …"
