@@ -1,0 +1,105 @@
+{
+  "zoneName": "Temple of Marr",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, at the west end of the temple, next to the return portal (door 25). Lord Mithaniel Marr stands at the far east end, about 1,750 units away." },
+  "floors": [
+    { "key": "below", "label": "Below the temple floors (z below 380; no spawn points)", "zmax": 380 },
+    { "key": "gate", "label": "Entry hall (z about 396 to 406)", "zmin": 380, "zmax": 425 },
+    { "key": "temple", "label": "Main temple level (z about 448 to 455)", "zmin": 425, "zmax": 470 },
+    { "key": "dais", "label": "Marr's dais (z about 480 to 490) and the walls above it", "zmin": 470 }
+  ],
+  "skipNpcs": [],
+  "helpers": {},
+  "notes": [
+    "Lord Mithaniel Marr cannot be hurt or targeted until the three guardians (Edium, Halon of Marr, Ralthazor) are all dead. Each guardian spawning sets him untargetable (body type 11, Will Not Aggro and No Harm from Players on); each guardian's death signals him, and 3 seconds later he counts the three spawn points: if none of the three has a living npc he becomes targetable again. The scripts set no order among the three (Lord_Mithaniel_Marr.lua:5, 19-29, 48-67; Edium,_Guardian_of_Marr.lua:1-7; Halon_of_Marr.lua:1-7; Ralthazor,_Champion_of_Marr.lua:1-7).",
+    "When Mithaniel spawns he sets the three guardian spawn points' timers to 1 second, so a guardian that is dead when he appears is back almost at once (Lord_Mithaniel_Marr.lua:11-17). All four have the same 237,600 s (66 h) respawn in eqemu_spawn2.",
+    "Every 5 seconds while Mithaniel is in combat the script checks his x: below 2200 he is sent to his spawn point, his hate list is wiped and he casts Balance of the Nameless on himself (Lord_Mithaniel_Marr.lua:31-46). He cannot be pulled back down the temple.",
+    "His death spawns A Planar Projection where he fell, bound to the killer's raid, group or saved characters (Lord_Mithaniel_Marr.lua:7-9; lua_modules/projection_eligibility.lua:81-90). It stays 20 minutes (A_Planar_Projection.lua:13).",
+    "Hailing the Projection: with the hohtrials flag at '111' (all three Halls of Honor trials credited) it gives the mmarr flag; without it you only get the checklist flag cl_mmarr. The same hail gives mmarr_book (or cl_mmarr_book) unless you already hold the zebuxoruk flag. At most 144 players are flagged per Projection (A_Planar_Projection.lua:22-61).",
+    "The way in is a click on door 19 or 20 in Halls of Honor, which sets this zone's flag (hohonora/player.lua:3-20). The way out is door 25 beside the zone-in: it leads to Halls of Honor (eqemu_doors).",
+    "Zone point 1 (back to Halls of Honor) sits at 0,0,0 in eqemu_zone_points and is not drawn; door 25 is what takes you out.",
+    "Grid 1 (a 38-point loop around the main temple level) belongs to one Temple Guardian (spawn point 365469); the builder draws it as that mob's path.",
+    "No script in this zone names the temple trash or the four named room mobs (Druhar Gandoc, Dogan Merlok, Bromal Rythat, Rhodoc Sorenby); they are catalog spawn points only."
+  ],
+  "named": [
+    {
+      "id": "halon", "tier": 1, "kind": "named", "name": "Halon of Marr (guardian)", "spawn2": [366604],
+      "checklist": "Kill Mithaniel Marr (Temple of Marr)",
+      "note": "Level 75, 200,000 HP. One of the three guardians Lord Mithaniel Marr needs dead before he can be targeted. His spawning makes Mithaniel untargetable; his death starts the 3-second count. Respawn 66 h.",
+      "links": [
+        { "label": "script: spawn makes Mithaniel untargetable, death signals him", "file": "Halon_of_Marr.lua", "lines": "1-7" },
+        { "label": "script: Mithaniel's count of the three spawn points", "file": "Lord_Mithaniel_Marr.lua", "lines": "48-67" }
+      ]
+    },
+    {
+      "id": "edium", "tier": 1, "kind": "named", "name": "Edium, Guardian of Marr", "spawn2": [367227],
+      "checklist": "Kill Mithaniel Marr (Temple of Marr)",
+      "note": "Level 75, 200,000 HP. One of the three guardians. Same script as the other two; no order is forced. Respawn 66 h.",
+      "links": [
+        { "label": "script: spawn makes Mithaniel untargetable, death signals him", "file": "Edium,_Guardian_of_Marr.lua", "lines": "1-7" },
+        { "label": "script: Mithaniel's count of the three spawn points", "file": "Lord_Mithaniel_Marr.lua", "lines": "48-67" }
+      ]
+    },
+    {
+      "id": "ralthazor", "tier": 1, "kind": "named", "name": "Ralthazor, Champion of Marr", "spawn2": [367163],
+      "checklist": "Kill Mithaniel Marr (Temple of Marr)",
+      "note": "Level 75, 275,000 HP. One of the three guardians; the closest to Mithaniel. Same script as the other two. Respawn 66 h.",
+      "links": [
+        { "label": "script: spawn makes Mithaniel untargetable, death signals him", "file": "Ralthazor,_Champion_of_Marr.lua", "lines": "1-7" },
+        { "label": "script: Mithaniel's count of the three spawn points", "file": "Lord_Mithaniel_Marr.lua", "lines": "48-67" }
+      ]
+    },
+    {
+      "id": "marr", "tier": 1, "kind": "boss", "name": "Lord Mithaniel Marr", "spawn2": [365500],
+      "checklist": "Kill Mithaniel Marr (Temple of Marr)",
+      "note": "Level 77, 1,200,000 HP. Untargetable until all three guardians are dead. Sent back to his spawn point (hate wiped, Balance of the Nameless) when in combat west of x 2200, checked every 5 s. His death spawns the Planar Projection. Respawn 66 h; his spawning resets the three guardians.",
+      "links": [
+        { "label": "script: untargetable until the three spawn points are empty", "file": "Lord_Mithaniel_Marr.lua", "lines": "19-29" },
+        { "label": "script: the 3-second count of the guardians", "file": "Lord_Mithaniel_Marr.lua", "lines": "48-67" },
+        { "label": "script: the 5-second bounds check (x below 2200)", "file": "Lord_Mithaniel_Marr.lua", "lines": "31-46" },
+        { "label": "script: spawning resets the guardians' spawn points", "file": "Lord_Mithaniel_Marr.lua", "lines": "11-17" },
+        { "label": "script: death spawns the Planar Projection", "file": "Lord_Mithaniel_Marr.lua", "lines": "7-9" }
+      ]
+    },
+    {
+      "id": "druhar", "tier": 3, "kind": "named", "name": "Druhar Gandoc", "spawn2": [367098],
+      "note": "Level 69, 73,000 HP. A named room mob in the south of the temple's west rooms; no script names him."
+    },
+    {
+      "id": "dogan", "tier": 3, "kind": "named", "name": "Dogan Merlok", "spawn2": [367410],
+      "note": "Level 68, 70,000 HP. A named room mob in the south of the temple's west rooms; no script names him."
+    },
+    {
+      "id": "bromal", "tier": 3, "kind": "named", "name": "Bromal Rythat", "spawn2": [366048],
+      "note": "Level 69, 73,000 HP. A named room mob in the north of the temple's west rooms; no script names him."
+    },
+    {
+      "id": "rhodoc", "tier": 3, "kind": "named", "name": "Rhodoc Sorenby", "spawn2": [367056],
+      "note": "Level 68, 70,000 HP. A named room mob in the north of the temple's west rooms; no script names him."
+    }
+  ],
+  "scripted": [
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail A Planar Projection", "npc": 220025, "x": 2724, "y": 0, "z": 489.8,
+      "checklist": "Kill Mithaniel Marr (Temple of Marr)",
+      "trigger": "Spawns where Lord Mithaniel Marr dies; this pin sits at his spawn point, the real spot is wherever the fight ends.",
+      "note": "Stays 20 minutes. Hail it in the raid or group that won (or as one of the characters saved at the kill): with all three Halls of Honor trial credits (hohtrials 111) it gives the Mithaniel Marr flag, otherwise only the checklist flag. At most 144 players per Projection.",
+      "links": [
+        { "label": "script: death spawns it", "file": "Lord_Mithaniel_Marr.lua", "lines": "7-9" },
+        { "label": "script: 20-minute stay", "file": "A_Planar_Projection.lua", "lines": "10-14" },
+        { "label": "script: hail gives the flags (trial credits checked), 144-player limit", "file": "A_Planar_Projection.lua", "lines": "22-61" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [25], "kind": "zoneline",
+      "label": "Portal back to Halls of Honor (door 25, HOHTESWTCH501; eqemu_doors destination hohonora; no script in hohonorb names it)",
+      "source": "eqemu_doors"
+    }
+  ],
+  "boxes": [
+    { "id": "box_marr", "label": "Lord Mithaniel Marr is sent home when in combat west of x 2200", "x0": 2200, "x1": null, "y0": null, "y1": null, "f": "dais", "script": { "file": "Lord_Mithaniel_Marr.lua", "lines": "41-46" } }
+  ]
+}

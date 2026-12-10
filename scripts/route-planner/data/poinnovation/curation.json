@@ -1,0 +1,217 @@
+{
+  "zoneName": "Plane of Innovation",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, and where a character who logs in inside the trial area is put back (player.lua:3-8). The way in is the portal from the Plane of Tranquility." },
+  "floors": [
+    { "key": "time", "label": "Time-projection chamber and the machine (z about -1934 to -1850), reached only by Chronographer Muon's carry", "zmax": -1500 },
+    { "key": "lower", "label": "Lower endurance room (z about -174 to -115)", "zmin": -1500, "zmax": -100 },
+    { "key": "yard", "label": "Junkyard and the factory forecourt (z about -90 to -35)", "zmin": -100, "zmax": -20 },
+    { "key": "factory", "label": "Factory: Behemoth room, construction area, Muon, Kaeon and the upper endurance room (z about 0 to 60)", "zmin": -20 }
+  ],
+  "skipNpcs": [206011, 206092, 206093],
+  "helpers": {
+    "345225": "Rusty Tail (npc 206062): level 1, untargetable helper in the north-west junkyard; no script in poinnovation names it",
+    "345121": "Endurance Listener (npc 206094): the controller the endurance rooms signal; it runs the wave and reset timers (encounters/EnduranceRoom.lua:1, 35-100)",
+    "345122": "Weapon Listener (npc 206095): untargetable helper beside the Behemoth room; no script in poinnovation names it",
+    "345224": "Weapon Event Master (npc 206197): the controller of the Behemoth encounter; its 48 s timer spawns the clockwork device waves (encounters/Behemoth.lua:3-4, 73-75, 107-111)"
+  },
+  "notes": [
+    "Spawn points of Endurance Var Check (206011, -699, -869, z 1.8), Endurance Room One (206093) and Endurance Room Two (206092) at -284, -755 are body type 67 markers; no script in poinnovation names them, so they are not drawn.",
+    "Spawn point 345196 serves five npc types (the Junk Beast, an erratic model, a busted power carrier, a defective clockwork, a scrounging clockwork; encounters/JunkBeast.lua:20-26): it is drawn as the Junk Beast and not repeated among the trash.",
+    "The Junk Beast also spawns from a roam box (spawn ids over 700000, encounters/JunkBeast.lua:35-36). No such spawn row is in eqemu_spawn2 here, so that second place is not drawn; raid sightings put the beast between x 82 and 740, y 1274 and 1555.",
+    "Grids 13 to 20 (type 6) are used by no spawn point: the Behemoth encounter assigns them to the clockwork devices it spawns (encounters/Behemoth.lua:12-67). Grid 22 is Nitram Anizok's walk (Nitram_Anizok.lua:108) and grid 2 is the Junk Beast's short patrol (encounters/JunkBeast.lua:46).",
+    "Zone points 5, 6, 7, 50, 60, 70 and 71 sit at 0,0,0 and are not drawn; their targets match the scripts' MovePC calls read as (y, x, z): 5, 6 and 7 the Prototype IX, X and XI landings, 50 and 60 the endurance room landings, 71 the time chamber landing, 70 the Plane of Time. Zone point 1 (0,0,0) leads to the Plane of Tranquility.",
+    "146 doors were read. Only doors 7 and 145 are named by a script (player.lua:13-28); the 144 others (hatches POICAP500, factory doors POIDOOR500/501, a crate) have nothing in the data or the scripts that says what they do and are not drawn."
+  ],
+  "named": [
+    {
+      "id": "nitram", "tier": 2, "kind": "named", "respawn": false, "spawn2": [345275],
+      "checklist": "Optional: the factory door key from Xanamech Nezmirthafen",
+      "note": "Level 46, 10,000 HP. Hand him a Copper Node (9295), a Bundle of Super Conductive Wires (9426) and an Intact Power Cell (9434), all three in one trade, and he walks grid 22 to the junkyard's north-west corner with Spirit of Wolf on him; he leaves 1 hour after the hand-in. His spawn point is set to a 1 s respawn each time he spawns. After the beast dies he stays 10 minutes and answers only the raid, group or player holding the kill credit: hail him for the poi_door flag (up to 72 per kill).",
+      "links": [
+        { "label": "script: spawn resets his spawn timer to 1 s", "file": "Nitram_Anizok.lua", "lines": "27-35" },
+        { "label": "script: the three-item hand-in starts the walk (grid 22, 1 hour)", "file": "Nitram_Anizok.lua", "lines": "100-111" },
+        { "label": "script: the walk spawns the beast at waypoint 20 and wakes it at waypoint 27", "file": "Nitram_Anizok.lua", "lines": "116-130" },
+        { "label": "script: the beast's death opens the hail for the killer's raid or group; 10 minutes", "file": "Nitram_Anizok.lua", "lines": "37-59" },
+        { "label": "script: hail gives poi_door, limit 72", "file": "Nitram_Anizok.lua", "lines": "61-75" }
+      ]
+    },
+    {
+      "id": "giwin_pre", "tier": 2, "kind": "named", "spawn2": [345274],
+      "checklist": "Innovation, before the Behemoth: tell Giwin Mirakon you will test the machine",
+      "note": "Level 60, 23,000 HP, inside the factory door. Hail, 'great warrior', 'task', then 'test the machine' sets the zeks global to 1 (the first step); without it the Behemoth's Giwin only gives a checklist flag. He keeps no-drop items traded to him.",
+      "links": [
+        { "label": "script: the say chain ends in 'test the machine' (zeks = 1)", "file": "Giwin_Mirakon.lua", "lines": "3-23" },
+        { "label": "script: trade keeps no-drop items", "file": "Giwin_Mirakon.lua", "lines": "25-44" }
+      ]
+    },
+    {
+      "id": "behemoth", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [345273],
+      "checklist": "Kill the Manaetic Behemoth, then hail Giwin Mirakon",
+      "note": "Level 70, 150,000 HP. Asleep and unaggroable until the 10th clockwork device of the night's waves dies (a wave of six every 48 s, one at each of six places). When he wakes he gets one random spell (Gas Leak, Deathfog IV, Biomelt IX or Liquid Hydrokill) and a 3-hour clock that stops while he is in combat; if it runs out the waves stop, the devices go, the beast leaves and his spawn point is set to a 10-minute retry. Outside x 1033 to 1215, y -120 to 120 he is sent home, heals and wipes hate, casting Balance of the Nameless. His death stops the waves, removes the devices and spawns Giwin Mirakon.",
+      "links": [
+        { "label": "script: 10th device kill wakes him; the spell roll; 3-hour clock", "file": "encounters/Behemoth.lua", "lines": "77-105" },
+        { "label": "script: the 3-hour clock pauses in combat", "file": "encounters/Behemoth.lua", "lines": "136-142" },
+        { "label": "script: sent home outside his room; the 3-hour fail and 10-minute retry", "file": "encounters/Behemoth.lua", "lines": "144-163" },
+        { "label": "script: death stops waves, removes devices, spawns Giwin", "file": "encounters/Behemoth.lua", "lines": "165-174" },
+        { "label": "script: kill counting", "file": "encounters/Behemoth.lua", "lines": "210-219" }
+      ]
+    },
+    {
+      "id": "muon", "tier": 2, "kind": "named", "respawn": false, "spawn2": [345271],
+      "checklist": "Enter the Plane of Time from Innovation",
+      "note": "Level 70, 50,000 HP. Needs the Zebuxoruk flag at 2 and the Quintessence of Elements in your bags. Hail, then 'yes': he carries you to the time-projection chamber and Loreseeker Maelin appears there.",
+      "links": [
+        { "label": "script: hail or 'yes'; the carry to 291, -860, -1850 and Maelin's spawn", "file": "#Chronographer_Muon.lua", "lines": "5-28" }
+      ]
+    },
+    {
+      "id": "kaeon", "tier": 3, "kind": "named", "respawn": false, "spawn2": [345272],
+      "note": "Level 70, 50,000 HP. Hail, 'comply to endurance testing', then 'ready': your group (or your raid group), within 150 units, is moved to the lower or upper endurance room at -274, -760, whichever is free, and the room's first wave comes after 2 minutes. No flag or reward is scripted.",
+      "links": [
+        { "label": "script: the say chain and the move into a free room", "file": "encounters/EnduranceRoom.lua", "lines": "322-356" },
+        { "label": "script: first wave after 2 minutes, reset after 30", "file": "encounters/EnduranceRoom.lua", "lines": "35-51" }
+      ]
+    },
+    {
+      "id": "proto_ix", "tier": 3, "kind": "named", "spawn2": [345148],
+      "note": "Level 66, 95,678 HP, spawn point -1, -495. While engaged, every 2 to 30 s its target's hate is set to 1 and a player target is moved to x 281, y -239, z 2 (Prototype XI's room). Every 3 s it is sent home, healed and its hate wiped if y is above -350 or below -600.",
+      "links": [
+        { "label": "script: random 2-30 s teleport of its target to 281, -239, 2", "file": "Manaetic_Prototype_IX.lua", "lines": "3-14" },
+        { "label": "script: leash y -600 to -350", "file": "Manaetic_Prototype_IX.lua", "lines": "15-23" }
+      ]
+    },
+    {
+      "id": "proto_x", "tier": 3, "kind": "named", "spawn2": [345147],
+      "note": "Level 66, 95,678 HP, spawn point -267, -241. Same teleport as IX, target moved to x 1, y -473, z 2 (Prototype IX's room); sent home if x is above -100 or below -400.",
+      "links": [
+        { "label": "script: random 2-30 s teleport of its target to 1, -473, 2", "file": "Manaetic_Prototype_X.lua", "lines": "3-14" },
+        { "label": "script: leash x -400 to -100", "file": "Manaetic_Prototype_X.lua", "lines": "15-23" }
+      ]
+    },
+    {
+      "id": "proto_xi", "tier": 3, "kind": "named", "spawn2": [345149],
+      "note": "Level 66, 95,678 HP, spawn point 295, -240. Same teleport as IX, target moved to x -231, y -241, z 2 (Prototype X's room); sent home if x is above 400 or below 100.",
+      "links": [
+        { "label": "script: random 2-30 s teleport of its target to -231, -241, 2", "file": "Manaetic_Prototype_XI.lua", "lines": "3-14" },
+        { "label": "script: leash x 100 to 400", "file": "Manaetic_Prototype_XI.lua", "lines": "15-23" }
+      ]
+    },
+    {
+      "id": "junk_beast", "tier": 3, "kind": "named", "respawn": false, "spawn2": [345196],
+      "note": "Level 60, 110,000 HP. This spawn point (-793, 1137) shares its group with four clockwork types; the beast has a 5% entry in it. Spawned there, it is put on grid 2 and walked to x -690, y 962 (the short patrol by the mech dragon's room); from a roam box it takes grid 9 and starts at waypoint 17 or 153. Raid sightings put it between x 82 and 740, y 1274 and 1555.",
+      "links": [
+        { "label": "script: which spawn id counts as which kind of spawn", "file": "encounters/JunkBeast.lua", "lines": "28-38" },
+        { "label": "script: grid 2 and the walk to -690, 962; grid 9 from the roam box", "file": "encounters/JunkBeast.lua", "lines": "40-60" },
+        { "label": "script: the behaviour the author describes", "file": "encounters/JunkBeast.lua", "lines": "1-18" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "xanamech", "tier": 1, "kind": "scripted", "name": "Xanamech Nezmirthafen", "npc": 206208, "x": -711, "y": 1583, "z": -45,
+      "checklist": "Optional: the factory door key from Xanamech Nezmirthafen",
+      "trigger": "Spawned (no spawn row) by Nitram Anizok when his walk reaches waypoint 20, at -711, 1583, -45. It lies asleep (appearance 1, not aggroable, no harm from players) until Nitram reaches waypoint 27 and signals it; it wakes 3.5 s after that.",
+      "note": "Level 66, 220,000 HP, body type 11 until woken (construct after). Leaves after 30 minutes (the clock pauses in combat). Its death signals Nitram with the killer's id, which is what lets that raid or group hail him for the flag.",
+      "links": [
+        { "label": "script: Nitram spawns it at waypoint 20, signals it at waypoint 27", "file": "Nitram_Anizok.lua", "lines": "116-130" },
+        { "label": "script: lies down 0.3 s after spawn; 30-minute depop; wakes 3.5 s after the signal", "file": "#Xanamech_Nezmirthafen.lua", "lines": "1-28" },
+        { "label": "script: depop clock pauses in combat; death signals Nitram", "file": "#Xanamech_Nezmirthafen.lua", "lines": "31-41" }
+      ]
+    },
+    {
+      "id": "giwin_flag", "tier": 1, "kind": "objective", "name": "Giwin Mirakon (after the Behemoth)", "npc": 206203, "x": 1013, "y": 0, "z": 2.1,
+      "checklist": "Kill the Manaetic Behemoth, then hail Giwin Mirakon",
+      "trigger": "Spawned at 1013, 0, 2.1 when the Behemoth dies, for the killer's group or raid (the eligibility helper).",
+      "note": "Hail: with the zeks global at 1 you get the real flag (zeks to 2); without it, only a checklist flag (cl_behemoth). Up to 72 per spawn. He leaves after 10 minutes.",
+      "links": [
+        { "label": "script: spawn at 1013, 0, 2.1 for the killer", "file": "encounters/Behemoth.lua", "lines": "172" },
+        { "label": "script: 72 flags, 10-minute depop", "file": "#Giwin_Mirakon.lua", "lines": "1-21" },
+        { "label": "script: hail gives zeks 2 or the checklist flag", "file": "#Giwin_Mirakon.lua", "lines": "23-55" }
+      ]
+    },
+    {
+      "id": "maelin", "tier": 2, "kind": "objective", "name": "Loreseeker Maelin", "npc": 206209, "x": 763, "y": -837, "z": -1887.122,
+      "checklist": "Enter the Plane of Time from Innovation",
+      "trigger": "Spawned (unique_spawn) at 763, -837, -1887.122 when Chronographer Muon carries someone up with 'yes'.",
+      "note": "Level 75, 15,000 HP. Leaves after 15 minutes. His talk ('researched') is story: the click on the time machine (door 145) is what checks your flags, not him.",
+      "links": [
+        { "label": "script: Muon's 'yes' spawns him here", "file": "#Chronographer_Muon.lua", "lines": "17-21" },
+        { "label": "script: 15-minute depop; the talk", "file": "Loreseeker_Maelin.lua", "lines": "1-21" }
+      ]
+    },
+    {
+      "id": "time_landing", "tier": 3, "kind": "note", "name": "Time-projection chamber landing", "x": 291, "y": -860, "z": -1850,
+      "trigger": "Where Chronographer Muon's 'yes' moves a player.",
+      "note": "291, -860, -1850. The time machine (door 145) is at 886, -858 on the same floor.",
+      "links": [ { "label": "script: the carry", "file": "#Chronographer_Muon.lua", "lines": "17-21" } ]
+    },
+    {
+      "id": "kelrig_1", "tier": 3, "kind": "scripted", "name": "Assistant Kelrig (upper room)", "npc": 206204, "x": -196, "y": -759, "z": 9.376,
+      "trigger": "Spawned at -196, -759 (z 9.4 in the upper room) after wave 8, when the last device of the wave dies and more than 29 of the 44 mobs have died.",
+      "note": "Level 70, 13,300 HP. Say 'ready' for another, harder run (device tier rises each run) or 'quit' to be ejected (Mechinetic Dislocation IV); after four finished runs he thanks you and ejects. A room resets 12 minutes after a finished run and 30 minutes after it starts.",
+      "links": [
+        { "label": "script: 8 waves of 3, 4, 6, 8, 4, 4, 8 and 7", "file": "encounters/EnduranceRoom.lua", "lines": "14-16" },
+        { "label": "script: Kelrig comes when the last device falls and 15 or fewer of the mobs are left", "file": "encounters/EnduranceRoom.lua", "lines": "207-224" },
+        { "label": "script: Kelrig's answers", "file": "encounters/EnduranceRoom.lua", "lines": "358-390" }
+      ]
+    },
+    {
+      "id": "kelrig_2", "tier": 3, "kind": "scripted", "name": "Assistant Kelrig (lower room)", "npc": 206204, "x": -196, "y": -759, "z": -163.524,
+      "trigger": "Same as the upper room, at z -163.5 (the lower room's floor is -172.9).",
+      "links": [
+        { "label": "script: room floors z 0 and -172.9; Kelrig's z is the floor plus 9.376", "file": "encounters/EnduranceRoom.lua", "lines": "27-28" },
+        { "label": "script: Kelrig spawn", "file": "encounters/EnduranceRoom.lua", "lines": "213-224" }
+      ]
+    },
+    {
+      "id": "landing_ix", "tier": 3, "kind": "note", "name": "Prototype IX teleport landing", "x": 281, "y": -239, "z": 2,
+      "trigger": "Where Manaetic Prototype IX moves its target (in Prototype XI's room).",
+      "links": [ { "label": "script", "file": "Manaetic_Prototype_IX.lua", "lines": "11" } ]
+    },
+    {
+      "id": "landing_x", "tier": 3, "kind": "note", "name": "Prototype X teleport landing", "x": 1, "y": -473, "z": 2,
+      "trigger": "Where Manaetic Prototype X moves its target (in Prototype IX's room).",
+      "links": [ { "label": "script", "file": "Manaetic_Prototype_X.lua", "lines": "11" } ]
+    },
+    {
+      "id": "landing_xi", "tier": 3, "kind": "note", "name": "Prototype XI teleport landing", "x": -231, "y": -241, "z": 2,
+      "trigger": "Where Manaetic Prototype XI moves its target (in Prototype X's room).",
+      "links": [ { "label": "script", "file": "Manaetic_Prototype_XI.lua", "lines": "11" } ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [7], "kind": "locked", "key": "poi_door flag (from Nitram Anizok)",
+      "label": "Main factory door (door 7, POIDOOR500, keyitem 1 in the catalog): a click forces it open only for a character with the poi_door global; the script gives no key item",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "13-17" }
+    },
+    {
+      "doorIds": [145], "kind": "flag", "key": "zebuxoruk 2 and the Quintessence of Elements in your bags",
+      "label": "Time machine (door 145, POITMMCHN500, in the time chamber): a click with the Quintessence sets the time_1 global and the Plane of Time zone flags, and moves the clicker to the Plane of Time",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "19-28" }
+    },
+    {
+      "doorIds": [147], "kind": "zoneline",
+      "label": "Door 147 (POILAMP500, near the zone-in): eqemu_doors says it leads to the Plane of Tranquility (245, -1549, -919); no poinnovation script uses it",
+      "source": "eqemu_doors (dest_zone)"
+    }
+  ],
+  "boxes": [
+    { "id": "behemoth_room", "label": "Behemoth is sent home, healed and his hate wiped if he leaves this box", "x0": 1033, "x1": 1215, "y0": -120, "y1": 120, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "144-151" } },
+    { "id": "boom_north", "label": "Clockwork devices that reach a waypoint here (y 30 to 38) blow up after 2 s", "x0": 1069, "x1": 1176, "y0": 30, "y1": 38, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "181-188" } },
+    { "id": "boom_south", "label": "Clockwork devices that reach a waypoint here (y -38 to -30) blow up after 2 s", "x0": 1069, "x1": 1176, "y0": -38, "y1": -30, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "181-188" } },
+    { "id": "wave1", "label": "Clockwork device wave spawn area 1 (12:00; grid 13 or 14)", "x0": 1065, "x1": 1180, "y0": 560, "y1": 650, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "13-21" } },
+    { "id": "wave2", "label": "Clockwork device wave spawn area 2 (2:30; grid 15)", "x0": 750, "x1": 850, "y0": 240, "y1": 330, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "22-30" } },
+    { "id": "wave3", "label": "Clockwork device wave spawn area 3 (4:30; grid 16)", "x0": 775, "x1": 860, "y0": -330, "y1": -240, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "31-39" } },
+    { "id": "wave4", "label": "Clockwork device wave spawn area 4 (6:00; grid 17 or 18)", "x0": 1065, "x1": 1180, "y0": -650, "y1": -560, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "40-48" } },
+    { "id": "wave5", "label": "Clockwork device wave spawn area 5 (7:30; grid 19)", "x0": 1380, "x1": 1500, "y0": -330, "y1": -240, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "49-57" } },
+    { "id": "wave6", "label": "Clockwork device wave spawn area 6 (10:30; grid 20)", "x0": 1385, "x1": 1500, "y0": 240, "y1": 330, "f": "factory", "script": { "file": "encounters/Behemoth.lua", "lines": "58-66" } },
+    { "id": "endurance_up", "label": "Upper endurance room (z above -1): the trial area; a room counts as in use while a player or non-pet mob is in it", "x0": -500, "x1": -150, "y0": -1000, "y1": -500, "f": "factory", "script": { "file": "encounters/EnduranceRoom.lua", "lines": "293-320" } },
+    { "id": "endurance_down", "label": "Lower endurance room (z below -1): same footprint; a player who logs in anywhere in it is moved to 270, 518", "x0": -500, "x1": -150, "y0": -1000, "y1": -500, "f": "lower", "script": { "file": "player.lua", "lines": "3-8" } },
+    { "id": "proto_ix_leash", "label": "Prototype IX is sent home if y is outside -600 to -350", "x0": null, "x1": null, "y0": -600, "y1": -350, "f": "factory", "script": { "file": "Manaetic_Prototype_IX.lua", "lines": "15-23" } },
+    { "id": "proto_x_leash", "label": "Prototype X is sent home if x is outside -400 to -100", "x0": -400, "x1": -100, "y0": null, "y1": null, "f": "factory", "script": { "file": "Manaetic_Prototype_X.lua", "lines": "15-23" } },
+    { "id": "proto_xi_leash", "label": "Prototype XI is sent home if x is outside 100 to 400", "x0": 100, "x1": 400, "y0": null, "y1": null, "f": "factory", "script": { "file": "Manaetic_Prototype_XI.lua", "lines": "15-23" } }
+  ]
+}

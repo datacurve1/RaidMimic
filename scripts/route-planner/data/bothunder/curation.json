@@ -1,0 +1,270 @@
+{
+  "zoneName": "Bastion of Thunder",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, in the lower halls beside Askr the Lost. The way in is the shrine in the Plane of Storms (postorms/player.lua)." },
+  "floors": [
+    { "key": "halls", "label": "Lower halls: the four wings and the zone-in (z about -1630 to -1390)", "zmax": -1000 },
+    { "key": "yard", "label": "Courtyard: the tower portal and the four tower doors (z about -640 to -590)", "zmin": -1000, "zmax": 300 },
+    { "key": "up1", "label": "First tower levels (z about 480 to 740)", "zmin": 300, "zmax": 1000 },
+    { "key": "up2", "label": "Tower levels, and Evynd's floor (z about 1090 to 1470)", "zmin": 1000, "zmax": 1500 },
+    { "key": "up3", "label": "Tower levels, and Emmerik's floor (z about 1560 to 1810)", "zmin": 1500, "zmax": 1900 },
+    { "key": "up4", "label": "High tower levels: Kuanbyr, Eindride (z about 1950 to 2140)", "zmin": 1900, "zmax": 2200 },
+    { "key": "up5", "label": "Top of Torden and the highest tower floors: Agnarr, Brynju, Karana (z above 2200)", "zmin": 2200 }
+  ],
+  "skipNpcs": [209027, 209076, 209163, 209164, 209165, 209166, 209167, 209168, 209169, 209170, 209171, 209172, 209173, 209174, 209175],
+  "helpers": {
+    "360611": "Karana_trigger (npc 209095, no bothunder script names it): sits at the same spot as the timer NPC 209027 (spawn point 360277, 'I`m a timer', level 1), under Karana's room at -510, -1743, 2355. Neither is drawn."
+  },
+  "notes": [
+    "Walls and floors: the map has many levels at different heights; the floors above are z bands, so the four towers and Torden (which stand side by side on the x/y plan) share the same bands. Read a pin's x and y to know which tower it is in.",
+    "The 13 untargetable NPCs named '_' (84 spawn points at six spots in the zone-in room, z about -1626) and the timer NPC 'I`m a timer' (209027) are skipped: no script in bothunder names them.",
+    "Zone points 2 to 41 all sit at 0,0,0 in eqemu_zone_points and lead to other places in this zone (for example 80, 10, -635 in the courtyard and 0, 0, -1550 in the lower halls); the data does not say where each starts, so none is drawn. Zone point 42 (to Plane of Tranquility) is also at 0,0,0.",
+    "Doors 52 to 56 and 69 (CRATEG) and doors 57 and 58 (BOTKDR, beside Karana's room) are not drawn: no script in bothunder names them. Door 150 (POKTELE500 at Evynd's floor, destination East Commonlands in eqemu_doors) is drawn from the database alone; no script uses it.",
+    "How a courtyard door reaches the Enchanted Ring of Torden (9425) is not in the scripts: encounters/ProgressionLoot.lua:1-14 hands each of the four wing bosses three Rings of Torden (17168) and the giants' Unadorned Symbols; whatever combines them is not in bothunder.",
+    "Agnarr's, Auliffe's, Brynju's and Eindride's leashes are heights (z), which this map's boxes cannot draw; they are in each mob's note (Agnarr z 2200, Brynju z 2200, Eindride z 2100, Auliffe z 1400).",
+    "About twenty giants with the 25% chance to take a spawn point from a common giant (Thangbrand, Wybjorn, Thorolf Sutherland and others) have no script and no special loot in the data we read; they stay in the trash list under their own names."
+  ],
+  "named": [
+    {
+      "id": "askr_halls", "tier": 3, "kind": "named", "name": "Askr the Lost (lower halls, at the zone-in)", "respawn": false,
+      "spawn2": [360600],
+      "note": "Dialogue only: his lines say the way on is the courtyard, and the courtyard needs the strongest giants' key. This script moves nobody and sets no flag. The tower Askrs are other NPCs, spawned by Evynd's and Emmerik's deaths.",
+      "links": [{ "label": "script: hail, slumber, gain entrance, courtyard", "file": "Askr_the_Lost.lua", "lines": "1-15" }]
+    },
+    {
+      "id": "hreidar", "tier": 2, "kind": "named", "name": "Hreidar Lynhillig", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [364400],
+      "note": "Level 65, 80,000 HP, respawn 10,800 s (3 h). One of the four wing bosses: each carries three Rings of Torden (item 17168), always, handed out when he spawns.",
+      "links": [{ "label": "script: three Rings of Torden at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "laef", "tier": 2, "kind": "named", "name": "Laef Windfall", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [364397],
+      "note": "Level 65, 80,000 HP, respawn 10,800 s (3 h). Wing boss: three Rings of Torden (item 17168), always.",
+      "links": [{ "label": "script: three Rings of Torden at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "oreen", "tier": 2, "kind": "named", "name": "Oreen Wavecrasher", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [364401],
+      "note": "Level 65, 80,000 HP, respawn 10,800 s (3 h). Wing boss: three Rings of Torden (item 17168), always.",
+      "links": [{ "label": "script: three Rings of Torden at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "gaukr", "tier": 2, "kind": "named", "name": "Gaukr Sandstorm", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [360516],
+      "note": "Level 65, 80,000 HP, respawn 10,800 s (3 h). Wing boss: three Rings of Torden (item 17168), always.",
+      "links": [{ "label": "script: three Rings of Torden at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "auliffe", "tier": 2, "kind": "named", "name": "Auliffe Chaoswind", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [360270],
+      "note": "Level 67, 300,000 HP, respawn 10,800 s. Carries one Unadorned Symbol of Torden (17169), always. In combat a 30 s timer sends him back to his spawn point when his z is under 1400. First tower, at x 259, y 281 (door 61's destination, 85, 145, 635, lies in the same stretch of the map; that match is from the coordinates, not a script).",
+      "links": [
+        { "label": "script: leash, home when z is under 1400", "file": "Auliffe_Chaoswind.lua", "lines": "1-17" },
+        { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }
+      ]
+    },
+    {
+      "id": "eindride", "tier": 2, "kind": "named", "name": "Eindride Icestorm (tower boss)", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [364398],
+      "note": "Level 67, 300,000 HP, respawn 10,800 s. Carries one Unadorned Symbol of Torden (17169), always. A 30 s combat timer sends him home when his z is under 2100. His script is file 209060.lua (by npc id). There is a second, level 64 Eindride Icestorm in the lower halls (a 25% placeholder, npc 209141); he has no script.",
+      "links": [
+        { "label": "script: leash, home when z is under 2100", "file": "209060.lua", "lines": "1-17" },
+        { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }
+      ]
+    },
+    {
+      "id": "kuanbyr", "tier": 2, "kind": "named", "name": "Kuanbyr Hailstorm", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [360610],
+      "note": "Level 67, 330,000 HP, respawn 10,800 s. Carries one Unadorned Symbol of Torden (17169), always. While he fights, every 6 s his target is put on the hate lists of Hrani, Iri and Leistr (1 hate), and each of them puts it on his; if his y is above -1800 he is sent home. Standing around -1900 y at the tower's top.",
+      "links": [
+        { "label": "script: hate shared with Hrani, Iri, Leistr every 6 s; home when y is above -1800", "file": "Kuanbyr_Hailstorm.lua", "lines": "1-30" },
+        { "label": "script: Iri puts his target on Kuanbyr's hate", "file": "Iri.lua", "lines": "1-16" },
+        { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }
+      ]
+    },
+    {
+      "id": "hrani", "tier": 3, "kind": "named", "name": "Hrani (with Kuanbyr)", "spawn2": [360607],
+      "note": "Level 65, 120,000 HP, respawn 930 s. Standing beside Kuanbyr; he and Iri and Leistr share hate with him every 6 s while they fight.",
+      "links": [{ "label": "script: puts his target on Kuanbyr's hate every 6 s", "file": "Hrani.lua", "lines": "1-16" }]
+    },
+    {
+      "id": "iri", "tier": 3, "kind": "named", "name": "Iri (with Kuanbyr)", "spawn2": [360606],
+      "note": "Level 65, 118,000 HP, respawn 930 s. Same hate sharing as Hrani.",
+      "links": [{ "label": "script: puts his target on Kuanbyr's hate every 6 s", "file": "Iri.lua", "lines": "1-16" }]
+    },
+    {
+      "id": "leistr", "tier": 3, "kind": "named", "name": "Leistr (with Kuanbyr)", "spawn2": [360605],
+      "note": "Level 65, 80,000 HP, respawn 930 s. Same hate sharing as Hrani.",
+      "links": [{ "label": "script: puts his target on Kuanbyr's hate every 6 s", "file": "Leistr.lua", "lines": "1-16" }]
+    },
+    {
+      "id": "brynju", "tier": 2, "kind": "named", "name": "Brynju Thunderclap", "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it", "spawn2": [360252],
+      "note": "Level 67, 330,000 HP, respawn 10,800 s. Carries one Unadorned Symbol of Torden (17169), always. A 30 s combat timer sends him home when his z is under 2200.",
+      "links": [
+        { "label": "script: leash, home when z is under 2200", "file": "Brynju_Thunderclap.lua", "lines": "1-17" },
+        { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }
+      ]
+    },
+    {
+      "id": "evynd", "tier": 1, "kind": "boss", "checklist": "In the tower: Evynd Firestorm, then Askr; Emmerik Skyfury, then Askr again", "spawn2": [360602],
+      "note": "Level 70, 460,000 HP, respawn 21,600 s (6 h). Every 120 s in combat he signals the three firestorm portals on this floor; each portal spawns one Firestorm Elemental at its own spot. A Firestorm Elemental leaves after 600 s unless it is fighting. His death spawns #Askr the Lost at -1123, -1732, 1269.",
+      "links": [
+        { "label": "script: 120 s portal signal, death spawns Askr", "file": "Evynd_Firestorm.lua", "lines": "1-19" },
+        { "label": "script: a portal spawns a Firestorm Elemental", "file": "A_firestorm_portal.lua", "lines": "1-6" },
+        { "label": "script: the elemental leaves after 600 s unless fighting", "file": "A_firestorm_elemental.lua", "lines": "1-16" }
+      ]
+    },
+    {
+      "id": "emmerik", "tier": 1, "kind": "boss", "checklist": "In the tower: Evynd Firestorm, then Askr; Emmerik Skyfury, then Askr again", "spawn2": [360601],
+      "note": "Level 73, 640,000 HP, respawn 21,600 s (6 h). Every 120 s in combat he signals the three celestial portals (90 s below half health, 60 s below a quarter); each portal spawns one Animated Meteor. His death spawns ##Askr the Lost at -1065, -1733, 1727.",
+      "links": [
+        { "label": "script: portal timer 120 / 90 / 60 s, death spawns Askr", "file": "Emmerik_Skyfury.lua", "lines": "1-27" },
+        { "label": "script: a portal spawns an Animated Meteor", "file": "A_celestial_portal.lua", "lines": "1-6" }
+      ]
+    },
+    {
+      "id": "agnarr", "tier": 1, "kind": "boss", "checklist": "Kill Agnarr the Storm Lord, then speak to Karana", "spawn2": [360265],
+      "note": "Level 75, 1,050,000 HP, respawn 237,600 s (66 h). Four giants join him at -1070, -1739, 2257: Jolur Sandstorm 3 s after the pull (when he is above 96%), Ekil Thundercall at 75%, Oljin Stormtide at 50%, Hibdin Cyclone at 25% (each carries one Unadorned Symbol of Torden). Every 45 s the giants and his adds are put on his target's hate (100) and anything below z 2200 is sent home, as is Agnarr himself. Every 120 s (90 s below half health, 60 s below a quarter) he signals the storm portals, each spawning a firestorm, comet, hurricane or storm cloud. His death spawns Karana at -477, -1758, 2355 and signals him the killer's id.",
+      "links": [
+        { "label": "script: the four giants at 3 s, 75, 50 and 25%", "file": "Agnarr_the_Storm_Lord.lua", "lines": "18-35" },
+        { "label": "script: 45 s link and the z 2200 sent-home rule", "file": "Agnarr_the_Storm_Lord.lua", "lines": "39-56" },
+        { "label": "script: portal timer 120 / 90 / 60 s", "file": "Agnarr_the_Storm_Lord.lua", "lines": "58-67" },
+        { "label": "script: death spawns Karana and signals the killer", "file": "Agnarr_the_Storm_Lord.lua", "lines": "90-93" },
+        { "label": "script: a storm portal spawns one random add", "file": "A_storm_portal.lua", "lines": "1-9" }
+      ]
+    },
+    {
+      "id": "portals_fire", "tier": 3, "kind": "note", "name": "Firestorm portals (Evynd's adds)", "respawn": false, "spawn2": [360333, 360334, 360335],
+      "note": "Three portals on Evynd's floor. Each is signalled by Evynd every 120 s and spawns one Firestorm Elemental where it stands.",
+      "links": [{ "label": "script: the portal spawns an elemental", "file": "A_firestorm_portal.lua", "lines": "1-6" }]
+    },
+    {
+      "id": "portals_celestial", "tier": 3, "kind": "note", "name": "Celestial portals (Emmerik's adds)", "respawn": false, "spawn2": [360313, 360326, 360327],
+      "note": "Three portals on Emmerik's floor. Each is signalled by Emmerik and spawns one Animated Meteor where it stands.",
+      "links": [{ "label": "script: the portal spawns a meteor", "file": "A_celestial_portal.lua", "lines": "1-6" }]
+    },
+    {
+      "id": "portals_storm", "tier": 3, "kind": "note", "name": "Storm portals (Agnarr's adds)", "respawn": false, "spawn2": [360318, 360319, 360320, 360321],
+      "note": "Four portals around Agnarr's room. Each spawns one random firestorm, comet, hurricane or storm cloud where it stands when Agnarr signals them.",
+      "links": [{ "label": "script: the portal spawns one random add", "file": "A_storm_portal.lua", "lines": "1-9" }]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "tower_portal", "tier": 1, "kind": "door", "name": "Tower portal (door 51, courtyard)", "x": 170.3, "y": 11.3, "z": -648,
+      "checklist": "The Symbol of Torden opens Agnarr's tower: one per raid, and the raid needs it",
+      "trigger": "Click with the Symbol of Torden (item 9433) on the cursor or on the key ring. The click records the holder's raid (or group) for 300 s; a raid member's own click then carries only that person to -765, -1735, 1270 (Evynd's floor).",
+      "note": "A second click by the holder only restarts the 300 s; the first puts the Symbol on the key ring. Anyone else with no authorised raid and no Symbol gets two messages, then the third click wakes the storm watchers (gargoyles) within 150 units. The script says 300 s; the guide text elsewhere says about a minute.",
+      "links": [
+        { "label": "script: 300 s window", "file": "player.lua", "lines": "7-9" },
+        { "label": "script: Symbol on the cursor, then key ring", "file": "player.lua", "lines": "11-20" },
+        { "label": "script: the raid or group is recorded and renewed", "file": "player.lua", "lines": "47-84" },
+        { "label": "script: door 51 moves the clicker alone", "file": "player.lua", "lines": "164-190" },
+        { "label": "script: gargoyles wake on the third unauthorised click", "file": "player.lua", "lines": "86-104" },
+        { "label": "script: the storm watcher takes the signal", "file": "A_storm_watcher.lua", "lines": "1-9" }
+      ]
+    },
+    {
+      "id": "askr_evynd", "tier": 1, "kind": "objective", "name": "Askr the Lost (where Evynd falls)", "npc": 209156, "x": -1123, "y": -1732, "z": 1269,
+      "checklist": "In the tower: Evynd Firestorm, then Askr; Emmerik Skyfury, then Askr again",
+      "trigger": "Spawns when Evynd Firestorm dies.",
+      "note": "Hail him, then say 'transport': he moves the speaker to -880, -1787, 1729 (Emmerik's floor). He leaves after a time set by the flagging-travel helper, which is not in bothunder's folder; Karana's 1200 s window is the same helper.",
+      "links": [
+        { "label": "script: spawn position after Evynd", "file": "Evynd_Firestorm.lua", "lines": "10-12" },
+        { "label": "script: 'transport' moves the speaker", "file": "#Askr_the_Lost.lua", "lines": "8-14" }
+      ]
+    },
+    {
+      "id": "askr_emmerik", "tier": 1, "kind": "objective", "name": "Askr the Lost (where Emmerik falls)", "npc": 209157, "x": -1065, "y": -1733, "z": 1727,
+      "checklist": "In the tower: Evynd Firestorm, then Askr; Emmerik Skyfury, then Askr again",
+      "trigger": "Spawns when Emmerik Skyfury dies.",
+      "note": "Hail him, then say 'what storm': he opens A Chaotic Vortex at -1110, -1735, 1740.",
+      "links": [
+        { "label": "script: spawn position after Emmerik", "file": "Emmerik_Skyfury.lua", "lines": "10-13" },
+        { "label": "script: 'what storm' opens the vortex", "file": "##Askr_the_Lost.lua", "lines": "8-11" }
+      ]
+    },
+    {
+      "id": "vortex", "tier": 1, "kind": "objective", "name": "A Chaotic Vortex", "npc": 209158, "x": -1110, "y": -1735, "z": 1740,
+      "checklist": "In the tower: Evynd Firestorm, then Askr; Emmerik Skyfury, then Askr again",
+      "trigger": "Opened by ##Askr the Lost saying 'what storm'.",
+      "note": "Click it: the clicker alone goes to -665, -1735, 2251 (Agnarr's floor), while the flagging window allows it.",
+      "links": [
+        { "label": "script: the vortex spawn", "file": "##Askr_the_Lost.lua", "lines": "8-11" },
+        { "label": "script: the click moves the clicker", "file": "player.lua", "lines": "218-229" }
+      ]
+    },
+    {
+      "id": "giant_jolur", "tier": 3, "kind": "scripted", "name": "Jolur Sandstorm (Agnarr's first giant)", "npc": 209147, "x": -1070, "y": -1739, "z": 2257,
+      "trigger": "3 s after Agnarr is pulled above 96% health.",
+      "note": "Level 67, 240,000 HP. Carries one Unadorned Symbol of Torden (17169), always.",
+      "links": [{ "label": "script: spawns 3 s after the pull", "file": "Agnarr_the_Storm_Lord.lua", "lines": "27-30" }, { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "giant_ekil", "tier": 3, "kind": "scripted", "name": "Ekil Thundercall (Agnarr's giant, 75%)", "npc": 209142, "x": -1070, "y": -1739, "z": 2257,
+      "trigger": "When Agnarr falls to 75%.",
+      "note": "Level 67, 240,000 HP. Carries one Unadorned Symbol of Torden (17169), always.",
+      "links": [{ "label": "script: spawns at 75%", "file": "Agnarr_the_Storm_Lord.lua", "lines": "77-79" }, { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "giant_oljin", "tier": 3, "kind": "scripted", "name": "Oljin Stormtide (Agnarr's giant, 50%)", "npc": 209148, "x": -1070, "y": -1739, "z": 2257,
+      "trigger": "When Agnarr falls to 50%.",
+      "note": "Level 67, 240,000 HP. Carries one Unadorned Symbol of Torden (17169), always.",
+      "links": [{ "label": "script: spawns at 50%", "file": "Agnarr_the_Storm_Lord.lua", "lines": "81-83" }, { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "giant_hibdin", "tier": 3, "kind": "scripted", "name": "Hibdin Cyclone (Agnarr's giant, 25%)", "npc": 209146, "x": -1070, "y": -1739, "z": 2257,
+      "trigger": "When Agnarr falls to 25%.",
+      "note": "Level 67, 240,000 HP. Carries one Unadorned Symbol of Torden (17169), always.",
+      "links": [{ "label": "script: spawns at 25%", "file": "Agnarr_the_Storm_Lord.lua", "lines": "85-86" }, { "label": "script: one Unadorned Symbol at spawn", "file": "encounters/ProgressionLoot.lua", "lines": "1-14" }]
+    },
+    {
+      "id": "karana", "tier": 1, "kind": "objective", "name": "Karana", "npc": 209136, "x": -477, "y": -1758, "z": 2355,
+      "checklist": "Kill Agnarr the Storm Lord, then speak to Karana",
+      "trigger": "Spawns when Agnarr dies; the killer's raid, group or self is the only one he answers.",
+      "note": "Level 75, 875,000 HP. Leaves after 1200 s. Answers only the raid, group or solo player with kill credit, up to 72 flags. Say 'follow the path of the Fallen': with the Karana global at 3 it sets it to 4 (a character flag); with it under 3 (and no zebuxoruk or checklist flag) it gives only the checklist flag. Say 'send me' for a Gate to your bind point.",
+      "links": [
+        { "label": "script: spawn and the 1200 s depop", "file": "Karana.lua", "lines": "46-56" },
+        { "label": "script: only the credited raid, group or self", "file": "Karana.lua", "lines": "8-24" },
+        { "label": "script: the flag, the checklist flag, the 72 limit", "file": "Karana.lua", "lines": "62-87" },
+        { "label": "script: 'send me' casts Gate", "file": "Karana.lua", "lines": "88-92" },
+        { "label": "script: spawned by Agnarr's death", "file": "Agnarr_the_Storm_Lord.lua", "lines": "90-93" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [61], "kind": "teleport", "key": "Enchanted Ring of Torden (item 9425)", "to": [85, 145, 635],
+      "label": "Courtyard door 61: with the Ring on the cursor or key ring, the clicker's group (or raid group) within 100 units goes to 85, 145, 635 (first tower)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "192-196" }
+    },
+    {
+      "doorIds": [63], "kind": "teleport", "key": "Enchanted Ring of Torden (item 9425)", "to": [-830, -865, 1375],
+      "label": "Courtyard door 63: with the Ring, the clicker's group (or raid group) within 100 units goes to -830, -865, 1375",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "198-202" }
+    },
+    {
+      "doorIds": [65], "kind": "teleport", "key": "Enchanted Ring of Torden (item 9425)", "to": [-350, -2200, 1955],
+      "label": "Courtyard door 65: with the Ring, the clicker's group (or raid group) within 100 units goes to -350, -2200, 1955",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "204-208" }
+    },
+    {
+      "doorIds": [67], "kind": "teleport", "key": "Enchanted Ring of Torden (item 9425)", "to": [150, -1220, 1120],
+      "label": "Courtyard door 67: with the Ring, the clicker's group (or raid group) within 100 units goes to 150, -1220, 1120",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "210-214" }
+    },
+    {
+      "doorIds": [51], "kind": "teleport", "key": "Symbol of Torden (item 9433), or an authorised raid", "to": [-765, -1735, 1270],
+      "label": "Tower portal (door 51): the clicker alone goes to -765, -1735, 1270 (Evynd's floor)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "164-190" }
+    },
+    {
+      "doorIds": [68], "kind": "zoneline",
+      "label": "Door 68 at the zone-in: eqemu_doors says it leads to Plane of Tranquility (1740, -720, -931)",
+      "source": "eqemu_doors (dest_zone)"
+    },
+    {
+      "doorIds": [150], "kind": "zoneline",
+      "label": "Door 150 (POKTELE500) on Evynd's floor: eqemu_doors says it leads to East Commonlands; no bothunder script uses it",
+      "source": "eqemu_doors (dest_zone)"
+    }
+  ],
+  "boxes": [
+    { "id": "kuanbyr_leash", "label": "Kuanbyr is sent home when he is at y above -1800", "x0": null, "x1": null, "y0": -1800, "y1": null, "f": "up4", "script": { "file": "Kuanbyr_Hailstorm.lua", "lines": "26-28" } }
+  ]
+}

@@ -106,6 +106,17 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-09 — AE rampage on the Command Center and the Map (agent 4.0.167, beta; bot 4.1.37 staged; DECISIONS §688).** The
+  guild lead: *"raiders in aoe rampage range. put non-tanks in red, collapsed view as a count. boss debuffs needs a collapsible
+  view as well on command center. if we can set a 'green band' for range where melee can hit the target but not get hit by
+  the air rampage on the mimic map let's do that."* Command Center: an "AE rampage" card under the engaged boss
+  (`_ccAeRange` → `aeRangeHtml`), and the engaged card folds. Map: `meleeBand`, between `ae_rampage.radius_still` and the new
+  `reach.player_melee`, behind ⚙ → Rings → Melee band. Reading Quarm's server code for the band found `utils/aeRampage.js`
+  wrong twice: the 10-unit `Combat:AERampageAvoidanceDistance` (added 2026-10-20) and the model height-offset term. Bot 4.1.37
+  corrects both and sends `player_melee`; it is on `claude/ae-rampage-avoid-10`, held for the raid freeze. Until it ships the
+  band does not draw and the card uses the old (wider on small mobs) reach. `test/command-ae-range.test.js`,
+  `test/ae-rampage.test.js`.
+
 - **🧪 2026-12-07 — Mob ticks shared with the raid, agent half (agent 4.0.161, beta; DECISIONS §685).** The guild lead: *"start
   collecting them now ... key it to both [spawn id and name] ... it gives us a common pulse on mobs as well to work together."*
   The mob tick learner (`_noteMobTick`) keeps its name map and now also keeps a tick under `zone|inst|spawn id` when the mob is
@@ -1581,6 +1592,18 @@ next touch one rather than assuming a missing row means a missing doc.
   2 minutes of the kill, at least 3 raiders) and opens no window when it is inside the War Room box; no usable position
   keeps today's window. ⏳ Not fixed: the same event kill still starts the HOME Tallon / Vallon 66 h board timer (the timer
   paths in `index.js` have no position to test). Tests `test/hail-board.test.js`.
+- **🧪 Route planner: the five elemental planes (web 2.2.60, `beta`, 2026-12-09).** The guild lead: *"update the raid route
+  planner for the rest of the pop zones"*. Air, Water, Fire, Earth A and Earth B join Tactics and the Sol Ro tower, each built by
+  `scripts/route-planner/build-zone.js` from catalog query results, a `curation.json` (floors, named, scripted spawns with
+  script file:line notes) and Quarm's own `.map`. Found on the way: the PoP guide and the events page said the four Earth A rings
+  must fall within 24 hours; `poeartha/arbitor_guy.lua:1` says 48 (fixed). Mimic's Coirnav card (`apps/mimic/pop-raids.js`) says a
+  14-minute clock and a port to PoK on a fail; the script gives 15 minutes, a 20-minute retry and no port (not fixed yet).
+  **Web 2.2.61 adds the rest:** Time A/B, Valor, Storms, Bastion of Thunder, Halls of Honor, Temple of Marr, Justice, Nightmares,
+  Terris Thule, Disease, Crypt of Decay, Innovation, Torment (21 zones in all). Plane of War has no spawns or NPCs on Quarm, so it
+  is not built. The zone builds also listed where `popGuide.ts`, `popEvents.ts` and `apps/mimic/pop-raids.js` disagree with the
+  scripts (Coirnav card, Halls of Honor trial names, the Bastion Symbol window, Marr's minis "in order", Bertoxxulous's kings on
+  kill counts not timers, Justice "another trial running", Innovation's Behemoth wake, several HP figures); not fixed yet, to
+  be checked one by one against the cited script lines. `test/route-planner-zones.test.js`.
 - **🧪 Route planner: draw a leg's path by points or freehand, or redraw a stretch of it (web 2.1.4, preview on `beta`, draft, 2026-10-22).** The
   guild lead: "add in draw with pins or let us redraw a path or segment entirely". `https://b.wolfpack.quest/raid/plan/routes?zone=solrotower&v=draw`:
   a Draw button on the map toolbar with Points (click the bends, Backspace undoes, Enter finishes, Esc cancels; with no leg picked, a chain of

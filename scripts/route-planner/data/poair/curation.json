@@ -1,0 +1,478 @@
+{
+  "zoneName": "Plane of Air",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point, on the Castellan island (z about -90); the door back to the Plane of Tranquility (door 2) stands about 30 units to the north-east of it. The way in is from the Plane of Tranquility." },
+  "floors": [
+    { "key": "castellan", "label": "Castellan island and the zone-in (z about -96 to -82)", "zmax": -51 },
+    { "key": "temples", "label": "Temple ring: Nilborien and Djinn temples, the Avatars of Wind and Smoke (z about -4 to 48)", "zmin": -50, "zmax": 49 },
+    { "key": "wind", "label": "Stormrider island and the low ledges (z about 51 to 127)", "zmin": 50, "zmax": 127 },
+    { "key": "ramps", "label": "Ramps between rings (z about 152 and 172): no spawn point stands here", "zmin": 128, "zmax": 247 },
+    { "key": "upper", "label": "Upper ring: Elemental (Smoke) island, the Avatars of Mist and Dust (z about 320 to 377)", "zmin": 248, "zmax": 379 },
+    { "key": "high", "label": "Phoenix (Mist) and spider (Dust) islands, Xegony's rainbow door (z about 432 to 453)", "zmin": 380, "zmax": 935 },
+    { "key": "rainbow", "label": "Xegony's rainbow room (z about 1437 to 1467)", "zmin": 936 }
+  ],
+  "skipNpcs": [215382],
+  "helpers": {
+    "369504": "Castellan controller (npc 215419, POACastellanController): counts the 15 Castellan deaths, brings the Constables at 5, 10 and 15 and the Chamberlain after the third Constable (POACastellanController.lua:140-208)",
+    "369500": "Stormrider controller (npc 215420): runs the Wind island event; its timer is 66 hours once the island is clear, 18 minutes while a mob is up (encounters/Wind.lua:64-116)",
+    "369503": "Elemental controller (npc 215421): runs the Smoke island event and its four Champions (encounters/Smoke.lua:77-158)",
+    "369501": "Spider controller (npc 215422): runs the Dust island event, the three Archwalkers and Sigismond (encounters/Dust.lua:81-202)",
+    "369502": "Phoenix controller (npc 215423): runs the Mist island event, the Firesurgers and Windsurgers (encounters/Mist.lua:76-144)"
+  },
+  "notes": [
+    "The Plane of Air is islands at different heights. No door, zone point or script in the data joins one island to the next: how a raid gets from island to island is not in eqemu_doors, eqemu_zone_points or poair/*.lua, so no island-to-island link is drawn.",
+    "Zone points 1, 2 and 10 sit at 0,0,0 and are not drawn. Point 1 leads to the rainbow room (-617, 5, 1450), points 2 and 10 to the Plane of Tranquility.",
+    "Door 21 (POTRANQROCK505, destination NONE) is not drawn: no script in poair names it.",
+    "The four ring events (Wind, Smoke, Mist, Dust) and Xegony only run in a guild instance, or in the shared copy while the server's raid window is open (script_init.lua:1-10). The Castellan event follows the same rule (POACastellanController.lua:21-24).",
+    "Each ring has a marker NPC (stormrider_guy, elemental_guy, phoenix_guy, spider_man) that sits in the zone until the ring's boss dies; while it is down the event ends with a placeholder instead of the boss. The marker's spawn point comes back 66 hours after the kill (encounters/Wind.lua:163-177, 240-245).",
+    "The Pherlondien and Masterpiece style bosses and the four Avatars have no spawn point of their own: the scripts place them. Their positions are the ones in the scripts.",
+    "Xegony's door gives no key in the data: no row in eqemu_npc_drops carries A Wind Etched Key (28638), so where the key comes from is not shown here.",
+    "Spawn point 365309 (npc 215382, named just \"__\", level 1, 1 HP) is left out of the trash: it has no name to show.",
+    "Spawn point 365638 (Baltaldor the Cursed) is stored at x 0, y 0 in eqemu_spawn2; the pin uses the median of 199 raid sightings instead.",
+    "The Plane of Air spawn table also holds the 15 Erratic Arachnid spawn points of the Dust event as disabled rows (369505 to 369519); the script switches them on (encounters/Dust.lua:129-139). They are drawn as the box below, not as spawn points."
+  ],
+  "named": [
+    {
+      "id": "castellans", "tier": 2, "kind": "named", "name": "Castellans of Air (15)", "respawn": false,
+      "spawn2": [365333, 365444, 365629, 365679, 365833, 366093, 366315, 366369, 366414, 366612, 366707, 366798, 367079, 367099, 367284],
+      "note": "The fifteen Castellans of the island. Each death signals the controller; the 5th, 10th and 15th bring one of the three Constables, in a random order. A Castellan's death also gives a 5 in 100 chance of Inlokher the Warlord (if none is up) and 1 to 4 Vengeful Airspirits where it fell. The Castellans come back 18 minutes after the last death if one is still up, otherwise 3 hours.",
+      "links": [
+        { "label": "script: the fifteen spawn points", "file": "POACastellanController.lua", "lines": "10-11" },
+        { "label": "script: kills 5, 10 and 15 spawn a Constable; the repop timer (18 minutes, 3 hours)", "file": "POACastellanController.lua", "lines": "150-181" },
+        { "label": "script: a death signals the controller, may bring Inlokher and Airspirits", "file": "A_Castellan_of_Air.lua", "lines": "5-24" }
+      ]
+    },
+    {
+      "id": "silandria", "tier": 2, "kind": "named", "name": "Queen Silandria", "respawn": false, "spawn2": [366074],
+      "note": "Level 68, 280,000 HP. No flag; named loot only. The fight ends in a warp home and a 30% heal when she is below half health, otherwise on a roll against her health; about once a minute her target's hate drops to 1%.",
+      "links": [
+        { "label": "script: warp home and heal after a hate wipe", "file": "#Queen_Silandria.lua", "lines": "1-17" },
+        { "label": "script: hate drop about once a minute", "file": "#Queen_Silandria.lua", "lines": "19-35" }
+      ]
+    },
+    {
+      "id": "baltaldor", "tier": 3, "kind": "named", "name": "Baltaldor the Cursed", "respawn": false, "spawn2": [365638],
+      "at": [496, 742, -88], "atSource": "median of 199 raid sightings (raid_mob_sightings, 2026-11-12 to 2026-12-03); the spawn table stores 0,0",
+      "note": "Level 67, 265,000 HP. No flag. Same script as the other plane named: warp home and heal when a fight ends below half health, and about once a minute his target's hate drops to 1%. The spawn table stores him at x 0, y 0, so the pin is the median of where raiders saw him; fights may have moved him from his spawn spot.",
+      "links": [{ "label": "script: warp home and heal; hate drop", "file": "#Baltaldor_the_Cursed.lua", "lines": "1-35" }]
+    },
+    {
+      "id": "gakamenial", "tier": 3, "kind": "named", "name": "Gakamenial Fir`Disralsi", "respawn": false, "spawn2": [367322],
+      "note": "Level 67, 265,000 HP. No flag. Warp home and heal when a fight ends below half health; hate drop about once a minute.",
+      "links": [{ "label": "script: warp home and heal; hate drop", "file": "#Gakamenial_Fir`Disralsi.lua", "lines": "1-35" }]
+    },
+    {
+      "id": "rinturion", "tier": 3, "kind": "named", "name": "Rinturion Windblade", "respawn": false, "spawn2": [366212],
+      "note": "Level 70, 306,000 HP. No flag. Warp home and heal when a fight ends below half health; hate drop about once a minute.",
+      "links": [{ "label": "script: warp home and heal; hate drop", "file": "#Rinturion_Windblade.lua", "lines": "1-35" }]
+    },
+    {
+      "id": "alchtonion", "tier": 3, "kind": "named", "name": "Arch Mage Alchtonion", "respawn": false, "spawn2": [365750],
+      "note": "Level 65, 175,000 HP. No flag. Warp home and heal when a fight ends below half health; hate drop about once a minute.",
+      "links": [{ "label": "script: warp home and heal; hate drop", "file": "Arch_Mage_Alchtonion.lua", "lines": "1-35" }]
+    },
+    {
+      "id": "storm_ents", "tier": 3, "kind": "named", "name": "Storm Ents (two traps on the Stormrider island)", "respawn": false, "spawn2": [366603, 367149],
+      "note": "Invisible helper traps (level 1). The first pull makes six Marauding Stormriders run at the raid and the trap goes. The one at y -419 sends them to (-455, -272, 80), the one at y -693 to (-821, -701, 138).",
+      "links": [{ "label": "script: six Marauding Stormriders on the first combat, then the trap goes", "file": "storm_ent.lua", "lines": "1-24" }]
+    },
+    {
+      "id": "markers", "tier": 3, "kind": "note", "name": "Ring markers (stormrider_guy, elemental_guy, phoenix_guy, spider_man, armor_guy)", "respawn": false,
+      "spawn2": [369495, 369498, 369497, 369496, 369499],
+      "note": "Five invisible markers stacked at one spot (-1587, 1052). While a ring's marker stands, that ring's event ends with its boss; with the marker down it ends with a placeholder. A boss death takes its marker away until its spawn point comes back (66 hours; armor_guy 71 hours). armor_guy decides between the Chamberlain and his Apprentice.",
+      "links": [
+        { "label": "script: marker up means the real Pherlondien, else a placeholder", "file": "encounters/Wind.lua", "lines": "158-178" },
+        { "label": "script: marker up means the Masterpiece, else the Anomaly", "file": "encounters/Smoke.lua", "lines": "137-157" },
+        { "label": "script: marker up means Melernil, else the Firewing Imitor", "file": "encounters/Mist.lua", "lines": "132-143" },
+        { "label": "script: the Dust marker repops Sigismond's spawn point", "file": "encounters/Dust.lua", "lines": "306-308" },
+        { "label": "script: armor_guy picks the Chamberlain or his Apprentice", "file": "POACastellanController.lua", "lines": "186-205" },
+        { "label": "script: the Chamberlain's death takes armor_guy away with its timer", "file": "#Chamberlain_Escalardian.lua", "lines": "1-3" }
+      ]
+    },
+    {
+      "id": "sigismond", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [366131], "checklist": "Kill the four air avatars",
+      "note": "Level 74, 600,000 HP, stands at the Dust island's far edge, 16 units from Xegony's rainbow door. He grows as the island is cleared (every third island kill, and to full size on the last) and only becomes attackable once all three Archwalkers and their Spawns are down. His death spawns the Avatar of Dust and takes spider_man away with its timer.",
+      "links": [
+        { "label": "script: his size grows with the island kills", "file": "encounters/Dust.lua", "lines": "155-169" },
+        { "label": "script: after the third Archwalker's Spawns he turns attackable", "file": "encounters/Dust.lua", "lines": "180-201" },
+        { "label": "script: death spawns the Avatar of Dust", "file": "encounters/Dust.lua", "lines": "254-259" }
+      ]
+    },
+    {
+      "id": "wiz_phoenix", "tier": 3, "kind": "named", "name": "Wind Phoenix (the wizard one) on the Mist island", "respawn": false, "spawn2": [365957],
+      "note": "Level 66. If this one dies, two Ardent Phoenixes of Xegony spawn at (592, -655, 441) and (618, -667, 443). The script itself calls it weird.",
+      "links": [{ "label": "script: two Ardents on its death", "file": "encounters/Mist.lua", "lines": "150-154" }]
+    },
+    {
+      "id": "prismatic", "tier": 3, "kind": "named", "name": "Prismatic Guardians of Xegony (6)", "respawn": false, "spawn2": [365761, 365797, 366011, 366434, 366583, 366817],
+      "note": "Level 69, 365,000 HP each, in the rainbow room. Like the other adds there, about once every 15 seconds each one drops its target's hate (to 1 if close to Xegony).",
+      "links": [
+        { "label": "script: registered with the add hate drop", "file": "encounters/Xegony.lua", "lines": "188-189" },
+        { "label": "script: hate drop about once per 15 s", "file": "encounters/Xegony.lua", "lines": "143-173" }
+      ]
+    },
+    {
+      "id": "councilmen", "tier": 3, "kind": "named", "name": "High Councilmen of the Queen (3)", "respawn": false, "spawn2": [365312, 365354, 366378],
+      "note": "Level 69, 183,000 HP each, on the west side of the rainbow room. They come back with the rest of Xegony's room when a fight ends.",
+      "links": [
+        { "label": "script: spawn points repopped with the room", "file": "encounters/Xegony.lua", "lines": "28-56" },
+        { "label": "script: registered with the add hate drop", "file": "encounters/Xegony.lua", "lines": "190-191" }
+      ]
+    },
+    {
+      "id": "muzlakh", "tier": 2, "kind": "boss", "respawn": false, "spawn2": [367474], "checklist": "Kill Xegony (Plane of Air)",
+      "note": "Muzlakh the Chosen, level 73, 1,100,000 HP, at the west end of the rainbow room. He is not a script gate: no line in Xegony.lua waits for his death. He only shares the add hate drop.",
+      "links": [
+        { "label": "script: part of the room's spawn points", "file": "encounters/Xegony.lua", "lines": "28-37" },
+        { "label": "script: registered with the add hate drop", "file": "encounters/Xegony.lua", "lines": "192-193" }
+      ]
+    },
+    {
+      "id": "xegony", "tier": 1, "kind": "boss", "respawn": false, "spawn2": [365346], "checklist": "Kill Xegony (Plane of Air)",
+      "note": "Level 80, 1,500,000 HP. Her health is checked every 6 seconds; at 99, 85, 70, 55, 40 and 25% one of six named waves not yet used (picked at random) spawns in the room and runs to her, and the plain defenders of that wave join in. If the fight ends more than 2 minutes after the pull, she is moved back to her spawn point; either way every add in the room repops. Her death spawns Essence of Air where she fell.",
+      "links": [
+        { "label": "script: the six waves and their spawn points", "file": "encounters/Xegony.lua", "lines": "20-37" },
+        { "label": "script: health marks 99, 85, 70, 55, 40, 25", "file": "encounters/Xegony.lua", "lines": "38" },
+        { "label": "script: a random unused wave at each mark", "file": "encounters/Xegony.lua", "lines": "58-101" },
+        { "label": "script: 6 s health check; the room repops when the fight ends", "file": "encounters/Xegony.lua", "lines": "103-137" },
+        { "label": "script: death spawns Essence of Air", "file": "encounters/Xegony.lua", "lines": "139-141" }
+      ]
+    }
+  ],
+  "scripted": [
+    {
+      "id": "const_alranderisan", "tier": 2, "kind": "scripted", "name": "Constable Alranderisan", "npc": 215383, "x": 403, "y": 463, "z": -88.5,
+      "trigger": "One of the three Constables: the Castellan death that is the 5th, 10th or 15th brings one of them; which comes first is random.",
+      "note": "Level 66, 71,800 HP. Its death sends signal 2 to the controller.",
+      "links": [
+        { "label": "script: the three Constable spawn points", "file": "POACastellanController.lua", "lines": "12-16" },
+        { "label": "script: its death signals 2", "file": "#Constable_Alranderisan.lua", "lines": "8-12" }
+      ]
+    },
+    {
+      "id": "const_belecohen", "tier": 2, "kind": "scripted", "name": "Constable Belecohen", "npc": 215384, "x": 518, "y": 456, "z": -88.5,
+      "trigger": "One of the three Constables, in a random order, at the 5th, 10th and 15th Castellan death.",
+      "note": "Level 66, 79,400 HP. Its death sends signal 3 to the controller.",
+      "links": [{ "label": "script: its death signals 3", "file": "#Constable_Belecohen.lua", "lines": "8-12" }]
+    },
+    {
+      "id": "const_ferabalen", "tier": 2, "kind": "scripted", "name": "Constable Ferabalen", "npc": 215385, "x": 461, "y": 498, "z": -85.875,
+      "trigger": "One of the three Constables, in a random order, at the 5th, 10th and 15th Castellan death.",
+      "note": "Level 66, 77,400 HP. Its death sends signal 4 to the controller.",
+      "links": [{ "label": "script: its death signals 4", "file": "#Constable_Ferabalen.lua", "lines": "8-12" }]
+    },
+    {
+      "id": "chamberlain", "tier": 2, "kind": "scripted", "name": "Chamberlain Escalardian", "npc": 215411, "x": 457, "y": 412, "z": -88.622,
+      "trigger": "Spawns when all three Constables are dead: the Chamberlain if armor_guy is up, otherwise his Apprentice (level 63, 41,600 HP) at the same spot.",
+      "note": "Level 70, 300,000 HP. No flag. His death takes armor_guy away with its timer. Same warp-home and hate-drop script as the other plane named.",
+      "links": [
+        { "label": "script: the Chamberlain or his Apprentice, at this spot", "file": "POACastellanController.lua", "lines": "186-205" },
+        { "label": "script: death takes armor_guy away", "file": "#Chamberlain_Escalardian.lua", "lines": "1-3" },
+        { "label": "script: warp home and heal; hate drop", "file": "#Chamberlain_Escalardian.lua", "lines": "11-46" }
+      ]
+    },
+    {
+      "id": "wind_island", "tier": 2, "kind": "objective", "name": "Wind island: clear all 27 spawn points", "npc": 215013, "x": -385.3, "y": -663.3, "z": 107.9,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Every death of a Lightningclaw, Mischievous or Fearsome Stormrider on one of the 27 island spawn points signals the controller.",
+      "note": "Marked at the middle of the 27 points (they are listed under trash). While any island mob is up the repop timer is 18 minutes; once all are down the controller starts the event and sets its timer to 66 hours. In a guild instance the attempt has 3 hours, then it is cleared and retried 15 minutes later.",
+      "links": [
+        { "label": "script: the 27 island spawn points", "file": "encounters/Wind.lua", "lines": "15-17" },
+        { "label": "script: 18 minutes while a mob is up, 66 hours once clear, 3-hour attempt", "file": "encounters/Wind.lua", "lines": "72-88" },
+        { "label": "script: a failed attempt clears and retries 15 minutes later", "file": "encounters/Wind.lua", "lines": "50-62" }
+      ]
+    },
+    {
+      "id": "wind_priest", "tier": 2, "kind": "scripted", "name": "Stormrider Priest of Destruction", "npc": 215387, "x": -259, "y": -677, "z": 115,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns when the last island mob dies, together with eight dormant Menacing Stormriders.",
+      "note": "Level 66, 157,000 HP. The eight Menacing Stormriders (level 64) wake in pairs at 1, 2, 3 and 4 minutes and run to the priest. When the priest dies they go, and four invisible traps appear anywhere in x -589 to -169, y -842 to -498 (see the box). Each trap that is pulled becomes a Sporadic Stormrider (level 66, 78,000 HP).",
+      "links": [
+        { "label": "script: the eight Menacing spawn spots", "file": "encounters/Wind.lua", "lines": "18-27" },
+        { "label": "script: the priest and the Menacing wake timers (60, 120, 180, 240 s)", "file": "encounters/Wind.lua", "lines": "124-153" },
+        { "label": "script: the Menacing run to the priest", "file": "encounters/Wind.lua", "lines": "187-216" },
+        { "label": "script: priest death depops the Menacing and lays four traps", "file": "encounters/Wind.lua", "lines": "218-227" },
+        { "label": "script: a pulled trap becomes a Sporadic Stormrider", "file": "encounters/Wind.lua", "lines": "229-234" }
+      ]
+    },
+    {
+      "id": "wind_boss", "tier": 1, "kind": "scripted", "name": "Pherlondien Clawpike (the real one, one of five)", "npc": 215390, "x": -371.2, "y": -627.4, "z": 106.5,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns when the last Sporadic Stormrider and trap are gone and stormrider_guy is up: five Clawpikes at (-342,-644), (-401,-631), (-383,-598), (-382,-656) and (-348,-608); one is real, picked at random.",
+      "note": "The real one: level 68, 550,000 HP. The other four (npc 215389, 27,400 HP) are fakes and vanish when the real one dies. The pin sits at the middle of the five spots. His death spawns the Avatar of Wind.",
+      "links": [
+        { "label": "script: the five Clawpike spots", "file": "encounters/Wind.lua", "lines": "28-34" },
+        { "label": "script: one real among five when the marker is up", "file": "encounters/Wind.lua", "lines": "155-178" },
+        { "label": "script: death spawns the Avatar of Wind and depops the fakes", "file": "encounters/Wind.lua", "lines": "240-245" }
+      ]
+    },
+    {
+      "id": "wind_ph", "tier": 3, "kind": "scripted", "name": "Loathesome Stormclaw (placeholder)", "npc": 215425, "x": -369, "y": -627, "z": 105.75,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns instead of the Clawpikes when stormrider_guy is down.",
+      "note": "Level 64, 42,000 HP. Killing it ends the attempt with no Avatar.",
+      "links": [
+        { "label": "script: the placeholder spawns when the marker is down", "file": "encounters/Wind.lua", "lines": "175-177" },
+        { "label": "script: its death ends the attempt", "file": "encounters/Wind.lua", "lines": "293" }
+      ]
+    },
+    {
+      "id": "wind_avatar", "tier": 1, "kind": "scripted", "name": "Avatar of Wind", "npc": 215391, "x": -1591, "y": 484, "z": 15,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns (unique_spawn) when the real Pherlondien dies.",
+      "note": "Level 75, 750,000 HP. It leaves 2.5 hours after its last fight. About once a minute its target's hate drops to 1%; a fight that ends below half health (or on a roll against its health) sends it home with a 30% heal.",
+      "links": [
+        { "label": "script: spawns where Pherlondien's death sends it", "file": "encounters/Wind.lua", "lines": "240-245" },
+        { "label": "script: leaves after 2.5 hours out of combat", "file": "encounters/Wind.lua", "lines": "247-250" },
+        { "label": "script: warp home and 30% heal", "file": "encounters/Wind.lua", "lines": "252-270" },
+        { "label": "script: hate drop about once a minute", "file": "encounters/Wind.lua", "lines": "272-285" }
+      ]
+    },
+    {
+      "id": "smoke_island", "tier": 2, "kind": "objective", "name": "Smoke island: clear all 21 spawn points", "npc": 215039, "x": -414.4, "y": -1313.1, "z": 325.8,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Each death of a Confused Air Elemental or a Swirling Elemental Force on one of the 21 island spawn points counts one.",
+      "note": "Marked at the middle of the 21 points. The 5th, 10th, 15th and 21st death each bring one dormant Elemental Champion; the 21st also makes the Champions attackable. Same timers as the other rings: 18 minutes while a mob is up, 66 hours once clear, a 3-hour attempt in a guild instance.",
+      "links": [
+        { "label": "script: the 21 island spawn points", "file": "encounters/Smoke.lua", "lines": "13-15" },
+        { "label": "script: kill 5, 10, 15 and 21 spawn the Champions", "file": "encounters/Smoke.lua", "lines": "108-135" },
+        { "label": "script: death counts only on those spawn points", "file": "encounters/Smoke.lua", "lines": "160-180" },
+        { "label": "script: 18 minutes, 66 hours, 3-hour attempt", "file": "encounters/Smoke.lua", "lines": "59-75" }
+      ]
+    },
+    {
+      "id": "smoke_champs", "tier": 2, "kind": "scripted", "name": "Elemental Champions (4)", "npc": 215395, "x": -443, "y": -1276.5, "z": 321.8,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawn one at a time on island kills 5 (-491,-1274,320), 10 (-434,-1208,324), 15 (-395,-1283,323) and 21 (-452,-1341,320).",
+      "note": "Levels 67; 100,000, 125,000, 250,000 and 100,000 HP. The pin sits at the middle of the four spots. When the last one dies, the Masterpiece comes (or the Anomaly placeholder).",
+      "links": [
+        { "label": "script: the four Champion spots", "file": "encounters/Smoke.lua", "lines": "16-21" },
+        { "label": "script: they turn attackable on the 21st kill", "file": "encounters/Smoke.lua", "lines": "115-133" },
+        { "label": "script: all four dead brings the Masterpiece or the Anomaly", "file": "encounters/Smoke.lua", "lines": "137-157" }
+      ]
+    },
+    {
+      "id": "smoke_boss", "tier": 1, "kind": "scripted", "name": "Elemental Masterpiece", "npc": 215396, "x": -445, "y": -1284, "z": 323,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns (unique_spawn) when all four Champions are dead and elemental_guy is up.",
+      "note": "Level 72, 550,000 HP. About once a minute its target's hate drops to 1%. Its death spawns the Avatar of Smoke.",
+      "links": [
+        { "label": "script: spawn spot, marker up", "file": "encounters/Smoke.lua", "lines": "144-147" },
+        { "label": "script: hate drop about once a minute", "file": "encounters/Smoke.lua", "lines": "208-223" },
+        { "label": "script: death spawns the Avatar of Smoke", "file": "encounters/Smoke.lua", "lines": "187-191" }
+      ]
+    },
+    {
+      "id": "smoke_ph", "tier": 3, "kind": "scripted", "name": "Elemental Anomaly (placeholder)", "npc": 215427, "x": -445, "y": -1284, "z": 323,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns instead of the Masterpiece when elemental_guy is down.",
+      "note": "Level 65, 50,000 HP. Killing it ends the attempt with no Avatar.",
+      "links": [
+        { "label": "script: the placeholder spawn", "file": "encounters/Smoke.lua", "lines": "153-155" },
+        { "label": "script: its death ends the attempt", "file": "encounters/Smoke.lua", "lines": "246" }
+      ]
+    },
+    {
+      "id": "smoke_avatar", "tier": 1, "kind": "scripted", "name": "Avatar of Smoke", "npc": 215392, "x": 1396, "y": -680, "z": 18,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns (unique_spawn) when the Masterpiece dies.",
+      "note": "Level 75, 750,000 HP. Leaves 2.5 hours after its last fight; hate drops to 1% about once a minute. The Masterpiece falls on the upper ring and the Avatar stands on the temple ring, on the other side of the zone.",
+      "links": [
+        { "label": "script: spawns when the Masterpiece dies", "file": "encounters/Smoke.lua", "lines": "187-191" },
+        { "label": "script: leaves after 2.5 hours; hate drop", "file": "encounters/Smoke.lua", "lines": "193-243" }
+      ]
+    },
+    {
+      "id": "mist_island", "tier": 2, "kind": "objective", "name": "Mist island: clear all 19 spawn points", "npc": 215324, "x": 354.6, "y": -677.8, "z": 441,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Each death on one of the 19 island spawn points (Wind Phoenixes, Servitors of Xegony, Breezewings, Searedwings, Calebgrothiel) counts one.",
+      "note": "Marked at the middle of the 19 points. The last death starts the event: four Phoenix Firesurgers appear. Same timers as the other rings.",
+      "links": [
+        { "label": "script: the 19 island spawn points", "file": "encounters/Mist.lua", "lines": "16-17" },
+        { "label": "script: which deaths count", "file": "encounters/Mist.lua", "lines": "215-227" },
+        { "label": "script: the last death brings four Firesurgers", "file": "encounters/Mist.lua", "lines": "107-120" }
+      ]
+    },
+    {
+      "id": "mist_surgers", "tier": 2, "kind": "scripted", "name": "Phoenix Firesurgers, then Windsurgers (4 + 4)", "npc": 215397, "x": 325.8, "y": -719.3, "z": 439,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Four Firesurgers at (369,-741), (348,-678), (302,-762) and (284,-696); when all four are dead four Windsurgers appear on the same spots.",
+      "note": "Firesurger level 65, 75,300 HP; Windsurger level 68, 89,300 HP. The pin sits at the middle of the four spots. When the last Windsurger dies, Melernil comes (or the Firewing Imitor placeholder).",
+      "links": [
+        { "label": "script: the four spots", "file": "encounters/Mist.lua", "lines": "18-23" },
+        { "label": "script: Firesurgers all dead brings the Windsurgers", "file": "encounters/Mist.lua", "lines": "122-130" },
+        { "label": "script: Windsurgers all dead brings Melernil or the placeholder", "file": "encounters/Mist.lua", "lines": "132-143" }
+      ]
+    },
+    {
+      "id": "mist_boss", "tier": 1, "kind": "scripted", "name": "Melernil Faal`Armanna", "npc": 215399, "x": 326, "y": -718, "z": 441,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns (unique_spawn) when the last Windsurger dies and phoenix_guy is up.",
+      "note": "Level 73, 550,000 HP. Its death spawns the Avatar of Mist.",
+      "links": [
+        { "label": "script: spawn spot, marker up", "file": "encounters/Mist.lua", "lines": "135-139" },
+        { "label": "script: death spawns the Avatar of Mist", "file": "encounters/Mist.lua", "lines": "164-168" }
+      ]
+    },
+    {
+      "id": "mist_ph", "tier": 3, "kind": "scripted", "name": "Firewing Imitor (placeholder)", "npc": 215429, "x": 326, "y": -718, "z": 441,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns instead of Melernil when phoenix_guy is down.",
+      "note": "Level 66, 30,000 HP. Killing it ends the attempt with no Avatar.",
+      "links": [
+        { "label": "script: the placeholder spawn", "file": "encounters/Mist.lua", "lines": "139-141" },
+        { "label": "script: its death ends the attempt", "file": "encounters/Mist.lua", "lines": "216" }
+      ]
+    },
+    {
+      "id": "mist_avatar", "tier": 1, "kind": "scripted", "name": "Avatar of Mist", "npc": 215393, "x": -1573, "y": -570, "z": 356.125,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns (unique_spawn) when Melernil dies.",
+      "note": "Level 75, 750,000 HP. Leaves 2.5 hours after its last fight; a fight that ends below half health (or on a roll against its health) sends it home with a 30% heal; hate drops to 1% about once a minute.",
+      "links": [
+        { "label": "script: spawns when Melernil dies", "file": "encounters/Mist.lua", "lines": "164-168" },
+        { "label": "script: warp home and heal", "file": "encounters/Mist.lua", "lines": "175-193" },
+        { "label": "script: hate drop; leaves after 2.5 hours", "file": "encounters/Mist.lua", "lines": "195-210" }
+      ]
+    },
+    {
+      "id": "dust_island", "tier": 2, "kind": "objective", "name": "Dust island: clear all 35 spawn points", "npc": 215060, "x": -409, "y": 665.1, "z": 434.6,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Each death of a Crystalline Windwalker, Pristine Recluse, Vorladien Webspinner or Lossenmachar on one of the 35 island spawn points counts one.",
+      "note": "Marked at the middle of the 35 points. Sigismond grows as they fall. The last death starts the event: the first Archwalker comes, the fifteen Erratic Arachnid points are switched on (see the box) and a 1-hour clock starts. In a guild instance the Dust part has 1 hour and the whole attempt 3 hours.",
+      "links": [
+        { "label": "script: the 35 island spawn points", "file": "encounters/Dust.lua", "lines": "14-17" },
+        { "label": "script: which deaths count", "file": "encounters/Dust.lua", "lines": "316-319" },
+        { "label": "script: the last death starts the event and the 1-hour clock", "file": "encounters/Dust.lua", "lines": "155-178" },
+        { "label": "script: 1-hour and 3-hour limits in an instance", "file": "encounters/Dust.lua", "lines": "62-79" }
+      ]
+    },
+    {
+      "id": "dust_archwalker", "tier": 2, "kind": "scripted", "name": "Vorladien Archwalkers (3, one after the other)", "npc": 215400, "x": -452, "y": 640, "z": 437.576,
+      "checklist": "Kill the four air avatars",
+      "trigger": "The first spawns when the island is clear. Each Archwalker's death brings three Vorladien Spawns where it fell; when those are dead the next Archwalker comes.",
+      "note": "Archwalker level 69, 183,000 HP; Spawn level 68, 105,000 HP. After the third Archwalker's three Spawns, Sigismond turns attackable (or the Ominous Recluse placeholder comes if spider_man is down). Erratic Arachnids (level 50) run to whoever is fighting.",
+      "links": [
+        { "label": "script: spawn spot of each Archwalker", "file": "encounters/Dust.lua", "lines": "125-127" },
+        { "label": "script: three Spawns on each of the first three Archwalker deaths", "file": "encounters/Dust.lua", "lines": "229-247" },
+        { "label": "script: next Archwalker, then Sigismond or the placeholder", "file": "encounters/Dust.lua", "lines": "180-201" }
+      ]
+    },
+    {
+      "id": "dust_ph", "tier": 3, "kind": "scripted", "name": "Ominous Recluse (placeholder)", "npc": 215428, "x": -400, "y": 889, "z": 433.6,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns instead of Sigismond's turn when spider_man is down.",
+      "note": "Level 67, 50,000 HP. Killing it ends the attempt with no Avatar.",
+      "links": [
+        { "label": "script: the placeholder spawn", "file": "encounters/Dust.lua", "lines": "194-197" },
+        { "label": "script: its death ends the attempt", "file": "encounters/Dust.lua", "lines": "311" }
+      ]
+    },
+    {
+      "id": "dust_avatar", "tier": 1, "kind": "scripted", "name": "Avatar of Dust", "npc": 215394, "x": 1671, "y": 527, "z": 344,
+      "checklist": "Kill the four air avatars",
+      "trigger": "Spawns (unique_spawn) when Sigismond dies.",
+      "note": "Level 75, 750,000 HP. Leaves 2.5 hours after its last fight; a fight that ends below half health (or on a roll against its health) sends it home with a 30% heal; hate drops to 1% about once a minute.",
+      "links": [
+        { "label": "script: spawns when Sigismond dies", "file": "encounters/Dust.lua", "lines": "254-259" },
+        { "label": "script: warp home and heal", "file": "encounters/Dust.lua", "lines": "266-284" },
+        { "label": "script: hate drop; leaves after 2.5 hours", "file": "encounters/Dust.lua", "lines": "286-304" }
+      ]
+    },
+    {
+      "id": "rainbow_door", "tier": 1, "kind": "door", "name": "Xegony's rainbow door (Wind Etched Key)", "x": -397.9, "y": 905.2, "z": 432.4,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "Click it holding the Wind Etched Key (28638) on the cursor or on the key ring.",
+      "note": "The first click with the key on the cursor puts it on the key ring; after that the key ring alone works. A click covers the clicker's raid, or group if not in a raid, for 5 minutes (300 s): anyone in it who clicks the door is moved to the rainbow room with their pet. It stands on the Dust island, 16 units from Sigismond.",
+      "links": [
+        { "label": "script: the 5-minute raid or group cover", "file": "player.lua", "lines": "1-28" },
+        { "label": "script: the door click, the key and the move to (-617, 5, 1450)", "file": "player.lua", "lines": "88-115" }
+      ]
+    },
+    {
+      "id": "rainbow_arrival", "tier": 2, "kind": "door", "name": "Rainbow room arrival (-617, 5, 1450)", "x": -617, "y": 5, "z": 1450,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "Where the rainbow door puts you.",
+      "note": "The west end of the room; Xegony stands at its east end.",
+      "links": [{ "label": "script: the move destination", "file": "player.lua", "lines": "102-103" }]
+    },
+    {
+      "id": "wave_nuquernal", "tier": 3, "kind": "note", "name": "Xegony wave: Nuquernal Belegrodian + Djinni Air Defenders", "npc": 215404, "x": 23, "y": 428, "z": 1437,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "One of the six waves Xegony calls at 99, 85, 70, 55, 40 and 25% health, in a random order, each used once per pull.",
+      "note": "Level 65, 75,000 HP. The five Djinni Air Defenders of this wave stand at the same end of the room and turn on the raid when it is called.",
+      "links": [{ "label": "script: the wave table", "file": "encounters/Xegony.lua", "lines": "20-27" }, { "label": "script: the wave spawns and runs to Xegony", "file": "encounters/Xegony.lua", "lines": "58-101" }]
+    },
+    {
+      "id": "wave_wesreh", "tier": 3, "kind": "note", "name": "Xegony wave: Wesreh Galleantan + Servants of Air", "npc": 215403, "x": -352, "y": 359, "z": 1440,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "One of the six waves, random order, each once per pull.",
+      "note": "Level 65, 75,000 HP, with the five Servants of Air of this wave.",
+      "links": [{ "label": "script: the wave table", "file": "encounters/Xegony.lua", "lines": "20-27" }]
+    },
+    {
+      "id": "wave_rindaler", "tier": 3, "kind": "note", "name": "Xegony wave: Rindaler Egulrtan + Knights of Air", "npc": 215408, "x": -534, "y": 268, "z": 1459.97,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "One of the six waves, random order, each once per pull.",
+      "note": "Level 65, 75,000 HP, with the five Knights of Air of this wave.",
+      "links": [{ "label": "script: the wave table", "file": "encounters/Xegony.lua", "lines": "20-27" }]
+    },
+    {
+      "id": "wave_arbitor", "tier": 3, "kind": "note", "name": "Xegony wave: An Elemental Arbitor + Air Infused Defenders", "npc": 215406, "x": -470, "y": -339, "z": 1437,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "One of the six waves, random order, each once per pull.",
+      "note": "Level 65, 75,400 HP, with the five Air Infused Defenders of this wave.",
+      "links": [{ "label": "script: the wave table", "file": "encounters/Xegony.lua", "lines": "20-27" }]
+    },
+    {
+      "id": "wave_weruis", "tier": 3, "kind": "note", "name": "Xegony wave: Weruis Herfadban + Air Phoenix Scouts", "npc": 215407, "x": -194, "y": -269, "z": 1443.376,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "One of the six waves, random order, each once per pull.",
+      "note": "Level 65, 75,000 HP, with the five Air Phoenix Scouts of this wave.",
+      "links": [{ "label": "script: the wave table", "file": "encounters/Xegony.lua", "lines": "20-27" }]
+    },
+    {
+      "id": "wave_huridaf", "tier": 3, "kind": "note", "name": "Xegony wave: Huridaf Vorgaasna + Deadly Cloudwalkers", "npc": 215405, "x": 31, "y": -224, "z": 1440.25,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "One of the six waves, random order, each once per pull.",
+      "note": "Level 65, 178,000 HP, with the five Deadly Cloudwalkers of this wave.",
+      "links": [{ "label": "script: the wave table", "file": "encounters/Xegony.lua", "lines": "20-27" }]
+    },
+    {
+      "id": "proj", "tier": 1, "kind": "objective", "name": "Hail Essence of Air", "npc": 215432, "x": 79, "y": 20, "z": 1467,
+      "checklist": "Kill Xegony (Plane of Air)",
+      "trigger": "Spawns where Xegony dies; this pin sits at her spawn point, the real spot is wherever the fight ends.",
+      "note": "Hail it for the Amorphous Cloud of Air (29164) unless you already hold the Cloud or the Quintessence of Elements (29165). It flags up to 72 raiders, then goes; it also leaves after 20 minutes unless someone is fighting it.",
+      "links": [
+        { "label": "script: spawned where Xegony falls", "file": "encounters/Xegony.lua", "lines": "139-141" },
+        { "label": "script: flag limit 72", "file": "Essence_of_Air.lua", "lines": "1" },
+        { "label": "script: 20-minute depop", "file": "Essence_of_Air.lua", "lines": "10-14" },
+        { "label": "script: hail gives the Cloud", "file": "Essence_of_Air.lua", "lines": "31-48" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [1], "kind": "teleport", "key": "A Wind Etched Key (28638)", "to": [-617, 5, 1450],
+      "label": "Xegony's rainbow door (door 1): with the Wind Etched Key on the cursor or key ring, takes the raid or group to the rainbow room for 5 minutes",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "88-115" }
+    },
+    {
+      "doorIds": [22], "kind": "locked",
+      "label": "Rainbow-room door (door 22): its row names the arrival point as its own destination and player.lua handles only door 1, so no way out is drawn",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "88-91" }
+    },
+    {
+      "doorIds": [2], "kind": "zoneline",
+      "label": "Door to the Plane of Tranquility (door 2, POAFLYBK502), next to the zone-in. The row carries the destination; no script in poair handles it",
+      "source": "eqemu_doors", "script": { "file": "player.lua", "lines": "88-91" }
+    }
+  ],
+  "boxes": [
+    { "id": "wind_traps", "label": "Where the four invisible traps land when the Priest dies (z 115)", "x0": -589, "x1": -169, "y0": -842, "y1": -498, "f": "wind", "script": { "file": "encounters/Wind.lua", "lines": "221-226" } },
+    { "id": "ent_north", "label": "Storm Ent at y -419: its six Marauding Stormriders start here", "x0": -600, "x1": -250, "y0": -700, "y1": -550, "f": "wind", "script": { "file": "storm_ent.lua", "lines": "6-13" } },
+    { "id": "ent_south", "label": "Storm Ent at y -693: its six Marauding Stormriders start here", "x0": -550, "x1": -400, "y0": -850, "y1": -500, "f": "wind", "script": { "file": "storm_ent.lua", "lines": "14-20" } },
+    { "id": "erratic", "label": "Erratic Arachnid spawn points (15, off until the island is clear)", "x0": -665, "x1": -149, "y0": 458, "y1": 852, "f": "high", "script": { "file": "encounters/Dust.lua", "lines": "129-139" } }
+  ]
+}

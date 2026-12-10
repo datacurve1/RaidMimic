@@ -1482,7 +1482,7 @@ export const EVENTS: PopEvent[] = [
   "zoneName": "Plane of Earth (Rathe Temple, A)",
   "name": "Dust Ring (dusty warder -> devotees -> Triumvirate of Soil -> Perfected Warder)",
   "kind": "flag",
-  "kindWhy": "Ring 4 of 4. When all four rings are done within 24 hours, the Mystical Arbitor of Earth appears, and his projection gives the key into the Plane of Earth B.",
+  "kindWhy": "Ring 4 of 4. When all four rings are done within 48 hours, the Mystical Arbitor of Earth appears, and his projection gives the key into the Plane of Earth B.",
   "groupLimit": "No cap in the script.",
   "start": "Kill the dusty warder. The temple wakes.",
   "timers": "After a fail the ring is back in 15 minutes. After a win it is back in 66 hours. The attempt is timed out by a hidden despawn timer.",
@@ -1715,7 +1715,7 @@ export const EVENTS: PopEvent[] = [
   "kindWhy": "The flag boss of the Plane of Earth A. His death brings a Planar Projection that gives the key into the Plane of Earth B.",
   "groupLimit": "The projection flags only the raid, group or solo player that got credit, and only 72 players per projection.",
   "start": "Finish all four rings (Stone, Mud, Vine, Dust), each within the last 24 hours. The Mystical Arbitor of Earth then appears at /loc -2739, 1530, retrying every 30 seconds if it fails.",
-  "timers": "The Arbitor stays for 50 minutes. Ring progress is kept for 24 hours for the guild.",
+  "timers": "The Arbitor stays for 50 minutes. Ring progress is kept for 48 hours for the guild.",
   "mechanics": [
    "About once every 20 seconds he drops his target's hate to almost nothing.",
    "When the fight ends he may warp home and heal 30%, and always does below half health.",

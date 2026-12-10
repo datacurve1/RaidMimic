@@ -3426,6 +3426,19 @@ backup). Socials/HotButtons allowlist re-checked agent-side. Results POST to
 - **Sources (no new request):** the bot's Extended Target rows in `_extTargetCache` (boss pick, HP, debuff landings), relayed
   "New Rampage" fires (`_engagedNoteRelayedRampage`), this machine's own log (tank, local landings). Debuff end = landing +
   catalog length, so OFF is an estimate. Tank is "not seen" when no log or chain names one.
+- **Folds (agent 4.0.167, beta):** ▾ on its head (`secToggle('engaged', …)`, key `wp_cmd_collapsed.engaged`); folded it is one line
+  of HP, slow seen or not, and the debuff count, with no clocks so it stays byte-stable.
+
+### Command Center: in AE rampage range (beta, agent 4.0.167)
+- **What:** under the engaged card, everyone standing inside the boss's Area Rampage, non-tanks in red, tanks plain, distance
+  to the boss; folded it is the head with the count and a red "N non-tanks" chip (the guild lead, 2026-12-09).
+- **Where:** agent `_ccAeRange` (after `_mapAeRampage`) → Command Center state `ae_range` → `aeRangeHtml` in
+  `apps/mimic/command.html`. Test `test/command-ae-range.test.js`.
+- **Rules:** the mob is the engaged boss, else your NPC target; no card without Area Rampage (`mob.ae_rampage` from mob-info,
+  `utils/aeRampage.js`). Its spot is your `target_loc` when you target it, else the raid's shared reading (30 s); otherwise
+  "Boss position unknown". People: you, your group, the raid roster's Zeal positions (20 s). In range = centre distance + 0.5
+  within `radius_still`, flat. Tank = warrior, paladin, shadow knight, or the engaged card's tank (the server spares the mob's
+  current target, which we cannot see for every boss).
 
 ### DA broadcasts / healer mana / Command Center
 `trackDaBroadcastLine` (case-sensitive "DA"; trailing "N sec" always = time
@@ -5598,7 +5611,14 @@ attempt; the overlay replay link waits for the replay overlay (§555 follow-up).
 - **Send to in-game map** writes `raid_route:<zone>` (the key `/raid/routes` saves; the bot's `utils/raidRoute.js` serves it to
   Mimic's Map); splits flatten into it, a teleport leg carries its two points.
 - **Adding a zone.** A `zones/<zone>.json` (walls by floor, mobs, nights, optional `floors`, `pathers`, `links`, `config`) and a
-  settings `.ts` beside it, registered in `zones/index.ts`. Recorded nights are static for now: making them live is the reduction
+  settings `.ts` beside it, registered in `zones/index.ts`. The json is built, not hand-written: `node scripts/route-planner/build-zone.js <zone>`
+  reads `scripts/route-planner/data/<zone>/` (eqemu_* query results from `queries.sql`, plus `curation.json`: floors, named mobs with
+  script file:line notes, doors, boxes) and Quarm's `<zone>.map`; `--check` says whether the committed json still matches. Every
+  populated Planes of Power raid zone was built this way (web 2.2.60 the elemental planes, 2.2.61 Time A/B, Valor, Storms,
+  Bastion of Thunder, Halls of Honor, Temple of Marr, Justice, Nightmares, Terris Thule, Disease, Crypt of Decay, Innovation,
+  Torment; Plane of War has no spawns or NPCs on Quarm and is left out). Only `page.tsx` and `actions.ts` (server) import the
+  registry; the browser gets the one zone it shows. A zone with no placed spawns pins `"flip"` in its curation.json (Time B). A named mob whose
+  spawn row is wrong can carry `"at"` with `"atSource"` (Air's Baltaldor: stored at 0,0, pinned at the median of raid sightings). Recorded nights are static for now: making them live is the reduction
   `raidRoutesLoad.ts` already does over `raid_track_minutes`, written as `nights` instead of an average.
 - **"Fewest raiders so far"**: the shape is `fewest.ts` (`toPlannerRows` reshapes `web/lib/fewestKills.ts`'s answer), the server
   hook is `fewestKills.ts` (5 min in-process cache; the page waits at most 5 s, a cold read fills the cache for the next load).

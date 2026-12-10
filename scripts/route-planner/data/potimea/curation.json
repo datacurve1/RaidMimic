@@ -1,0 +1,117 @@
+{
+  "zoneName": "Plane of Time (Time A)",
+  "built": "2026-12-09",
+  "scripts": { "repo": "SecretsOTheP/quests", "commit": "05a3ec0e0df503c99f6619f555ab91120b047ec7", "read": "2026-12-09" },
+  "zonein": { "note": "eqemu_zone safe point. The way in is the time machine in the Plane of Innovation, which sets the Plane of Time flag and carries you here." },
+  "floors": [
+    { "key": "ground", "label": "The plane itself (z about 4 to 44): the portals, the ground and the ramps", "zmax": 100 },
+    { "key": "clock", "label": "The high structures (z above 100): the time-machine model at the centre", "zmin": 100 }
+  ],
+  "skipNpcs": [
+    219000, 219001, 219002, 219003, 219004, 219005, 219006, 219007, 219008, 219009, 219010, 219011, 219012, 219013, 219014, 219015, 219016, 219017, 219018, 219019,
+    219020, 219021, 219022, 219023, 219024, 219025, 219026, 219027, 219028, 219029, 219030, 219031, 219032, 219033, 219034, 219035, 219036, 219037, 219038, 219039,
+    219040, 219041, 219042, 219043, 219044, 219045, 219046, 219047, 219048, 219049, 219050, 219051, 219052, 219053, 219054, 219055, 219056, 219057, 219058, 219059,
+    219060, 219061, 219062, 219063, 219064, 219065, 219066, 219067, 219068, 219069, 219070, 219071, 219072, 219073, 219074, 219075, 219076, 219077, 219078, 219079,
+    219080, 219081, 219082, 219083, 219084, 219085, 219086, 219087, 219088, 219089, 219090, 219091, 219092, 219093, 219094, 219095, 219096, 219097, 219098, 219099,
+    219100, 219101, 219102, 219103, 219104, 219105, 219106, 219107, 219108, 219109, 219110, 219111, 219112, 219113, 219114, 219115, 219116, 219117, 219118, 219119,
+    219120, 219121, 219122, 219123, 219124, 219125, 219126, 219127, 219128, 219129, 219130, 219131, 219132, 219133, 219134, 219135, 219136, 219137, 219138, 219139,
+    219140, 219141, 219142, 219143, 219144, 219145, 219146, 219147, 219148, 219149, 219150, 219151, 219152, 219153, 219154, 219155, 219156, 219157, 219158, 219159,
+    219160, 219161, 219162, 219163, 219164, 219165, 219166, 219167, 219168, 219169, 219170, 219171, 219172, 219173, 219174, 219175, 219176, 219177, 219178, 219179,
+    219180, 219181, 219182, 219183, 219184, 219185, 219186, 219187, 219188, 219189, 219190, 219191, 219192, 219193, 219194, 219195, 219196, 219197, 219198, 219199,
+    219200, 219201, 219202, 219203, 219204, 219205, 219206, 219207, 219208, 219209, 219210, 219211, 219212, 219213
+  ],
+  "helpers": {},
+  "notes": [
+    "Time A is the lobby: it holds no bosses and no trials. The five trials and the six phases are fought in Time B (potimeb), in the guild's own copy of it; nothing here spawns a boss, so there are no named mobs and no scripted spawns.",
+    "All 214 spawn points (npc ids 219000 to 219213, names of underscores only, level 60 or 62) are body type 11 in eqemu_npc_types, which is the catalog's no-target type, and the three rows read (219000, 219053, 219127) have no loot table and no aggro radius. They are treated as scenery and are not drawn as trash. Npc 219053 is the one the portal script runs as its controller (219053.lua:1-3); its spawn point is 367091.",
+    "Door 1 (POITMMCHN500, at 0,0,180) is named like the time machine and doors 14 to 43 are CRATEG doors (opentype 53): no script in potimea names them, so they are not drawn.",
+    "Zone points 3 and 5 to 9 (to Time B) and 10 (back to Plane of Tranquility) all sit at 0,0,0 in eqemu_zone_points and are not drawn; the portals are doors 8 to 12 (player.lua:48-130).",
+    "Only two scripts exist in potimea at the pinned commit: player.lua and 219053.lua. Time B's own controller (223077) is in potimeb and is not read here."
+  ],
+  "named": [],
+  "scripted": [
+    {
+      "id": "portal_air", "tier": 1, "kind": "door", "name": "Portal to the Air wing (door 8)", "x": 1284.85, "y": -1154.52, "z": 11.16,
+      "trigger": "Click door 8 (a raid of 7 or more, level 65)",
+      "note": "Door 8 is the Air trial (dial 2). Phase 1: you land in the Air wing of Time B (-36, 1352, 495). Phase 2: Earth and Air share a cap of 36. From Phase 3 on every portal lands at the phase's own spot: Phase 3 at 800, 1100; Phase 4 at -401, 0; Phases 5 and 6 at -419, 0 (219053.lua:12-17).",
+      "links": [
+        { "label": "script: door 8 sends dial 2 (DIALS = 2, 4, 1, 5, 3)", "file": "player.lua", "lines": "4" },
+        { "label": "script: the Air landing in Time B", "file": "219053.lua", "lines": "5-11" },
+        { "label": "script: door number to dial, and the signal to the controller", "file": "player.lua", "lines": "125-127" }
+      ]
+    },
+    {
+      "id": "portal_water", "tier": 1, "kind": "door", "name": "Portal to the Water wing (door 9)", "x": -547.91, "y": -1901.32, "z": 13.85,
+      "trigger": "Click door 9 (a raid of 7 or more, level 65)",
+      "note": "Door 9 is the Water trial (dial 4). Phase 1: you land in the Water wing of Time B (-51, 857, 495). Phase 2: Water and Fire share a cap of 36.",
+      "links": [
+        { "label": "script: door 9 sends dial 4", "file": "player.lua", "lines": "4" },
+        { "label": "script: the Water landing in Time B", "file": "219053.lua", "lines": "5-11" },
+        { "label": "script: the Phase 2 cap for dials 4 and 5", "file": "219053.lua", "lines": "183-191" }
+      ]
+    },
+    {
+      "id": "portal_earth", "tier": 1, "kind": "door", "name": "Portal to the Earth wing (door 10)", "x": -1689.84, "y": -646.0, "z": 9.13,
+      "trigger": "Click door 10 (a raid of 7 or more, level 65)",
+      "note": "Door 10 is the Earth trial (dial 1). Phase 1: you land in the Earth wing of Time B (-35, 1636, 495). Phase 2: Earth and Air share a cap of 36.",
+      "links": [
+        { "label": "script: door 10 sends dial 1", "file": "player.lua", "lines": "4" },
+        { "label": "script: the Earth landing in Time B", "file": "219053.lua", "lines": "5-11" },
+        { "label": "script: the Phase 2 cap for dials 1 and 2", "file": "219053.lua", "lines": "183-191" }
+      ]
+    },
+    {
+      "id": "portal_fire", "tier": 1, "kind": "door", "name": "Portal to the Fire wing (door 11)", "x": -1201.95, "y": 1499.7, "z": 20.02,
+      "trigger": "Click door 11 (a raid of 7 or more, level 65)",
+      "note": "Door 11 is the Fire trial (dial 5). Phase 1: you land in the Fire wing of Time B (-55, 569, 495). Phase 2: Water and Fire share a cap of 36.",
+      "links": [
+        { "label": "script: door 11 sends dial 5", "file": "player.lua", "lines": "4" },
+        { "label": "script: the Fire landing in Time B", "file": "219053.lua", "lines": "5-11" },
+        { "label": "script: the Phase 2 cap for dials 4 and 5", "file": "219053.lua", "lines": "183-191" }
+      ]
+    },
+    {
+      "id": "portal_undead", "tier": 1, "kind": "door", "name": "Portal to the Undead wing (door 12)", "x": 709.12, "y": 1688.84, "z": 16.85,
+      "trigger": "Click door 12 (a raid of 7 or more, level 65)",
+      "note": "Door 12 is the Undead trial (dial 3). Phase 1: you land in the Undead wing of Time B (-27, 1103, 495). Phase 2: the Undead wing has its own cap of 18.",
+      "links": [
+        { "label": "script: door 12 sends dial 3", "file": "player.lua", "lines": "4" },
+        { "label": "script: the Undead landing in Time B", "file": "219053.lua", "lines": "5-11" },
+        { "label": "script: the Phase 2 cap for dial 3", "file": "219053.lua", "lines": "192-195" }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "doorIds": [8], "kind": "locked", "key": "level 65, raid of 7+", "to": null,
+      "label": "Air portal (door 8) into Time B: level 65, a raid of 7 or more, room inside (90 in all; 18 per wing in Phase 1; from Phase 3 on every portal lands at that phase's spot)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "48-71" }
+    },
+    {
+      "doorIds": [9], "kind": "locked", "key": "level 65, raid of 7+", "to": null,
+      "label": "Water portal (door 9) into Time B: level 65, a raid of 7 or more, room inside (90 in all; 18 per wing in Phase 1; from Phase 3 on every portal lands at that phase's spot)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "48-71" }
+    },
+    {
+      "doorIds": [10], "kind": "locked", "key": "level 65, raid of 7+", "to": null,
+      "label": "Earth portal (door 10) into Time B: level 65, a raid of 7 or more, room inside (90 in all; 18 per wing in Phase 1; from Phase 3 on every portal lands at that phase's spot)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "48-71" }
+    },
+    {
+      "doorIds": [11], "kind": "locked", "key": "level 65, raid of 7+", "to": null,
+      "label": "Fire portal (door 11) into Time B: level 65, a raid of 7 or more, room inside (90 in all; 18 per wing in Phase 1; from Phase 3 on every portal lands at that phase's spot)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "48-71" }
+    },
+    {
+      "doorIds": [12], "kind": "locked", "key": "level 65, raid of 7+", "to": null,
+      "label": "Undead portal (door 12) into Time B: level 65, a raid of 7 or more, room inside (90 in all; 18 per wing in Phase 1; from Phase 3 on every portal lands at that phase's spot)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "48-71" }
+    },
+    {
+      "doorIds": [13], "kind": "zoneline", "to": null,
+      "label": "Graveyard tombstone (door 13): carries a living player to Time B at 865, -150, 395 (your guild's copy)",
+      "source": "eqemu_doors + player.lua", "script": { "file": "player.lua", "lines": "31-46" }
+    }
+  ],
+  "boxes": []
+}

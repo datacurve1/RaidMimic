@@ -1,0 +1,12 @@
+{"cols":["number","x","y","z","target_zone_id","target_x","target_y","target_z","target_short"],"rows":[
+[1,0,0,0,203,-1225,-189,-902,"potranquility"],
+[10,0,0,0,204,-4466,5642,4,"ponightmare"],
+[11,0,0,0,204,-4466,4642,4,"ponightmare"],
+[12,0,0,0,204,-4466,3642,4,"ponightmare"],
+[13,0,0,0,204,-1939,-2114,168,"ponightmare"],
+[14,0,0,0,204,-883,-3113,168,"ponightmare"],
+[15,0,0,0,204,164,-2114,168,"ponightmare"],
+[16,0,0,0,204,1213,1103,279,"ponightmare"],
+[17,0,0,0,203,-1246,-182,-902,"potranquility"],
+[77,0,0,0,221,1597,23,-324,"nightmareb"]
+]}

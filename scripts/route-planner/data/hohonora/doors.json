@@ -1,0 +1,6 @@
+{"cols":["id","doorid","name","x","y","z","heading","opentype","lockpick","keyitem","triggerdoor","triggertype","dest_zone","dest_x","dest_y","dest_z","size","incline"],"rows":[
+[11223,19,"HOHTESWTCH500",116.884,2.0821,-0.248001,384,58,0,0,0,0,"hohonorb",960,-1,397,100,0],
+[11224,20,"HOHTESWTCH500",42.4822,-1050.06,-0.247999,384,58,0,0,0,0,"hohonorb",960,-1,397,100,0],
+[11225,21,"HOHTESWTCH500",-2789.9,0.629653,-0.247998,128,58,0,0,0,0,"potranquility",-8,-192,-628,100,0],
+[11226,26,"HOHTESWTCH501",950.607,-1.0041,392.752,128,57,0,0,0,0,"NONE",0,0,0,100,0]
+]}
