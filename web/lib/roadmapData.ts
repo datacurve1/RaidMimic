@@ -37,6 +37,23 @@ export type Release = {
 
 export const releases: Release[] = [
   {
+    key: 'mimic-3-2-4-2026-12-10',
+    title: 'Mimic 3.2.4',
+    version: 'Mimic 3.2.4 · Agent 4.1.0',
+    date: '2026-12-10',
+    headline: 'Who is standing in the boss\'s AE rampage, the boss\'s debuffs on one line, and a safe melee band on the Map.',
+    features: [
+      { name: 'AE rampage range', blurb: 'The Command Center lists the raiders inside the engaged boss\'s AE rampage reach. Non-tanks show in red, your own name sits on top with a YOU tag, and folded it is one count.' },
+      { name: 'Boss debuffs fold', blurb: 'The engaged boss\'s debuffs fold to one line, folded to start: the slow that is really landing on that boss (for example "57% of 75%"), its timer, and how many other debuffs are up.' },
+      { name: 'Safe melee band', blurb: 'The Map draws a band around the boss (green; blue with colour-blind colours): where melee can hit it but its AE rampage cannot reach you. It follows Quarm\'s current rampage rule.' },
+      { name: 'Warrior Shield', blurb: 'The Shield timer counts the Living Shield AA (12 to 48 seconds), and warriors\' shields show in the Command Center\'s Defensives list next to Defensive Discipline.' },
+      { name: 'Zeal watch list', blurb: 'Choose "Pinned to a tag" and the tag box lists that repository\'s releases to pick from. A pinned test build now shows when it has been rebuilt.' },
+    ],
+    fixes: [
+      'Map blind mode: "too far" uses how far you can hit the target, not how far it can hit you.',
+    ],
+  },
+  {
     key: 'mimic-3-2-3-2026-12-08',
     title: 'Mimic 3.2.3',
     version: 'Mimic 3.2.3 · Agent 4.0.166',
