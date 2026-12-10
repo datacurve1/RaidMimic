@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.167": ["Command Center: a new AE rampage card lists who stands in the boss's AE rampage, non-tanks in red; folded it shows the count.", "Command Center: the engaged boss card folds to one line of health, slow and debuff count.", "Map: a green band around your target shows where melee can hit it without being hit by its AE rampage."],
   "4.0.166": ["Loot search says plainly when your guild's server does not offer it yet, and the NO DROP mark is easier to read."],
   "4.0.165": ["Map: place names are back in most zones, including the Plane of Knowledge books and zone lines. Zones you already opened pick them up on their own."],
   "4.0.164": ["Your history no longer counts a wipe as a kill when another of your characters saw the same fight."],
@@ -37992,10 +37993,10 @@ const COMMAND_HTML = `<!doctype html>
   .eng-who .cls{margin:0 5px 0 3px}
   /* In AE rampage range: non-tanks red (the guild lead, 2026-12-09), tanks plain; the head's chip counts the red ones. */
   .aer .head{display:flex;align-items:center;gap:6px}
-  .aer .head .aer-n{margin-left:6px;font-size:10px;font-weight:700;color:#fff;background:#8b2222;border-radius:3px;padding:0 5px}
-  .aer .head .aer-r{margin-left:auto;font-size:9px;color:#9aa4ad;font-variant-numeric:tabular-nums}
-  .aer .row.hot .nm{color:#f85149;font-weight:700}
-  .aer .row .d{color:#9aa4ad;font-variant-numeric:tabular-nums;flex-shrink:0}
+  .aer .head .aer-n{margin-left:6px;font-size:10px}
+  .aer .head .aer-r{margin-left:auto;font-size:9px;opacity:.8;font-variant-numeric:tabular-nums}
+  .aer .row.hot .nm{font-weight:700}
+  .aer .row .d{opacity:.8;font-variant-numeric:tabular-nums;flex-shrink:0}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -38145,7 +38146,7 @@ const COMMAND_HTML = `<!doctype html>
   .hail-clock{margin-left:auto;text-transform:none;letter-spacing:0;font-size:10px;font-weight:700;
     color:#d29922;font-variant-numeric:tabular-nums}
   .hail-clock.soon{color:#ffa657}
-  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b{color:#f85149}
+  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b,.aer .row.hot .nm{color:#f85149}
   .hail-rule.fail{font-weight:700}
   /* The NPC's flag cap (the guild lead, 2026-10-07): "Flags: 23 / 72 used", amber and bold when the flags left
      do not cover the raiders still to hail. Drawn only when the bot sends a cap. */
@@ -38709,7 +38710,7 @@ const COMMAND_HTML = `<!doctype html>
     var hot = 0;
     for (var i = 0; i < rs.length; i++) if (!rs[i].tank) hot++;
     var h = '<div class="card aer"><div class="head">' + secToggle('aerange', 'AE rampage · ' + a.name, rs.length)
-          + (hot ? '<span class="aer-n">' + hot + (hot === 1 ? ' non-tank' : ' non-tanks') + '</span>' : '')
+          + (hot ? '<span class="aer-n da-chip down">' + hot + (hot === 1 ? ' non-tank' : ' non-tanks') + '</span>' : '')
           + (a.radius ? '<span class="aer-r">reach ' + Math.round(a.radius) + '</span>' : '') + '</div>';
     if (_isCollapsed('aerange')) return h + '</div>';
     h += '<div class="list">';

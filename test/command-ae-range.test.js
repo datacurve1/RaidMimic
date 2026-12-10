@@ -80,6 +80,30 @@ describe('_ccAeRange', () => {
   });
 });
 
+describe('the Map\'s melee band (meleeBand)', () => {
+  const MAP = readSource(path.join(ROOT, 'apps', 'mimic', 'map.html'));
+  // eslint-disable-next-line no-new-func
+  const { meleeBand } = new Function(sliceBlock(MAP, '// ── pure helpers', '// ── end pure helpers ──') + '\nreturn { meleeBand };')();
+  // Recuso from utils/aeRampage.js (bot 4.1.37): Area Rampage 12.17 standing, players hit from 18.42.
+  const t = (o = {}) => ({ name: 'a recuso degenerate', type: 1, hp_pct: 80,
+    ae_rampage: { radius_still: 12.17, radius_moving: 10.17, chance: 5, targets: null, damage_pct: 100, avoid: 10 },
+    reach: { radius: 14.4, melee: 22.17, melee_moving: 20.17, player_melee: 18.42, z_offset: 7.5 }, ...o });
+
+  it('runs from the Area Rampage reach out to where a player still hits', () => {
+    expect(meleeBand(t())).toMatchObject({ ri: 12.17, ro: 18.42, label: 'melee, no AE · 12.2–18.4' });
+  });
+  it('is not drawn from an older bot (no avoidance rule, or no player reach), nor without Area Rampage', () => {
+    expect(meleeBand(t({ ae_rampage: { radius_still: 16.55, radius_moving: 14.55 } }))).toBeNull();
+    expect(meleeBand(t({ reach: { radius: 14.4, melee: 16.55, melee_moving: 14.55 } }))).toBeNull();
+    expect(meleeBand(t({ ae_rampage: null }))).toBeNull();
+  });
+  it('is not drawn when there is no ring, for a player, or a corpse', () => {
+    expect(meleeBand(t({ reach: { radius: 14.4, melee: 22, player_melee: 12 } }))).toBeNull();
+    expect(meleeBand(t({ type: 0 }))).toBeNull();
+    expect(meleeBand(t({ name: "a recuso degenerate's corpse" }))).toBeNull();
+  });
+});
+
 describe('the overlay cards', () => {
   const stubs = "var esc = function(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;'); };"
     + "var hpClass = function(){ return ''; };";

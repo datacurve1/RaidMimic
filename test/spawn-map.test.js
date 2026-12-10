@@ -1386,7 +1386,7 @@ describe('pather routes', () => {
     const subs = [...base.all.cfgShow.children];                               // Show folds by kind (map-ring-quiet.test.js)
     expect(subs.map(d => d.tag)).toEqual(Array(6).fill('details'));
     const showRows = subs.flatMap(d => [...d.children].slice(1)), glyphRows = base.all.cfgGlyphs.children, colRows = base.all.cfgCols.children;
-    expect(showRows).toHaveLength(36);                                         // (+ Remembered mobs, 2026-12-01) (FB-130: + Scripted-mob spawn points) 25 +Kite coach + Guild kite loops (2026-10-15) + AE rampage ring + Rampage ring + Guild corpses + Saved raid route + Traps (2026-10-23) + Sol Ro warders (2026-11-04) + Planned route (2026-11-06) (Facing is a choice above the list, not a tick box: test/map-facing-wedges.test.js)
+    expect(showRows).toHaveLength(37);                                         // (+ Melee band, 2026-12-09) (+ Remembered mobs, 2026-12-01) (FB-130: + Scripted-mob spawn points) 25 +Kite coach + Guild kite loops (2026-10-15) + AE rampage ring + Rampage ring + Guild corpses + Saved raid route + Traps (2026-10-23) + Sol Ro warders (2026-11-04) + Planned route (2026-11-06) (Facing is a choice above the list, not a tick box: test/map-facing-wedges.test.js)
     expect(glyphRows).toHaveLength(9);
     expect(colRows).toHaveLength(33);                                          // ...and the Corpses, Saved raid route and Traps colours (+ Untargetable rings, 2026-12-02)
     const walls = showRows[0].children[0];                                     // Walls
@@ -3078,7 +3078,7 @@ describe('the target\'s Area Rampage ring (agent 3.7.183)', () => {
       const js = stripJs(MAP_HTML);
       expect(js).toMatch(/var aer = SH\.aeRampage \? aeRampageRing\(P\.target\) : null;/);
       expect(js).toMatch(/if \(aer\) \{ aeRampageDraw\(tq\[0\], tq\[1\], aer\); S\.aeRing = \{ x: td\.x, y: td\.y, r: aer\.r, tip: aer\.tip \}; \}/);
-      expect(js).toMatch(/S\.aeRing = null; S\.rampRing = null;\n\s+if \(P\.target && P\.target\.x != null\) \{/);
+      expect(js).toMatch(/S\.aeRing = null; S\.rampRing = null; S\.bandRing = null;\n\s+if \(P\.target && P\.target\.x != null\) \{/);
       expect(js).toMatch(/if \(cv\.title !== tip\) cv\.title = tip;/);
       expect(H.CFG_SHOW.some(([k, label]) => k === 'aeRampage' && /AE rampage/.test(label))).toBe(true);
       expect(H.mapCfgDefaults().show.aeRampage).toBe(true);
