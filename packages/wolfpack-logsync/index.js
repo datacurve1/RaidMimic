@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.1.0": ["Command Center: a list of raiders standing in the boss's AE rampage range (non-tanks in red, your own name on top), and the boss's debuffs fold to one line with the real slow.", "Map: a green band shows where melee can hit the boss without being hit by its AE rampage.", "Warriors: the Shield timer counts the Living Shield AA, and warriors' shields show in the Command Center's Defensives list."],
   "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
   "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
   "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
