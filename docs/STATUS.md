@@ -427,6 +427,14 @@ next touch one rather than assuming a missing row means a missing doc.
   `test/ring-marks.test.js`, `test/ring-marks-web.test.js`. Open: the agent half has to reach Mimic beta before any of this
   fills; the bot and web halves are inert until then. A Mimic release note for the shared memory is still to write.
 
+- **✅ 2026-12-10 — Mimic 3.2.4 stable (agent 4.1.0).** The guild lead: *"agent to 4.1, raid mimic push to main, repark at
+  3.3"*. File-level graduation of beta's `apps/mimic` and `packages/wolfpack-logsync` (beta at `0a72fd82`) with the beta
+  tests that cover them: the AE rampage range card, the folding engaged-boss card with the real slow, the Map's safe melee
+  band, the warrior Shield timer and Defensives rows, and the Zeal watch list's release picker and pinned-build version.
+  Stays on beta: the route planner and web previews, the generated PoP guide copies (`apps/mimic/pop-quests.js`,
+  `utils/popEngine.js`, which follow the web guide on beta) and five web tests. Web 2.2.62 for the roadmap entry. Beta
+  re-parks at 3.3.0.
+
 - **✅ 2026-12-08 — Mimic 3.2.3 stable (agent 4.0.166).** The guild lead: *"push beta mimic to main"*. File-level graduation
   of beta's `apps/mimic` and `packages/wolfpack-logsync` (beta at `b0dc9f01`) with the beta tests that cover them, and the
   `.gitignore` lines for the agent's notes-seen file. Three beta tests stay on beta (`local-replay`, `local-replay-figures`,
