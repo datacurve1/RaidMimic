@@ -41,7 +41,10 @@ describe('pickRelease', () => {
     expect(zu._pinnedTag({ tag_name: 'wolfpack-alpha', name: 'Wolf Pack Zeal alpha (wolfpack-alpha-3-0a2e25d)' })).toBe('wolfpack-alpha-3-0a2e25d');
     expect(zu._pinnedTag({ tag_name: 'wolfpack-alpha', name: 'Wolf Pack Zeal alpha (wolfpack-alpha-4-b7c91e2)' })).toBe('wolfpack-alpha-4-b7c91e2');
     expect(zu._pinnedTag({ tag_name: 'v1.4.7', name: 'Zeal 1.4.7' })).toBe('v1.4.7');               // no label: the tag, as before
-    expect(zu._pinnedTag({ tag_name: 'v1.4.7', name: 'Zeal (0a2e25d)' })).toBe('v1.4.7');           // a bare hash is not a label
+    // A bare hash names the build under a rolling tag: a rebuild reads as new (the fork's test builds).
+    expect(zu._pinnedTag({ tag_name: 'test-wolfpack-next-build', name: 'test-wolfpack-next (125f40f)' })).toBe('test-wolfpack-next-build-125f40f');
+    expect(zu._pinnedTag({ tag_name: 'test-wolfpack-next-build', name: 'test-wolfpack-next (7e2a8b2)' })).toBe('test-wolfpack-next-build-7e2a8b2');
+    expect(zu._pinnedTag({ tag_name: 'v1.4.7', name: 'Zeal (not a hash)' })).toBe('v1.4.7');
     const src = stripJs(fs.readFileSync(path.join(path.dirname(require.resolve('../apps/mimic/zealUpdater.js')), 'zealUpdater.js'), 'utf8'));
     expect(src).toMatch(/w && w\.mode === 'pinned' \? _pinnedTag\(rel\)/);                         // only pinned entries; newest and pre keep the tag
   });
