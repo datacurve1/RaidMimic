@@ -6066,6 +6066,13 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   = 12 s on the row while it is up, ended early by "`<you>` ceases protecting `<x>`.", and set exactly by the refusal "You can
   use the ability /shield again in …" (`_meNoteAaRefusal`). Shown by `me.cooldowns` / `me.cd_shield` / `me.cd_disc` (`parts.js`)
   and the HUD (`me.html`). Tests: `test/me-hud-timers.test.js`, `test/hud-disc-shield-parts.test.js`.
+  **Living Shield AA (agent 4.0.169, beta, 2026-12-10):** the AA (586, opens at 61, `eqemu_altadv_vars.class_type`; `eqemu_aa_effects`
+  has no rows, the effect is hard-coded) changes ONLY the duration — `Mob::StartShield` 12 s + 12 s a rank (12/24/36/48),
+  `pTimerShield` stays 180 s (EQMacEmu `9e215290`, `zone/mob.cpp:5481-5516`). `_meShieldRank` assumes 3/3 at 61+ (row carries
+  `active_est`), and an own "ceases protecting" line at a rank's length (±2 s) sets it (up at once, down after two in a row, since the
+  server also ends a shield early); the refusal line cannot show it. **Who shields whom:** `_meShieldPairs` records every start line
+  this log sees (another warrior's: 12 s sure, 48 s at most) and `_serializeMeState().shields` lists them for the local HUD API
+  (`warrior, protected, started_at, ends_at, ends_at_max, mine, est`). Not shared with the raid yet — that needs a bot stream.
   **Round two (agent 3.7.6):** shown as "HUD" everywhere (key still `me`).
   `_ME_CLASS_CDS` lists each class's cooldowns up front (`seen: false` until
   used); `_ME_SKILL_LINES` adds Feign Death (failure line only) and Lay on
