@@ -104,6 +104,12 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-10 — Your own name in the AE rampage card (agent 4.0.170, beta).** The guild lead: *"let's highlight a player's
+  own name if they're in aoe ramp range."* `_ccAeRange` marks your row `me: true` and sorts it first; `aeRangeHtml` gives it a
+  gold band and puts a YOU chip on the card's head, so a folded card still says you are in it. Also fixed: the card added the
+  server's old half unit on top of `radius_still`, which bot 4.1.37 already reduces by the full 10 (a raider 0.5 inside the edge
+  was listed). `test/command-ae-range.test.js`.
+
 - **🧪 2026-12-10 — Warrior Shield: Living Shield AA and the Defensives card (agent 4.0.169, beta).** The HUD Shield timer counts
   the Living Shield AA (12 s plus 12 s a rank, 12 to 48 s; the 180 s reuse is flat, EQMacEmu zone/mob.cpp:5481-5516); the rank
   is assumed 3/3 at 61+ (marked estimated) and corrected from the "ceases protecting" line. Every warrior's /shield start and

@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
   "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
   "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
   "4.0.167": ["Command Center: a new AE rampage card lists who stands in the boss's AE rampage, non-tanks in red; folded it shows the count.", "Command Center: the engaged boss card folds to one line of health, slow and debuff count.", "Map: a green band around your target shows where melee can hit it without being hit by its AE rampage."],
@@ -38083,11 +38084,17 @@ const COMMAND_HTML = `<!doctype html>
   .eng-deb{font-size:11px;margin:2px 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
   .eng-deb .cls{opacity:.7}
   /* In AE rampage range: non-tanks red (the guild lead, 2026-12-09), tanks plain; the head's chip counts the red ones. */
-  .aer .head{display:flex;align-items:center;gap:6px}
+  .aer .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .aer .head .sec-toggle{white-space:nowrap}
+  .aer .head .da-chip{text-shadow:none}
   .aer .head .aer-n{margin-left:6px;font-size:10px}
   .aer .head .aer-r{margin-left:auto;font-size:9px;opacity:.8;font-variant-numeric:tabular-nums}
   .aer .row.hot .nm{font-weight:700}
   .aer .row .d{opacity:.8;font-variant-numeric:tabular-nums;flex-shrink:0}
+  /* Your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range"): the DA chip's
+     gold behind it, bold, and a YOU chip on the head so it shows folded too. Red stays red: a non-tank is still a non-tank. */
+  .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
+  .aer .row.me .nm{font-weight:700}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -38829,9 +38836,10 @@ const COMMAND_HTML = `<!doctype html>
   // for the non-tanks among them. Distances are whole units so the card only changes when someone moves.
   function aeRangeHtml(a){
     var rs = a.raiders || [];
-    var hot = 0;
-    for (var i = 0; i < rs.length; i++) if (!rs[i].tank) hot++;
+    var hot = 0, mine = false;
+    for (var i = 0; i < rs.length; i++) { if (!rs[i].tank) hot++; if (rs[i].me) mine = true; }
     var h = '<div class="card aer"><div class="head">' + secToggle('aerange', 'AE rampage · ' + a.name, rs.length)
+          + (mine ? '<span class="aer-n da-chip up">YOU</span>' : '')
           + (hot ? '<span class="aer-n da-chip down">' + hot + (hot === 1 ? ' non-tank' : ' non-tanks') + '</span>' : '')
           + (a.radius ? '<span class="aer-r">reach ' + Math.round(a.radius) + '</span>' : '') + '</div>';
     if (_isCollapsed('aerange')) return h + '</div>';
@@ -38840,7 +38848,7 @@ const COMMAND_HTML = `<!doctype html>
     else if (!rs.length) h += '<div class="row"><span class="nm">Nobody in reach</span></div>';
     for (var j = 0; j < rs.length; j++) {
       var r = rs[j];
-      h += '<div class="row' + (r.tank ? '' : ' hot') + '"><span class="nm">' + esc(r.name) + '</span>'
+      h += '<div class="row' + (r.tank ? '' : ' hot') + (r.me ? ' me' : '') + '"><span class="nm">' + esc(r.name) + '</span>'
          + (r.class ? '<span class="cls">' + esc(r.class) + '</span>' : '')
          + '<span class="d">' + Math.round(r.dist) + '</span></div>';
     }
@@ -60133,8 +60141,9 @@ function _mapAeRampage(name, zoneId, character, now) {
 // Raiders inside the boss's Area Rampage, for the Command Center (the guild lead, 2026-12-09: "raiders in aoe rampage range.
 // put non-tanks in red, collapsed view as a count"). The mob: the raid's engaged boss, else your own NPC target. Its spot: your
 // target_loc when you target it, else the raid's shared reading of it (_mapRaidPosFor, 30 s). The people: you, your group and
-// the raid roster's Zeal positions (20 s, as the Map), measured the way the server tests it (utils/aeRampage.js rule 1: centre to
-// centre plus half a unit, inside the standing range; flat, like the Map's ring). The server spares the mob's current target;
+// the raid roster's Zeal positions (20 s, as the Map), measured centre to centre against `radius_still`, which since bot 4.1.37 is
+// already the combat range less the server's avoidance distance (utils/aeRampage.js rule 1; flat, like the Map's ring). The
+// server spares the mob's current target;
 // we cannot see it for every boss, so the card marks tanks (warrior, paladin, shadow knight, or the engaged card's tank) instead.
 // null when there is no mob or it has no Area Rampage (or no size); { placed: false } when it cannot be placed. Local only.
 // How hard each slow on the engaged boss actually lands, for the Command Center's folded debuff line (the guild lead,
@@ -60183,23 +60192,25 @@ function _ccAeRange(character, engaged, now) {
   const rp = (typeof _lastRaidPipe !== 'undefined' && _lastRaidPipe && now - _lastRaidPipe.at < 20000) ? _lastRaidPipe : null;
   const classOf = new Map();
   for (const m of (rp ? rp.members : [])) if (m && m.name && m.class != null) classOf.set(String(m.name).toLowerCase(), String(m.class));
-  const add = (nm, cls, p) => {
+  // `me` marks your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range").
+  const add = (nm, cls, p, me) => {
     const key = String(nm).toLowerCase();
     if (!p || seen.has(key)) return;
     seen.add(key);
-    const d = _mapDist2(p, pos) + 0.5;
+    const d = _mapDist2(p, pos);
     if (!(d <= radius)) return;
     const c = cls != null ? normalizeClass(String(cls)) : (classOf.has(key) ? normalizeClass(classOf.get(key)) : null);
-    out.raiders.push({ name: String(nm), class: c || null, dist: Math.round(d), tank: key === tankName || (c != null && AE_TANK_CLASSES.has(String(c).toLowerCase())) });
+    out.raiders.push(Object.assign({ name: String(nm), class: c || null, dist: Math.round(d),
+      tank: key === tankName || (c != null && AE_TANK_CLASSES.has(String(c).toLowerCase())) }, me ? { me: true } : {}));
   };
-  add(ck, null, _mapPos(st.loc, null));
+  add(ck, null, _mapPos(st.loc, null), true);
   for (const m of (Array.isArray(st.group_members) ? st.group_members : [])) if (m && m.name) add(m.name, m.class, _mapPos(m.loc, null));
   for (const m of (rp ? rp.members : [])) {
     if (!m || !m.name || !Number.isFinite(m.loc_x) || !Number.isFinite(m.loc_y)) continue;
     if (m.loc_x === 0 && m.loc_y === 0 && !m.loc_z) continue;
     add(m.name, m.class, _mapPos({ x: m.loc_x, y: m.loc_y, z: m.loc_z }, null));
   }
-  out.raiders.sort((a, b) => (a.tank - b.tank) || (a.dist - b.dist) || a.name.localeCompare(b.name));
+  out.raiders.sort((a, b) => ((b.me ? 1 : 0) - (a.me ? 1 : 0)) || (a.tank - b.tank) || (a.dist - b.dist) || a.name.localeCompare(b.name));
   return out;
 }
 // Your pet on the Map (the guild lead, 2026-11-06: "Pet needs to show up on the mimic map and doesn't unless you target them").
