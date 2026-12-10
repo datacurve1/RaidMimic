@@ -2039,3 +2039,76 @@ describe('the warrior Shield timer', () => {
     }
   });
 });
+
+// The guild lead, 2026-12-10: "add in shielding tracking (with AA for it as well) for warriors". Living Shield (AA 586,
+// opens at 61 — eqemu_altadv_vars.class_type) changes ONLY how long the shield lasts: zone/mob.cpp StartShield
+// 12 000 ms + 12 000 a rank (1..3); pTimerShield stays 180 s. Pinned EQMacEmu 9e215290.
+describe('the warrior Shield timer — Living Shield AA', () => {
+  const war = (level) => ({ Aldenmar: { charInfo: [{ id: 2, value: String(level) }, { id: 3, value: 'Warrior' }], gauges: [], updatedAt: clock } });
+  const row = (h) => h._serializeMeState().cooldowns.find(c => c.key === 'shield');
+  const START = 'Brackwyn begins to use Aldenmar as a living shield!';
+  const advance = (h, ms) => { clock += ms; h._zealState.Aldenmar.updatedAt = clock; };
+  const shields = (h) => h._serializeMeState().shields;
+
+  it('61+ is taken as 3/3: 48 s up, marked estimated, reuse still 180 s', () => {
+    const h = load({ zeal: war(65) });
+    say(h, 'Aldenmar', START);
+    expect(row(h)).toMatchObject({ total_ms: 180_000, active_ms_left: 48_000, active_total_ms: 48_000, active_est: true });
+  });
+
+  it('below 61 the AA cannot be trained: 12 s, not estimated', () => {
+    const h = load({ zeal: war(60) });
+    say(h, 'Aldenmar', START);
+    const r = row(h);
+    expect(r).toMatchObject({ active_total_ms: 12_000, total_ms: 180_000 });
+    expect(r.active_est).toBeUndefined();
+  });
+
+  it('an end line at a rank\'s length sets the rank (24 s = 1/3), and the next shield counts with it', () => {
+    const h = load({ zeal: war(65) });
+    say(h, 'Aldenmar', START);
+    advance(h, 24_000);
+    say(h, 'Aldenmar', 'Aldenmar ceases protecting Brackwyn.');   // below 3/3, once: held back
+    say(h, 'Aldenmar', START);
+    advance(h, 24_000);
+    say(h, 'Aldenmar', 'Aldenmar ceases protecting Brackwyn.');   // twice running: the rank drops
+    advance(h, 200_000);
+    say(h, 'Aldenmar', START);
+    expect(row(h)).toMatchObject({ active_total_ms: 24_000, total_ms: 180_000 });
+    expect(row(h).active_est).toBeUndefined();
+  });
+
+  it('a one-off early end (not on a rank boundary) teaches nothing', () => {
+    const h = load({ zeal: war(65) });
+    say(h, 'Aldenmar', START);
+    advance(h, 17_000);
+    say(h, 'Aldenmar', 'Aldenmar ceases protecting Brackwyn.');
+    advance(h, 200_000);
+    say(h, 'Aldenmar', START);
+    expect(row(h).active_total_ms).toBe(48_000);
+  });
+
+  it('the refusal line sets the reuse only; the rank is untouched', () => {
+    const h = load({ zeal: war(65) });
+    say(h, 'Aldenmar', 'You can use the ability /shield again in 2 minute(s) 30 seconds.');
+    expect(row(h)).toMatchObject({ ms_left: 150_000, total_ms: 180_000 });
+    say(h, 'Aldenmar', START);
+    expect(row(h).active_total_ms).toBe(48_000);
+  });
+
+  it('records another warrior\'s pair (12 s sure, 48 s at most) and drops it on their end line', () => {
+    const h = load({ zeal: war(65) });
+    say(h, 'Aldenmar', 'Corvale begins to use Rethlan as a living shield!');
+    expect(shields(h)).toEqual([{ warrior: 'Rethlan', protected: 'Corvale', started_at: clock, ends_at: clock + 12_000, ends_at_max: clock + 48_000, mine: false, est: true }]);
+    say(h, 'Aldenmar', 'Rethlan ceases protecting Corvale.');
+    expect(shields(h)).toEqual([]);
+  });
+
+  it('your own pair is listed too, with your own length; it lapses after its longest possible time', () => {
+    const h = load({ zeal: war(65) });
+    say(h, 'Aldenmar', START);
+    expect(shields(h)).toMatchObject([{ warrior: 'Aldenmar', protected: 'Brackwyn', mine: true, ends_at: clock + 48_000 }]);
+    advance(h, 49_000);
+    expect(shields(h)).toEqual([]);
+  });
+});

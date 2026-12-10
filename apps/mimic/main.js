@@ -16828,6 +16828,11 @@ ipcMain.handle('zeal-watch-save', (_e, list) => {
     return { ok: true, watch: cfg.zealWatch, source: cfg.zealSource };
   } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
 });
+// One repo's releases, for the watch list's "Pinned to a tag" picker. Network only, nothing saved.
+ipcMain.handle('zeal-list-releases', async (_e, repo) => {
+  try { return { ok: true, releases: await zealUpdater.listReleases(repo) }; }
+  catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
+});
 // Switch where Zeal installs come from. Saved at once, not with the Settings
 // form, because the Check / Install buttons beside it act straight away. Nothing
 // is installed here; the next Check offers the other source's build.

@@ -1017,6 +1017,21 @@
     return { r: r, label: 'AE rampage · ' + (Math.round(r * 10) / 10),
       tip: 'Hits everyone on its hate list inside this ring except the tank · ' + ch + '% per round' + (n ? ' · up to ' + n + ' people' : '') };
   }
+  // The band where melee hits your target but its Area Rampage does not reach (the guild lead, 2026-12-09: "a 'green band' for
+  // range where melee can hit the target but not get hit by the air rampage"). The server adds 10 to each victim's distance
+  // before the rampage test (Combat:AERampageAvoidanceDistance), so the rampage stops 10 short of the mob's combat range while a
+  // player's own reach is that range: inner = ae_rampage.radius_still, outer = reach.player_melee (bot 4.1.37+, worked for every
+  // playable size). Drawn only with both numbers from a bot that applies the rule (ae_rampage.avoid), and only when it is a ring.
+  function meleeBand(t) {
+    var a = t && t.ae_rampage, rc = t && t.reach;
+    var ri = a ? Number(a.radius_still) : 0, ro = rc ? Number(rc.player_melee) : 0;
+    if (!a || !(Number(a.avoid) > 0) || !(ri > 0) || !(ro > ri) || ro > AGGRO_MAX) return null;
+    if (t.type != null && t.type !== 1) return null;
+    if (t.hp_pct === 0 || /'s corpse\d*$/i.test(String(t.name))) return null;
+    var f = function (x) { return Math.round(x * 10) / 10; };
+    return { ri: ri, ro: ro, label: 'melee, no AE · ' + f(ri) + '–' + f(ro),
+      tip: 'Stand here to melee it without being hit by its Area Rampage (' + f(ri) + ' to ' + f(ro) + ' from its centre, flat ground; the tank is spared anyway)' };
+  }
   // Your target's regular Rampage ring (the guild lead, 2026-10-15: "show regular rampage range too"). Different from the AE
   // one: a rampage hits ONE person per round, the first on the mob's rampage list who is not its current target, not feigned
   // and inside `range` of the mob (plain distance, game units). The agent puts rampage { range, chance, damage_pct } on the
@@ -1038,7 +1053,12 @@
     if (!(r > 0) || !(m > 0) || m > AGGRO_MAX || r > AGGRO_MAX) return null;
     if (t.type != null && t.type !== 1) return null;
     if (t.hp_pct === 0 || /'s corpse\d*$/i.test(String(t.name))) return null;
-    return { radius: r, melee: m, label: 'size ' + (Math.round(r * 10) / 10) + ' · hits at ' + (Math.round(m * 10) / 10) };
+    var out = { radius: r, melee: m, label: 'size ' + (Math.round(r * 10) / 10) + ' · hits at ' + (Math.round(m * 10) / 10) };
+    // How far YOU can hit it from (bot 4.1.37 reach.player_melee, Client::CombatRange). Since that bot `melee` takes the widest
+    // height term, so it runs past your own reach; blind mode's "too far" reads this one when it is there.
+    var pm = Number(a.player_melee);
+    if (pm > 0 && pm <= AGGRO_MAX) out.hit = pm;
+    return out;
   }
   // ── Blind cue (the guild lead, 2026-11-26: "for blind mode we need to know if we're hitting, too far, turned away from the
   // target and to turn left or right, and show the motion arrows towards the mob"). One line, most urgent first:
@@ -1051,7 +1071,7 @@
   function blindCue(me, heading, t, reach, swing) {
     if (!t || t.x == null || !me || me.x == null) return { kind: 'none', tone: 'dim', text: 'NO TARGET' };
     var ms = toScreen(me.x, me.y), ts = toScreen(t.x, t.y), vx = ts.sx - ms.sx, vy = ts.sy - ms.sy;
-    var dist = Math.round(Math.hypot(vx, vy)), r = reach && reach.melee > 0 ? reach.melee : BLIND_REACH_DEFAULT, turn = null;
+    var dist = Math.round(Math.hypot(vx, vy)), r = reach && reach.hit > 0 ? reach.hit : (reach && reach.melee > 0 ? reach.melee : BLIND_REACH_DEFAULT), turn = null;
     if (heading != null && isFinite(heading) && dist > 0) {
       var f = headingVec(heading), dot = vx * f.dx + vy * f.dy, right = vx * -f.dy + vy * f.dx;
       turn = Math.round(Math.atan2(right, dot) * 180 / Math.PI);
@@ -1836,7 +1856,7 @@
     ['walls', 'Walls'], ['rooms', 'Room names'], ['bosses', 'Boss names'], ['upLabel', 'Known mob: name + spawn id'],
     ['dots', 'Spawn points'], ['events', 'Scripted-mob spawn points (event mobs)'], ['abilities', 'Ability icons'], ['pather', 'Walker mark ↻'], ['routes', 'Walker routes'],
     ['timers', 'Respawn timer rings'], ['candidates', '"?" maybe-died rings'], ['aggro', 'Aggro rings (◯)'],
-    ['aeRampage', 'AE rampage ring (target)'], ['rampage', 'Rampage ring (target)'],
+    ['aeRampage', 'AE rampage ring (target)'], ['meleeBand', 'Melee band: hits, no AE rampage (target)'], ['rampage', 'Rampage ring (target)'],
     ['ghosts', 'Remembered mobs (last seen, estimated)'], ['you', 'You'], ['target', 'Target ring'], ['targetLine', 'Line to target'], ['distance', 'Distance to target'],
     ['targetName', 'Target name'], ['tot', 'Target\'s target (assist bar)'],
     ['pinLine', 'Target → its spawn point'], ['trail', 'Target\'s walked path'], ['conNames', 'Mob names in con color'], ['group', 'Group'], ['groupNames', 'Group names'], ['raid', 'Raid'], ['raidNames', 'Raid names'],
@@ -3548,6 +3568,8 @@
     [S.aeRing, S.rampRing].forEach(function (g) {
       if (!tip && g && cursorLoc && S.view && Math.abs(Math.hypot(cursorLoc.x - g.x, cursorLoc.y - g.y) - g.r) <= 9 / S.view.scale) tip = g.tip;
     });
+    var bnd = S.bandRing, bd = bnd && cursorLoc ? Math.hypot(cursorLoc.x - bnd.x, cursorLoc.y - bnd.y) : -1;
+    if (!tip && bnd && bd >= bnd.ri && bd <= bnd.ro) tip = bnd.tip;
     if (cv.title !== tip) cv.title = tip;
   }
   document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { cursorMove = null; cursorLoc = null; updateLocBar(Date.now()); if (S.hoverLoop) kiteHover(null); } });
@@ -4226,6 +4248,22 @@
     ctx.lineWidth = I.ringW; ctx.strokeStyle = hexA(c, Math.max(0.85, I.ringLine)); ctx.stroke(); ctx.setLineDash([]);
     halo(ring.label, x, y - R - 7, labelFont('small'), c, 'center');
   }
+  // The melee band (meleeBand) at (x, y) px: a faint green ring between the two radii with thin edges, its label inside the band
+  // at the bottom (the AE label sits on top, the Rampage one further out). Green is the scheme's "no aggro" colour, so the
+  // colour-blind scheme draws it blue. Not drawn when the band would be under 3 px wide.
+  function meleeBandDraw(x, y, band) {
+    var Ri = band.ri * S.view.scale, Ro = band.ro * S.view.scale;
+    if (Ro - Ri < 3) return;
+    var c = S.cfg.col.aggroNone, I = inkStyle(S.cfg.ink);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, Ro, 0, 6.2832); ctx.arc(x, y, Ri, 6.2832, 0, true);
+    ctx.fillStyle = hexA(c, 0.2); ctx.fill();
+    ctx.lineWidth = Math.max(1, I.ringW * 0.6); ctx.strokeStyle = hexA(c, 0.85);
+    ctx.beginPath(); ctx.arc(x, y, Ro, 0, 6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, Ri, 0, 6.2832); ctx.stroke();
+    ctx.restore();
+    if (Ro - Ri >= 12) halo(band.label, x, y + (Ri + Ro) / 2 + 4, labelFont('small'), c, 'center');
+  }
   // The target's regular Rampage ring (rampageRing) at (x, y) px: dotted, in its own colour (the AE ring is dashed red), with
   // "Rampage · <r>" under it so the two labels never sit on top of each other. A speck of a ring is not drawn.
   function rampageDraw(x, y, ring) {
@@ -4854,7 +4892,7 @@
         ctx.save(); ctx.globalAlpha = 0.7; halo((gh.name || '?') + ' · ' + rmAgo(gh.ageMs), gq[0] + gr + 4, gq[1] - 2, fontSmall, CO.target); ctx.restore();
       });
       // Target: a ring and a dotted line from you.
-      S.aeRing = null; S.rampRing = null;
+      S.aeRing = null; S.rampRing = null; S.bandRing = null;
       if (P.target && P.target.x != null) {
         var td = drawn(targetKey(P.target), P.target, rt), tq = wpt(td.x, td.y);
         if (P.target.raid) { ctx.save(); ctx.globalAlpha = 0.8; halo(raidSeen(P.target), tq[0] + 9, tq[1] + 15, fontSmall, CO.target); ctx.restore(); }   // a borrowed reading says so
@@ -4923,6 +4961,9 @@
         }
         // Its Area Rampage reach, on the mob's live position, only while it is your target. S.aeRing remembers the ring
         // for the hover tooltip (mousemove below).
+        // Under the AE ring: the band where melee hits it without being rampaged (S.bandRing is its hover tooltip).
+        var mb = SH.meleeBand ? meleeBand(P.target) : null;
+        if (mb) { meleeBandDraw(tq[0], tq[1], mb); S.bandRing = { x: td.x, y: td.y, ri: mb.ri, ro: mb.ro, tip: mb.tip }; }
         var aer = SH.aeRampage ? aeRampageRing(P.target) : null;
         if (aer) { aeRampageDraw(tq[0], tq[1], aer); S.aeRing = { x: td.x, y: td.y, r: aer.r, tip: aer.tip }; }
         // And its regular Rampage reach, the same way (S.rampRing is its hover tooltip).
@@ -5896,7 +5937,7 @@
   var SHOW_SUBS = [
     ['Map', ['walls', 'rooms', 'bosses']],
     ['Spawns', ['upLabel', 'dots', 'events', 'abilities', 'pather', 'routes', 'conNames', 'ghosts']],
-    ['Rings', ['timers', 'candidates', 'aggro', 'aeRampage', 'rampage']],
+    ['Rings', ['timers', 'candidates', 'aggro', 'aeRampage', 'meleeBand', 'rampage']],
     ['You & target', ['you', 'target', 'targetLine', 'distance', 'targetName', 'tot', 'pinLine', 'trail']],
     ['Group & raid', ['group', 'groupNames', 'raid', 'raidNames', 'focus', 'corpses']],
     ['Routes & hazards', ['raidRoute', 'plannedRoute', 'kite', 'kiteLoops', 'traps', 'warders']],

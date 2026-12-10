@@ -260,7 +260,8 @@
         <option value="pre">Newest incl. pre-releases</option>
         <option value="pinned">Pinned to a tag</option>
       </select>
-      <input id="zealWatchPin" type="text" placeholder="tag, e.g. v1.5.0" style="width:120px;display:none" aria-label="Pinned release tag">
+      <input id="zealWatchPin" type="text" list="zealWatchPinList" placeholder="tag, e.g. v1.5.0" style="width:200px;display:none" aria-label="Pinned release tag">
+      <datalist id="zealWatchPinList"></datalist>
       <button id="zealWatchAdd" type="button" style="background:var(--wp-panel);border:1px solid var(--wp-border)">+ Watch</button>
       <span id="zealWatchMsg" style="font-size:11px;color:var(--wp-dim)"></span>
     </div>
@@ -2006,7 +2007,26 @@
     });
     var wMode = document.getElementById('zealWatchMode'), wPin = document.getElementById('zealWatchPin');
     var wRepo = document.getElementById('zealWatchRepo'), wMsg = document.getElementById('zealWatchMsg');
-    wMode.addEventListener('change', function(){ wPin.style.display = wMode.value === 'pinned' ? '' : 'none'; });
+    // "Pinned to a tag": the tag box offers that repo's releases (newest first), and a typed tag still works.
+    var _zwListedRepo = '';
+    async function _zwLoadReleases(){
+      var repo = wRepo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
+      if (wMode.value !== 'pinned' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || repo === _zwListedRepo) return;
+      _zwListedRepo = repo;
+      var dl = document.getElementById('zealWatchPinList');
+      dl.innerHTML = '';
+      if (!window.mimic || !window.mimic.zealListReleases) return;
+      wMsg.style.color = 'var(--wp-dim)'; wMsg.textContent = 'Reading ' + repo + '’s releases…';
+      var r = await window.mimic.zealListReleases(repo);
+      if (!r || !r.ok) { _zwListedRepo = ''; wMsg.style.color = 'var(--wp-red)'; wMsg.textContent = '✕ ' + ((r && r.error) || 'could not read releases'); return; }
+      dl.innerHTML = r.releases.map(function(x){
+        return '<option value="' + _esc(x.tag) + '">' + _esc(x.name + (x.prerelease ? ' (pre-release)' : '')) + '</option>';
+      }).join('');
+      wMsg.textContent = r.releases.length ? r.releases.length + ' releases: pick one in the tag box' : 'No installable releases in ' + repo;
+      if (!wPin.value && r.releases.length) wPin.value = r.releases[0].tag;
+    }
+    wMode.addEventListener('change', function(){ wPin.style.display = wMode.value === 'pinned' ? '' : 'none'; _zwLoadReleases(); });
+    wRepo.addEventListener('change', _zwLoadReleases);
     document.getElementById('zealWatchAdd').addEventListener('click', async function(){
       wMsg.style.color = 'var(--wp-dim)'; wMsg.textContent = '';
       var repo = wRepo.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');

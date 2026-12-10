@@ -66,7 +66,8 @@ function releaseSummary(body) {
 // { id, label, repo: 'owner/name', mode: 'newest' | 'pinned' | 'pre', pin }. A source named 'w:<id>' picks from
 // the saved list; an unknown id (a removed entry) reads as 'official', same as any unknown name.
 const WATCH_MODES = ['newest', 'pinned', 'pre'];
-const _REPO_RE = /^[A-Za-z0-9_.-]{1,64}\/[A-Za-z0-9_.-]{1,100}$/;
+// A segment of only dots ("..") is not a GitHub name and would walk the API path (Tribunal, Lashing, 2026-12-10).
+const _REPO_RE = /^(?!\.+\/)[A-Za-z0-9_.-]{1,64}\/(?!\.+$)[A-Za-z0-9_.-]{1,100}$/;
 function cleanWatch(list) {
   const seen = new Set(), out = [];
   for (const w of Array.isArray(list) ? list : []) {
@@ -150,11 +151,16 @@ function _buildTag(rel, zip, prefix) {
 }
 // A watch entry pinned to one tag (the guild lead, 2026-12-08: "one unlisted so mimic can still update it for me"): a
 // rolling release keeps its tag while its build changes, so the tag alone never reads as new. When the release name ends
-// in a dashed build label ("... (wolfpack-alpha-3-0a2e25d)"), that label is the version; otherwise the tag, as before.
+// in a dashed build label ("... (wolfpack-alpha-3-0a2e25d)"), that label is the version. A bare commit hash in the last
+// parentheses ("test-wolfpack-next (7e2a8b2)", the fork's test builds; the guild lead, 2026-12-10: "the zeal version
+// doesn't show a new one updated") becomes "<tag>-<hash>", so a rebuild under the same tag reads as new. Otherwise the tag.
 function _pinnedTag(rel) {
+  const tag = (rel && rel.tag_name) || null;
   const parens = [...String((rel && rel.name) || '').matchAll(/\(([^()]*)\)/g)];
   const inner = parens.length ? parens[parens.length - 1][1].trim() : '';
-  return /^[a-z0-9]+(-[a-z0-9]+)+$/i.test(inner) ? inner.toLowerCase() : ((rel && rel.tag_name) || null);
+  if (/^[a-z0-9]+(-[a-z0-9]+)+$/i.test(inner)) return inner.toLowerCase();
+  if (tag && /^[0-9a-f]{7,40}$/i.test(inner)) return tag + '-' + inner.slice(0, 7).toLowerCase();
+  return tag;
 }
 const _testBuildTag = (rel, zip) => _buildTag(rel, zip, 'testall');
 const _wolfpackBuildTag = (rel, zip) => _buildTag(rel, zip, 'wolfpack');
@@ -182,6 +188,19 @@ function _destFor(eqDir, entryName) {
 }
 
 // ── Public API ──────────────────────────────────────────────────────────────
+
+// The releases of one owner/repo, newest first, for Settings to offer as pins (the guild lead, 2026-12-10: "pull the
+// releases in by author/zeal"). Only releases with a .zip asset, since nothing else can be installed. Drafts never count.
+async function listReleases(repo) {
+  const r = String(repo || '').trim();
+  if (!_REPO_RE.test(r)) throw new Error('type the repository as owner/repo');
+  const list = await httpsGet('https://api.github.com/repos/' + r + '/releases?per_page=30', { json: true });
+  const t = x => Date.parse(x.published_at || x.created_at || '') || 0;
+  return (Array.isArray(list) ? list : [])
+    .filter(x => x && !x.draft && x.tag_name && Array.isArray(x.assets) && x.assets.some(a => /\.zip$/i.test(a.name)))
+    .sort((a, b) => t(b) - t(a))
+    .map(x => ({ tag: x.tag_name, name: x.name || x.tag_name, prerelease: !!x.prerelease, publishedAt: x.published_at || null }));
+}
 
 // Fetch the latest release metadata from `source` ('official' | 'pre' | 'w:<id>' | 'g:<id>'). Picks the
 // zeal_v*.zip asset (falls back to any .zip). Network-only, no disk writes. A 'g:<id>' the guild list does not
@@ -296,4 +315,4 @@ async function install(eqDir, { release, source, watch, guild } = {}) {
   return { ok: true, tag: rel.tag, name: rel.name, written, backedUp };
 }
 
-module.exports = { pickPre, releaseSummary, sourcesInfo, pickRelease, cleanWatch, cleanGuildBuilds, _buildTag, _pinnedTag, WATCH_MODES, checkLatest, localStatus, install, _destFor, ZEAL_SOURCES, _zealSource, _testBuildTag, _wolfpackBuildTag };
+module.exports = { pickPre, releaseSummary, sourcesInfo, pickRelease, listReleases, cleanWatch, cleanGuildBuilds, _buildTag, _pinnedTag, WATCH_MODES, checkLatest, localStatus, install, _destFor, ZEAL_SOURCES, _zealSource, _testBuildTag, _wolfpackBuildTag };

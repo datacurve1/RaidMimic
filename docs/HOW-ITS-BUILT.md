@@ -118,6 +118,7 @@ writes.
   `handleRequest`) writes `hub_flags` and `hub_characters` (migration `20261102210000_hub_sync.sql`, RLS on, no policies);
   dispatched from `_handleAgentPopFlags` before any Wolf Pack write. `web/lib/mimicLinkHub.ts` lets any raidmimic.com player
   claim a player code. `test/hub-sync.test.js`, `test/mimic-link-hub.test.js`.
+- **What changed in each agent update (agent 4.0.163, beta).** Notes live in `AGENT_NOTES` in `packages/wolfpack-logsync/index.js` (between the `AGENT_NOTES BEGIN/END` marker lines; strict JSON). Dashboard: `GET /api/notes`, `POST /api/notes/seen`, the card above the first page and the header's "what's new" link (`dashboard.html`, "What's new" block); acknowledged version in `logsync.notes-seen.json`. Mimic: `checkAgentUpdate` adds the first bullet to its report line when the manifest has `notes`. `test/agent-notes.test.js`.
 - **What Raid Mimic costs to run, `https://raidmimic.com/costs` (web 2.1.147, `[beta]`).** Public page: what is free, what hosted replays will cost, the monthly bill and a Ko-fi link. Every figure and its source note is in `web/lib/runningCosts.ts` (update it there, then move `measuredAt`); page `web/app/costs/page.tsx`; open path `RAIDMIMIC_COSTS_PATH` in `web/lib/raidmimicHost.ts`; footer link in `web/app/raidmimic/_landing/Parts.tsx`. Authority for the numbers: `docs/COSTS.md`. `test/running-costs.test.js`.
 - **My raids, `https://raidmimic.com/raids` (web 2.1.146, `[beta]`).** A player's own guild list (`hub_player_guilds`, up to 10: a registered
   `hub_guilds` row or a typed name, raid days/start/length/zone, or "use the guild's schedule" from `guild_settings`), the next 14 days of raids
@@ -262,6 +263,17 @@ writes.
   class from a single Discord class role on the main, `registered_via_web_*` audit pair; nothing created in OpenDKP; an owned or
   roster-listed character comes back in `conflicts`). Tests: `test/recruit-stage.test.js`, `test/recruit-card-agent.test.js`.
 
+### Wake the Dead capture (agent 4.0.123, 2026-12-02, DECISIONS §664)
+- **What:** a capture-only path so we can get a real Wake the Dead pet into our data for the first time. The spell writes
+  no message of its own and the "rises to serve" spawn line is a filtered discipline, so the only verified anchor is the
+  caster's own `You begin casting Wake the Dead.` line.
+- **Where:** `packages/wolfpack-logsync/index.js` — `wakeCapTap` (tapped in the tail loop right after `_noteOwnRawLine`),
+  `wakeCapFlush`, `wakeCapStatus`; served on the dashboard state as `wakeCapture`. Card `renderWakeCap` / `#wpWakeCap` in
+  `dashboard.html`. Writes `wake_capture_<char>_<start>.log` next to `logsync.stats.json`; ~75 s window, 3000-line cap,
+  drops obvious private chat, never uploads, never alters parse/attribution. Test `test/agent-wake-capture.test.js`.
+- **Only the necro's Mimic captures** (the local caster), so the casters need the beta build. Next: credit the pet's
+  damage to the necro from a real capture. Reconstructed mechanics + the shareable teardown: DECISIONS §665.
+
 ## Release & deploy pipeline
 
 ### Quest-scripted spawns and loot (2026-11-19)
@@ -271,6 +283,9 @@ writes.
   shape test `test/quest-scripted-data.test.js`). Served at `GET /api/public/catalog/quest-scripted` by `utils/questScriptedCatalog.js`
   (no sign-in; `{version, fetched_at, count, entries: spawns, script_refs, loot, timer_overrides, source, notes}`, strong ETag, 304;
   `test/quest-scripted-catalog.test.js`). Mimic bundling and the agent's local route are on `beta`.
+  Also a `mechanics` section (hate drops, leash wipes, reset-and-heal found in per-NPC scripts by `scripts/quest-mechanics.js`),
+  which the agent's `scriptMechanicsFor` sends as `script_mechanics` and Mob Info's Stats tab draws as chips
+  (`test/quest-mechanics.test.js`).
 
 ### Only the newest 3 Mimic betas keep a release (2026-10-30; DECISIONS §479)
 - **What:** 28 betas in three days pushed the stable (still marked Latest) to page 3 of the GitHub releases list. Pick A + B:
@@ -291,7 +306,7 @@ token; `enqueueUpload`, `_postLiveState`, the upload drain and the version poll 
 Buff queue / Extended Target routes answer `local_only: true` (the overlays label it). **Mimic:**
 `cfg.localOnly` (set by setup, welcome and the banner's "Stay local-only" via `set-local-only`) makes
 `_setupIssue` count setup as done; `checkAgentUpdate` skips the bot without a token. **Data:** the bot's
-`GET /api/public/catalog/<spell-catalog|item-clickies|item-catalog>` (no sign-in, same cached bodies);
+`GET /api/public/catalog/<spell-catalog|item-clickies|item-catalog|quest-scripted>` (no sign-in, same cached bodies; `quest-scripted` = scripted spawns and loot from the server's quest scripts, read by the agent at `GET /api/local/quest-scripted`);
 `apps/mimic/scripts/stage-catalog.js` (`predist`) bundles them into `staged-agent/catalog/`, and
 `seedBundledCatalog` in `main.js` copies each into the agent folder when newer. **Site:** eqmimic.quest
 pages live in the separate hesstastic repo (`eqmimic/`, `vercel.json`). Tests:
@@ -471,6 +486,13 @@ Every NPC ticks on its own 6000 ms timer; an agent that has measured a mob's pha
 - **Where (web):** `web/app/character/[name]/spells/ClassSetter.tsx` (officers only), `setCharacterClass` in the same folder's
   `actions.ts`, lists and validation in `web/lib/characterClass.ts`. Visible at `https://wolfpack.quest/character/<name>/spells`.
 - **Not done:** OpenDKP is not edited; its "edit character" request has not been captured. Test: `test/character-class-set.test.js`.
+- **Scroll holders on Missing spells** (web 2.2.46, beta, 2026-12-02, DECISIONS §667): the 🎒 next to a missing spell names
+  the guild characters holding its scroll (`held_by` from `character_missing_spells`). Officers see every name; anyone else
+  sees their own characters, and characters whose owner turned on "show inventory publicly" (`/me`,
+  `characters.show_inventory_publicly`), by name, and the rest as a count ("🎒 3 guildmates"). `redactHolders` / `holderText` in
+  `web/lib/spellSources.ts`, applied in `web/app/character/[name]/spells/page.tsx` on the server, before `MissingSpellsView`
+  (a client component, so its props reach the browser). `/admin/spells` stays the officers' full view. Test:
+  `test/spell-sources.test.js`.
 
 ### Worn-set history: which gear a character is captured wearing (bot 4.0.39, 2026-10-31; DECISIONS §480 option B)
 - **What:** `character_gear` and `character_inventory` are replaced per upload, so nothing kept which combinations a character
@@ -899,6 +921,7 @@ labelled the same way. Tests: `test/raid-session-anon.test.js`.
 **Slicing a night** (web 2.1.9; the default on the members' session page since web 2.1.11, 2026-10-23: of the two previews the guild lead picked `?v=segments`, and `?v=slices`, drawing spans by hand, was deleted with its editor): an officer marks spans of a night as raid / event / another guild's raid / downtime (`web/lib/nightSlices.ts`, pure; stored in bot_kv `night_slices:<guild>` by `PUT /api/raid/slices`, `nightSlicesLoad.ts`); `SegmentsEditor.tsx` confirms detected ones (gaps, `rosterCuts`, our-vs-other-guild fight hand-over) on `NightStrip.tsx`. `NightFights.tsx` shows the window's named fights incl. wipes and another guild's, mass-death moments (`massDeaths`: 5+ in a minute, times only), and a lazy per-fight Timeline (`/api/raid/session/fight-timeline`, `raidFightTimeline.ts`, reusing `DamageCurve`). `https://wolfpack.quest/raid/session?from=2026-10-22T23%3A02%3A00.000Z&to=2026-10-23T07%3A55%3A00.000Z`. Tests: `test/night-slices.test.js`. **On `beta` (2026-11-11, not yet on main): a segment can belong to one raid** — slice `groups` (raid ids from `sessionGroups.ts`), "Split by raid" (`splitByRaid`) on a segment that holds several raids at once, overlapping segments allowed only between disjoint raid sets, Open/Share narrowed to the segment's raids, strip rows for overlapping segments.
 **Which raid is which inside a window, and the Kills tab** (web 2.1.48, beta draft 2026-10-26): `web/lib/sessionGroups.ts` (pure) finds the raids a window holds from the recording (raid key when the recorder stamped one, `utils/raidTrack.js` `who[i][4]` / `raids`; zone and crew otherwise), `?group=<id>` (+ `gf`/`gt`) on `/raid/session` narrows attendance, replay dots (`/api/raid/session/replay?group=`), fights, deaths and loot to one (`raidSessionLoad.ts`, `nightSlicesLoad.ts`), `RaidGroupsBar.tsx` names them and `NightStrip.tsx` draws a lane per overlapping raid. The Kills tab (`web/lib/killList.ts`) lists named ("#") + curated fights by zone, wipes and another guild's fights as tagged rows, zone from the NPC id when the row has none. Tests: `test/session-groups.test.js`, `test/kills-tab.test.js`.
 **Several raids at once, and a share limited to some of them** (the guild lead, 2026-11-03, beta draft): `?group=<id1>,<id2>` on `/raid/session` is the union of those raids (`parseGroupIds` / `groupKey` / `setMembers`, `web/lib/sessionGroups.ts`; picked with the toggle chips in `RaidPicker.tsx`, used by `RaidGroupsBar.tsx` and `SegmentsEditor.tsx`). An officer's Share… from a narrowed view stores `raid_shares.group_ids` (`POST /api/raid/shares`, `checkShareGroups`); the share page (`loadSessionReview` with `isolate`, which fails closed and drops ticks / rolls / bids) and the share replay, bosses, timeline and parse routes then show only those raids (`shareGroupKey`, `loadGroupFightIds` in `web/lib/raidSessionLoad.ts`). Tests: `test/raid-share-groups.test.js`.
+**Full awards lists and officer raid stats** (the guild lead, 2026-11-21, beta): `AwardsCard.tsx` shows the top 3 per category with "Show all" (`buildAwards` in `web/lib/raidAwards.ts` now returns every raider with a value). `OfficerStatsCard.tsx` ("Raid stats (officers)") is built by `buildOfficerStats` in `web/lib/raidOfficerStats.ts` from the minute rows `loadSessionReview(..., { stats: officer })` keeps server-side (`statsIn`), only through `officerStatsFor(officer, ...)` in `app/raid/session/page.tsx`; never on `/share/raid`. Columns: deaths, longest still, % still, average distance from the raid centre, time out of the raid zone, far-off episodes (constants `STILL_UNITS`, `MASS_DEATHS`, `RAID_STILL_SHARE`, `FAR_SIGMA`, `FAR_EPISODES`, `FAR_MINUTES`). Test `test/raid-officer-stats.test.js`.
 **Who hailed each flag NPC, on the review and the share** (the guild lead, 2026-11-03, beta draft): a "Flag hails" card above the tabs of `SessionReview` (`app/raid/session/HailCard.tsx`): one row per event (NPC, zone, ET time, count) with the names as chips, 12 shown and "+N more" behind a `<details>`; nothing when the window has none. A witnessed hail (`pop_flags`, `flag_key = 'hail'`) is only the proxy for a flag (the server flags whoever hails while in the raid and visible). `web/lib/raidHails.ts` (pure) clusters hails of one NPC in one zone within 20 minutes of the previous one, once per character; `loadWindowHails` in `web/lib/raidSessionLoad.ts` reads it (one windowed select, `SessionBundle.hails`, so the loader's 5-minute cache covers it); a narrowed review or an isolated share keeps only hailers standing in the chosen raids at the hail's minute, and opted-out characters show as their label. Zone names come from `zoneLabel` in `web/lib/popLatestFlags.ts`. Test `test/raid-hails.test.js`.
 **A shared raid that follows the raid redraws itself** (web 2.1.11, 2026-10-23): `shareIsFollowing(row)` (`web/lib/raidShare.ts`: an open share short of its 24 h cap) is worked out on every render of `/share/raid/<token>` and passed to `SessionReview` as `follow`; `useFollowRefresh.ts` then calls `router.refresh()` once a minute (checked every 5 s, so a held refresh goes out soon after the hold lifts; nothing while the tab is hidden). The rule for holding still is `web/lib/shareFollow.ts` `followHeld`: a touch (click, key, wheel) in the last 30 s, or a playhead moved off where the page opened it and left more than 3 minutes short of the window's end. `ReplayBoard.tsx` takes the grown `bounded.night` in place (the reset keys on the window's start, so the playhead stays). Each refresh is a page view to `shareGuard.ts`: 60 an hour per viewer against `PAGE_PER_HOUR` 600 per share. Tests: `test/share-follow.test.js`.
 **Sessions cut where the raid changed** (web 2.1.6; on `main` since web 2.1.11, 2026-10-23, because the window-bounded kills below build on it): `summarizeNights(rows, cuts)` in `web/lib/raidReplay.ts` splits a gap-session at each cut; `web/lib/raidCuts.ts` `loadRaidCuts` finds them with `rosterCuts` (the `raidSplit.ts` detector, recursive) over the recorded rosters (`web/lib/raidWho.ts`, incremental), keeping a finished session's answer in bot_kv `raid_cuts:<guild>`. The replay route (`/api/spectator/replay?nights=1`) and the `/raid/session` list call it, so the replay's Session dropdown and the list agree. The replay board's Raid timeline takes `killsInSession`, the selected session's kills only. Tests: `test/raid-cuts.test.js`.
@@ -1630,6 +1653,11 @@ Tests: `test/feedback-log-slice.test.js` (agent + card), `test/feedback-ingest.t
   `test/feedback-replies.test.js`, `test/afb-digest.test.js`, `test/dashboard-feedback-anon-web.test.js` (beta),
   `test/mimic-open-external-eqmimic.test.js` (beta).
 
+### Local port: chosen in Settings, checked at first run (Mimic, 2026-12-06)
+- **Where:** `apps/mimic/main.js` `_choosePort` / `_firstRunPortCheck` / `_portHolder` (Windows: `netstat` + `tasklist`) and the
+  `port:status` / `port:check` / `port:set` handlers; `preload.js` `portStatus` / `portCheck` / `portSet`; the field is in
+  `settings.html` under Connection. Config keys `agentPort`, `portCheckedAt`. Test: `test/mimic-port-config.test.js`.
+
 ### Mimic robustness: tray, config, alert speed, Settings drafts (agent 3.7.27, 2026-09-26)
 - **Tray** (`apps/mimic/main.js` createTray / buildTrayMenu): on Windows/macOS, right-click builds
   the menu and `tray.popUpContextMenu` shows it; only Linux uses `setContextMenu`. ⚠ Do not go back to
@@ -1675,6 +1703,15 @@ Tests: `test/feedback-log-slice.test.js` (agent + card), `test/feedback-ingest.t
   `hits_every_s` / `max_dps_est` / `slows` / `drains_mana` / `mem_blur` / `tank_history`; test `test/mob-combat.test.js`).
 - **Map — rampage rings** (bot 3.1.278–279 `utils/aeRampage.js` → mob-info `ae_rampage` / `rampage`; agent 3.7.183–184
   `_mapAeRampage` → `/api/map-state` target; `apps/mimic/map.html` `aeRampageRing`/`rampageRing`; §343).
+- **Chat overlay — new-message counts, a pulse, the folded bar, every window folds** (Mimic beta, 2026-12-02): each chip counts
+  lines that came in while the window was folded, hidden or scrolled up, and "More ▾" sums the hidden chips; one short ring
+  pulses a chip at most every 4 s (none under reduced motion). Off for every Chat window (`chatPrefs.unread` / `.pulse`), per
+  window (`chatPrefs.win[id].unread` / `.pulse`), or per group (`chatPrefs.quiet[]`, the chip's right-click). A folded window
+  shows its title row plus `#lastline`, the newest line it would show. Lines older than the page (the agent's replayed ring)
+  never count. Breakouts (`chat:b<N>`) fold too (`_isFoldKey`, `_miniCapable` in `main.js`). **Drift fix:** a grow-upward
+  window keeps its bottom when it folds; `win.__wpFoldDY` records that move so unfold and `_applyBounds` take it back out —
+  before, every hide-all/show cycle saved the moved top edge and folded again from there. `chat.html` `noteUnread` /
+  `pulse` / `paintLast`; tests `test/chat-fold-drift.test.js`, `test/chat-overlay.test.js`.
 - **Chat overlay — guild feed while away** (bot 3.1.277 `utils/guildChatFeed.js` + `GET /api/agent/guild-chat`; agent
   3.7.182 `_pollGuildFeed` / `_guildFeedRing`, policy key `away`; §342): other Mimics' /gu and /rs relayed while this
   player's game is not running; `ingame` count from the bot's reporter heartbeat registry. A relayed line already old on
@@ -2231,6 +2268,18 @@ Tests: `test/target-info-spawn-id-scope.test.js`.
 (`mobHitType`), into `_mobHitTypes` (keyed by `_mobCaseKey`, capped 300, local only). Third-person "non-melee" swings carry
 `nonMelee` and are skipped. `buildMobInfo` serves it as `target_hits`; `mobinfo.html`'s `hitsChip` draws it on the Stats
 tab. Test `test/mob-hit-types.test.js`.
+
+### Mob Info: distance, aggro + assist radius, Area Rampage reach and its red (agent 4.0.89 on `beta`; bot hunk waits for `main`)
+The guild lead 2026-11-15: *"add target distance and aggro and social radius to target info, and area ramp distance next to
+the area ramp bullet. make area ramp red highlighted when in area ramp range."* Stats tab of `mobinfo.html`, one row under the
+resists (`rangeRow`): **Distance** (live), **Aggro** and **Assist** radius. The Area Rampage chip reads `Area Rampage · 75`
+(`aeChip`) and gets a `.hot` class, solid `--wp-red`, while the target is inside it. Data path: the agent adds
+`mobInfo.target_pos` (`_mobInfoPos`: Zeal `loc` + `target_loc`, only when both have a real z); the same Zeal positions the Map
+draws from. The reach is the bot's existing `ae_rampage.radius_still` (`utils/aeRampage.js`, the Map's red ring); the radii are
+the new `aggroradius` / `assistradius` keys on the mob-info row (pack shape 12). Distance is 3D (server `DistanceSquared` on
+a vec4 cast to vec3, `zone/aggro.cpp:453`); a blank aggro radius is 70 and a blank assist radius is the aggro radius
+(`zone/zonedb.cpp:2025-2034`). Volatile text lives in placeholders (`#wpDist`, the chip's class) filled by `paintRange` every
+poll, so the body string stays byte-stable. Anything unknown draws nothing and never goes red. Test `test/mobinfo-range.test.js`.
 
 ### Mob Info: "will invis hide me from this?" (bot 3.1.115 · agent 3.6.28 · Mimic 2.6.5)
 The guild lead 2026-09-02: *"mob info needs to also denote if a mob can see invis."* The
@@ -3160,6 +3209,9 @@ Tests: `test/mechanic-capture.test.js` (includes an assertion that the timed
 indexes are byte-for-byte unaffected).
 
 ### CH chain tracker
+**♩ Metronome** (2026-11-25, Mimic beta, `chchain.html` `metroPhase` / `metroUpdate`): ⚙ → Metronome, after #N, wait S s
+(saved per machine). When slot N's call lands it clicks each second of the wait (WebAudio) and shows GO with a high tone; a
+call older than the wait + 1 s when first seen starts nothing. Test `test/chchain-metronome.test.js`.
 Parses shout/raid callouts: numbered calls (`_CH_CALL_RX`), GO cues
 (`_CH_GO_RX` — stamps `lastGo` so the overlay flashes GO! on that slot),
 personal heal macros (`_CH_PERSONAL_RX` — **never take a slot**, CH-equivalent
@@ -3366,6 +3418,33 @@ write-pages walk (in-place update/delete, append-in-section, `.webedit-*.bak`
 backup). Socials/HotButtons allowlist re-checked agent-side. Results POST to
 `ui-edit-result`.
 
+### Command Center: engaged boss (beta, agent 4.0.131)
+- **What:** a pinned "Engaged" card (boss, HP, Tank, Ramp, debuffs with countdowns, slow first) while a raid boss is
+  engaged, whoever you target and wherever you stand (the guild lead, 2026-12-03, after Xegony).
+- **Where:** agent `engagedPick` / `engagedUpdate` / `engagedCard` / `_engagedSnapshot` (before `_hailBoardSnapshot`) →
+  Command Center state `engaged` → `engagedHtml` in `apps/mimic/command.html`. Test `test/command-engaged-boss.test.js`.
+- **Sources (no new request):** the bot's Extended Target rows in `_extTargetCache` (boss pick, HP, debuff landings), relayed
+  "New Rampage" fires (`_engagedNoteRelayedRampage`), this machine's own log (tank, local landings). Debuff end = landing +
+  catalog length, so OFF is an estimate. Tank is "not seen" when no log or chain names one.
+- **Debuffs fold (agent 4.0.168, beta):** the debuff list under the boss folds, folded by default (key
+  `wp_cmd_collapsed.engdebuffs`, seeded `true`); head, HP and the tank line always show. The folded line is `engSlowPick`'s slow
+  (the strongest still running) as `engSlowPct` ("57% of 75%" when partial), its clock chip (painted by `paintEngClocks`), and
+  "(+N more)". Agent `_ccEngagedSlows` adds `pct` (`SLOW_MAGNITUDES`) and `actual` (the boss's mob-info `slow_mitigation`, taken
+  off as the server does: `real -= trunc(real × mit / 100)`, zone/bonuses.cpp) to each slow row of `engaged`.
+
+### Command Center: in AE rampage range (beta, agent 4.0.167; your own row 4.0.170)
+- **What:** under the engaged card, everyone standing inside the boss's Area Rampage, non-tanks in red, tanks plain, distance
+  to the boss; folded it is the head with the count and a red "N non-tanks" chip (the guild lead, 2026-12-09). Your own row
+  (`me: true`) sits first with a gold band, and a gold YOU chip shows on the head, folded or open (the guild lead, 2026-12-10).
+- **Where:** agent `_ccAeRange` (after `_mapAeRampage`) → Command Center state `ae_range` → `aeRangeHtml` in
+  `apps/mimic/command.html`. Test `test/command-ae-range.test.js`.
+- **Rules:** the mob is the engaged boss, else your NPC target; no card without Area Rampage (`mob.ae_rampage` from mob-info,
+  `utils/aeRampage.js`). Its spot is your `target_loc` when you target it, else the raid's shared reading (30 s); otherwise
+  "Boss position unknown". People: you, your group, the raid roster's Zeal positions (20 s). In range = centre distance within
+  `radius_still`, flat (bot 4.1.37's `radius_still` already has the server's 10-unit avoidance taken off; 4.0.167-169 also
+  added the old 0.5, which counted it twice). Tank = warrior, paladin, shadow knight, or the engaged card's tank (the server spares the mob's
+  current target, which we cannot see for every boss).
+
 ### DA broadcasts / healer mana / Command Center
 `trackDaBroadcastLine` (case-sensitive "DA"; trailing "N sec" always = time
 left) and `trackHealerManaLine` parse raid-chat macros into raid-wide boards.
@@ -3435,6 +3514,15 @@ WebSocket `/v1/party`; the first message carries a Mimic session token, resolved
 in memory only. Free: 6 members, roster/HP + trigger fires; trial/pro: 72 members, every stream, 10-minute history. Design:
 `docs/DESIGN-raidmimic-relay.md`. Test: `test/raidmimic-relay.test.js`. No Mimic client yet.
 
+### Timer durations with our own AAs and foci; party timers (agent 4.0.88, 2026-11-15)
+Agent `_durationWithExtensions` / `_ownDurTicks` / `_castingKit` / `_reinforcementPct` / `_bestDurationFocus` (next to `_durTicksForLevel`):
+formula → Spell Casting Reinforcement (Quarmy AA index 21, Mastery 113; beneficial spells only) → best worn SPA 128 focus
+(`duration_foci` on the `item-clickies` payload, view `item_duration_focus`), cited to `zone/spells.cpp` and `zone/spell_effects.cpp`
+in the code. Used for our own landings (`recordTargetBuffLanding`, `recordPetBuffLanding`), pacify and charm (`_charmDurationSec`).
+`_quarmyLocalItems` now also keeps the export's AAs and class. Party: `_partyOwnTimers` → `partyBuildPub` `timers` (relay 1.1.0) →
+`view.timers` on `/api/party` + `partyView`; shown by `apps/mimic/charm.html` (`#partycharms`) and `apps/mimic/mobinfo.html`
+(`_withPartyTimers`). Test: `test/duration-extensions.test.js`.
+
 ### Raid-night appearance (bot 3.1.208, §166)
 `utils/raidAppearance.js` `noteMinute()` is called by `raidTrack._writeMinute` after a minute row lands:
 `snapshotNight()` on a night's first minute, each raider's first minute and hourly → `raid_night_appearance`
@@ -3493,6 +3581,13 @@ Personal data lives on each player's PC; the hub keeps the shared raid record. N
   (`local/rebuild.json` holds a byte cursor and snapshot per file, taken only where no fight is open), throttled, and waits
   while a live fight is on. Linked members get sessions marked as matching the guild's raid schedule; local-only skips that.
   Test: `test/local-backfill.test.js`.
+- **The dashboard's first page: your last 30 days (agent 4.0.135, beta; the guild lead picked A + B + C, 2026-12-03).**
+  `GET /api/local/recap?days=` and `/api/local/nights?days=` answer from the Rebuild store above plus
+  `logsync.myfights.json` (pure `_recapFrom` / `_nightsFrom`, cached per store generation; no network). The Dashboard tab
+  opens on a recap card (kills, raid nights, best DPS, loot, deaths, highlights), the raid-night timeline under it, and a
+  one-time full-window reveal after the first read that finds a kill. With no history it offers "Build my history" (last
+  30 days / everything / not now), which starts the Rebuild. "First kill" and "new best" only show when the store covers
+  60 days before the fight. Tests: `test/local-recap.test.js`, `test/dashboard-first-page.test.js`.
 - **My parses + the difference (3.8.47).** The local site's `/local/parses/` page reads `/api/local/parses[/<id>]`, merging this
   PC's own fight log (one row per own character, 365 days), the History ring (all players, 7 days) and rebuilt `fight` records
   by mob + start within 8 s. The difference against the guild's merged record uses the hub's `local-sync` route, which is
@@ -3500,6 +3595,16 @@ Personal data lives on each player's PC; the hub keeps the shared raid record. N
   are kept (kind `hub_encounter`, 120 days). ⚠ The hub route (change cursor + tombstones) is not applied yet: it needs a
   migration and lives on an unpushed bot branch, so on a guild install the difference says "the guild server does not offer
   the guild record yet" until it ships. Test: `test/local-parses.test.js`.
+- **Raid Mimic party (agent 4.0.87, 2026-11-15; relay `apps/raidmimic-relay/`, design `DESIGN-raidmimic-relay.md` "The Mimic client").** Surfaces:
+  agent (`index.js`, block "Raid Mimic party": `MiniWebSocket`, `partyBuildPub`, `createPartyClient`, `_partyRoute` = `GET/POST /api/party`,
+  `partyView` on `/api/state`), dashboard Logsync tab card `#wpParty` (`dashboard.html`, `wpPt*`), DPS HUD Party switch (`apps/mimic/overlay.html`,
+  `tabParty` / `PARTY_ON` / `_ageDot`), tray item `_partyTrayItems` and Settings button `openPartyBtn` (`apps/mimic/main.js`, `settings.html`,
+  IPC `open-party-card`). Free for everyone; the tier shows as a small tag. Test: `test/party-client.test.js`.
+  **Auto mode (agent 4.0.89, 2026-11-15; relay 1.2.0):** setting "Share with my in-game group and raid" (default off; `S.share` in `createPartyClient`,
+  `logsync.party.json`), `_partyMembers` (Zeal type 6 + 5 → `partyMembersList`, 72 max) → `members` on each frame, `hello {auto:true}`,
+  `autoTick` (connect when grouped, leave after 2 min alone / setting off), `not_your_character` stop; `partyShare` on `/api/state`,
+  `POST /api/party {action:'share'}`; dashboard card checkbox + "Or share by code", Settings `partyShareBox`, tray checkbox
+  (`_partySetShare`, IPC `party-share-get/set`).
 - **Raid codes (3.8.48).** A code (`BC-7KQ2`: two to four letters, a dash, four to six letters or numbers) is a six-hour label
   kept in `logsync.raidcode.json` (`GET/POST /api/raid-code`). While active, `enqueueUpload` HOLDS the raid-wide kinds
   (`RAID_HOLD_KINDS`) so a member standing in another guild's raid is in neither hub's raid tables; streams about the
@@ -3541,6 +3646,35 @@ BrowserWindow per overlay; `preload.js` exposes `window.mimic` IPC. Overlay
 parity checklist in `CLAUDE.md` (✕ hide, ✥ move + context menu,
 hover-interact handshake, dashboard toggle row, visibility fn) — most beta
 bugs were a missing item from that list.
+
+- **Models window: every race and gender, old and new looks (Mimic beta draft, 2026-11-27, the guild lead: "theres a concept
+  of 'old models' versus 'new models' and people have preference between them. can we make a viewer in mimic"):**
+  `apps/mimic/models.html` (three.js 0.169.0 vendored in `apps/mimic/vendor/three/`, the website's version) draws a race +
+  gender + Old/New pick; `apps/mimic/modelLibrary.js` builds the models ON THIS PC from the player's own EQ folder with
+  LanternExtractor (MIT, downloaded on first use and refused unless its SHA-256 matches; not bundled) into
+  `<userData>/models/`, so no client art is in the repo or the installer (§220). Old models come from `global_chr`
+  (`global4_chr` Iksar, `global7_chr` Vah Shir) and play their own animations (`p01` standing by default); the new
+  per-race `global<rr><m|f>_chr` archives carry no animations, so the page swings the upper arms down from the T-pose.
+  Doors: tray Open › "🧍 Models" and the dashboard's 🧍 Models button (`window.mimic.openModels`). `models-load` and
+  `models-clear-cache` are STRICT in `ipcGuard.js` (they download/run the converter and delete files). Windows only.
+  Next steps it is built toward: dressing a model from `raid_night_appearance` (race_id, gender, mat[7], tint[7],
+  prim_it/sec_it) and drawing raiders in the 3D replay instead of spheres.
+- **My replay: raiders as figures (Mimic beta draft, 2026-11-27, the guild lead: "see about including it in raid-replays
+  instead of dots", then "go, option A"; DECISIONS §663):** the local replay (`web/local/app/replay/LocalReplay.tsx`) opens
+  the shared board in 3D with a figure source; `web/app/spectator/replay/Figures3D.ts` (loaded lazily by `Replay3D.tsx`,
+  only when a source is given) clones one prepared template per race/gender/look with `SkeletonUtils.clone`, sets each at
+  the raider's feet, turns it by the 2D board's heading rule (`headingVec`), and sizes it `max(true size, 7.5% of camera
+  distance)` so a whole raid stays readable. Old models play `p01` standing and `l01` walking while the raider moved in the
+  last 450 ms; new models are posed and cleaned once per template as in the Models window. The raider's sphere becomes a
+  depth-tested class-coloured disc under the figure. Data: the agent's `GET /api/local/track/looks` → `{ set, built,
+  looks:{ name:[race, gender|null] } }` and `/api/local/track/model/<old|new>/<race><m|f>.glb` (path built from the
+  matched id only); looks come from /who (`whoData`), Quarmy exports (Race and Gender columns) and Zeal's `target_gender`
+  for a raider this PC targets, kept in `local/looks.json` (5,000 max, never uploaded). **Walls (agent 4.0.122):**
+  `GET /api/local/track/mesh?zone=<short>[&floors=1|only]` packs the EQEmu mesh the agent already caches for the radar
+  (`_mapMeshEnsure` + `_meshDecode`) with `_meshPack`, a port of `web/lib/zoneMesh.ts` packMesh, so `Replay3D` reads it with
+  the same `unpackMesh` (404 = no mesh for the zone, 202 = still downloading); `test/local-replay-mesh.test.js`. Mimic passes the models folder
+  and the Models window's "My replay shows" pick to the agent as `WOLFPACK_MODELS_DIR` / `WOLFPACK_MODELS_PREFS`.
+  `models-prefs-set` and `models-build-all` are STRICT. The website passes no source and keeps its spheres (§220).
 
 - **Weave timer: when to press a monk's bandolier weave (Mimic beta draft, 2026-11-07, the guild lead: "A on HUD but slim ... on the
   right side of the HUD circle where Mana or Stamina would be ... then also add it to the box HUD ... a canvas element can also
@@ -3816,6 +3950,11 @@ Loads the character's ini bundle (`ui-studio-read-bundle`), parses window
 sections (`XPos<res>` blocks, bare Width/Height), rescales source→target
 resolution, drag/snap editor, writes back with `.bak` or defers until logout
 (`defer-save` + background watcher).
+**Resize by any edge or corner** (2026-11-25, Mimic beta): every window that is not fixed-size carries eight grips
+(`UiFit.RESIZE_DIRS`), shown on hover or selection; the drag runs `UiFit.resizeRect` (far edge stays, at least 16, stops at
+the screen edge) and pins the size (`sizeEdited`), so Save writes Width/Height. Before, one bottom-right grip on the selected
+window only. ⚠ The game keeps a saved size only where the skin lets that window resize; for the others the skin's size wins.
+Tests: `test/ui-studio-resize.test.js`.
 **Design lab (beta branch only, 2026-11-14, DECISIONS §582):** `web/app/lab` (index + one page per draft, `?v=a|b|c`,
 `?bare=1`), `web/lib/lab/registry.ts` (the drafts), `web/lib/lab/people.ts` (made-up raiders), `web/components/lab/`.
 Nothing under it reads the database (`test/lab-drafts.test.js`). A draft's recommended version is staged on the real
@@ -4496,6 +4635,14 @@ list. An update keeps the ticked options on. IPC: `ui-packs-list`,
 install), `ui-pack-set-options`. Tests: `test/ui-pack-options.test.js` (beta).
 `DECISIONS-2026-09-21.md` §68.
 
+### Item-icon sheets in a custom UI (Settings → Custom UI packs) — 2026-11-15
+`apps/mimic/uiDragItems.js` (pure: `check`, `fix`) compares the active custom UI's `EQUI_Animations.xml` with
+`uifiles/default/`'s and finds `dragitemNN.tga` sheets missing from the `TextureInfo` section, the `A_DragItem`
+animation, or both (missing ones draw as a pearl necklace). The active UI is `eqclient.ini` `UISkin=`
+(`_activeUiSkin` in `main.js`). Settings shows a notice with a Fix button; Fix keeps a dated copy
+(`backupAndWriteBinary`, tag `sheets`) and writes the repaired file. IPC `ui-icon-sheets-check` /
+`ui-icon-sheets-fix`. Tests: `test/ui-dragitems.test.js`.
+
 ### Zeal update notice on the dashboard — 2026-08-04
 Mimic owns Zeal detection (`zealUpdater`, 12h check); the agent owns the
 dashboard. Mimic POSTs to the agent's `/api/zeal-update` and the agent folds it
@@ -4526,6 +4673,11 @@ build" sets `cfg.zealSource = 'test'` (IPC `zeal-set-source`, saved at once);
 is named `testall-<hash>` from the release name, so each push reads as a new
 version for Check, Install and the 12-hour reminder. Default stays `official`.
 `test/zeal-source.test.js`. DECISIONS §117.
+Since 2026-12-01 the fixed choices are Stable (`official`), Beta (`pre`: `pickPre`, the newest beta / alpha / rc newer than
+the latest final release, else that release; a saved `zeal15` reads as `pre`) and Our test build (`test`). Settings fills a
+sub-line under each from IPC `zeal-sources-info` (`zealUpdater.sourcesInfo`: one upstream list read and the test release,
+each null on failure; the test build's line is `releaseSummary` of its release notes) and shows the Beta row only while
+there is a newer beta or it is the saved choice.
 
 ### Wolf Pack Zeal: the suggested build — 2026-10-27
 The latest official Zeal release plus the commits in the fork's `wolfpack/approved.txt`, built by
@@ -4687,6 +4839,15 @@ Tests: `test/mob-combat.test.js`, `test/mobinfo-attack-suggest.test.js`. DECISIO
   prop on `PathsLayout`, words in `SIGNIN_FIRST` (`web/lib/raidmimicPlayer.ts`), optional `label`/`className` on `SignInButton`.
   The default render is untouched. The raidmimic hosts drop the query, so it is read on the web host:
   https://b.wolfpack.quest/raidmimic?v=b. Sign-in itself is the open path in Identity & auth above. Test: `test/raidmimic-landing.test.js`.
+- **Awards card on the raid review (`/raid/session`, beta, 2026-11-21).** Top three per category from the window, narrowed to
+  the selected raid set like the rest of the page: most damage (`encounter_players`, the review's own rows), damage taken
+  (`encounter_combat_rollup` `taken->>damageTaken`, MAX per fight and character, then summed), deaths (the night marks'
+  deduped deaths, counted per name through `deathCountsOf`), spells cast, Rez casts (spell names with SPA 81 from
+  `eqemu_spells`, read once, GM tool excluded; casts, not landings), Divine Intervention (`raid_casts`), First on target
+  (`target_observations`: per target name a new cluster after 120 s, earliest character wins, players and corpses
+  excluded). Opted-out raiders show as their label. Members' page only; the share page is unchanged. Files:
+  `web/lib/raidAwards.ts` (pure), `web/lib/raidAwardsLoad.ts` (3 windowed reads in parallel), `web/app/raid/session/AwardsCard.tsx`.
+  Test: `test/raid-awards.test.js`. https://b.wolfpack.quest/raid/session
 - **A raid session leaves out fights none of its raids took part in (web 2.1.76, 2026-10-30; DECISIONS §477).** `outsideRaids` in
   `web/lib/sessionGroups.ts`: in the whole-window view a fight is left out when the window has at least one raid, the recorder
   wrote that minute (or one either side), and none of the fight's damage dealers were in any raid then. No parse rows, or an
@@ -5311,6 +5472,18 @@ reader: `encounters`, guild-scoped, paged). Maths: `web/lib/goldSplits.ts` (segm
 Timeline + click-to-align: `web/app/pop/events/[slug]/splits/SplitsTimeline.tsx`. Links: parse per split, replay window per
 attempt; the overlay replay link waits for the replay overlay (§555 follow-up). Tests `test/gold-splits.test.js`.
 
+### Replay: Me button, MA marker, heal arcs (web 2.2.21, 2026-11-21, beta)
+- **Surfaces:** `web/app/spectator/replay/ReplayBoard.tsx` (2D, also embedded in the raid review `web/app/raid/session/SessionReview.tsx`)
+  and `Replay3D.tsx`. The per-frame draw already runs from the one rAF loop; arcs, rings and the MA badge ride it (no new loop).
+- **Me:** `page.tsx` / `raid/session/page.tsx` read `ownedCharacters(user.id)` and pass `mine`; `presentMine` / `nextMe` in
+  `web/lib/replayHeals.ts` pick the next character in the replay, applied through `toggleFollow` (the existing follow). A gold ring
+  marks `mine` always (2D ring, 3D camera-facing ring). Not passed on the public share.
+- **MA:** `web/lib/mainAssist.ts` is a port of `utils/mainAssist.js` `parseDeclaration` (parity test). `web/lib/replayHealsLoad.ts`
+  reads raid-channel `chat_messages` from 6 h before the window and parses with the roster of that window's frames.
+- **Heal arcs:** `raid_casts` where `heal_amount > 0` (set by `utils/raidHistory.js` from the catalog's heal estimate), windowed
+  `cast_at >= from` and `< to`. `activeArcs` places caster and target from the frame; `archPoint` is the 2D curve, a lifted line in 3D.
+- **Wire:** the members' window routes add `casts: [[ms, caster, target, secs]]` and `ma: [[ms, name]]`; `lean=1` omits them.
+
 ### Raid timeline strip and Raid routes (web 1.9.20–1.9.21, 2026-10-21, §400)
 - **Raid timeline strip.** `web/components/RaidTimeline.tsx` at the top of `/spectator` (live: polls the members-only
   `/api/spectator/timeline` every 10 s, curated kills by `ended_at`, corrected by the server's `now`) and `/spectator/replay`
@@ -5346,7 +5519,14 @@ attempt; the overlay replay link waits for the replay overlay (§555 follow-up).
 - **Send to in-game map** writes `raid_route:<zone>` (the key `/raid/routes` saves; the bot's `utils/raidRoute.js` serves it to
   Mimic's Map); splits flatten into it, a teleport leg carries its two points.
 - **Adding a zone.** A `zones/<zone>.json` (walls by floor, mobs, nights, optional `floors`, `pathers`, `links`, `config`) and a
-  settings `.ts` beside it, registered in `zones/index.ts`. Recorded nights are static for now: making them live is the reduction
+  settings `.ts` beside it, registered in `zones/index.ts`. The json is built, not hand-written: `node scripts/route-planner/build-zone.js <zone>`
+  reads `scripts/route-planner/data/<zone>/` (eqemu_* query results from `queries.sql`, plus `curation.json`: floors, named mobs with
+  script file:line notes, doors, boxes) and Quarm's `<zone>.map`; `--check` says whether the committed json still matches. Every
+  populated Planes of Power raid zone was built this way (web 2.2.60 the elemental planes, 2.2.61 Time A/B, Valor, Storms,
+  Bastion of Thunder, Halls of Honor, Temple of Marr, Justice, Nightmares, Terris Thule, Disease, Crypt of Decay, Innovation,
+  Torment; Plane of War has no spawns or NPCs on Quarm and is left out). Only `page.tsx` and `actions.ts` (server) import the
+  registry; the browser gets the one zone it shows. A zone with no placed spawns pins `"flip"` in its curation.json (Time B). A named mob whose
+  spawn row is wrong can carry `"at"` with `"atSource"` (Air's Baltaldor: stored at 0,0, pinned at the median of raid sightings). Recorded nights are static for now: making them live is the reduction
   `raidRoutesLoad.ts` already does over `raid_track_minutes`, written as `nights` instead of an average.
 - **"Fewest raiders so far"**: the shape is `fewest.ts` (`toPlannerRows` reshapes `web/lib/fewestKills.ts`'s answer), the server
   hook is `fewestKills.ts` (5 min in-process cache; the page waits at most 5 s, a cold read fills the cache for the next load).
@@ -5888,6 +6068,19 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   = 12 s on the row while it is up, ended early by "`<you>` ceases protecting `<x>`.", and set exactly by the refusal "You can
   use the ability /shield again in …" (`_meNoteAaRefusal`). Shown by `me.cooldowns` / `me.cd_shield` / `me.cd_disc` (`parts.js`)
   and the HUD (`me.html`). Tests: `test/me-hud-timers.test.js`, `test/hud-disc-shield-parts.test.js`.
+  **Living Shield AA (agent 4.0.169, beta, 2026-12-10):** the AA (586, opens at 61, `eqemu_altadv_vars.class_type`; `eqemu_aa_effects`
+  has no rows, the effect is hard-coded) changes ONLY the duration — `Mob::StartShield` 12 s + 12 s a rank (12/24/36/48),
+  `pTimerShield` stays 180 s (EQMacEmu `9e215290`, `zone/mob.cpp:5481-5516`). `_meShieldRank` assumes 3/3 at 61+ (row carries
+  `active_est`), and an own "ceases protecting" line at a rank's length (±2 s) sets it (up at once, down after two in a row, since the
+  server also ends a shield early); the refusal line cannot show it. **Who shields whom:** `_meShieldPairs` records every start line
+  this log sees (another warrior's: 12 s sure, 48 s at most) and `_serializeMeState().shields` lists them for the local HUD API
+  (`warrior, protected, started_at, ends_at, ends_at_max, mine, est`). Not shared with the raid yet — that needs a bot stream.
+  **On the Command Center** (the guild lead, 2026-12-10: *"on the command center with discs where their defensives are"* ·
+  *"it's moreso for the cooldown"*): `trackShieldLine` feeds the same `_daBroadcasts` map as the Defensive discipline's
+  combat-log text (key `name|Shield`), so every warrior whose start or end line reaches this log (100 units) shows in the
+  **Defensives** card: up for the hold (yours at your rank, another's at the 48 s most, cut short by their end line), then
+  `DOWN · m:ss` on the flat 180 s reuse — exact for everyone, since no AA touches it. Your own refusal line sets yours
+  exactly. `test/shield-defensives.test.js`.
   **Round two (agent 3.7.6):** shown as "HUD" everywhere (key still `me`).
   `_ME_CLASS_CDS` lists each class's cooldowns up front (`seen: false` until
   used); `_ME_SKILL_LINES` adds Feign Death (failure line only) and Lay on
@@ -6352,6 +6545,117 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   `_mapAttribute`, `_mapApplyMark`, `_handleMapState`, `_handleMapMark`). Zone data from the bot's `zone-spawns`, disk first
   (`zone-spawns-cache/`); timers in `map_timers.json`. Zeal pipe x/y are swapped against the server frame (`_mapServerXY`).
   Mimic's pipe handler now also carries `target_loc` / `target_type` (Zeal 1.4.8).
+- **Brewall walls and labels from Zeal's repo** ("Brewall maps" block, `_mapBrewallEnsure`): `<zone>.txt` (always lowercase)
+  plus the label file, whose real name (often mixed case, `Tox_1.txt`) comes from the folder listing (`_mapBrewallListingNames`,
+  kept a week in `brewall-maps/_listing.json`; agent 4.0.165). Saved as lowercase `<zone>_1.txt`, or `<zone>_1.none` when the
+  listing has none. `test/map-local-files.test.js`.
+- **Blind: the Map opens zoomed on the nearest walls** (2026-11-25, Mimic beta, agent 4.0.110): `map` is in `_BLIND_FORCED_KEYS`
+  (Window and Full); `/api/map-state` carries `blind`; `map.html` `noteBlind` / `blindZoom` / `blindNearestWall`: Follow me, your
+  floor ±25 bright and the floors above and below faint, radius 3x the nearest wall on your floor (60 to 250 units), the Engaged
+  list slid out, all put back after; the wheel stops the auto zoom. Tests: `test/map-blind.test.js`.
+- **Targeter lines** (2026-11-25, Mimic beta, agent 4.0.110, bot 4.1.13): the bot's map-sync targets carry `by` (who is on each
+  NPC, scoped as the count), the agent pairs them (`_mapAims` → `/api/map-state` `aims`, kind engaged / friendly / idle), and
+  `map.html` draws a dashed line from each raider's drawn spot to the mob (red hurt, faint green cons better than threatening,
+  yellow otherwise) with a dot at the mob, under the ⚙ target line switch. NPC targets only. Tests: `test/map-target-lines.test.js`.
+- **Shared mob position** (2026-12-03, agent 4.0.132 beta; map.html, mobinfo.html): your target with no position of your own takes the
+  raid's newest reading of the same mob from `_mapSync.targets[zone]` (the map-sync `targets`, fed by every raider's live-state
+  `target_map`): `_mapRaidPosFor` (spawn id first; name only when one such mob is reported; 30 s cap). `/api/map-state` `target`
+  gets x/y/z/dist and `raid: { age_ms, by }` ("seen by raid · Ns" on the Map); Target Info's `target_pos` gets the same with `raid`
+  (`_mobInfoPosOrRaid`, which also starts the Map's 10 s pull when the Map is closed). Tests: `test/shared-mob-pos.test.js`.
+- **Map — remembered mobs** (2026-12-01, Mimic beta, no agent change; the guild lead: "in blind mode if you are tab targeting to get mob
+  position we should capture and keep that on the map…"): `map.html` pure helpers `rmNote` / `rmMotion` / `rmAt` / `rmSweep` / `rmClear` /
+  `rmClearNear` / `rmPlayerAt` / `rmMeNote`. Fed from the map feed it already gets: `target` (x, y, z, id, hp_pct, `reach`) every poll and
+  other raiders' `aims` (id, x, y, z; recorded only when the position changed, because the bot keeps a row for a minute), plus your own
+  `self` track. After 2 s with no fresh sample a mob is a ghost: still = stays; approaching = keeps walking at its measured speed toward
+  where you are now (your track, so a moving you is homed on at constant speed), stopping at its melee reach (`reach.melee`, else 15);
+  moving away or across = holds its last spot with a heading arrow. Drawn faded and hollow with a dashed line and "name · 12s" on the Map
+  and on the radar (`currentGhosts`). Cleared by a corpse / 0 % target, an Engaged row at 0 %, a kill timer of that name, or a zone
+  change; gone after 60 s (standing ones 3 min). ⚙ → Show → Remembered mobs (default on). Test: `test/map-remembered-mobs.test.js`.
+- **Radar sense while blind** (2026-11-25, Mimic beta, agent 4.0.111, bot 4.1.14; Decision Desk `radar-sense` A): `map.html`
+  `radarCam` / `radarPt` / `radarSeg` (pure helpers: a chase camera from your position and Zeal heading, no EverQuest camera) and
+  `renderRadar` on a second canvas `#radar`; your map lines stood up 20 tall, a floor grid, people / mobs / targeter lines over
+  the walls, your target's body and dashed melee ring with name, health, distance, size and reach. ⚙ → Blind view: Map + radar
+  (split, default), Radar, Map (`syncBlindView`, `#mapPane.blind-split` / `.blind-radar`). ⚙ → Test blind (30 s): agent
+  `POST /api/blind-test` (`_blindTestSet`, source `test`, never over a real blind), map feed `blind_test` = seconds left.
+  Target size and reach: bot mob info `reach` (`utils/aeRampage.js` `reachInfo`), agent `_mapAeRampage` → Map target `reach`,
+  `targetReach`; the 2D Map draws the body and ring too. Tests: `test/map-radar.test.js`, `test/ae-rampage.test.js`.
+  Round two (agent 4.0.113): Blind view `inset` (Radar + mini map, default; `#mapPane.blind-inset`, `blindViewOf`), ⚙ → Test length
+  (`wp-map-blind-secs`) and Black out while testing (`wp-map-blind-black`, `#mapPane.blind-black`, test blinds only). The countdown:
+  agent `_blindLeft` (seconds to `expiresAt`, `est` when the start had no known duration) → `/api/me` `blind_left`/`blind_est`
+  (HUD `blindLeftTxt`) and the map feed (radar corner). `main.js` raises the HUD (`meWindow.moveTop()`) when blind starts.
+  Radar walls B (agent 4.0.114, Desk `radar-sense` B): agent "Zone meshes" block — `_mapMeshEnsure` downloads
+  `https://raw.githubusercontent.com/EQEmu/maps/master/base/<zone>.map` into `zone-meshes/` (`_mapPaths.mesh`; `.none` marker on
+  a 404, retried weekly), `_meshDecode` = zone/map.cpp `Map::LoadV2` (zone triangles, placed models with the server's x/y swap,
+  placeable groups, terrain tiles; non-collidable skipped), `_meshEdges` keeps edges where faces meet at more than 25° or that one
+  face uses, `_meshGrid` + `_mapMeshNear` answer `GET /api/map-mesh?zone&x&y&z&r` (server frame, whole units, ≤ 24,000 edges).
+  `map.html`: `meshFetch` (asks within 300, again after moving 120), `meshToScreen`, `drawMesh` (one stroke per brightness step),
+  `radarWallsTxt`; ⚙ → Radar walls (`wp-map-radar-walls`: mesh default, lines). The web replay has its own reader of the same
+  files (`web/lib/zoneMap/slice.ts` `parseEqemuMap`, zone triangles only). Tests: `test/radar-mesh.test.js`.
+  Radar surfaces (agent 4.0.117, first "3D elements" step): `GET /api/map-mesh?…&tris=1` also returns the nearest ≤ 6,000 triangles
+  (`_meshTriGrid` / `_mapMeshTrisNear`, built on the first ask per zone; 0.1 precision; `tris`, `trisTotal`); without `tris=1` the
+  answer is unchanged. `map.html` pure helpers `surfNormal` / `surfClass` (floor, wall, ceil) / `surfShade` (light from the camera)
+  / `surfFog` / `surfColor` / `surfSelect` (cull, sort far to near, cap) and `drawSurfaces` (≤ 3,000 fills, under the lines);
+  ⚙ → Mesh look (`wp-map-radar-look`: lines default, surfaces, both). Tests: `test/radar-surfaces.test.js`.
+  Agent 4.0.120 (2026-11-30, "super laggy … capturing all sorts of stuff under the world or far away"): `_meshTriGrid` files a
+  triangle under every cell its footprint touches (wider than `MESH_BIG_CELLS` → `grid.big`, read by every query) and
+  `_mapMeshTrisNear` picks by footprint distance (`_meshTriFlatDist`: 0 under you) and height RANGE, so a big ground triangle you
+  stand on is sent. `surfSelect(tris, c, view, o)` CUTS each triangle to the square of half-side `RADAR_R` around you
+  (`clipPolyBox`) and to the near plane (`clipPoly`) instead of dropping it, drops ones wholly off-screen, and keeps the band
+  `RADAR_FLOOR_Z` below to twice that above; `drawMesh` keeps the same band and cuts each edge to the square (`clipSegBox`).
+  `drawSurfaces` paints into `surfCache` once per camera pose / triangles / colour / size and copies it each frame (≈10 ms → ≈1 ms a
+  still frame in the harness). Blind is the full-screen Map in every Blind view (`syncBlindView` `cover`, main's blind entry calls
+  `_setMapBlindCover(true)`); while covering, the page sets `body[data-wp-arm-dwell=250]` and the preload arms a control only after
+  the pointer rests on it that long (`_wpDwellMs`), and the corner map's spawn dots take no pointer, so mouse look sweeping over the
+  Map's buttons stays in EverQuest. Tests: `test/radar-surfaces.test.js`, `test/radar-mesh.test.js`, `test/canvas-clicks.test.js`.
+  Radar styles (Desk `radar-style`): `RADAR_STYLES` (pulse / sweep / ember / plain, `wp-map-radar-style`), `radarGlow(style, d,
+  ang, t)` (pure: how lit a wall is), `drawMesh` buckets by it, `drawRadarWave` (the sonar ring / the beam on the floor),
+  `drawRadarVignette` (tinted edges, the blind cue), `radarTick` / `kickRadar` (own requestAnimationFrame loop at FRAME_MS,
+  only while `radarAnimating()`).
+  Agent 4.0.125 (2026-12-02, "i can't see the fences in front of me from a small distance"): mesh edges draw out to `RADAR_DRAW_R`
+  (240; the fog still keys off `RADAR_R` 160); `meshFetch` asks within `MESH_R` 400 (was 300) so `MESH_R - MESH_MOVE` stays above
+  it, and the agent's `_mapMeshNear` keeps the NEAREST 24,000 edges by distance instead of the first 24,000 in grid order. ⚙ → Blind's
+  camera sliders read Back / Up / Tilt / FOV (Back is the camera, not how far walls draw). Not verified in game: a fence the zone's
+  .map file marks non-collidable is not in the mesh at all. Tests: `test/radar-surfaces.test.js`.
+- **Map ⚙ → Rings and folding sections** (2026-12-02, Mimic beta, agent 4.0.125; the guild lead: untargetable mobs on the Plane of
+  Air island "show their draw distance and it makes it impossible to see anything … they shouldn't show as opaque. The map menu
+  needs those distinctions called out as options. Options menu needs collapsed sections"). `ringQuiet(look, p, un, up, tstate)` marks
+  a ring quiet when the mob is untargetable (bot `utils/zoneSpawns.js` `untarget` on a spawn row: bodytype 11 / 60) or the point is
+  in its respawn window with nothing seen up; `aggroRing` reads `look.idle` / `look.up`. ⚙ → Rings: Up (`ringUp` fill / outline /
+  off), Untargetable (`ringUntarget`), Not up (`ringNotUp`; outline / faint / off, faint default, never filled, no social ring).
+  Every ⚙ heading folds (`foldCfg`, `.gbody`), and Show folds again by kind (`SHOW_SUBS`, `cfgSub` `<details>`); open state in
+  `wp-map-cfg-open`. The untargetable half needs the bot change on `main`. Tests: `test/map-ring-quiet.test.js`.
+- **Map: ring fill, untargetable color, fade or hide, Route plan Off** (2026-12-02, Mimic 3.2.1). `ringQuiet` also quiets
+  a script-spawned point (`p.event`) with nothing seen up (Not up); Untargetable / Not up gain Filled; each ring type has a
+  Fill slider (`ringUpA` null = follow Lines, `ringUntargetA` / `ringNotUpA` 0.15) and untargetable rings their own color
+  `col.ringUntarget`, all passed through `look` to `aggroRing`. Heights → Outside the band (`heightOutside` fade | hide;
+  pure `heightKeep(z, selfZ, range, mode)` → 1 / 0.4 / 0) applies to walls, spawn points, their rings and names, and
+  table traps (your target's spot, hunted and pulsed spots always show). `#cfgPlanMode` gains Off. Labels shortened so
+  none truncates at the panel's width (Named mobs, Walls, Route plan, View, Lines); visible "Colour" → "Color". Tests:
+  `test/map-batch2.test.js`.
+- **Map: Fit target and the blind size** (2026-12-02, Mimic beta, DECISIONS §669). Toolbar `#fitTgtBtn` (mini rim `mdFitT`;
+  `wp-map-fit-target`, off by default): `fitTargetApply` runs each render before `blindZoom` and scales the view by an eased
+  fraction `S.ft.k` of the raider's own zoom `S.ft.base` (pure `fitTargetK` / `fitTargetScale` / `fitTargetGoal` /
+  `fitTargetStep`: only zooms out, 48 px inset or the mini circle, 1/40 floor, back to 1 only once both fit at 85%); off,
+  blind or no you restores the base at once. ⚙ → Blind → Map size `#cfgBlindSize` writes `cfg.blindMapSize` in main
+  (IPC `map-blind-size-get/set`); `_blindMapPlan(cfg, mapMode, miniOn)` → cover / keep / mini decides `_setMapBlindCover`
+  (Auto: `cfg.showMap` keeps the Map's size, else cover; Mini goes through `map-blind-mini` → `setMini`). #24: opening ⚙
+  no longer widens the window while blind (`slotChanged`), and a focused Map puts the HUD back on top while blind. Tests:
+  `test/map-fit-target.test.js`, `test/map-blind-size.test.js`, `test/map-mini.test.js`.
+  Picks built 2026-11-26 (agent 4.0.115): `RADAR_DARK` 0.3 (faded, never gone); `radarBeat(P.pulse)` (calm 1.8 s / fight
+  1.1 s / at ≤ 40% health a two-ring heartbeat, 0.9 s down to 0.5 s) from the agent's map feed `pulse` ({ hp, fight }, sent
+  while blind); `ringAge(d, t, beat)` drives the walls, the floor rings (`drawRadarWave`) and `ping` (raiders, target, aimed
+  mobs); red walls and edges when hurt. Blind view default `map` ("Map only (radar off)"). The cover: page
+  `window.mimic.mapBlindCover(on)` → `map-blind-cover` IPC → main `_setMapBlindCover` (Window-mode Map to `_mapFullRect()`,
+  click-through via `_coversScreen`, bounds not persisted while `_mapBlindCover`, restored on close and on blind end).
+  Blind combat cue (agent 4.0.116): agent `noteBlindSwing` (`_BLIND_SWING_RX`: your melee hit/miss lines and string ids 108
+  "You cannot see your target.", 123 "You can't hit them from here.", 124 "Your target is too far away, get closer!"; only
+  while blind) → map feed `swing` { kind, age_ms } for 6 s. `map.html` `blindCue(me, heading, target, reach, swing)` (pure;
+  turn from your heading in the radar's own right-hand frame, `BLIND_FACE_DEG` 45), `syncBlindCue` fills `#blindCue` each
+  poll, `chevrons()` draws the moving arrows on the 2D Map (renderMapInner's target block) and the radar floor; `anyMoving`
+  keeps the Map animating while blind. Tests: `test/blind-cue.test.js`.
+  Radar line-up (2026-11-27): ⚙ → Line up the radar (`radarCamBack/Up/Tilt/Fov`, `wp-map-radar-cam`, `radarCamOf` clamps,
+  `applyRadarCam` sets `RADAR_BACK/UP/PITCH/FOV`; defaults 42 / 20 / 13° / 63°). `body.wp-radar-solid>#wrap` beats the preload's
+  `--wp-content-alpha` opacity rule in a real blind or a blacked-out test.
 - **Right-click a spawn = off / on** (2026-10-23, Mimic beta, `map.html` `spawnToggle` / `toggleSpawn` / `rowToggle`): a dot or a
   side-list row with a running timer is cleared (`/api/map-mark` kind `clear`); anything else is killed now (`/api/map-kill` by name
   when a mob is seen alive there, else `/api/map-mark` kind `killed`). The dot's handler stops propagation so the stage's
@@ -6487,3 +6791,24 @@ on the site at **wolfpack.quest/roadmap** (source: `web/lib/roadmapData.ts`).*
   (`fetchMobInfo(…, npcId)`, own cache key, never the pack) and, while undecided, hands the overlay both bands with the
   body-specific numbers blanked (`mob.body_pick`; `mobinfo.html` prints "(L55 or L63)"). The spawn id is not used: it names an
   entity, not a catalog row. Test: `test/mob-same-name-bodies.test.js`.
+
+### Script tables, mob-page seen drops, quest rewards (beta, 2026-11-19)
+- Tables `eqemu_script_spawns` / `eqemu_script_loot` / `eqemu_script_rewards` (migration `20261119140000`, committed, not yet applied) hold what the
+  quest scripts do outside the mirror. Source `data/quest-scripted.json` (`scripts/quest-scripted-extract.js`, `--merge-into` adds the `rewards`
+  section); loader `scripts/sync-script-tables.js` upserts and removes rows of an older `source_sha`. Reads: `web/lib/scriptData.ts`.
+- `/db/npc/[id]`: Spawned by script, Given by script, "Seen dropping in our raids" (RPC `npc_seen_drops`, migration `20261119140100`; same bases and
+  guild pairing as the item version, names matched to `eqemu_items` by exact name) with a "not in DB" tag when neither `eqemu_npc_drops` nor
+  `eqemu_script_loot` has the pair, and Quest rewards. `/db/item/[id]` gets Given by script and Quest reward. All fail soft. Test: `test/script-tables.test.js`.
+
+### Seen drops on item pages (beta, 2026-11-19)
+- `/db/item/[id]` "Seen in our raids" (`web/lib/seenDrops.ts`, RPC `item_seen_drops`, migration `20261119120000`, committed, not yet applied): mobs our
+  raids saw drop the item, with counts and last date, tagged "not in the published loot table" when `eqemu_npc_drops` lacks the pair.
+  Two bases kept apart: observed (`loot_observations` rows that carry `npc_id`, source `opendkp`) and probable (a raid-chat link within 45 s
+  after the one kill that ended last, no other fight started between). `looted_items` has no mob and trash kills land every ~30 s, so it is not used.
+  Fails soft until the migration is applied. Test: `test/seen-drops.test.js`.
+
+**Replay side list, "In zone (N)" with raid group numbers** (web 2.2.39, beta, 2026-12-01): right column beside the map (under it on a phone) in the shared replay board, so the website replay, `/raid/session` and Mimic's local My replay all get it. Rows are who is placed in a shown zone at the playhead; group = `ReplayRaider.group` (recorded `who[i][2]`), "—" when 0 or missing. `web/app/spectator/replay/SidePanel.tsx`, pure builder `web/lib/replaySide.ts`. Test: `test/replay-side-list.test.js`.
+
+**Replay map raider badges** (web 2.2.42, beta, 2026-12-01): on the 2D replay map, a raider with no name tag (not picked, not hovered) and at least `BADGE_MIN_GAP` (30 px since web 2.2.44, when the pill grew to 20 px with a 15 px symbol) from every other raider is a class-coloured pill with the class symbol and their initial instead of a dot; crowded raiders keep dots. Web 2.2.44 adds class chips above the map (`?cls=`, `web/lib/replayClasses.ts`: select classes, the rest dim), the class symbol in the side list, and `← Earlier` / `Later →` at the bottom stepping between recorded sessions (`sessionNeighbours`; no Later on the newest). Test: `test/replay-class-filter.test.js`. `web/lib/raiderBadge.ts` (`CLASS_GLYPH`, `badgeText`, `crowded`, `drawBadge`), used by `drawPane` in `web/app/spectator/replay/ReplayBoard.tsx`. Test: `test/replay-raider-badge.test.js`.
+
+**Replay map targets linger** (web 2.2.43, beta, 2026-12-01): on the 2D replay map a recorded target stays after nobody targets it, about 30 s if it was walking and about 3 min if it stood still, fading and drawn hollow; a kill of that name or a new live target drops it. Hovering a target (live or lingering) names it, plus `#<spawn id>` when it is standing still and the recording has one (ids recorded since bot 3.1.274). Pure logic `web/lib/replayTargetLinger.ts` (`trackTargets`, `isStill`, `targetLabel`, `lingerKey`), drawn and hit-tested in `ReplayBoard.tsx` (`drawPane`, `hitTarget`); 3D unchanged. Test `test/replay-target-linger.test.js`.

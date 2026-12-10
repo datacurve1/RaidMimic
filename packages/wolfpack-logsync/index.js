@@ -70,6 +70,11 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.1.0": ["Command Center: a list of raiders standing in the boss's AE rampage range (non-tanks in red, your own name on top), and the boss's debuffs fold to one line with the real slow.", "Map: a band (green, or blue with colour-blind colours) shows where melee can hit the boss without being hit by its AE rampage.", "Warriors: the Shield timer counts the Living Shield AA, and warriors' shields show in the Command Center's Defensives list."],
+  "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
+  "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
+  "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
+  "4.0.167": ["Command Center: a new AE rampage card lists who stands in the boss's AE rampage, non-tanks in red; folded it shows the count.", "Command Center: the engaged boss card folds to one line of health, slow and debuff count.", "Map: a green band around your target shows where melee can hit it without being hit by its AE rampage."],
   "4.0.166": ["Loot search says plainly when your guild's server does not offer it yet, and the NO DROP mark is easier to read."],
   "4.0.165": ["Map: place names are back in most zones, including the Plane of Knowledge books and zone lines. Zones you already opened pick them up on their own."],
   "4.0.164": ["Your history no longer counts a wipe as a kill when another of your characters saw the same fight."],
@@ -8960,12 +8965,12 @@ const DA_BROADCAST_TTL_MS = 30_000;   // drop a chat "up" entry 30s after its sp
 // are proccable (clickies/items — no fixed reuse), so they get no cooldown.
 // Harmshield: 3 ticks = 18s, from eqemu_spells 199 (buffduration 3) — the same
 // active window as Divine Aura.
-const _PROT_ACTIVE_SECS   = { Defensive: 180, 'Weapon Shield': 15, DA: 18, Harmshield: 18 };
+const _PROT_ACTIVE_SECS   = { Defensive: 180, 'Weapon Shield': 15, DA: 18, Harmshield: 18, Shield: 12 };
 // Harmshield's 600s is its real spell recast_time (eqemu_spells 199). DA gets
 // no cooldown on purpose — it is proccable off clickies/items, so its 900s
 // spell recast says nothing about when the tank can do it again. Harmshield is
 // cast-only, so the recast IS the answer.
-const _PROT_COOLDOWN_SECS = { Defensive: 631, Harmshield: 600 };   // Defensive: 10m31s from activation (the guild lead, 2026-07-09)
+const _PROT_COOLDOWN_SECS = { Defensive: 631, Harmshield: 600, Shield: 180 };   // Defensive: 10m31s from activation (the guild lead, 2026-07-09); Shield: trackShieldLine
 const _daBroadcasts = new Map();      // "speakerLower|kind" → { name, kind, activeEndsAtMs, readyAtMs, updatedAtMs }
 
 // ── Invulnerability OBSERVED in the combat log (the guild lead, 2026-08-05) ─────────
@@ -9184,6 +9189,39 @@ function trackDefensiveDiscLine(line, character) {
   const key = name.toLowerCase() + '|Defensive';
   // up → activation (180s active + 631s reuse); fade → active ends, cooldown runs on.
   _recordProt(key, name, 'Defensive', atMs, up, up ? DEFENSIVE_DISC_SECS : null);
+}
+
+// ── Warrior /shield via the COMBAT LOG (the guild lead, 2026-12-10: "on the command center with discs where their
+// defensives are" · "it's moreso for the cooldown") ── Same move as Defensive above, into the same _daBroadcasts map
+// (key "name|Shield"). Both lines reach everyone within 100 units (EQMacEmu 9e215290 zone/mob.cpp StartShield/EndShield):
+//   start: "<shielded> begins to use <warrior> as a living shield!"    end: "<warrior> ceases protecting <shielded>."
+// The reuse is a flat 180 s for EVERY warrior (pTimerShield; no AA touches it), so another warrior's cooldown is exact.
+// How long it holds is 12 s + 12 a Living Shield rank: yours from _meShieldMs, another's taken at the 48 s most and cut
+// short by their end line. Your own refusal ("You can use the ability /shield again in …") sets your ready time exactly.
+function trackShieldLine(line, character) {
+  if (!line || (line.indexOf('living shield') === -1 && line.indexOf('ceases protecting') === -1
+    && line.indexOf('ability /shield again') === -1)) return;   // cheap gate
+  const at = line.indexOf('] ');
+  if (at < 0) return;
+  const msg = line.slice(at + 2).trimEnd();
+  const ts = parseEqTimestamp(line);
+  const atMs = ts ? ts.getTime() : Date.now();
+  const self = String(character || '').toLowerCase();
+  let m = _ME_SHIELD_START_RX.exec(msg);
+  if (m) {
+    const w = m[2].toLowerCase();
+    _recordProt(w + '|Shield', m[2], 'Shield', atMs, true, w === self ? _meShieldMs(w) / 1000 : 48);
+    return;
+  }
+  m = _ME_SHIELD_END_RX.exec(msg);
+  if (m) { _recordProt(m[1].toLowerCase() + '|Shield', m[1], 'Shield', atMs, false); return; }
+  m = _ME_AA_REFUSAL_RX.exec(msg);
+  if (m && self && m[1].toLowerCase() === '/shield') {
+    const left = ((m[2] ? parseInt(m[2], 10) : 0) * 3600 + parseInt(m[3], 10) * 60 + parseInt(m[4], 10)) * 1000;
+    const prev = _daBroadcasts.get(self + '|Shield');
+    _daBroadcasts.set(self + '|Shield', { name: prev ? prev.name : character, kind: 'Shield',
+      activeEndsAtMs: prev && prev.activeEndsAtMs != null ? Math.min(prev.activeEndsAtMs, atMs) : atMs, readyAtMs: atMs + left, updatedAtMs: atMs });
+  }
 }
 
 // ── #105 timeline signals: slows + disciplines ──────────────────────────────
@@ -15636,9 +15674,12 @@ function isNewerVersion(a, b) {
 // line). Non-numeric / missing → 0 (fail-open: a 0 floor never stands anyone
 // down). Mirrored by test/version-floor.test.js (upgrade to a source-slice when
 // the beta agent graduates to stable).
+// Minor and patch saturate at 99 (Tribunal, Hanging, 2026-12-10): the 4.0 line ran to 4.0.170, which encoded as
+// 40170 and sorted ABOVE 4.1.0 (40100), so a floor meant for 4.1 would have stood every 4.1 agent down. Capped,
+// 4.0.170 reads 40099 and every later line sorts above every earlier one.
 function _verNum(v) {
   const p = String(v || '').split('.').map(n => parseInt(n, 10) || 0);
-  return (p[0] || 0) * 10000 + (p[1] || 0) * 100 + (p[2] || 0);
+  return (p[0] || 0) * 10000 + Math.min(p[1] || 0, 99) * 100 + Math.min(p[2] || 0, 99);
 }
 
 function openDashboardInBrowser(port) {
@@ -17578,28 +17619,79 @@ function _meNoteBellow(cl, kind, mob, atMs) {
 // %2 the warrior, and END_SHIELDING (3282) "%1 ceases protecting %2." by EndShield with %1 the warrior.
 // Both go to everyone within 100 units, you included, with the names spelled out (never "You"), so a
 // line starts YOUR timer only when the warrior named in it is you. The shield lasts 12 s (zone/mob.cpp
-// StartShield: 12000 ms; the Living Shield AA adds 12 s a rank, and the AA ranks are not on the pipe,
-// so the 12 s is the no-AA reading and the end line, when it comes, is exact). The 180 s reuse starts
-// with it (pTimerShield) and is its own _meSkillCds entry — never the discipline timer.
-const _ME_SHIELD_ACTIVE_MS = 12_000;
+// StartShield: time = 12000 ms, +12 000 / +24 000 / +36 000 for GetAA(aaLivingShield) 1 / 2 / 3 — 12, 24, 36, 48 s).
+// The AA changes ONLY the duration: pTimerShield is 180 s whatever the rank. The AA's `eqemu_aa_effects` has no rows
+// (the effect is hard-coded in StartShield), and its `class_type` 61 in `eqemu_altadv_vars` (skill_id 586) is the
+// level it opens at. The rank is not on the pipe, so a warrior of 61+ is taken as 3/3 (est) until a "ceases protecting"
+// line at a rank's length shows the real one (_meNoteShieldEnd). The 180 s reuse starts with the shield
+// (pTimerShield) and is its own _meSkillCds entry — never the discipline timer.
+// Pinned: SecretsOTheP/EQMacEmu 9e215290c659f4dd855dcb09451fead96615d63a, zone/mob.cpp:5481-5516 (StartShield),
+// zone/client_process.cpp:472-478 (shield_timer.Check() → EndShield), zone/aa.h:256 (aaLivingShield = 586).
+const _ME_SHIELD_BASE_MS = 12_000;
+const _ME_SHIELD_STEP_MS = 12_000;
+const _ME_SHIELD_AA_LEVEL = 61;   // eqemu_altadv_vars.class_type for Living Shield
 const _ME_SHIELD_START_RX = /^(\S+) begins to use (\S+) as a living shield!$/;
 const _ME_SHIELD_END_RX = /^(\S+) ceases protecting (\S+)\.$/;
-const _meShieldOn = new Map();   // charLower → { at, until }
-// True when the line was your own shield starting or ending.
+const _meShieldOn = new Map();     // charLower → { at, until, total_ms, est }
+const _meShieldRank = new Map();   // charLower → Living Shield rank 0..3 an end line has shown; unknown means 3/3 at 61+
+const _meShieldObs = new Map();    // charLower → the last end-line rank reading that was below the one in force
+const _meShieldPairs = new Map();  // warriorLower → { warrior, protected, at, until, until_max, mine, est } — every pair this log saw
+function _meShieldRankFor(cl) {
+  const r = _meShieldRank.get(cl);
+  if (r != null) return r;
+  const zst = _meZealFor(cl);
+  const level = zst ? _meNum(_meLabel(zst, 2)) : null;
+  return level != null && level >= _ME_SHIELD_AA_LEVEL ? 3 : 0;
+}
+function _meShieldMs(cl) { return _ME_SHIELD_BASE_MS + _meShieldRankFor(cl) * _ME_SHIELD_STEP_MS; }
+// "<warrior> ceases protecting <x>." after your own shield began: a stretch that ends on a rank's length (within 2 s) is that
+// rank's duration. The server also ends a shield early (a hit that kills, zoning, a step out of range), so a reading ABOVE
+// the rank in force is proof and takes at once, and one below it must be seen twice running before it lowers the rank.
+function _meNoteShieldEnd(cl, on, atMs) {
+  if (!on || atMs < on.at) return;
+  const el = atMs - on.at;
+  const rank = Math.round((el - _ME_SHIELD_BASE_MS) / _ME_SHIELD_STEP_MS);
+  if (rank < 0 || rank > 3 || Math.abs(el - (_ME_SHIELD_BASE_MS + rank * _ME_SHIELD_STEP_MS)) > 2000) return;
+  const cur = _meShieldRankFor(cl);
+  if (rank === cur) { _meShieldRank.set(cl, rank); _meShieldObs.delete(cl); _meTimersSave(); return; }
+  if (rank > cur || _meShieldObs.get(cl) === rank) { _meShieldRank.set(cl, rank); _meShieldObs.delete(cl); _meTimersSave(); return; }
+  _meShieldObs.set(cl, rank);
+}
+// True when the line was a shield starting or ending that this log can see (yours, or another warrior's within 100 units).
 function _meNoteShield(cl, msg, atMs) {
   if (msg.indexOf('living shield') === -1 && msg.indexOf('ceases protecting') === -1) return false;
   let m = _ME_SHIELD_START_RX.exec(msg);
   if (m) {
-    if (m[2].toLowerCase() !== cl) return false;
+    const mine = m[2].toLowerCase() === cl;
+    // Your length is estimated only while a rank above 0 is assumed (below 61 there is no AA to guess).
+    const mineEst = mine && !_meShieldRank.has(cl) && _meShieldRankFor(cl) > 0;
+    // Another warrior's rank is not ours to know: 12 s is certain, 48 s the most it can be, and the end line is exact.
+    _meShieldPairs.set(m[2].toLowerCase(), { warrior: m[2], protected: m[1], at: atMs,
+      until: atMs + (mine ? _meShieldMs(cl) : _ME_SHIELD_BASE_MS), until_max: atMs + (mine ? _meShieldMs(cl) : _ME_SHIELD_BASE_MS + 3 * _ME_SHIELD_STEP_MS),
+      mine, est: mine ? mineEst : true });
+    if (!mine) return false;
+    const total = _meShieldMs(cl);
     _meStartSkill(cl, 'shield', atMs);
-    _meShieldOn.set(cl, { at: atMs, until: atMs + _ME_SHIELD_ACTIVE_MS });
+    _meShieldOn.set(cl, { at: atMs, until: atMs + total, total_ms: total, est: mineEst });
     return true;
   }
   m = _ME_SHIELD_END_RX.exec(msg);
-  if (m && m[1].toLowerCase() === cl) { _meShieldOn.delete(cl); return true; }
+  if (m) {
+    _meShieldPairs.delete(m[1].toLowerCase());
+    if (m[1].toLowerCase() === cl) { _meNoteShieldEnd(cl, _meShieldOn.get(cl), atMs); _meShieldOn.delete(cl); return true; }
+  }
   return false;
 }
-// A Feign Death that FAILED (the guild lead, 2026-09-24: "I did not get an 'FD
+// The shield pairs still standing: a pair whose longest possible length is past is dropped (the end line is not guaranteed
+// to reach this log), the rest carry their end as a range — `until` the likeliest, `until_max` the latest.
+function _meShieldPairList(now) {
+  const out = [];
+  for (const [k, p] of _meShieldPairs) {
+    if (p.until_max <= now) { _meShieldPairs.delete(k); continue; }
+    out.push({ warrior: p.warrior, protected: p.protected, started_at: p.at, ends_at: p.until, ends_at_max: p.until_max, mine: p.mine, est: p.est });
+  }
+  return out;
+}// A Feign Death that FAILED (the guild lead, 2026-09-24: "I did not get an 'FD
 // Failure' message when this happened - FD cooldown in the Hud should show an
 // X on it"). The failure prints in the THIRD person with your own name —
 // "Aldenmar has fallen to the ground." — which the "You have fallen" pattern
@@ -17667,9 +17759,9 @@ function _meCooldowns(cl, now, cls) {
       const endAt = c.at + c.secs * 1000;
       const row = { key: k, label: c.label, ms_left: Math.max(0, endAt - now), total_ms: c.secs * 1000, est: c.est, seen: true,
         failed: !!(c.failed && c.failed >= c.at && now - endAt <= _ME_FD_FAIL_SHOW_MS) };
-      // A shield you are holding up: its own 12 s, over the 3-minute reuse (est: the AA can lengthen it).
+      // A shield you are holding up: its own 12-48 s (Living Shield), over the 3-minute reuse. active_est: the rank is assumed.
       const on = k === 'shield' ? _meShieldOn.get(cl) : null;
-      if (on && on.until > now) { row.active_ms_left = on.until - now; row.active_total_ms = _ME_SHIELD_ACTIVE_MS; }
+      if (on && on.until > now) { row.active_ms_left = on.until - now; row.active_total_ms = on.total_ms; if (on.est) row.active_est = true; }
       out.push(row);
     }
   }
@@ -18059,6 +18151,7 @@ function _meTimersLoad() {
       if (e.disc && e.disc.at + e.disc.total_ms > now - _ME_TIMER_KEEP_MS && !_meDiscs.has(cl)) _meDiscs.set(cl, e.disc);
       if (e.refusal && e.refusal.at > now && !_discReadyAt.has(cl)) _discReadyAt.set(cl, e.refusal);
       if (Number.isInteger(e.purifyRank) && e.purifyRank >= 0 && e.purifyRank <= 3 && !_mePurifyRank.has(cl)) _mePurifyRank.set(cl, e.purifyRank);
+      if (Number.isInteger(e.shieldRank) && e.shieldRank >= 0 && e.shieldRank <= 3 && !_meShieldRank.has(cl)) _meShieldRank.set(cl, e.shieldRank);
       for (const [k, c] of Object.entries(e.skills || {})) {
         if (!c || !(c.at + c.secs * 1000 > now - _ME_TIMER_KEEP_MS)) continue;
         let mp = _meSkillCds.get(cl);
@@ -18090,6 +18183,7 @@ function _meTimersSave() {
       for (const [cl, d] of _meDiscs) if (d.at + d.total_ms > now - _ME_TIMER_KEEP_MS) slot(cl).disc = d;
       for (const [cl, r] of _discReadyAt) if (r.at > now) slot(cl).refusal = r;
       for (const [cl, r] of _mePurifyRank) slot(cl).purifyRank = r;   // the Hastened Purification rank, kept for good
+      for (const [cl, r] of _meShieldRank) slot(cl).shieldRank = r;   // the Living Shield rank an end line showed
       for (const [cl, mp] of _meSkillCds) {
         for (const [k, c] of mp) if (c.at + c.secs * 1000 > now - _ME_TIMER_KEEP_MS) (slot(cl).skills = slot(cl).skills || {})[k] = c;
       }
@@ -19285,6 +19379,7 @@ function _serializeMeState() {
     swing,
     autoattack: !!st.autoattack,
     cooldowns,
+    shields: _meShieldPairList(now),   // warrior /shield pairs this log saw: who is shielding whom, and when it ends
     end: { pct: endG ? endG.pct : _meNum(_meLabel(st, 21)) },
     xp: { pct: xpPct, per_hr: _meRate(cl + '|xp', (level != null && xpPct != null) ? level * 100 + xpPct : null, now) },
     aa: { pct: aaPct, banked: aaBanked, per_hr: _meRate(cl + '|aa', (aaPct != null) ? (aaBanked || 0) * 100 + aaPct : null, now) },
@@ -19784,13 +19879,16 @@ function _serializeCommandCenterState() {
     };
   });
 
+  const engaged = (() => { try { return _ccEngagedSlows(_engagedSnapshot(activeChar, Date.now()), activeChar); } catch { return null; } })();
   return {
     character:     activeChar,
     // Two or more raids at once (§124): which they are and which is yours. Absent with one raid.
     raids:         (bqCached && bqCached.payload && Array.isArray(bqCached.payload.raids) && bqCached.payload.raids.length > 1)
                      ? bqCached.payload.raids : undefined,
     // The raid's engaged boss, pinned for the whole fight whoever you target (2026-12-03). null when none; a throw hides the card only.
-    engaged:       (() => { try { return _engagedSnapshot(activeChar, Date.now()); } catch { return null; } })(),
+    engaged,
+    // Who stands inside that boss's (or your target's) Area Rampage (_ccAeRange). null without one; a throw hides the card only.
+    ae_range:      (() => { try { return _ccAeRange(activeChar, engaged, Date.now()); } catch { return null; } })(),
     target:        tank.target,
     mt:            tank.mt,
     rampage:       tank.rampage,
@@ -37987,6 +38085,20 @@ const COMMAND_HTML = `<!doctype html>
   /* Engaged boss: tank / ramp line; the debuff countdowns reuse the DA chips (gold while running, red under 0:15 and once OFF). */
   .eng-who{font-size:11px;margin:3px 0 2px}
   .eng-who .cls{margin:0 5px 0 3px}
+  .eng-deb{font-size:11px;margin:2px 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .eng-deb .cls{opacity:.7}
+  /* In AE rampage range: non-tanks red (the guild lead, 2026-12-09), tanks plain; the head's chip counts the red ones. */
+  .aer .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .aer .head .sec-toggle{white-space:nowrap}
+  .aer .head .da-chip{text-shadow:none}
+  .aer .head .aer-n{margin-left:6px;font-size:11px}
+  .aer .head .aer-r{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums}
+  .aer .row.hot .nm{font-weight:700}
+  .aer .row .d{opacity:.8;font-variant-numeric:tabular-nums;flex-shrink:0}
+  /* Your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range"): the DA chip's
+     gold behind it, bold, and a YOU chip on the head so it shows folded too. Red stays red: a non-tank is still a non-tank. */
+  .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
+  .aer .row.me .nm{font-weight:700}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -38136,7 +38248,7 @@ const COMMAND_HTML = `<!doctype html>
   .hail-clock{margin-left:auto;text-transform:none;letter-spacing:0;font-size:10px;font-weight:700;
     color:#d29922;font-variant-numeric:tabular-nums}
   .hail-clock.soon{color:#ffa657}
-  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b{color:#f85149}
+  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b,.aer .row.hot .nm{color:#f85149}
   .hail-rule.fail{font-weight:700}
   /* The NPC's flag cap (the guild lead, 2026-10-07): "Flags: 23 / 72 used", amber and bold when the flags left
      do not cover the raiders still to hail. Drawn only when the bot sends a cap. */
@@ -38476,6 +38588,8 @@ const COMMAND_HTML = `<!doctype html>
   // Mimic restarts.
   var _collapsedSections = {};
   try { _collapsedSections = JSON.parse(localStorage.getItem('wp_cmd_collapsed') || '{}') || {}; } catch (e) { _collapsedSections = {}; }
+  // The engaged boss's debuffs start folded (the guild lead, 2026-12-09: "on by default"); a click is remembered as usual.
+  if (!('engdebuffs' in _collapsedSections)) _collapsedSections.engdebuffs = true;
   function _isCollapsed(key){ return !!_collapsedSections[key]; }
   function _toggleCollapsed(key){
     _collapsedSections[key] = !_collapsedSections[key];
@@ -38665,24 +38779,82 @@ const COMMAND_HTML = `<!doctype html>
   }
   // Whole 10 s steps (a minute and up, whole minutes), so an age never makes the card's HTML differ every poll.
   function engAgeText(s){ return s >= 60 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 10) * 10 + 's ago'; }
+  // The slow the folded line names: of the slows still running, the strongest it lands for (actual, else the spell's %), else
+  // the first slow on the card (it shows OFF). null with no slow at all.
+  function engSlowPick(ds, nowMs){
+    var best = null, first = null;
+    for (var i = 0; i < ds.length; i++) {
+      var d = ds[i];
+      if (!d || d.kind !== 'slow') continue;
+      if (!first) first = d;
+      if (!(Number(d.end_ms) > nowMs)) continue;
+      var v = d.actual != null ? d.actual : (d.pct || 0), bv = best ? (best.actual != null ? best.actual : (best.pct || 0)) : -1;
+      if (v > bv) best = d;
+    }
+    return best || first;
+  }
+  // "57% of 75%" when the boss shrugs part of it off, "75%" when it lands whole, the spell name when we do not know its %.
+  function engSlowPct(d){
+    if (!(d.pct > 0)) return esc(d.name);
+    if (d.actual != null && d.actual < d.pct) return '<b>' + d.actual + '%</b> of ' + d.pct + '%';
+    return '<b>' + d.pct + '%</b>';
+  }
   function engagedHtml(e){
     var hp = e.hp == null ? null : Math.max(0, Math.min(100, Math.round(e.hp)));
     var age = e.hp_age_s != null && e.hp_age_s >= 8 ? e.hp_age_s : null;
-    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>'
-          + '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
+    var ds = e.debuffs || [];
+    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>';
+    h += '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
           + '<div class="val">' + (hp == null ? '—' : hp + '%') + (age != null ? ' · last seen ' + engAgeText(age) : '') + '</div></div>';
     var who = '';
     who += 'Tank <b>' + (e.tank ? esc(e.tank.name) : 'not seen') + '</b>'
          + (e.tank && e.tank.age_s >= 20 ? '<span class="cls">' + engAgeText(e.tank.age_s) + '</span>' : '');
     if (e.ramp) who += ' · Ramp <b>' + esc(e.ramp.target) + '</b>'
          + (e.ramp.age_s >= 60 ? '<span class="cls">' + engAgeText(e.ramp.age_s) + '</span>' : '');
-    h += '<div class="eng-who">' + who + '</div><div class="list">';
-    var ds = e.debuffs || [];
+    h += '<div class="eng-who">' + who + '</div>';
+    // The debuffs fold, folded by default (the guild lead, 2026-12-09: "the collapse should be on the debuffs under the boss, on by
+    // default, showing % slow (% actual slow for cases partial slow) on the collapse line and timer (+x more)"). The folded line
+    // is the strongest slow still running: what it lands for after the boss's slow mitigation, of the spell's own %, its clock
+    // (painted by paintEngClocks, so the line stays the same between polls), and how many other debuffs sit under it.
+    var col = _isCollapsed('engdebuffs');
+    var sl = engSlowPick(ds, Date.now());
+    var more = ds.length - (sl ? 1 : 0);
+    var line = sl
+      ? 'Slow ' + engSlowPct(sl) + ' <span class="da-chip up" data-eng-end="' + Number(sl.end_ms) + '"></span>'
+      : (e.slow_seen ? 'Slow off' : 'No slow seen');
+    h += '<div class="eng-deb"><span class="sec-toggle" data-wp-interact data-collapse-key="engdebuffs" title="'
+       + (col ? 'Show' : 'Hide') + ' the debuffs">' + (col ? '▸' : '▾') + '</span> ' + line
+       + (more > 0 ? ' <span class="cls">(+' + more + ' more)</span>' : '') + '</div>';
+    if (col) return h + '</div>';
+    h += '<div class="list">';
     if (!e.slow_seen) h += '<div class="row"><span class="nm">Slow</span><span class="cls">none seen</span></div>';
     for (var i = 0; i < ds.length; i++) {
       var d = ds[i];
       h += '<div class="row"><span class="nm">' + esc(d.name) + '</span>' + (d.kind ? '<span class="cls">' + esc(d.kind) + '</span>' : '')
          + '<span class="da-chip up" data-eng-end="' + Number(d.end_ms) + '"></span></div>';
+    }
+    return h + '</div></div>';
+  }
+  // Raiders inside the boss's Area Rampage (the guild lead, 2026-12-09: "raiders in aoe rampage range. put non-tanks in red,
+  // collapsed view as a count"). a = s.ae_range from the agent (_ccAeRange). Folded, the head alone: the count, and the red chip
+  // for the non-tanks among them. Distances are whole units so the card only changes when someone moves.
+  function aeRangeHtml(a){
+    var rs = a.raiders || [];
+    var hot = 0, mine = false;
+    for (var i = 0; i < rs.length; i++) { if (!rs[i].tank) hot++; if (rs[i].me) mine = true; }
+    var h = '<div class="card aer"><div class="head">' + secToggle('aerange', 'AE rampage · ' + a.name, rs.length)
+          + (mine ? '<span class="aer-n da-chip up">YOU</span>' : '')
+          + (hot ? '<span class="aer-n da-chip down">' + hot + (hot === 1 ? ' non-tank' : ' non-tanks') + '</span>' : '')
+          + (a.radius ? '<span class="aer-r">reach ' + Math.round(a.radius) + '</span>' : '') + '</div>';
+    if (_isCollapsed('aerange')) return h + '</div>';
+    h += '<div class="list">';
+    if (!a.placed) h += '<div class="row"><span class="nm">Boss position unknown</span><span class="cls">target it, or wait for a raider who is</span></div>';
+    else if (!rs.length) h += '<div class="row"><span class="nm">Nobody in reach</span></div>';
+    for (var j = 0; j < rs.length; j++) {
+      var r = rs[j];
+      h += '<div class="row' + (r.tank ? '' : ' hot') + (r.me ? ' me' : '') + '"><span class="nm">' + esc(r.name) + '</span>'
+         + (r.class ? '<span class="cls">' + esc(r.class) + '</span>' : '')
+         + '<span class="d">' + Math.round(r.dist) + '</span></div>';
     }
     return h + '</div></div>';
   }
@@ -39020,6 +39192,7 @@ const COMMAND_HTML = `<!doctype html>
 
     // The raid's engaged boss, above everything: your own target's card below stays as it was.
     if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
+    if (s.ae_range && s.ae_range.name) { try { html += aeRangeHtml(s.ae_range); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {
@@ -59969,6 +60142,81 @@ function _mapAeRampage(name, zoneId, character, now) {
     reach: rc && Number(rc.radius) > 0 && Number(rc.melee) > 0 ? rc : null,
   };
 }
+// Raiders inside the boss's Area Rampage, for the Command Center (the guild lead, 2026-12-09: "raiders in aoe rampage range.
+// put non-tanks in red, collapsed view as a count"). The mob: the raid's engaged boss, else your own NPC target. Its spot: your
+// target_loc when you target it, else the raid's shared reading of it (_mapRaidPosFor, 30 s). The people: you, your group and
+// the raid roster's Zeal positions (20 s, as the Map), measured centre to centre against `radius_still`, which since bot 4.1.37 is
+// already the combat range less the server's avoidance distance (utils/aeRampage.js rule 1; flat, like the Map's ring). The
+// server spares the mob's current target;
+// we cannot see it for every boss, so the card marks tanks (warrior, paladin, shadow knight, or the engaged card's tank) instead.
+// null when there is no mob or it has no Area Rampage (or no size); { placed: false } when it cannot be placed. Local only.
+// How hard each slow on the engaged boss actually lands, for the Command Center's folded debuff line (the guild lead,
+// 2026-12-09: "showing % slow (% actual slow for cases partial slow)"). pct = the spell's slow (SLOW_MAGNITUDES); actual = what
+// the server leaves after the boss's slow mitigation (zone/bonuses.cpp SE_AttackSpeed: real -= real * mitigation / 100, in
+// whole numbers), from the bot's mob info for that boss; null while that is not known yet. A copy: the engaged state is untouched.
+function _ccEngagedSlows(engaged, character) {
+  if (!engaged || !Array.isArray(engaged.debuffs)) return engaged;
+  const ck = character ? Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase()) : null;
+  const st = ck ? _zealState[ck] : null;
+  const zoneId = st && Number.isFinite(Number(st.zone)) ? Number(st.zone) : null;
+  let mit = null;
+  if (typeof _mobInfoByName !== 'undefined' && typeof _mobInfoCacheKey === 'function') {
+    const hit = _mobInfoByName.get(_mobInfoCacheKey(engaged.name, zoneId));
+    if (!hit || (Date.now() - hit.at) >= MOB_INFO_TTL_MS) { try { fetchMobInfo(engaged.name, ck, zoneId); } catch { /* next poll */ } }
+    if (hit && hit.mob) mit = Math.max(0, Math.min(100, Number(hit.mob.slow_mitigation) || 0));
+  }
+  const debuffs = engaged.debuffs.map(d => {
+    if (!d || d.kind !== 'slow') return d;
+    const pct = _slowMagnitude(d.name);
+    if (!(pct > 0)) return d;
+    return Object.assign({}, d, { pct, actual: mit == null ? null : pct - Math.trunc(pct * mit / 100) });
+  });
+  return Object.assign({}, engaged, { debuffs, slow_mitigation: mit });
+}
+const AE_TANK_CLASSES = new Set(['warrior', 'paladin', 'shadow knight', '1', '3', '5']);
+function _ccAeRange(character, engaged, now) {
+  const ck = character ? Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase()) : null;
+  const st = ck ? _zealState[ck] : null;
+  if (!st) return null;
+  const tgtNpc = st.target_name && (st.target_type == null || Number(st.target_type) === 1) && !MAP_CORPSE_RE.test(String(st.target_name));
+  const name = engaged && engaged.name ? String(engaged.name) : (tgtNpc ? String(st.target_name) : null);
+  if (!name) return null;
+  const zoneId = Number.isFinite(Number(st.zone)) ? Number(st.zone) : null;
+  const ae = _mapAeRampage(name, zoneId, ck, now).ae;
+  if (!ae) return null;
+  const radius = Number(ae.radius_still);
+  const isTarget = tgtNpc && _engagedKey(st.target_name) === _engagedKey(name);
+  let pos = isTarget ? _mapPos(st.target_loc, null) : null;
+  const zone = _mapZoneShort(st.zone);
+  if (!pos && zone) pos = _mapRaidPosFor(_mapSync.targets[zone], isTarget ? st.target_id : 0, name, now);
+  const out = { name, radius, placed: !!pos, raiders: [] };
+  if (!pos) return out;
+  const tankName = engaged && engaged.tank && engaged.tank.name ? String(engaged.tank.name).toLowerCase() : null;
+  const seen = new Set();
+  const rp = (typeof _lastRaidPipe !== 'undefined' && _lastRaidPipe && now - _lastRaidPipe.at < 20000) ? _lastRaidPipe : null;
+  const classOf = new Map();
+  for (const m of (rp ? rp.members : [])) if (m && m.name && m.class != null) classOf.set(String(m.name).toLowerCase(), String(m.class));
+  // `me` marks your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range").
+  const add = (nm, cls, p, me) => {
+    const key = String(nm).toLowerCase();
+    if (!p || seen.has(key)) return;
+    seen.add(key);
+    const d = _mapDist2(p, pos);
+    if (!(d <= radius)) return;
+    const c = cls != null ? normalizeClass(String(cls)) : (classOf.has(key) ? normalizeClass(classOf.get(key)) : null);
+    out.raiders.push(Object.assign({ name: String(nm), class: c || null, dist: Math.round(d),
+      tank: key === tankName || (c != null && AE_TANK_CLASSES.has(String(c).toLowerCase())) }, me ? { me: true } : {}));
+  };
+  add(ck, null, _mapPos(st.loc, null), true);
+  for (const m of (Array.isArray(st.group_members) ? st.group_members : [])) if (m && m.name) add(m.name, m.class, _mapPos(m.loc, null));
+  for (const m of (rp ? rp.members : [])) {
+    if (!m || !m.name || !Number.isFinite(m.loc_x) || !Number.isFinite(m.loc_y)) continue;
+    if (m.loc_x === 0 && m.loc_y === 0 && !m.loc_z) continue;
+    add(m.name, m.class, _mapPos({ x: m.loc_x, y: m.loc_y, z: m.loc_z }, null));
+  }
+  out.raiders.sort((a, b) => ((b.me ? 1 : 0) - (a.me ? 1 : 0)) || (a.tank - b.tank) || (a.dist - b.dist) || a.name.localeCompare(b.name));
+  return out;
+}
 // Your pet on the Map (the guild lead, 2026-11-06: "Pet needs to show up on the mimic map and doesn't unless you target them").
 // Position, best first: Zeal's pet_loc (a Zeal that sends the pet's own position: live); else your target when it IS the pet
 // (target_loc: live, and remembered); else the remembered spot, kept 60 s for the same pet in the same zone (live: false).
@@ -71045,6 +71293,7 @@ async function main() {
         // Command Center overlay.
         if (!_sourceExcluded) { try { trackDaBroadcastLine(line, b.character); } catch {} }
         if (!_sourceExcluded) { try { trackDefensiveDiscLine(line, b.character); } catch {} }
+        if (!_sourceExcluded) { try { trackShieldLine(line, b.character); } catch {} }
         if (!_sourceExcluded) { try { trackHealerManaLine(line, b.character); } catch {} }
         // Self-only discipline reuse timer -> Command Center.
         if (!_sourceExcluded) { try { trackDisciplineTimerLine(line, b.character); } catch {} }

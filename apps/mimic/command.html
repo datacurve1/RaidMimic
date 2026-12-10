@@ -72,6 +72,20 @@
   /* Engaged boss: tank / ramp line; the debuff countdowns reuse the DA chips (gold while running, red under 0:15 and once OFF). */
   .eng-who{font-size:11px;margin:3px 0 2px}
   .eng-who .cls{margin:0 5px 0 3px}
+  .eng-deb{font-size:11px;margin:2px 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .eng-deb .cls{opacity:.7}
+  /* In AE rampage range: non-tanks red (the guild lead, 2026-12-09), tanks plain; the head's chip counts the red ones. */
+  .aer .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .aer .head .sec-toggle{white-space:nowrap}
+  .aer .head .da-chip{text-shadow:none}
+  .aer .head .aer-n{margin-left:6px;font-size:11px}
+  .aer .head .aer-r{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums}
+  .aer .row.hot .nm{font-weight:700}
+  .aer .row .d{opacity:.8;font-variant-numeric:tabular-nums;flex-shrink:0}
+  /* Your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range"): the DA chip's
+     gold behind it, bold, and a YOU chip on the head so it shows folded too. Red stays red: a non-tank is still a non-tank. */
+  .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
+  .aer .row.me .nm{font-weight:700}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -221,7 +235,7 @@
   .hail-clock{margin-left:auto;text-transform:none;letter-spacing:0;font-size:10px;font-weight:700;
     color:#d29922;font-variant-numeric:tabular-nums}
   .hail-clock.soon{color:#ffa657}
-  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b{color:#f85149}
+  .hail-clock.crit,.hail-rule.fail,.hail-rule.fail b,.aer .row.hot .nm{color:#f85149}
   .hail-rule.fail{font-weight:700}
   /* The NPC's flag cap (the guild lead, 2026-10-07): "Flags: 23 / 72 used", amber and bold when the flags left
      do not cover the raiders still to hail. Drawn only when the bot sends a cap. */
@@ -561,6 +575,8 @@
   // Mimic restarts.
   var _collapsedSections = {};
   try { _collapsedSections = JSON.parse(localStorage.getItem('wp_cmd_collapsed') || '{}') || {}; } catch (e) { _collapsedSections = {}; }
+  // The engaged boss's debuffs start folded (the guild lead, 2026-12-09: "on by default"); a click is remembered as usual.
+  if (!('engdebuffs' in _collapsedSections)) _collapsedSections.engdebuffs = true;
   function _isCollapsed(key){ return !!_collapsedSections[key]; }
   function _toggleCollapsed(key){
     _collapsedSections[key] = !_collapsedSections[key];
@@ -750,24 +766,82 @@
   }
   // Whole 10 s steps (a minute and up, whole minutes), so an age never makes the card's HTML differ every poll.
   function engAgeText(s){ return s >= 60 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 10) * 10 + 's ago'; }
+  // The slow the folded line names: of the slows still running, the strongest it lands for (actual, else the spell's %), else
+  // the first slow on the card (it shows OFF). null with no slow at all.
+  function engSlowPick(ds, nowMs){
+    var best = null, first = null;
+    for (var i = 0; i < ds.length; i++) {
+      var d = ds[i];
+      if (!d || d.kind !== 'slow') continue;
+      if (!first) first = d;
+      if (!(Number(d.end_ms) > nowMs)) continue;
+      var v = d.actual != null ? d.actual : (d.pct || 0), bv = best ? (best.actual != null ? best.actual : (best.pct || 0)) : -1;
+      if (v > bv) best = d;
+    }
+    return best || first;
+  }
+  // "57% of 75%" when the boss shrugs part of it off, "75%" when it lands whole, the spell name when we do not know its %.
+  function engSlowPct(d){
+    if (!(d.pct > 0)) return esc(d.name);
+    if (d.actual != null && d.actual < d.pct) return '<b>' + d.actual + '%</b> of ' + d.pct + '%';
+    return '<b>' + d.pct + '%</b>';
+  }
   function engagedHtml(e){
     var hp = e.hp == null ? null : Math.max(0, Math.min(100, Math.round(e.hp)));
     var age = e.hp_age_s != null && e.hp_age_s >= 8 ? e.hp_age_s : null;
-    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>'
-          + '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
+    var ds = e.debuffs || [];
+    var h = '<div class="card eng"><div class="head">Engaged · ' + esc(e.name) + '</div>';
+    h += '<div class="hpwrap"><div class="hpbar ' + hpClass(100 - (hp || 0)) + '" style="width:' + (hp == null ? 0 : hp) + '%"></div>'
           + '<div class="val">' + (hp == null ? '—' : hp + '%') + (age != null ? ' · last seen ' + engAgeText(age) : '') + '</div></div>';
     var who = '';
     who += 'Tank <b>' + (e.tank ? esc(e.tank.name) : 'not seen') + '</b>'
          + (e.tank && e.tank.age_s >= 20 ? '<span class="cls">' + engAgeText(e.tank.age_s) + '</span>' : '');
     if (e.ramp) who += ' · Ramp <b>' + esc(e.ramp.target) + '</b>'
          + (e.ramp.age_s >= 60 ? '<span class="cls">' + engAgeText(e.ramp.age_s) + '</span>' : '');
-    h += '<div class="eng-who">' + who + '</div><div class="list">';
-    var ds = e.debuffs || [];
+    h += '<div class="eng-who">' + who + '</div>';
+    // The debuffs fold, folded by default (the guild lead, 2026-12-09: "the collapse should be on the debuffs under the boss, on by
+    // default, showing % slow (% actual slow for cases partial slow) on the collapse line and timer (+x more)"). The folded line
+    // is the strongest slow still running: what it lands for after the boss's slow mitigation, of the spell's own %, its clock
+    // (painted by paintEngClocks, so the line stays the same between polls), and how many other debuffs sit under it.
+    var col = _isCollapsed('engdebuffs');
+    var sl = engSlowPick(ds, Date.now());
+    var more = ds.length - (sl ? 1 : 0);
+    var line = sl
+      ? 'Slow ' + engSlowPct(sl) + ' <span class="da-chip up" data-eng-end="' + Number(sl.end_ms) + '"></span>'
+      : (e.slow_seen ? 'Slow off' : 'No slow seen');
+    h += '<div class="eng-deb"><span class="sec-toggle" data-wp-interact data-collapse-key="engdebuffs" title="'
+       + (col ? 'Show' : 'Hide') + ' the debuffs">' + (col ? '▸' : '▾') + '</span> ' + line
+       + (more > 0 ? ' <span class="cls">(+' + more + ' more)</span>' : '') + '</div>';
+    if (col) return h + '</div>';
+    h += '<div class="list">';
     if (!e.slow_seen) h += '<div class="row"><span class="nm">Slow</span><span class="cls">none seen</span></div>';
     for (var i = 0; i < ds.length; i++) {
       var d = ds[i];
       h += '<div class="row"><span class="nm">' + esc(d.name) + '</span>' + (d.kind ? '<span class="cls">' + esc(d.kind) + '</span>' : '')
          + '<span class="da-chip up" data-eng-end="' + Number(d.end_ms) + '"></span></div>';
+    }
+    return h + '</div></div>';
+  }
+  // Raiders inside the boss's Area Rampage (the guild lead, 2026-12-09: "raiders in aoe rampage range. put non-tanks in red,
+  // collapsed view as a count"). a = s.ae_range from the agent (_ccAeRange). Folded, the head alone: the count, and the red chip
+  // for the non-tanks among them. Distances are whole units so the card only changes when someone moves.
+  function aeRangeHtml(a){
+    var rs = a.raiders || [];
+    var hot = 0, mine = false;
+    for (var i = 0; i < rs.length; i++) { if (!rs[i].tank) hot++; if (rs[i].me) mine = true; }
+    var h = '<div class="card aer"><div class="head">' + secToggle('aerange', 'AE rampage · ' + a.name, rs.length)
+          + (mine ? '<span class="aer-n da-chip up">YOU</span>' : '')
+          + (hot ? '<span class="aer-n da-chip down">' + hot + (hot === 1 ? ' non-tank' : ' non-tanks') + '</span>' : '')
+          + (a.radius ? '<span class="aer-r">reach ' + Math.round(a.radius) + '</span>' : '') + '</div>';
+    if (_isCollapsed('aerange')) return h + '</div>';
+    h += '<div class="list">';
+    if (!a.placed) h += '<div class="row"><span class="nm">Boss position unknown</span><span class="cls">target it, or wait for a raider who is</span></div>';
+    else if (!rs.length) h += '<div class="row"><span class="nm">Nobody in reach</span></div>';
+    for (var j = 0; j < rs.length; j++) {
+      var r = rs[j];
+      h += '<div class="row' + (r.tank ? '' : ' hot') + (r.me ? ' me' : '') + '"><span class="nm">' + esc(r.name) + '</span>'
+         + (r.class ? '<span class="cls">' + esc(r.class) + '</span>' : '')
+         + '<span class="d">' + Math.round(r.dist) + '</span></div>';
     }
     return h + '</div></div>';
   }
@@ -1105,6 +1179,7 @@
 
     // The raid's engaged boss, above everything: your own target's card below stays as it was.
     if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
+    if (s.ae_range && s.ae_range.name) { try { html += aeRangeHtml(s.ae_range); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {

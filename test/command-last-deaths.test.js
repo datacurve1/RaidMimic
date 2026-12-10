@@ -93,7 +93,8 @@ describe('minimizing', () => {
   it('remembers it the way the other sections do (wp_cmd_collapsed)', () => {
     const a = load();
     a._toggleCollapsed('deathrecaps');
-    expect(JSON.parse(a.store.wp_cmd_collapsed)).toEqual({ deathrecaps: true });
+    // toMatchObject: the store also carries the engaged debuffs' folded-by-default seed (engdebuffs, 2026-12-09).
+    expect(JSON.parse(a.store.wp_cmd_collapsed)).toMatchObject({ deathrecaps: true });
     expect(load(a.store)._isCollapsed('deathrecaps')).toBe(true);
   });
 });
