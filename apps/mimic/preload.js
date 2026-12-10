@@ -1821,6 +1821,7 @@ contextBridge.exposeInMainWorld('mimic', {
 
   // EQ install discovery + folder picker for the multi-folder UI.
   findEqInstalls: () => ipcRenderer.invoke('find-eq-installs'),
+  testInstallStatus: (dirs) => ipcRenderer.invoke('test-install-status', dirs),
   pickEqDir:      () => ipcRenderer.invoke('pick-eq-dir'),
   // Old-log importer (the guild lead, 2026-09-13): the native pickers, and the real
   // path of a File dropped on the dashboard — a plain browser never gets one;

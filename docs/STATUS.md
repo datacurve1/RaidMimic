@@ -104,6 +104,17 @@ next touch one rather than assuming a missing row means a missing doc.
 
 ## The work ledger
 
+- **🧪 2026-12-10 — Testing mode for a local EQ test server (agent 4.0.171, Mimic, beta; first draft).** The guild lead runs a
+  local test server (world short name `local`, a client copy whose `eqhost.txt` points at this PC). Nothing from it may reach
+  the guild and Mimic must never replace Zeal in it; overlays still work. `apps/mimic/testInstall.js`: a folder is a test
+  install when `cfg.testInstalls` lists it or its `eqhost.txt` names `127.0.0.1`, `localhost` or a private LAN address. The
+  auto-scan never adopts one (a hand-added folder still shows, marked); the Zeal updater refuses it ("Test install: Zeal left
+  alone"); `zealPipe.js` reads each new eqgame.exe's folder once, and Mimic hands a test client's character to the agent
+  (`POST /api/test-clients`), which holds it as a guest (read here, nothing sent), so the overlays keep working. Banner on the
+  dashboard header and in Settings; Settings has a per-folder "Test install" box (the tray lists no folders, so no tray
+  item). ⏳ A test client whose logs are still named `_pq.proj` is tailed as Quarm; only the `_local` suffix and the pipe are
+  covered. `test/mimic-testing-mode.test.js`.
+
 - **🧪 2026-12-10 — Your own name in the AE rampage card (agent 4.0.170, beta).** The guild lead: *"let's highlight a player's
   own name if they're in aoe ramp range."* `_ccAeRange` marks your row `me: true` and sorts it first; `aeRangeHtml` gives it a
   gold band and puts a YOU chip on the card's head, so a folded card still says you are in it. Also fixed: the card added the

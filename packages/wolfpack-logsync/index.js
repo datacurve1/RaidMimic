@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.0.171": ["Testing mode: a character on your local test server is kept on this PC only. A banner shows while one is logged in, and the overlays keep working."],
   "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
   "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
   "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
@@ -1725,6 +1726,31 @@ function setGuestCharacter(rawName, on) {
   }
   try { _stateJsonCache = { at: 0, body: null }; scheduleRender(); } catch { /* headless */ }
   return { ok: true, character: name, guest: !!on, guest_characters: _guestCharList() };
+}
+// ── Testing mode (the guild lead's local EQ test server) ───────────────────────────────────────────────────────────
+// Mimic tells us which characters are logged in on a TEST install (a client whose folder is marked as one or whose
+// eqhost.txt points at this PC or the home network): POST /api/test-clients { characters }. Each one is held as a guest —
+// the one existing "read here, nothing sent" path, so the overlays keep working — for as long as it stays in the list.
+// A name that was already a guest before stays one when the test client leaves. The `_local` LOG suffix is already
+// off-guild (EQ_SERVERS); this covers the Zeal pipe, which carries no server name.
+let _testClients = [];
+const _testGuestAdded = new Set();   // names this feature made guests (and so may release)
+function setTestClients(rawList) {
+  const next = [...new Set((Array.isArray(rawList) ? rawList : []).map(s => String(s || '').trim()).filter(s => /^[A-Za-z]{1,24}$/.test(s)))].sort();
+  const nextLc = new Set(next.map(s => s.toLowerCase()));
+  for (const name of next) {
+    if (_isGuestChar(name)) continue;
+    setGuestCharacter(name, true);
+    _testGuestAdded.add(name.toLowerCase());
+  }
+  for (const lc of [..._testGuestAdded]) {
+    if (nextLc.has(lc)) continue;
+    setGuestCharacter(lc, false);
+    _testGuestAdded.delete(lc);
+  }
+  _testClients = next;
+  try { _stateJsonCache = { at: 0, body: null }; scheduleRender(); } catch { /* headless */ }
+  return { ok: true, test_clients: _testClients.slice() };
 }
 // True while a guest's client is streaming Zeal state (fresh within a minute). For streams the pipe sends with no character.
 function _guestZealLive() {
@@ -20625,6 +20651,7 @@ function _serializeForDashboard() {
     characterModes:     _pcCharacterModeRows(),
     // Guest characters (WOLFPACK_GUEST_CHARS / POST /api/guest-character): read here, nothing sent. Lowercase names.
     guest_characters:   _guestCharList(),
+    test_clients:       _testClients,   // Testing mode: characters on a test install right now (the dashboard banner)
     // The first-sign-in "Your characters" card: true while it MAY apply (signed in, not saved or dismissed).
     // The dashboard then asks GET /api/recruit-card, which is the call that reaches the guild server.
     recruitCardPending: !_optinState.recruitCard && !!_mimicSessionToken && !_localOnly()
@@ -23552,6 +23579,10 @@ function renderHeader(s) {
   // lost); overlays keep working on each user LOCAL data so no HUD blanks. Static
   // text → byte-stable across polls (no morph flicker), no details/wpKeep needed.
   const cp = s.controlPlane || {};
+  // Testing mode: a character is on a local test server. Names change only when a client joins or leaves → byte-stable.
+  if (Array.isArray(s.test_clients) && s.test_clients.length) {
+    h += '<div class="banner" style="color:var(--wp-gold);border:1px solid var(--wp-gold)">🧪 <b>Testing mode:</b> ' + esc(s.test_clients.join(', ')) + ' on a local server, nothing uploads.</div>';
+  }
   if (cp.down && cp.reason === 'kill') {
     h += '<div class="banner" style="background:#3b0a0a;color:#ffd0d0;border:1px solid var(--wp-red)">⏸ <b>Agent paused by guild control plane.</b> Uploads are held (nothing lost) and resume automatically when the guild clears the pause. Your overlays keep working on local data.</div>';
   } else if (cp.down && cp.reason === 'floor') {
@@ -41601,6 +41632,14 @@ function startWebDashboard(port) {
         const out = setGuestCharacter(payload && payload.character, payload && payload.on);
         res.writeHead(out.ok ? 200 : 400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify(out));
+      }
+      // Testing mode: Mimic names the characters logged in on a test install (replaces the list). See "Testing mode".
+      if (req.url === '/api/test-clients' && req.method === 'POST') {
+        let payload;
+        try { payload = JSON.parse(await _readBody(req, 2 * 1024) || '{}'); }
+        catch { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: 'invalid json' })); }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify(setTestClients(payload && payload.characters)));
       }
       if (req.url === '/api/character-mode' && req.method === 'POST') {
         let payload;
@@ -75977,6 +76016,7 @@ module.exports = {
   RAID_HOLD_KINDS, RAID_CODE_TTL_MS, enqueueUpload,
   // Guest characters (2026-11-09): see "Guest characters" near _offGuildServerChar.
   _isGuestChar, setGuestCharacter, _guestCharList, shouldUploadForCharacter,
+  setTestClients, eqServerForLog, eqServerCaps,   // Testing mode
   // Local item icons (2026-10-21): cut from the player's own dragitem sheets. See the block above module.exports.
   _iconCellOf, _iconDecodeTga, _iconDecodeDds, _iconPng, _iconCut, _localIconPng, _localIconRoute,
   parseEvent, shouldKeep, parseEqTimestamp, histQuantile, funEventBuffer,

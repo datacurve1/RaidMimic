@@ -208,6 +208,8 @@
     <div id="eqScannedList" style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:10px;line-height:1.6"></div>
   </details>
 
+  <div id="testBanner" hidden style="margin-top:10px;padding:8px 10px;border-radius:4px;border:1px solid var(--wp-gold);color:var(--wp-gold);font-size:11px"></div>
+
   <div id="eqWarning" style="display:none;margin-top:10px;padding:8px 10px;border-radius:4px;background:#2a2010;border:1px solid #6b5320;color:#f6c365;font-size:11px">
     ⚠ No EQ folders configured. Mimic won't tail any log files until you add at least one.
   </div>
@@ -681,6 +683,35 @@
   let _checkedFound    = new Set();
   let _manualFolders   = [];
   let _excludedFound   = new Set();
+  // Testing mode: folders the raider marked as test installs (cfg.testInstalls, saved with Save), and why Mimic already
+  // knows some are ('eqhost' = their eqhost.txt names this PC or the home network; that one cannot be unticked).
+  let _testListed = new Map();    // _norm(path) → path
+  let _testReason = {};           // _norm(path) → 'listed' | 'eqhost' | null, from the last status read
+  let _testPoll = null;           // the banner re-reads every 5 s while this window is open
+  function _testBoxHtml(p) {
+    const n = _norm(p), auto = _testReason[n] === 'eqhost';
+    return '<label style="font-size:11px;margin-left:8px;color:var(--wp-gold)" title="' + (auto ? 'Its eqhost.txt points at this PC or your home network' : 'Nothing from this folder uploads; Mimic never changes Zeal here') + '">' +
+      '<input type="checkbox" class="eqTestCheck" data-p="' + encodeURIComponent(p) + '" ' + (auto || _testListed.has(n) ? 'checked' : '') + (auto ? ' disabled' : '') + ' /> Test install</label>';
+  }
+  function _wireTestBoxes(root) {
+    root.querySelectorAll('.eqTestCheck').forEach(cb => cb.addEventListener('change', e => {
+      const p = decodeURIComponent(e.target.dataset.p);
+      if (e.target.checked) _testListed.set(_norm(p), p); else _testListed.delete(_norm(p));
+      _updateWarning();
+    }));
+  }
+  async function _readTestStatus() {
+    const dirs = _foundCandidates.map(c => c.path).concat(_manualFolders);
+    try {
+      const r = await window.mimic.testInstallStatus(dirs);
+      _testReason = {};
+      for (const d of dirs) _testReason[_norm(d)] = (r && r.folders && r.folders[d]) || null;
+      const b = document.getElementById('testBanner');
+      const who = (r && r.connected) || [];
+      b.hidden = who.length === 0;
+      b.textContent = who.length ? 'Testing mode: ' + who.join(', ') + ' on a local server, nothing uploads' : '';
+    } catch (e) {}
+  }
 
   // Normalize a path for comparison: collapse any run of slashes (\\ or /) to
   // a single backslash, strip trailing slashes, lowercase. Makes "D:\EQ",
@@ -708,7 +739,7 @@
         return '<div class="row" style="margin:4px 0">' +
           '<input type="checkbox" class="eqDetectedCheck" data-idx="' + i + '" ' + (checked ? 'checked' : '') + ' />' +
           '<label style="font-size:12px"><code>' + c.path.replace(/</g,'&lt;') + '</code> ' +
-          '<span style="font-size:10px;color:#8b949e;margin-left:6px">' + meta.join(' · ') + '</span></label>' +
+          '<span style="font-size:10px;color:#8b949e;margin-left:6px">' + meta.join(' · ') + '</span></label>' + _testBoxHtml(c.path) +
         '</div>';
       }).join('');
       list.querySelectorAll('.eqDetectedCheck').forEach(cb => {
@@ -728,7 +759,7 @@
     } else {
       ml.innerHTML = _manualFolders.map((p, i) =>
         '<div class="row" style="margin:4px 0;justify-content:space-between">' +
-          '<code style="font-size:12px;color:var(--wp-text)">' + p.replace(/</g,'&lt;') + '</code>' +
+          '<code style="font-size:12px;color:var(--wp-text)">' + p.replace(/</g,'&lt;') + '</code>' + _testBoxHtml(p) +
           '<button type="button" class="eqRemove" data-idx="' + i + '" style="background:#2a1212;border:1px solid #a3260a;color:#f87171;padding:2px 8px;font-size:11px;margin:0">✕ Remove</button>' +
         '</div>'
       ).join('');
@@ -740,6 +771,8 @@
         });
       });
     }
+    _wireTestBoxes(document.getElementById('eqDetected'));
+    _wireTestBoxes(ml);
     _updateWarning();
   }
 
@@ -786,6 +819,9 @@
     // Manual = configured paths NOT matched to any auto-detected candidate.
     const foundSet = new Set(_foundCandidates.map(f => _norm(f.path)));
     _manualFolders = cfgPaths.filter(p => !foundSet.has(_norm(p)));
+    _testListed = new Map((Array.isArray(c.testInstalls) ? c.testInstalls : []).map(p => [_norm(p), p]));
+    await _readTestStatus();
+    if (!_testPoll) _testPoll = setInterval(_readTestStatus, 5000);
 
     // Disclosure list — show every path probed during discovery.
     const scannedEl = document.getElementById('eqScannedList');
@@ -1217,6 +1253,7 @@
       } else if (!_manualFolders.some(p => _norm(p) === np)) {
         _manualFolders.push(picked);
       }
+      await _readTestStatus();
       _renderFolderPicker();
     } catch (e) {}
   });
@@ -1464,6 +1501,7 @@
       return JSON.stringify({
         eqPaths: _collectEqPaths().slice().sort(),
         eqPathsExcluded: [..._excludedFound].sort(),
+        testInstalls: [..._testListed.keys()].sort(),
         eqScanIgnore: _eqScanIgnoreFromBox(),
         botUrl: document.getElementById('botUrl').value.trim(),
         // Write-only field: compare WHETHER one was typed, never the value, so
@@ -1621,6 +1659,7 @@
       const payload = {
         eqPaths, eqPathsExcluded,
         eqScanIgnore: _eqScanIgnoreFromBox(),
+        testInstalls: [..._testListed.values()],
         eqPath: null,    // clear the legacy single-folder field
         botUrl, tellsMode,
         quietMode:        document.getElementById('quietMode').checked,

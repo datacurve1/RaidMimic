@@ -319,7 +319,7 @@ describe('the wiring', () => {
     expect(setSrc).toMatch(/cfg\.zealSource = zealUpdater\._zealSource\(source, cfg\.zealWatch, cfg\.zealGuildBuilds\)/);
     expect(setSrc).toMatch(/saveConfig\(cfg\)/);
     expect(sliceBlock(main, "ipcMain.handle('zeal-check-update'", '\n});')).toMatch(/checkLatest\(cfg\.zealSource, cfg\.zealWatch, cfg\.zealGuildBuilds\)/);
-    expect(sliceBlock(main, "ipcMain.handle('zeal-install-update'", '\n});')).toMatch(/install\(eqDir, \{ source: cfg\.zealSource, watch: cfg\.zealWatch, guild: cfg\.zealGuildBuilds \}\)/);
+    expect(sliceBlock(main, "ipcMain.handle('zeal-install-update'", '\n});')).toMatch(/install\(eqDir, \{ source: cfg\.zealSource, watch: cfg\.zealWatch, guild: cfg\.zealGuildBuilds, testInstalls: cfg\.testInstalls \}\)/);
     expect(sliceBlock(main, 'async function checkZealUpdate(', '\n}')).toMatch(/checkLatest\(cfg\.zealSource, cfg\.zealWatch, cfg\.zealGuildBuilds\)/);
     expect(sliceBlock(main, "ipcMain.handle('zeal-status'", '\n});')).toMatch(/source: zealUpdater\._zealSource\(cfg\.zealSource, cfg\.zealWatch, cfg\.zealGuildBuilds\)/);
   });

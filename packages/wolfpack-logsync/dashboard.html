@@ -1822,6 +1822,10 @@ function renderHeader(s) {
   // lost); overlays keep working on each user LOCAL data so no HUD blanks. Static
   // text → byte-stable across polls (no morph flicker), no details/wpKeep needed.
   const cp = s.controlPlane || {};
+  // Testing mode: a character is on a local test server. Names change only when a client joins or leaves → byte-stable.
+  if (Array.isArray(s.test_clients) && s.test_clients.length) {
+    h += '<div class="banner" style="color:var(--wp-gold);border:1px solid var(--wp-gold)">🧪 <b>Testing mode:</b> ' + esc(s.test_clients.join(', ')) + ' on a local server, nothing uploads.</div>';
+  }
   if (cp.down && cp.reason === 'kill') {
     h += '<div class="banner" style="background:#3b0a0a;color:#ffd0d0;border:1px solid var(--wp-red)">⏸ <b>Agent paused by guild control plane.</b> Uploads are held (nothing lost) and resume automatically when the guild clears the pause. Your overlays keep working on local data.</div>';
   } else if (cp.down && cp.reason === 'floor') {

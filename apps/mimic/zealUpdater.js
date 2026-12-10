@@ -18,6 +18,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { httpsGet, unzip, backupAndWriteBinary } = require('./ghDownload');
+const testInstall = require('./testInstall');
 
 // Where Zeal comes from (cfg.zealSource). 'official' is CoastalRedwood's latest
 // release, everyone's default. Guild builds ('g:<id>') come from the guild's own configuration, never from this
@@ -271,9 +272,11 @@ function localStatus(eqDir, installedTag) {
 // up every replaced file. Returns { ok, tag, written:[], backedUp:[] }.
 // `release` may be passed in (from a prior checkLatest) to avoid a second fetch;
 // otherwise `source` picks where to fetch from.
-async function install(eqDir, { release, source, watch, guild } = {}) {
+async function install(eqDir, { release, source, watch, guild, testInstalls } = {}) {
   const dir = String(eqDir || '').trim();
   if (!dir) throw new Error('no EverQuest folder set');
+  // Testing mode: a test install keeps its own Zeal. The caller refuses first; this is the floor under it.
+  if (testInstall.isTestInstall(dir, testInstalls)) throw new Error('Test install: Zeal left alone');
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
     throw new Error('EverQuest folder not found: ' + dir);
   }

@@ -43,6 +43,7 @@ const { spawn } = require('child_process');
 const { startZealWatch, chatLineOf, enrageLineOf } = require('./zealPipe');
 const { createWeaveHub } = require('./weave');
 const zealUpdater = require('./zealUpdater');
+const testInstall = require('./testInstall');
 const uiPacks = require('./uiPacks');
 const eqFileDates = require('./eqFileDates');
 const { applyIniKeyEdits } = require('./iniKeyEdits');
@@ -292,6 +293,7 @@ function defaultConfig() {
     eqPaths: [],             // multi-folder picker — every EQ install to tail
     eqPathsExcluded: [],     // auto-detected paths the user explicitly unchecked
     eqScanIgnore: [],        // folders or drives ("B:") the EverQuest search never looks in (Settings → EverQuest folders)
+    testInstalls: [],        // folders the raider marked as TEST installs (Testing mode; testInstall.js adds the eqhost.txt check)
     // Onboarding "old log backups anywhere else?" picks (the guild lead, 2026-09-13).
     // Handed to the agent ONCE at spawn (WOLFPACK_IMPORTED_LOGS); the agent's
     // own persisted imported-logs list is the source of truth after that, and
@@ -490,6 +492,7 @@ function loadConfig() {
       raw.eqPathsExcluded = [];
     }
     if (!Array.isArray(raw.eqScanIgnore)) raw.eqScanIgnore = [];
+    if (!Array.isArray(raw.testInstalls)) raw.testInstalls = [];
     // The HUD ring left the dock (the guild lead, 2026-09-24: "HUD doesn't make
     // sense to dock"). Docking had switched its own window off, so a HUD
     // that was docked gets its window back, as undocking it would have.
@@ -1195,6 +1198,11 @@ function _fixedDriveSet() {
 // slower as rotated logs piled up.
 const _eqDirLogCache = new Map();   // dir (lowercased) → { at, has }
 function _invalidateEqScan() { _eqDirLogCache.clear(); if (typeof _eqScanCache !== 'undefined') _eqScanCache.clear(); }
+// Testing mode: is this folder a TEST install ('listed' in cfg.testInstalls, 'eqhost' for a local/LAN eqhost.txt, else null)?
+// The one answer for the auto-scan, the Zeal updater, the pipe watcher and Settings (the rules live in testInstall.js).
+function _testInstallOf(dir) {
+  try { return testInstall.testInstallReason(dir, loadConfig().testInstalls); } catch { return null; }
+}
 function _dirHasEqLogs(dir) {
   if (!dir) return false;
   const key = String(dir).toLowerCase();
@@ -1305,13 +1313,13 @@ async function resolveEqDirsWithLogs() {
   }
   if (withLogs.size === 0) {
     const auto = detectEqDir(null);
-    if (auto && !excluded.has(auto.toLowerCase())) withLogs.add(auto);
+    if (auto && !excluded.has(auto.toLowerCase()) && !_testInstallOf(auto)) withLogs.add(auto);
   }
   // Last resort: ask the running game. This is the path that fixes a fresh
   // install whose EQ folder is somewhere the static scan never looks.
   let runningDirs = [];
   if (withLogs.size === 0) {
-    runningDirs = await getRunningEqDirs();
+    runningDirs = (await getRunningEqDirs()).filter(d => !_testInstallOf(d));   // a running TEST client is never adopted
     for (const d of runningDirs) {
       if (!excluded.has(d.toLowerCase()) && _dirHasEqLogs(d)) withLogs.add(d);
     }
@@ -1480,7 +1488,11 @@ function _findEqInstallsUncached(hint) {
       const logFiles  = entries.filter(f => _isEqLogFile(norm, f));
       const hasLogs   = logFiles.length > 0;
       if (hasEqgame || hasLogs) {
-        found.push({ path: norm, hasEqgame, hasLogs, logCount: logFiles.length, source });
+        // Testing mode: the search never ADOPTS a test install (it is not the raider's Quarm client). A folder they
+        // pointed at themselves (the hint) still shows, marked, so it can be kept as a manual, test-marked folder.
+        const test = _testInstallOf(norm);
+        if (test && source !== 'override') return;
+        found.push({ path: norm, hasEqgame, hasLogs, logCount: logFiles.length, source, ...(test ? { test } : {}) });
       }
     } catch { /* unreadable dir — fine */ }
     finally {
@@ -3240,6 +3252,49 @@ function _fmtPauseClock(ms) {
     return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   } catch { return 'soon'; }
 }
+// ── Testing mode: a Zeal pipe from a TEST install ───────────────────────────
+// The guild lead runs a local EQ test server (a client copy whose eqhost.txt points at this PC). Its Zeal pipe is read
+// like any other, so the overlays keep working, but its character is handed to the agent as a TEST client
+// (POST /api/test-clients). The agent treats that name as off-guild, the way it treats a guest: read here, nothing sent.
+// Which pids are test clients comes from the folder eqgame.exe runs from (zealPipe.js reads it once per pid, before the
+// pipe is read). A folder that cannot be read counts as a normal install and is logged once.
+const _testPids = new Map();      // pid → character (a test client whose pipe is open)
+const _pidTestCache = new Map();  // pid → { dir, at, test }
+let _testSentSig = '';
+function _pidIsTest(pid) {
+  const dir = zealWatch && zealWatch.pidDir ? zealWatch.pidDir(pid) : null;
+  if (!dir) return false;
+  const hit = _pidTestCache.get(pid);
+  if (hit && hit.dir === dir && Date.now() - hit.at < 30000) return hit.test;
+  const test = !!_testInstallOf(dir);
+  _pidTestCache.set(pid, { dir, at: Date.now(), test });
+  return test;
+}
+function _testClientNames() {
+  return [...new Set([..._testPids.values()].filter(Boolean))].sort();
+}
+async function _pushTestClients(force) {
+  const characters = _testClientNames();
+  const sig = characters.join(',');
+  if (!force && sig === _testSentSig) return;
+  const r = await _agentCall('POST', '/api/test-clients', { characters });
+  if (r && r.ok) {
+    if (sig !== _testSentSig) appendAgentLog(`[mimic] testing mode: ${characters.join(', ') || '(no test clients)'} — nothing uploads\n`);
+    _testSentSig = sig;
+  }
+}
+function _testNoteEvent(pid, obj) {
+  if (!obj || typeof obj.character !== 'string' || !obj.character) return;
+  if (!_pidIsTest(pid)) return;
+  if (_testPids.get(pid) === obj.character) return;
+  _testPids.set(pid, obj.character);
+  _pushTestClients().catch(() => {});
+}
+function _testDropPids(livePids) {
+  let changed = false;
+  for (const pid of [..._testPids.keys()]) if (!livePids.has(pid)) { _testPids.delete(pid); _pidTestCache.delete(pid); changed = true; }
+  if (changed) _pushTestClients().catch(() => {});
+}
 function startZealCapture() {
   try {
     const cfg = loadConfig();
@@ -3266,6 +3321,7 @@ function startZealCapture() {
         // Mob Info / triggers don't keep acting on a camped character's state.
         // A transient pipe drop re-populates within seconds of reconnect.
         const live = new Set(zealLastConnectedPids);
+        _testDropPids(live);
         for (const [name, cur] of [..._zealLiveByChar]) {
           if (cur.pid != null && !live.has(cur.pid)) _retireZealChar(name, 'pipe closed');
         }
@@ -3273,6 +3329,7 @@ function startZealCapture() {
       },
       onEvent: (pid, obj) => {
         _zealAnyEventYet = true;
+        _testNoteEvent(pid, obj);   // Testing mode: a test client's character goes to the agent as off-guild before anything else
         const type = (obj && (obj.type !== undefined ? String(obj.type) : 'noType'));
         const key = pid + ':' + type;
         // Log one full sample per (pid,type) the first time — keeps the agent
@@ -3311,6 +3368,7 @@ function startZealCapture() {
       },
     });
     setInterval(_flushZealToAgent, 2000);
+    setInterval(() => { if (_testPids.size) _pushTestClients(true).catch(() => {}); }, 15_000);   // an agent restart forgets the list
     setInterval(_flushZealStateToAgent, 300);   // gauge-condition snapshots
     // Raid positions (pipe type 5) ride the 2s batch above, so the spawn map's raid dots would step every 2s
     // while self and group move at 300ms (the guild lead, 2026-10-12: "local locations should update in real
@@ -14366,6 +14424,16 @@ ipcMain.handle('hide-overlay', (e) => {
   } catch { return false; }
 });
 
+// Testing mode, for Settings: which of these folders are test installs ('listed' / 'eqhost'), and which test characters
+// are connected right now (the banner). Folders in cfg.testInstalls are kept in Settings; this only reads.
+ipcMain.handle('test-install-status', (_e, dirs) => {
+  const folders = {};
+  for (const d of (Array.isArray(dirs) ? dirs : []).slice(0, 50)) {
+    if (typeof d === 'string' && d) folders[d] = _testInstallOf(d);
+  }
+  return { folders, connected: _testClientNames() };
+});
+
 // EQ install discovery — surfaced to the multi-folder picker UI.
 ipcMain.handle('find-eq-installs', () => {
   const cfg = loadConfig();
@@ -16282,8 +16350,20 @@ function _zealEqDir() {
   const userPaths = Array.isArray(cfg.eqPaths) && cfg.eqPaths.length > 0
                   ? cfg.eqPaths
                   : (cfg.eqPath ? [cfg.eqPath] : []);
-  for (const p of userPaths) { if (_dirHasEqLogs(p)) return p; }
-  return detectEqDir(null);
+  // Testing mode: a test install is the Zeal folder only when nothing else is configured (UI Studio still works there),
+  // and the Zeal updater refuses it (_zealTestRefusal).
+  let testOnly = null;
+  for (const p of userPaths) {
+    if (!_dirHasEqLogs(p)) continue;
+    if (_testInstallOf(p)) { testOnly = testOnly || p; continue; }
+    return p;
+  }
+  const auto = detectEqDir(null);
+  return auto && !_testInstallOf(auto) ? auto : (testOnly || auto);
+}
+// Zeal is never installed or replaced in a test install (the raider's own Zeal build lives there). null = fine to go on.
+function _zealTestRefusal(eqDir) {
+  return _testInstallOf(eqDir) ? 'Test install: Zeal left alone. Mimic never changes Zeal in a folder marked as a test install.' : null;
 }
 // ── Windows Defender exclusions (opt-in, explicit, never silent) ────────────
 //
@@ -16864,6 +16944,8 @@ ipcMain.handle('zeal-check-update', async () => {
   try {
     const cfg = loadConfig();
     const eqDir = _zealEqDir();
+    const testNo = _zealTestRefusal(eqDir);
+    if (testNo) return { ok: false, testInstall: true, eqDir, error: testNo };
     const local = zealUpdater.localStatus(eqDir, cfg.zealInstalledTag);
     const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     return {
@@ -16905,13 +16987,15 @@ ipcMain.handle('zeal-install-update', async () => {
   try {
     const eqDir = _zealEqDir();
     if (!eqDir) return { ok: false, error: 'No EverQuest folder is set. Add one in Settings first.' };
+    const testNo = _zealTestRefusal(eqDir);
+    if (testNo) return { ok: false, testInstall: true, error: testNo };
     if (await _isEqRunning()) {
       // A check of THIS PC's processes only (tasklist) — never the bot or another computer you are logged
       // in on (the guild lead, 2026-10-04, updating on a second PC, read it as "you're logged in").
       return { ok: false, error: 'EverQuest (eqgame.exe) is running on this PC — Zeal.asi is loaded by the game and can\'t be replaced while it\'s open. Close it and try again. Don\'t see a game window? A stuck one may still be running: Task Manager → Details → eqgame.exe → End task.' };
     }
     const cfg = loadConfig();
-    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch, guild: cfg.zealGuildBuilds });
+    const res = await zealUpdater.install(eqDir, { source: cfg.zealSource, watch: cfg.zealWatch, guild: cfg.zealGuildBuilds, testInstalls: cfg.testInstalls });
     cfg.zealInstalledTag = res.tag || cfg.zealInstalledTag;
     saveConfig(cfg);
     appendAgentLog(`[zeal-update] installed ${res.tag} into ${eqDir} — ${res.written.length} file(s), ${res.backedUp.length} backed up\n`);
@@ -16952,6 +17036,7 @@ async function checkZealUpdate({ manual = false } = {}) {
     if (!manual && cfg.zealAutoCheck === false) return;
     const eqDir = _zealEqDir();
     if (!eqDir) return;                              // no EQ folder yet — nothing to update
+    if (_zealTestRefusal(eqDir)) return;             // a test install keeps its own Zeal
     const latest = await zealUpdater.checkLatest(cfg.zealSource, cfg.zealWatch, cfg.zealGuildBuilds);
     if (!latest.tag) return;
     const current = latest.tag === cfg.zealInstalledTag;

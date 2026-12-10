@@ -66,6 +66,7 @@
 
 'use strict';
 const net  = require('net');
+const path = require('path');
 const { execFile } = require('child_process');
 
 const PIPE_PREFIX = '\\\\.\\pipe\\zeal_';   // + PID
@@ -86,6 +87,21 @@ function _findEqPids() {
           if (m) pids.push(parseInt(m[1], 10));
         }
         resolve(pids);
+      });
+  });
+}
+
+// The folder eqgame.exe <pid> runs from (Windows only; null when it cannot be read). One PowerShell call, made once per
+// new pid by the watcher. Testing mode needs it to tell a test client's pipe from a Quarm client's (testInstall.js).
+function _exeDirOfPid(pid) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32' || !Number.isInteger(pid)) return resolve(null);
+    const ps = `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").ExecutablePath`;
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps],
+      { windowsHide: true, timeout: 8000 },
+      (err, stdout) => {
+        const p = !err && stdout ? String(stdout).trim().split(/\r?\n/)[0].trim() : '';
+        resolve(/eqgame\.exe$/i.test(p) ? path.dirname(p) : null);
       });
   });
 }
@@ -128,8 +144,12 @@ function _extractJsonObjects(buf) {
 //   onEvent(pid, obj)  — called per parsed pipe_data object
 //   onStatus(summary)  — { connectedPids: [...], lastError }
 //   log(line)          — diagnostic sink (agent log)
-function startZealWatch({ onEvent, onStatus, log } = {}) {
+//   exeDirOf(pid)      — optional, async: the folder that pid runs from (default: PowerShell). Resolved once per NEW pid,
+//                        BEFORE its pipe is read, so no event ever precedes the answer; pidDir(pid) then reads it.
+function startZealWatch({ onEvent, onStatus, log, exeDirOf } = {}) {
   const _log = log || (() => {});
+  const _dirOf = exeDirOf || _exeDirOfPid;
+  const pidDirs = new Map();      // pid → folder string, or null when unreadable (fail open: not a test install)
   const sockets = new Map();      // pid → { socket, buf }
   let stopped = false;
   let lastError = null;
@@ -181,7 +201,16 @@ function startZealWatch({ onEvent, onStatus, log } = {}) {
     if (stopped) return;
     try {
       const pids = await _findEqPids();
-      for (const pid of pids) _connect(pid);
+      for (const k of [...pidDirs.keys()]) if (!pids.includes(k)) pidDirs.delete(k);   // a reused pid is asked afresh
+      for (const pid of pids) {
+        if (!pidDirs.has(pid) && !sockets.has(pid)) {
+          let dir = null;
+          try { dir = (await _dirOf(pid)) || null; } catch { dir = null; }
+          if (!dir) _log(`[zeal] could not read the folder of eqgame.exe pid ${pid}; treating it as a normal install\n`);
+          pidDirs.set(pid, dir);
+        }
+        _connect(pid);
+      }
     } catch (e) { lastError = e.message; }
   }
 
@@ -198,6 +227,7 @@ function startZealWatch({ onEvent, onStatus, log } = {}) {
       sockets.clear();
     },
     status() { return { connectedPids: [...sockets.keys()], lastError }; },
+    pidDir(pid) { return pidDirs.get(pid) || null; },
   };
 }
 
@@ -234,4 +264,4 @@ function enrageLineOf(obj, now) {
   return { character: l.c, text, at: now == null ? Date.now() : now };
 }
 
-module.exports = { startZealWatch, _extractJsonObjects, chatLineOf, enrageLineOf, ENRAGE_FAST_RX };
+module.exports = { startZealWatch, _exeDirOfPid, _extractJsonObjects, chatLineOf, enrageLineOf, ENRAGE_FAST_RX };
