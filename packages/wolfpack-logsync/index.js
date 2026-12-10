@@ -70,7 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
-  "4.1.0": ["Command Center: a list of raiders standing in the boss's AE rampage range (non-tanks in red, your own name on top), and the boss's debuffs fold to one line with the real slow.", "Map: a green band shows where melee can hit the boss without being hit by its AE rampage.", "Warriors: the Shield timer counts the Living Shield AA, and warriors' shields show in the Command Center's Defensives list."],
+  "4.1.0": ["Command Center: a list of raiders standing in the boss's AE rampage range (non-tanks in red, your own name on top), and the boss's debuffs fold to one line with the real slow.", "Map: a band (green, or blue with colour-blind colours) shows where melee can hit the boss without being hit by its AE rampage.", "Warriors: the Shield timer counts the Living Shield AA, and warriors' shields show in the Command Center's Defensives list."],
   "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
   "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
   "4.0.168": ["Command Center: the engaged boss's debuffs now fold, folded to start: one line with the slow, how much of it lands on that boss, its timer and how many other debuffs.", "Map blind mode: \"too far\" now uses how far you can hit the target, not how far it can hit you."],
@@ -15674,9 +15674,12 @@ function isNewerVersion(a, b) {
 // line). Non-numeric / missing → 0 (fail-open: a 0 floor never stands anyone
 // down). Mirrored by test/version-floor.test.js (upgrade to a source-slice when
 // the beta agent graduates to stable).
+// Minor and patch saturate at 99 (Tribunal, Hanging, 2026-12-10): the 4.0 line ran to 4.0.170, which encoded as
+// 40170 and sorted ABOVE 4.1.0 (40100), so a floor meant for 4.1 would have stood every 4.1 agent down. Capped,
+// 4.0.170 reads 40099 and every later line sorts above every earlier one.
 function _verNum(v) {
   const p = String(v || '').split('.').map(n => parseInt(n, 10) || 0);
-  return (p[0] || 0) * 10000 + (p[1] || 0) * 100 + (p[2] || 0);
+  return (p[0] || 0) * 10000 + Math.min(p[1] || 0, 99) * 100 + Math.min(p[2] || 0, 99);
 }
 
 function openDashboardInBrowser(port) {
@@ -38088,8 +38091,8 @@ const COMMAND_HTML = `<!doctype html>
   .aer .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   .aer .head .sec-toggle{white-space:nowrap}
   .aer .head .da-chip{text-shadow:none}
-  .aer .head .aer-n{margin-left:6px;font-size:10px}
-  .aer .head .aer-r{margin-left:auto;font-size:9px;opacity:.8;font-variant-numeric:tabular-nums}
+  .aer .head .aer-n{margin-left:6px;font-size:11px}
+  .aer .head .aer-r{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums}
   .aer .row.hot .nm{font-weight:700}
   .aer .row .d{opacity:.8;font-variant-numeric:tabular-nums;flex-shrink:0}
   /* Your own row (the guild lead, 2026-12-10: "highlight a player's own name if they're in aoe ramp range"): the DA chip's

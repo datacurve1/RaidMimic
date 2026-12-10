@@ -35,6 +35,8 @@ describe('zealUpdater.listReleases', () => {
     lastUrl = null;
     await expect(zu.listReleases('not a repo')).rejects.toThrow(/owner\/repo/);
     await expect(zu.listReleases('a/b/../../x')).rejects.toThrow(/owner\/repo/);
+    await expect(zu.listReleases('../..')).rejects.toThrow(/owner\/repo/);
+    await expect(zu.listReleases('owner/..')).rejects.toThrow(/owner\/repo/);
     expect(lastUrl).toBeNull();
   });
 });
