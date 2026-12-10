@@ -3432,15 +3432,17 @@ backup). Socials/HotButtons allowlist re-checked agent-side. Results POST to
   "(+N more)". Agent `_ccEngagedSlows` adds `pct` (`SLOW_MAGNITUDES`) and `actual` (the boss's mob-info `slow_mitigation`, taken
   off as the server does: `real -= trunc(real × mit / 100)`, zone/bonuses.cpp) to each slow row of `engaged`.
 
-### Command Center: in AE rampage range (beta, agent 4.0.167)
+### Command Center: in AE rampage range (beta, agent 4.0.167; your own row 4.0.170)
 - **What:** under the engaged card, everyone standing inside the boss's Area Rampage, non-tanks in red, tanks plain, distance
-  to the boss; folded it is the head with the count and a red "N non-tanks" chip (the guild lead, 2026-12-09).
+  to the boss; folded it is the head with the count and a red "N non-tanks" chip (the guild lead, 2026-12-09). Your own row
+  (`me: true`) sits first with a gold band, and a gold YOU chip shows on the head, folded or open (the guild lead, 2026-12-10).
 - **Where:** agent `_ccAeRange` (after `_mapAeRampage`) → Command Center state `ae_range` → `aeRangeHtml` in
   `apps/mimic/command.html`. Test `test/command-ae-range.test.js`.
 - **Rules:** the mob is the engaged boss, else your NPC target; no card without Area Rampage (`mob.ae_rampage` from mob-info,
   `utils/aeRampage.js`). Its spot is your `target_loc` when you target it, else the raid's shared reading (30 s); otherwise
-  "Boss position unknown". People: you, your group, the raid roster's Zeal positions (20 s). In range = centre distance + 0.5
-  within `radius_still`, flat. Tank = warrior, paladin, shadow knight, or the engaged card's tank (the server spares the mob's
+  "Boss position unknown". People: you, your group, the raid roster's Zeal positions (20 s). In range = centre distance within
+  `radius_still`, flat (bot 4.1.37's `radius_still` already has the server's 10-unit avoidance taken off; 4.0.167-169 also
+  added the old 0.5, which counted it twice). Tank = warrior, paladin, shadow knight, or the engaged card's tank (the server spares the mob's
   current target, which we cannot see for every boss).
 
 ### DA broadcasts / healer mana / Command Center
