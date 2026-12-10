@@ -66,7 +66,8 @@ function releaseSummary(body) {
 // { id, label, repo: 'owner/name', mode: 'newest' | 'pinned' | 'pre', pin }. A source named 'w:<id>' picks from
 // the saved list; an unknown id (a removed entry) reads as 'official', same as any unknown name.
 const WATCH_MODES = ['newest', 'pinned', 'pre'];
-const _REPO_RE = /^[A-Za-z0-9_.-]{1,64}\/[A-Za-z0-9_.-]{1,100}$/;
+// A segment of only dots ("..") is not a GitHub name and would walk the API path (Tribunal, Lashing, 2026-12-10).
+const _REPO_RE = /^(?!\.+\/)[A-Za-z0-9_.-]{1,64}\/(?!\.+$)[A-Za-z0-9_.-]{1,100}$/;
 function cleanWatch(list) {
   const seen = new Set(), out = [];
   for (const w of Array.isArray(list) ? list : []) {
@@ -188,7 +189,6 @@ function _destFor(eqDir, entryName) {
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
-// Fetch the latest release metadata from `source` ('official' | 'pre' | 'w:<id>' | 'g:<id>'). Picks the
 // The releases of one owner/repo, newest first, for Settings to offer as pins (the guild lead, 2026-12-10: "pull the
 // releases in by author/zeal"). Only releases with a .zip asset, since nothing else can be installed. Drafts never count.
 async function listReleases(repo) {
@@ -202,6 +202,7 @@ async function listReleases(repo) {
     .map(x => ({ tag: x.tag_name, name: x.name || x.tag_name, prerelease: !!x.prerelease, publishedAt: x.published_at || null }));
 }
 
+// Fetch the latest release metadata from `source` ('official' | 'pre' | 'w:<id>' | 'g:<id>'). Picks the
 // zeal_v*.zip asset (falls back to any .zip). Network-only, no disk writes. A 'g:<id>' the guild list does not
 // hold is an error, never official: a member on a guild build must not be moved to another Zeal by a missing list.
 async function checkLatest(source, watch, guild) {

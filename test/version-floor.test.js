@@ -11,10 +11,12 @@
 // MIRROR — keep in lock-step with `_verNum` in the agent:
 //   major*10000 + minor*100 + patch, so 3.3.85 → 30385. Non-numeric/missing → 0
 //   (fail-open: a 0 floor never stands anyone down).
-function _verNum(v) {
-  const p = String(v || '').split('.').map(n => parseInt(n, 10) || 0);
-  return (p[0] || 0) * 10000 + (p[1] || 0) * 100 + (p[2] || 0);
-}
+//   (2026-12-10: the agent graduated to stable with 4.1.0, so this now runs the REAL function, sliced from the agent.)
+import fs from 'node:fs';
+import path from 'node:path';
+const _agentSrc = fs.readFileSync(path.join(__dirname, '..', 'packages', 'wolfpack-logsync', 'index.js'), 'utf8');
+const _verNumSrc = (_agentSrc.match(/\nfunction _verNum\(v\) \{[\s\S]*?\n\}/) || [''])[0];
+const _verNum = new Function(_verNumSrc + '\nreturn _verNum;')();
 // belowFloor mirrors _controlStandDown's floor branch: a positive floor that the
 // agent's numeric version falls under → stand down.
 function belowFloor(agentVer, minVerNum) {
@@ -33,6 +35,13 @@ describe('_verNum — version → comparable integer', () => {
     expect(_verNum('3.3.86')).toBeGreaterThan(_verNum('3.3.85'));
     expect(_verNum('3.4.0')).toBeGreaterThan(_verNum('3.3.99'));
     expect(_verNum('4.0.0')).toBeGreaterThan(_verNum('3.99.99'));
+  });
+
+  it('a long patch line never sorts above the next minor (4.0.170 vs 4.1.0; Tribunal, Hanging, 2026-12-10)', () => {
+    expect(_verNum('4.1.0')).toBeGreaterThan(_verNum('4.0.170'));
+    expect(_verNum('4.0.170')).toBe(40099);
+    expect(belowFloor('4.1.0', _verNum('4.1.0'))).toBe(false);   // a floor meant for 4.1 keeps 4.1 running
+    expect(belowFloor('4.0.170', _verNum('4.1.0'))).toBe(true);   // and stands the 4.0 line down
   });
 
   it('specific encodings', () => {
