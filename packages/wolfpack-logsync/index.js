@@ -38220,7 +38220,7 @@ const COMMAND_HTML = `<!doctype html>
   .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
   .aer .row.me .nm{font-weight:700}
   .spr .row .nm{white-space:normal;overflow-wrap:anywhere}
-  .spr .row.me{background:rgba(248,81,73,.85);outline-color:rgba(240,196,25,.95)}.aer.spr .row.me .nm,.aer.spr .row.me .d{color:#fff;opacity:1}
+  .spr .row.me{background:rgba(248,81,73,.85);outline-color:rgba(240,196,25,.95)}.aer.spr .row.me .nm,.aer.spr .row.me .d{color:white;opacity:1}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
