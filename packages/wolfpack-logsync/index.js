@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.1.2": ["Map: spread rings. Pick a boss and a radius, or take the guild's, and a ring shows around every raider, red when someone stands inside it.", "Command Center: a Spread out card lists who is too close for the boss's targeted AE, with your own name first."],
   "4.1.1": ["With Zeal's melee option on, your fight reports now note which hand swung and how fast, to check swing timing against the log."],
   "4.1.0": ["Command Center: a list of raiders standing in the boss's AE rampage range (non-tanks in red, your own name on top), and the boss's debuffs fold to one line with the real slow.", "Map: a band (green, or blue with colour-blind colours) shows where melee can hit the boss without being hit by its AE rampage.", "Warriors: the Shield timer counts the Living Shield AA, and warriors' shields show in the Command Center's Defensives list."],
   "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
@@ -20006,6 +20007,8 @@ function _serializeCommandCenterState() {
     engaged,
     // Who stands inside that boss's (or your target's) Area Rampage (_ccAeRange). null without one; a throw hides the card only.
     ae_range:      (() => { try { return _ccAeRange(activeChar, engaged, Date.now()); } catch { return null; } })(),
+    // Who stands too close for the fight's targeted AE (_spreadFor). null unless a spread ring is configured for the fight.
+    spread:        _spreadFor(activeChar, Date.now()),
     target:        tank.target,
     mt:            tank.mt,
     rampage:       tank.rampage,
@@ -38216,6 +38219,8 @@ const COMMAND_HTML = `<!doctype html>
      gold behind it, bold, and a YOU chip on the head so it shows folded too. Red stays red: a non-tank is still a non-tank. */
   .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
   .aer .row.me .nm{font-weight:700}
+  .spr .row .nm{white-space:normal;overflow-wrap:anywhere}
+  .spr .row.me{background:rgba(248,81,73,.85);outline-color:rgba(240,196,25,.95)}.aer.spr .row.me .nm,.aer.spr .row.me .d{color:#fff;opacity:1}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -38975,6 +38980,28 @@ const COMMAND_HTML = `<!doctype html>
     }
     return h + '</div></div>';
   }
+  // Spread out (the guild lead, 2026-12-11: "serve those names to the command center"). a = s.spread from the agent (_spreadFor):
+  // only present while the fight has a configured radius. Each cluster is raiders within that radius of one another, so a
+  // targeted AE on any of them hits the rest; yours is first and highlighted, same look as the AE rampage list. me = your name.
+  function spreadHtml(a, me){
+    var cl = (a.clusters || []).slice(), n = (a.too_close || []).length, lcMe = String(me || '').toLowerCase();
+    var has = function(c){ for (var i = 0; i < c.names.length; i++) if (String(c.names[i]).toLowerCase() === lcMe) return true; return false; };
+    cl.sort(function(x, y){ return (has(y) ? 1 : 0) - (has(x) ? 1 : 0); });
+    var mine = !!a.you_too_close;
+    var title = 'Spread out · ' + (a.spell || 'Spread') + ' (' + (Math.round(Number(a.radius) * 10) / 10) + ')';
+    var h = '<div class="card aer spr" title="Measured flat ground from the struck player; the server also counts height."><div class="head">' + secToggle('spread', title, n)
+          + (mine ? '<span class="aer-n da-chip up">YOU</span>' : '')
+          + (n ? '<span class="aer-n da-chip down">' + n + ' too close</span>' : '<span class="aer-n da-chip up">All spread</span>') + '</div>';
+    if (_isCollapsed('spread')) return h + '</div>';
+    h += '<div class="list">';
+    if (!cl.length) h += '<div class="row"><span class="nm">Nobody within ' + (Math.round(Number(a.radius) * 10) / 10) + ' of anyone</span></div>';
+    for (var j = 0; j < cl.length; j++) {
+      var c = cl[j], mc = has(c), nm = [];
+      for (var k = 0; k < c.names.length; k++) nm.push(String(c.names[k]).toLowerCase() === lcMe ? '<b>' + esc(c.names[k]) + '</b>' : esc(c.names[k]));
+      h += '<div class="row hot' + (mc ? ' me' : '') + '"><span class="nm">' + nm.join(' · ') + '</span><span class="d">' + (Math.round(Number(c.min_dist) * 10) / 10) + '</span></div>';
+    }
+    return h + '</div></div>';
+  }
   function paintEngClocks(){
     var els = contentEl.querySelectorAll('[data-eng-end]'), now = Date.now();
     for (var i = 0; i < els.length; i++) {
@@ -39310,6 +39337,7 @@ const COMMAND_HTML = `<!doctype html>
     // The raid's engaged boss, above everything: your own target's card below stays as it was.
     if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
     if (s.ae_range && s.ae_range.name) { try { html += aeRangeHtml(s.ae_range); } catch (e) { void e; } }
+    if (s.spread && s.spread.boss) { try { html += spreadHtml(s.spread, s.character); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {
@@ -40352,6 +40380,8 @@ function startWebDashboard(port) {
       if (req.url === '/api/map-mark' && req.method === 'POST') return _handleMapMark(req, res);
       if (req.url === '/api/map-kill' && req.method === 'POST') return _handleMapKill(req, res);
       if (req.url === '/api/blind-test' && req.method === 'POST') return _handleBlindTest(req, res);
+      // The Map's per-boss spread-ring settings for a character (see "Spread rings").
+      if (req.url === '/api/spread-config' && req.method === 'POST') return _handleSpreadConfig(req, res);
       // The radar's wireframe: the server's zone mesh around you (see "Zone meshes").
       if (req.url && req.url.split('?')[0] === '/api/map-mesh' && req.method === 'GET') {
         let ans;
@@ -60335,6 +60365,182 @@ function _ccAeRange(character, engaged, now) {
   out.raiders.sort((a, b) => ((b.me ? 1 : 0) - (a.me ? 1 : 0)) || (a.tank - b.tank) || (a.dist - b.dist) || a.name.localeCompare(b.name));
   return out;
 }
+// ── Spread rings (the guild lead, 2026-12-11: "a ring around players ... configurable per fight for these targeted AOE nukes
+// like Storm Comet so we can tell people specifically to spread out, and ... serve those names to the command center") ──
+// A targeted AE lands on one player and hits everyone within its radius of THAT player, so two raiders closer than the radius
+// share a hit. Our spell mirror carries no AE radius, so the radius is CONFIGURED, per boss (the target's name, lowercase),
+// never derived and never defaulted: with none configured nothing here runs. Two sources, the player's own wins:
+//   guild: tuning key spread_rings = { "<boss lowercase>": { spell, radius } } (an object, or the same as a JSON string)
+//   local: the Map's "Spread rings" section, POSTed to /api/spread-config, held in memory per character
+// Units: radius and distances are the Map's server-frame game units (_mapDist2, flat x/y; the same as every Map ring).
+// The Map and the Command Center both read _spreadFor, so they agree on the fight and on who is too close.
+const SPREAD_STICKY_MS = 10 * 60 * 1000;   // the fight stays active this long after you last targeted its boss
+const SPREAD_POS_MAX_AGE_MS = 10000;       // a raider's position older than this is not trusted
+const SPREAD_MIN_R = 1, SPREAD_MAX_R = 500, SPREAD_SPELL_MAX = 40, SPREAD_MAX_BOSSES = 50;
+// AE radius by spell name, for a config that names one of these spells and gives no radius (a radius in the config still wins).
+// From Quarm's spells_new aoerange (server database dump 2026-10-25), all targettype 8. The server measures it from the struck
+// player in 3D; the Map is flat (x/y only).
+const SPREAD_SPELL_RADIUS = { 'storm comet': 30, 'meteor storm': 80, 'comet of flames': 30 };
+function _spreadSpellRadius(spell) {
+  const k = typeof spell === 'string' ? spell.trim().toLowerCase() : '';
+  return k && Object.prototype.hasOwnProperty.call(SPREAD_SPELL_RADIUS, k) ? SPREAD_SPELL_RADIUS[k] : null;
+}
+const _spreadLocal = new Map();   // character (lowercase) -> { <boss key>: { on: true|false|null, radius: n|null, spell } }
+const _spreadSeen = new Map();    // character (lowercase) -> { boss, at } the last configured boss you targeted
+function _spreadKey(name) { return String(name == null ? '' : name).toLowerCase().replace(/^#/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim(); }
+function _spreadRadius(v) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n >= SPREAD_MIN_R && n <= SPREAD_MAX_R ? n : null;
+}
+function _spreadSpell(v) { return typeof v === 'string' ? v.trim().slice(0, SPREAD_SPELL_MAX) : ''; }
+// The guild table from the tuning map: junk (a bad radius, a long name, a non-object) is dropped entry by entry.
+function _spreadGuildTable(tuning) {
+  const out = Object.create(null);
+  let v = tuning && typeof tuning === 'object' ? tuning.spread_rings : null;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return out; } }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  let n = 0;
+  for (const k of Object.keys(v)) {
+    const key = _spreadKey(k), e = v[k];
+    if (!key || key.length > 80 || !e || typeof e !== 'object') continue;
+    const spell = _spreadSpell(e.spell), radius = _spreadRadius(e.radius) != null ? _spreadRadius(e.radius) : _spreadSpellRadius(spell);
+    if (radius == null) continue;
+    out[key] = { spell, radius };
+    if (++n >= SPREAD_MAX_BOSSES) break;
+  }
+  return out;
+}
+// The Map's table for one character, cleaned the same way.
+function _spreadLocalClean(table) {
+  const out = Object.create(null);
+  if (!table || typeof table !== 'object' || Array.isArray(table)) return out;
+  let n = 0;
+  for (const k of Object.keys(table)) {
+    const key = _spreadKey(k), e = table[k];
+    if (!key || key.length > 80 || !e || typeof e !== 'object') continue;
+    out[key] = { on: e.on === true ? true : e.on === false ? false : null, radius: _spreadRadius(e.radius), spell: _spreadSpell(e.spell) };
+    if (++n >= SPREAD_MAX_BOSSES) break;
+  }
+  return out;
+}
+// What applies to one boss: { spell, radius, source } or null. Local wins; a local radius left blank uses the guild's; a local
+// OFF switches the guild's off for that player; no radius from either means off.
+function _spreadResolve(boss, local, guild) {
+  const key = _spreadKey(boss);
+  const l = local && local[key], g = guild && guild[key];
+  if (l && l.on === false) return null;
+  if (l && l.on === true) {
+    const spell = l.spell || (g && g.spell) || '';
+    const radius = l.radius != null ? l.radius : (g ? g.radius : _spreadSpellRadius(spell));
+    if (radius == null) return null;
+    return { spell, radius, source: l.radius != null || !g ? 'local' : 'guild' };
+  }
+  return g ? { spell: g.spell || '', radius: g.radius, source: 'guild' } : null;
+}
+// Which fight is active: your target's name when it has a config, else the last configured boss you targeted within
+// SPREAD_STICKY_MS. cfgOf(bossKey) -> config|null. Returns { boss, seen } (seen is the record to keep).
+function _spreadPickBoss(targetName, seen, cfgOf, now) {
+  const tk = _spreadKey(targetName);
+  if (tk && cfgOf(tk)) return { boss: tk, seen: { boss: tk, at: now } };
+  if (seen && seen.boss && now - seen.at <= SPREAD_STICKY_MS && cfgOf(seen.boss)) return { boss: seen.boss, seen };
+  return { boss: null, seen: seen || null };
+}
+// Pairs closer than `radius` (inclusive: exactly the radius still shares the hit) joined into clusters of everyone chained
+// together. positions: [{ name, x, y }]; junk rows (no name, no finite x/y) and repeated names are skipped.
+// -> { clusters: [{ names, min_dist }], too_close: [names], tracked }, biggest cluster first.
+function _spreadClusters(positions, radius) {
+  const out = { clusters: [], too_close: [], tracked: 0 };
+  const r = Number(radius);
+  if (!Array.isArray(positions) || !(r > 0)) return out;
+  const pts = [], seen = new Set();
+  for (const p of positions) {
+    if (!p || typeof p.name !== 'string' || !p.name) continue;
+    const x = Number(p.x), y = Number(p.y);
+    if (p.x == null || p.y == null || !Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const k = p.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k); pts.push({ name: p.name, x, y });
+  }
+  out.tracked = pts.length;
+  const parent = pts.map((_, i) => i), best = pts.map(() => Infinity);
+  const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+    if (d > r) continue;
+    best[i] = Math.min(best[i], d); best[j] = Math.min(best[j], d);
+    parent[find(i)] = find(j);
+  }
+  const groups = new Map();
+  for (let i = 0; i < pts.length; i++) {
+    if (best[i] === Infinity) continue;
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(i);
+  }
+  for (const idx of groups.values()) {
+    const names = idx.map(i => pts[i].name).sort((a, b) => a.localeCompare(b));
+    out.clusters.push({ names, min_dist: Math.round(Math.min(...idx.map(i => best[i])) * 10) / 10 });
+  }
+  out.clusters.sort((a, b) => (b.names.length - a.names.length) || (a.min_dist - b.min_dist) || a.names[0].localeCompare(b.names[0]));
+  out.too_close = out.clusters.reduce((all, c) => all.concat(c.names), []);
+  return out;
+}
+// The raiders the Map draws (you, your group, the raid roster's Zeal positions), with the ones we cannot trust left out:
+// older than SPREAD_POS_MAX_AGE_MS, no real position, or at 0 health.
+function _spreadPositions(character, st, now) {
+  const out = [];
+  const fresh = Number.isFinite(st.updatedAt) ? now - st.updatedAt <= SPREAD_POS_MAX_AGE_MS : false;
+  if (fresh) {
+    const me = _mapPos(st.loc, null);
+    if (me) out.push({ name: String(character), x: me.x, y: me.y });
+    for (const m of (Array.isArray(st.group_members) ? st.group_members : [])) {
+      const p = m && m.name ? _mapPos(m.loc, null) : null;
+      if (p) out.push({ name: String(m.name), x: p.x, y: p.y });
+    }
+  }
+  const rp = (typeof _lastRaidPipe !== 'undefined' && _lastRaidPipe && now - _lastRaidPipe.at <= SPREAD_POS_MAX_AGE_MS) ? _lastRaidPipe : null;
+  for (const m of (rp ? rp.members : [])) {
+    if (!m || !m.name || !Number.isFinite(m.loc_x) || !Number.isFinite(m.loc_y)) continue;
+    if (m.loc_x === 0 && m.loc_y === 0 && !m.loc_z) continue;
+    if (m.hp_pct != null && Number(m.hp_pct) === 0) continue;
+    const p = _mapPos({ x: m.loc_x, y: m.loc_y, z: m.loc_z }, null);
+    if (p) out.push({ name: String(m.name), x: p.x, y: p.y });
+  }
+  return out;
+}
+// The block both overlays read, or null when no fight has a configuration (the usual case): never throws into the caller's poll.
+function _spreadFor(character, now) {
+  try {
+    if (!character) return null;
+    const ck = Object.keys(_zealState || {}).find(c => c.toLowerCase() === String(character).toLowerCase());
+    const st = ck ? _zealState[ck] : null;
+    if (!st) return null;
+    const lc = ck.toLowerCase(), local = _spreadLocal.get(lc) || null, guild = _spreadGuildTable(_overlayTuning);
+    const cfgOf = (b) => _spreadResolve(b, local, guild);
+    if (!local && !Object.keys(guild).length) return null;
+    const tgtNpc = st.target_name && (st.target_type == null || Number(st.target_type) === 1) && !MAP_CORPSE_RE.test(String(st.target_name));
+    const pick = _spreadPickBoss(tgtNpc ? st.target_name : null, _spreadSeen.get(lc), cfgOf, now);
+    if (pick.seen) _spreadSeen.set(lc, pick.seen); else _spreadSeen.delete(lc);
+    if (!pick.boss) return null;
+    const cfg = cfgOf(pick.boss);
+    const res = _spreadClusters(_spreadPositions(ck, st, now), cfg.radius);
+    return { boss: pick.boss, spell: cfg.spell, radius: cfg.radius, source: cfg.source, tracked: res.tracked,
+      clusters: res.clusters, too_close: res.too_close, you_too_close: res.too_close.some(n => n.toLowerCase() === lc) };
+  } catch { return null; }
+}
+// POST /api/spread-config { character, spread: { "<boss>": { on, radius, spell } } } - the Map's whole table for a character,
+// replacing what was held (the Map sends it on every change and when /api/map-state says it holds a different count).
+async function _handleSpreadConfig(req, res) {
+  const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+  if (!_localOriginOk(req)) return send(403, { error: 'forbidden origin' });
+  let b = null;
+  try { b = JSON.parse((await _readBody(req, 16384)) || '{}'); } catch (e) { return send(/too large/.test(String(e && e.message)) ? 413 : 400, { error: 'bad body' }); }
+  const ch = b && typeof b.character === 'string' ? b.character.trim().toLowerCase().slice(0, 64) : '';
+  if (!ch) return send(400, { error: 'character required' });
+  const t = _spreadLocalClean(b.spread);
+  if (Object.keys(t).length) _spreadLocal.set(ch, t); else { _spreadLocal.delete(ch); _spreadSeen.delete(ch); }
+  send(200, { ok: true, known: Object.keys(t).length });
+}
 // Your pet on the Map (the guild lead, 2026-11-06: "Pet needs to show up on the mimic map and doesn't unless you target them").
 // Position, best first: Zeal's pet_loc (a Zeal that sends the pet's own position: live); else your target when it IS the pet
 // (target_loc: live, and remembered); else the remembered spot, kept 60 s for the same pet in the same zone (live: false).
@@ -60444,6 +60650,14 @@ function _mapStatePayload(have, now, haveLocal, haveRoute) {
     }
   }
   try { out.pet = _mapPetFor(character, st, zone, self, now); } catch { out.pet = null; }
+  // Spread rings (see "Spread rings"): only while a fight has a configured radius; spread_known is how many boss settings this
+  // agent holds for you, so the Map can send its table again after an agent restart.
+  try {
+    const sp = _spreadFor(character, now);
+    if (sp) out.spread = sp;
+    const lt = _spreadLocal.get(String(character).toLowerCase());
+    out.spread_known = lt ? Object.keys(lt).length : 0;
+  } catch { /* a decoration: never a failed poll */ }
   // The raid's focus mob (_mapFocusTarget), placed only where we truly know it: your own target when it is that mob.
   out.focus = _mapFocusTarget(character);
   if (out.focus && out.target && out.target.x != null && !out.target.raid && (out.target.type == null || out.target.type === 1)

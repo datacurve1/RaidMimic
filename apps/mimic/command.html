@@ -86,6 +86,8 @@
      gold behind it, bold, and a YOU chip on the head so it shows folded too. Red stays red: a non-tank is still a non-tank. */
   .aer .row.me{background:rgba(240,196,25,.28);border-radius:3px;padding:0 3px;outline:1px solid rgba(240,196,25,.85)}
   .aer .row.me .nm{font-weight:700}
+  .spr .row .nm{white-space:normal;overflow-wrap:anywhere}
+  .spr .row.me{background:rgba(248,81,73,.85);outline-color:rgba(240,196,25,.95)}.aer.spr .row.me .nm,.aer.spr .row.me .d{color:#fff;opacity:1}
   .mana-bar{width:56px;height:8px;background:#222;border-radius:2px;overflow:hidden;flex-shrink:0;
     border:1px solid rgba(255,255,255,0.06)}
   .mana-bar .fill{height:100%;background:linear-gradient(to right,#5b8def,#3f6fd6)}
@@ -845,6 +847,28 @@
     }
     return h + '</div></div>';
   }
+  // Spread out (the guild lead, 2026-12-11: "serve those names to the command center"). a = s.spread from the agent (_spreadFor):
+  // only present while the fight has a configured radius. Each cluster is raiders within that radius of one another, so a
+  // targeted AE on any of them hits the rest; yours is first and highlighted, same look as the AE rampage list. me = your name.
+  function spreadHtml(a, me){
+    var cl = (a.clusters || []).slice(), n = (a.too_close || []).length, lcMe = String(me || '').toLowerCase();
+    var has = function(c){ for (var i = 0; i < c.names.length; i++) if (String(c.names[i]).toLowerCase() === lcMe) return true; return false; };
+    cl.sort(function(x, y){ return (has(y) ? 1 : 0) - (has(x) ? 1 : 0); });
+    var mine = !!a.you_too_close;
+    var title = 'Spread out · ' + (a.spell || 'Spread') + ' (' + (Math.round(Number(a.radius) * 10) / 10) + ')';
+    var h = '<div class="card aer spr" title="Measured flat ground from the struck player; the server also counts height."><div class="head">' + secToggle('spread', title, n)
+          + (mine ? '<span class="aer-n da-chip up">YOU</span>' : '')
+          + (n ? '<span class="aer-n da-chip down">' + n + ' too close</span>' : '<span class="aer-n da-chip up">All spread</span>') + '</div>';
+    if (_isCollapsed('spread')) return h + '</div>';
+    h += '<div class="list">';
+    if (!cl.length) h += '<div class="row"><span class="nm">Nobody within ' + (Math.round(Number(a.radius) * 10) / 10) + ' of anyone</span></div>';
+    for (var j = 0; j < cl.length; j++) {
+      var c = cl[j], mc = has(c), nm = [];
+      for (var k = 0; k < c.names.length; k++) nm.push(String(c.names[k]).toLowerCase() === lcMe ? '<b>' + esc(c.names[k]) + '</b>' : esc(c.names[k]));
+      h += '<div class="row hot' + (mc ? ' me' : '') + '"><span class="nm">' + nm.join(' · ') + '</span><span class="d">' + (Math.round(Number(c.min_dist) * 10) / 10) + '</span></div>';
+    }
+    return h + '</div></div>';
+  }
   function paintEngClocks(){
     var els = contentEl.querySelectorAll('[data-eng-end]'), now = Date.now();
     for (var i = 0; i < els.length; i++) {
@@ -1180,6 +1204,7 @@
     // The raid's engaged boss, above everything: your own target's card below stays as it was.
     if (s.engaged && s.engaged.name) { try { html += engagedHtml(s.engaged); } catch (e) { void e; } }
     if (s.ae_range && s.ae_range.name) { try { html += aeRangeHtml(s.ae_range); } catch (e) { void e; } }
+    if (s.spread && s.spread.boss) { try { html += spreadHtml(s.spread, s.character); } catch (e) { void e; } }
 
     // Target HP + boss enrage warning (same data the Tank overlay shows).
     if (s.target && s.target.name) {
