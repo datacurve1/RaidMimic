@@ -70,6 +70,7 @@ catch { AGENT_VERSION = '2.2.2'; }
 // recent entries on the update manifest. test/agent-notes.test.js fails an agent bump that has no entry here.
 // ── AGENT_NOTES BEGIN ──
 const AGENT_NOTES = {
+  "4.1.1": ["With Zeal's melee option on, your fight reports now note which hand swung and how fast, to check swing timing against the log."],
   "4.1.0": ["Command Center: a list of raiders standing in the boss's AE rampage range (non-tanks in red, your own name on top), and the boss's debuffs fold to one line with the real slow.", "Map: a band (green, or blue with colour-blind colours) shows where melee can hit the boss without being hit by its AE rampage.", "Warriors: the Shield timer counts the Living Shield AA, and warriors' shields show in the Command Center's Defensives list."],
   "4.0.170": ["Command Center: when you are inside the boss's AE rampage, your own name is highlighted at the top of the AE rampage list, and a YOU tag shows on the card even when it is folded."],
   "4.0.169": ["Warriors: the Shield timer now counts the Living Shield AA, showing how long your shield lasts (12 to 48 seconds) and learning your rank from the line when it ends.", "Command Center: warriors' shields now show in the Defensives list beside Defensive Discipline, while the shield holds and then the 3-minute cooldown, for every warrior near you."],
@@ -11202,6 +11203,114 @@ function _weaveOf(events) {
   };
 }
 
+// ── Pipe melee per fight (rollup.by_char[uploader].pipe_melee) ────────────────────────────
+// Zeal pipe type 11 (the player's own melee swings, /pipemelee) arrives through Mimic as records
+// { character, at, t, hand, result, damage, skill_type, target, target_id }. They sit in a short per-character ring and a
+// fight's summary is read from it by arrival time. What the log cannot say: millisecond timing and WHICH hand swung.
+// Shape (zero fields omitted): { swings, by_hand: { primary|secondary|unknown: { n, hit, miss, block, parry, riposte,
+// dodge, dmg, med_gap_ms } }, by_skill: { "<skill_type>": n }, first_at, last_at, log_misses, log_swings }.
+//  · med_gap_ms   — median gap between consecutive swings of that hand, gaps over 10 s ignored.
+//  · log_misses / log_swings — the same fight's melee misses / auto-attack swings counted from the LOG events with the
+//                   filters _weaveOf uses, so the two sources can be compared.
+const _PIPE_MELEE_KEEP_MS = 15 * 60 * 1000;
+const _PIPE_MELEE_MAX = 5000;
+const _pipeMeleeRing = new Map();   // lowercase character → [record]
+const _PIPE_HANDS = new Set(['primary', 'secondary', 'unknown']);
+const _PIPE_RESULTS = new Set(['hit', 'miss', 'block', 'parry', 'riposte', 'dodge', 'invulnerable']);
+function _pipeMeleeIngest(list) {
+  if (!Array.isArray(list)) return 0;
+  let kept = 0;
+  const now = Date.now();
+  for (const r of list.slice(-2000)) {
+    try {
+      if (!r || typeof r.character !== 'string' || !r.character) continue;
+      const at = Number(r.at);
+      if (!isFinite(at) || at <= 0) continue;
+      const rec = {
+        at,
+        t: isFinite(Number(r.t)) && r.t != null ? Number(r.t) : null,
+        hand: _PIPE_HANDS.has(r.hand) ? r.hand : 'unknown',
+        result: _PIPE_RESULTS.has(r.result) ? r.result : 'hit',
+        damage: isFinite(Number(r.damage)) ? Math.max(0, Math.min(1e7, Number(r.damage))) : 0,
+        skill: isFinite(Number(r.skill_type)) && r.skill_type != null ? Number(r.skill_type) : null,
+      };
+      const k = r.character.slice(0, 40).toLowerCase();
+      let ring = _pipeMeleeRing.get(k);
+      if (!ring) _pipeMeleeRing.set(k, ring = []);
+      ring.push(rec);
+      kept++;
+    } catch { /* junk record: skip */ }
+  }
+  for (const [k, ring] of _pipeMeleeRing) {
+    while (ring.length && (ring[0].at < now - _PIPE_MELEE_KEEP_MS || ring.length > _PIPE_MELEE_MAX)) ring.shift();
+    if (!ring.length) _pipeMeleeRing.delete(k);
+  }
+  return kept;
+}
+function _pipeMeleeOf(ring, fromMs, toMs, logEvents) {
+  if (!Array.isArray(ring) || !ring.length) return undefined;
+  const swings = ring.filter(r => r && r.at >= fromMs && r.at <= toMs);
+  if (!swings.length) return undefined;
+  const byHand = {};
+  const bySkill = {};
+  const gapsBy = {};
+  const lastBy = {};
+  for (const r of swings) {
+    const hand = _PIPE_HANDS.has(r.hand) ? r.hand : 'unknown';
+    const h = byHand[hand] || (byHand[hand] = { n: 0 });
+    h.n++;
+    const res = _PIPE_RESULTS.has(r.result) ? r.result : 'hit';
+    if (res !== 'invulnerable') h[res] = (h[res] || 0) + 1;
+    if (r.damage > 0) h.dmg = (h.dmg || 0) + r.damage;
+    if (r.skill != null) bySkill[r.skill] = (bySkill[r.skill] || 0) + 1;
+    const ts = r.t != null ? r.t : r.at;
+    if (lastBy[hand] != null) {
+      const g = ts - lastBy[hand];
+      if (g > 0 && g <= _WEAVE_MAX_GAP_MS) (gapsBy[hand] || (gapsBy[hand] = [])).push(g);
+    }
+    lastBy[hand] = ts;
+  }
+  for (const hand of Object.keys(byHand)) {
+    const g = gapsBy[hand];
+    if (g && g.length) {
+      g.sort((a, b) => a - b);
+      byHand[hand].med_gap_ms = Math.round(g.length % 2 ? g[(g.length - 1) / 2] : (g[g.length / 2 - 1] + g[g.length / 2]) / 2);
+    }
+  }
+  const out = { swings: swings.length, by_hand: byHand };
+  if (Object.keys(bySkill).length) out.by_skill = bySkill;
+  out.first_at = Math.min(...swings.map(r => r.at));
+  out.last_at = Math.max(...swings.map(r => r.at));
+  let logMiss = 0, logSwings = 0;
+  for (const ev of Array.isArray(logEvents) ? logEvents : []) {
+    if (!ev || ev.attacker != null) continue;
+    if (ev.type !== 'damage' && ev.type !== 'avoid') continue;
+    if (ev.ds || ev.nonMelee || ev.spellName) continue;
+    const verb = String(ev.type === 'damage' ? ev.ability : ev.verb || '').toLowerCase();
+    if (!_WEAVE_AUTO.has(verb)) continue;
+    logSwings++;
+    if (ev.type === 'avoid') logMiss++;
+  }
+  if (logMiss) out.log_misses = logMiss;
+  if (logSwings) out.log_swings = logSwings;
+  return out;
+}
+// The fight's window by arrival time, from the log events' timestamps (a second of slack each side).
+function _pipeMeleeForFight(character, events) {
+  try {
+    const ring = _pipeMeleeRing.get(String(character || '').toLowerCase());
+    if (!ring || !ring.length || !Array.isArray(events) || !events.length) return undefined;
+    let lo = Infinity, hi = -Infinity;
+    for (const ev of events) {
+      const t = ev && Date.parse(ev.ts);
+      if (t) { if (t < lo) lo = t; if (t > hi) hi = t; }
+    }
+    if (!isFinite(lo) || !isFinite(hi)) return undefined;
+    return _pipeMeleeOf(ring, lo - 1000, hi + 1000, events);
+  } catch { return undefined; }
+}
+// ── end pipe melee ──
+
 // The uploader's class: Zeal's char info, then /who, then the raid roster. null when none knows.
 function _ownClassOf(character) {
   const cl = String(character || '').toLowerCase();
@@ -13903,6 +14012,14 @@ class EncounterBuilder {
     // Monk weave: from the uploader's own swings (see _weaveOf). Beside by_skill, not inside it.
     const _weave = _uploader ? _weaveOf(this.events) : undefined;
     if (_weave && _rollupByChar[_uploader]) _rollupByChar[_uploader].weave = _weave;
+    // Pipe melee (Zeal type 11): hand + millisecond timing of the uploader's own swings; absent without /pipemelee.
+    const _pipeMelee = _uploader ? _pipeMeleeForFight(_uploader, this.events) : undefined;
+    // Only onto a bucket that exists: a stub of zeros would be written over the fight's real rollup row. It also rides inside
+    // the weave object (weave.pipe), because the bot already stores `weave` whole; a column of its own needs a bot change.
+    if (_pipeMelee && _rollupByChar[_uploader]) {
+      _rollupByChar[_uploader].pipe_melee = _pipeMelee;
+      if (_weave) _weave.pipe = _pipeMelee;
+    }
     const _rollup = Object.keys(_rollupByChar).length
       ? { by_char: _rollupByChar }
       : undefined;
@@ -41222,6 +41339,7 @@ function startWebDashboard(port) {
           }
         }
         if (events.length) _zeal.lastEventAt = Date.now();
+        try { if (Array.isArray(payload?.melee) && payload.melee.length) _pipeMeleeIngest(payload.melee); } catch { /* never break the status POST */ }
         _zeal.updatedAt = Date.now();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ ok: true, total: _zeal.total }));
