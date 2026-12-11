@@ -2224,12 +2224,28 @@ let zealLastConnectedPids = [];
 // status. We coalesce events into a ~2s window: one sample per type per flush
 // (the agent keeps the latest), plus per-type counts, so a chatty pipe doesn't
 // hammer the localhost endpoint or balloon the payload.
-const _zealPending = { events: [], sampledTypes: new Set() };
+const _zealPending = { events: [], sampledTypes: new Set(), melee: [] };
+// Zeal pipe type 11 = the player's own melee swings (/pipemelee): one compact record per swing, forwarded to the agent for
+// the per-fight hand/timing summary. Bounded; a malformed object is dropped.
+function _zealMeleeNote(obj) {
+  if (!obj || (obj.type !== 11 && obj.type !== '11') || typeof obj.character !== 'string') return;
+  let d = obj.data;
+  if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
+  if (!d || typeof d !== 'object') return;
+  const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : undefined);
+  const num = (v) => (typeof v === 'number' && isFinite(v) ? v : undefined);
+  _zealPending.melee.push({
+    character: obj.character.slice(0, 40), at: Date.now(), t: num(d.t), hand: s(d.hand, 12), result: s(d.result, 16),
+    damage: num(d.damage), skill_type: num(d.skill_type), target: s(d.target, 64), target_id: num(d.target_id),
+  });
+  if (_zealPending.melee.length > 2000) _zealPending.melee.splice(0, _zealPending.melee.length - 2000);
+}
 function _flushZealToAgent() {
   if (!agentPort) return;
   const conn = zealLastConnectedPids;
-  if (_zealPending.events.length === 0 && conn.length === 0) return;
-  const body = JSON.stringify({ connectedPids: conn, events: _zealPending.events });
+  if (_zealPending.events.length === 0 && conn.length === 0 && _zealPending.melee.length === 0) return;
+  const body = JSON.stringify({ connectedPids: conn, events: _zealPending.events, melee: _zealPending.melee });
+  _zealPending.melee = [];
   _zealPending.events = [];
   _zealPending.sampledTypes.clear();
   const req = http.request({
@@ -3307,6 +3323,7 @@ function startZealCapture() {
         try { _mapDirect.note(obj); } catch (e) { void e; }   // the Map's direct position path (a no-op unless it is up)
         try { _zealChatNote(obj); } catch (e) { void e; }     // the Chat overlay's channels (a no-op unless it is open)
         try { _zealFastLineNote(obj); } catch (e) { void e; } // the server's two enrage lines, to the agent at once
+        try { _zealMeleeNote(obj); } catch (e) { void e; }    // pipe type 11 (own melee swings) to the agent's fight summary
         try { _weaveHub.note(obj); } catch (e) { void e; }    // the Weave timer: your swings and bandolier loads, timed at arrival (a no-op unless a lane is listening)
       },
     });
